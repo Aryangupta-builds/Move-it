@@ -10,8 +10,14 @@ android {
         applicationId = "com.moveit.companion"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1   // grows with every GitHub build, so a new APK can replace the old one
         versionName = "1.4.0"
+    }
+    // ONE fixed key for every build: without it GitHub makes a new random debug key each time and Android refuses to install the new APK over the old app
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("moveit-debug.jks"); storePassword = "android"; keyAlias = "moveit"; keyPassword = "android"
+        }
     }
     buildTypes {
         // Debug-signed on purpose: the APK is handed out by the user's own laptop (sideload), not by the Play Store.
