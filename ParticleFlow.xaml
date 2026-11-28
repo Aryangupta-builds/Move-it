@@ -14,11 +14,11 @@
       <Grid.RenderTransform><CompositeTransform x:Name="DevT"/></Grid.RenderTransform>
       <Ellipse Width="124" Height="124" Fill="#14FFFFFF" Stroke="#26FFFFFF" StrokeThickness="1"/>
       <ProgressRing x:Name="DevRing" Width="150" Height="150" IsIndeterminate="False" Minimum="0" Maximum="100" Value="0" IsHitTestVisible="False"
-                    Background="#26FFFFFF" Foreground="#FFE4E4E7"/>
+                    Background="#26FFFFFF" Foreground="#FF2DD4BF"/>
       <Ellipse Width="96" Height="96" IsHitTestVisible="False">
         <Ellipse.Fill>
           <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#FF3F3F46" Offset="0"/><GradientStop Color="#FF71717A" Offset="1"/>
+            <GradientStop Color="#FF7C3AED" Offset="0"/><GradientStop Color="#FF2DD4BF" Offset="1"/>
           </LinearGradientBrush>
         </Ellipse.Fill>
       </Ellipse>

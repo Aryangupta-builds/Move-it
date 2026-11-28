@@ -26,6 +26,8 @@ public class WebShare
     // ---- Android-to-PC migration (companion app protocol, see ANDROID_PROTOCOL.md) ----
     public Action<string>? ScanReceived;      // the companion app posted its scan result (JSON)
     public Func<string>? PlanProvider;        // JSON plan the companion should upload (null = no plan yet)
+    // Companion\MoveIt-Companion.apk next to MoveIt.exe (built by the android-companion workflow, copied in by the project file / installer)
+    public static string? ApkPath() { var p = Path.Combine(AppContext.BaseDirectory, "Companion", "MoveIt-Companion.apk"); return File.Exists(p) ? p : null; }
     public bool Companion { get; private set; }   // true once a MoveItAndroid/ client talked to us (a browser never sets this)
     public string CurCat { get; private set; } = "";
     readonly Dictionary<string, (int Ok, int Failed, long Bytes)> catStats = new();
@@ -199,7 +201,14 @@ public class WebShare
                         Touch(ua);
                         await Reply(s, 200, "application/json", PlanProvider?.Invoke() ?? "{\"ready\":false}"); return;
                     }
-                    await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName))); return;
+                    if (route == "/moveit.apk")   // the Android companion app, served from this laptop (no internet needed); needs the pairing code
+                    {
+                        if (!CodeOk(Q(first[1], "c"))) { await Reply(s, 403, "text/plain", "Wrong code"); return; }
+                        var ap = ApkPath();
+                        if (ap == null) { await Reply(s, 404, "text/plain", "The Android app file is not included in this copy of MOVE IT."); return; }
+                        await Reply(s, 200, "application/vnd.android.package-archive", File.ReadAllBytes(ap)); return;
+                    }
+                    await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName)).Replace("%%APK%%", ApkPath() != null ? "true" : "false")); return;
                 }
 
                 if (first[0] != "POST" || !h.TryGetValue("x-code", out var cd) || !CodeOk(cd))
@@ -318,15 +327,18 @@ public class WebShare
 
     const string Page = """
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#060a18"><title>MoveIt</title><style>
+<meta name="theme-color" content="#0b0f2e"><title>MoveIt</title><style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-:root{--bg:#060a18;--card:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--txt:#f4f7ff;--dim:rgba(244,247,255,.62);--acc:#38bdf8;--acc2:#2f80ed;--ok:#34d399;--bad:#f87171}
+:root{--bg:#0b0f2e;--card:rgba(255,255,255,.07);--line:rgba(167,139,250,.28);--txt:#f5f7ff;--dim:rgba(226,232,255,.72);--acc:#22d3ee;--acc2:#8b5cf6;--pink:#f472b6;--ok:#34d399;--bad:#f87171}
 html,body{margin:0;min-height:100%}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--txt);background:var(--bg);min-height:100dvh;display:flex;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--txt);background:radial-gradient(120% 80% at 10% 0%,#2a1670 0%,transparent 55%),radial-gradient(110% 70% at 100% 100%,#06485e 0%,transparent 55%),var(--bg);min-height:100dvh;display:flex;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
 .bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
-.bg i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.35;transition:background 1s}
+.bg i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.5;transition:background 1s}
 .bg .glow{left:50%;top:-34vh;width:150vw;height:70vh;transform:translateX(-50%);background:radial-gradient(closest-side,var(--g1),var(--g2) 55%,transparent 100%);filter:blur(24px);opacity:.55;transition:opacity .6s}
-body{--g1:rgba(56,189,248,.65);--g2:rgba(99,102,241,.3)}
+body{--g1:rgba(139,92,246,.75);--g2:rgba(34,211,238,.4)}
+body.st-ok{--g1:rgba(52,211,153,.62);--g2:rgba(45,212,191,.3)}
+.chip.on{background:rgba(52,211,153,.16);border-color:rgba(52,211,153,.55);color:#a7f3d0}
+.card{background:linear-gradient(160deg,rgba(139,92,246,.22),rgba(34,211,238,.08) 60%,rgba(255,255,255,.04));box-shadow:0 12px 40px rgba(10,6,50,.55),inset 0 1px 0 rgba(255,255,255,.14)}
 @keyframes breathe{50%{opacity:.95;transform:translateX(-50%) scale(1.07)}}
 body.st-busy .glow{animation:breathe 2.4s ease-in-out infinite}
 body.st-done{--g1:rgba(52,211,153,.7);--g2:rgba(16,185,129,.28)}
@@ -335,45 +347,51 @@ body.st-bad{--g1:rgba(248,113,113,.8);--g2:rgba(220,38,38,.38)}
 body.st-bad .b1{background:#dc2626}body.st-bad .b2{background:#f97316}
 body.st-bad .card{border-color:rgba(248,113,113,.45);box-shadow:0 0 70px rgba(220,38,38,.2)}
 .card{transition:border-color .5s,box-shadow .5s}
-.b1{width:340px;height:340px;background:#1e6bff;top:-120px;left:-100px}.b2{width:300px;height:300px;background:#06b6d4;bottom:-100px;right:-100px}
+.b1{width:340px;height:340px;background:#8b5cf6;top:-120px;left:-100px}.b2{width:300px;height:300px;background:#06b6d4;bottom:-100px;right:-100px}
 main{position:relative;z-index:1;width:100%;max-width:520px;display:flex;flex-direction:column;gap:14px}
 header{display:flex;align-items:center;gap:12px;padding:4px 2px}
 .logo{width:40px;height:40px;border-radius:12px}
 header h1{margin:0;font-size:20px;font-weight:650;letter-spacing:.2px;flex:1}
 .chip{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:13px;color:var(--dim);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:#94a3b8}
-.chip.on{color:var(--txt)}.chip.on i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
-.chip.err i{background:var(--bad)}.chip.wait i{background:#fbbf24;animation:pulse 1.2s infinite}
+.chip.on{color:#d1fae5}.chip.on i{background:var(--ok);box-shadow:0 0 0 0 rgba(52,211,153,.7);animation:ring 1.8s infinite}@keyframes ring{70%{box-shadow:0 0 0 8px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+.conn{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:linear-gradient(135deg,rgba(16,185,129,.28),rgba(34,211,238,.16));border:1px solid rgba(52,211,153,.5);margin-bottom:6px}
+.conn .ck{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#10b981,#34d399);display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(52,211,153,.6);flex:none}
+.conn .ck svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.conn b{display:block;font-size:15px}.conn span{font-size:12px;color:#a7f3d0}
+body.st-ok .dial:before{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid rgba(52,211,153,.45);animation:halo 2.2s ease-out infinite}@keyframes halo{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.12);opacity:0}}
+.chip.err i{background:var(--bad)}.chip.wait i{background:#fbbf24;animation:pulse 1.2s infinite}.chip.wait{color:#fde68a;border-color:rgba(251,191,36,.45)}.chip.err{color:#fecaca;border-color:rgba(248,113,113,.5)}
 @keyframes pulse{50%{opacity:.35}}
+a.btn{display:block;text-align:center;text-decoration:none}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}header,.card,.list{position:relative;z-index:1}
 .card{border-radius:24px;background:var(--card);border:1px solid var(--line);padding:20px;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
-.to{font-size:14px;color:var(--dim);text-align:center}.to b{color:var(--txt)}
+.to{font-size:14px;color:var(--dim);text-align:center}.to b{color:#c4b5fd}
 .dial{position:relative;width:176px;height:176px;margin:14px auto 10px;display:flex;align-items:center;justify-content:center}
 .dial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
-.trk{fill:none;stroke:rgba(255,255,255,.1);stroke-width:7}.arc{fill:none;stroke:url(#g);stroke-width:7;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:326.7;transition:stroke-dashoffset .3s linear}
-.core{width:124px;height:124px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(135deg,var(--acc2),var(--acc));box-shadow:0 10px 30px rgba(47,128,237,.4);transition:background .3s}
+.trk{fill:none;stroke:rgba(167,139,250,.22);stroke-width:7}.arc{fill:none;stroke:url(#g);stroke-width:7;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:326.7;transition:stroke-dashoffset .3s linear}
+.core{width:124px;height:124px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(135deg,var(--pink),var(--acc2) 50%,var(--acc));box-shadow:0 10px 34px rgba(139,92,246,.55);transition:background .3s}
 .core svg{position:static;width:44px;height:44px;transform:none;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .core .pct{font-size:30px;font-weight:700;display:none}
 .busy .core{background:rgba(6,10,24,.7);box-shadow:none}.busy .core svg{display:none}.busy .core .pct{display:block}
 .done .core{background:linear-gradient(135deg,#059669,var(--ok))}.bad .core{background:linear-gradient(135deg,#b91c1c,var(--bad))}
 .file{text-align:center;min-height:50px}.file .n{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file .m{font-size:13px;color:var(--dim);margin-top:3px}
-.badge{display:inline-block;padding:1px 7px;border-radius:6px;background:rgba(56,189,248,.18);color:var(--acc);font-size:11px;font-weight:700;margin-right:6px;vertical-align:1px}
+.badge{display:inline-block;padding:1px 7px;border-radius:6px;background:rgba(244,114,182,.2);color:#fbcfe8;font-size:11px;font-weight:700;margin-right:6px;vertical-align:1px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
-.stats div{background:rgba(255,255,255,.05);border-radius:14px;padding:9px 6px;text-align:center}
+.stats div{background:rgba(139,92,246,.16);border:1px solid rgba(167,139,250,.2);border-radius:14px;padding:9px 6px;text-align:center}
 .stats b{display:block;font-size:15px}.stats span{font-size:11px;color:var(--dim)}
 .msg{text-align:center;font-size:14px;color:var(--dim);margin-top:12px;min-height:20px;line-height:1.4}.msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
-.btn{display:block;width:100%;padding:16px;border:0;border-radius:18px;font-size:16px;font-weight:650;color:#fff;background:linear-gradient(135deg,var(--acc2),var(--acc));box-shadow:0 8px 24px rgba(47,128,237,.35);cursor:pointer;text-align:center;transition:transform .12s,opacity .2s;margin-top:14px}
+.btn{display:block;width:100%;padding:16px;border:0;border-radius:18px;font-size:16px;font-weight:650;color:#fff;background:linear-gradient(135deg,#a855f7,#6366f1 50%,#06b6d4);box-shadow:0 8px 26px rgba(99,102,241,.5);cursor:pointer;text-align:center;transition:transform .12s,opacity .2s;margin-top:14px}
 .btn:active{transform:scale(.98)}.btn[disabled],.btn.off{opacity:.4;pointer-events:none}
 .btn.ghost{background:transparent;border:1px solid rgba(248,113,113,.55);color:var(--bad);box-shadow:none}
 input[type=file]{display:none}
-input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;font-size:22px;text-align:center;letter-spacing:8px;margin-top:12px}
-.list{max-height:220px;overflow:auto}.f{padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.05);margin-top:8px;font-size:14px}
+input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid rgba(167,139,250,.5);background:rgba(139,92,246,.14);color:#fff;font-size:22px;text-align:center;letter-spacing:8px;margin-top:12px}
+.list{max-height:220px;overflow:auto}.f{padding:10px 12px;border-radius:14px;background:rgba(139,92,246,.14);border:1px solid rgba(167,139,250,.16);margin-top:8px;font-size:14px}
 .f span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.f small{color:var(--dim)}
-.bar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:7px}.bar i{display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--acc2),var(--ok));transition:width .2s}
+.bar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:7px}.bar i{display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--pink),var(--acc2),var(--acc));transition:width .2s}
 .hide{display:none!important}
 .sheet{position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:16px}
-.sheet>div{width:100%;max-width:520px;background:#101733;border:1px solid var(--line);border-radius:24px;padding:22px}
+.sheet>div{width:100%;max-width:520px;background:#151a45;border:1px solid var(--line);border-radius:24px;padding:22px}
 .sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:0;color:var(--dim);font-size:14px;line-height:1.45}
 .row{display:flex;gap:10px}.row .btn{margin-top:16px;padding:14px}.btn.dim{background:rgba(255,255,255,.1);box-shadow:none}.btn.red{background:#dc2626;box-shadow:none}
 @media(min-width:700px){body{align-items:center}}
@@ -384,9 +402,10 @@ input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid var
 <canvas id="fx" aria-hidden="true"></canvas>
 <header><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>MoveIt</h1><div class="chip wait" id="chip"><i></i><span id="chipT">Connecting…</span></div></header>
 <section class="card" id="card">
+<div class="conn hide" id="conn"><div class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><div><b>Connected</b><span id="connT">Ready to send to this PC</span></div></div>
 <div class="to">Send to <b id="pcn">%%NAME%%</b></div>
 <div class="dial" id="dial">
-<svg viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f80ed"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs><circle class="trk" cx="60" cy="60" r="52"/><circle id="arc" class="arc" cx="60" cy="60" r="52"/></svg>
+<svg viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset=".5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><circle class="trk" cx="60" cy="60" r="52"/><circle id="arc" class="arc" cx="60" cy="60" r="52"/></svg>
 <div class="core"><svg id="ic" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span class="pct" id="pct">0%</span></div>
 </div>
 <div class="file"><div class="n" id="fn">Ready to send</div><div class="m" id="fm">Choose one or many files</div></div>
@@ -396,6 +415,10 @@ input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid var
 <label class="btn off" for="pick" id="btn">Choose files</label><input id="pick" type="file" multiple>
 <button class="btn ghost hide" id="cancel">Cancel transfer</button>
 </section>
+<section class="card hide" id="appcard"><div class="to"><b>Complete migration needs the MOVE IT app</b></div>
+<div class="m" style="text-align:center;margin:8px 0;font-size:13px;color:var(--dim)">Contacts, app list and account setup cannot be read by a browser. Install the app from this laptop, then open it.</div>
+<a class="btn" id="apkGet" href="#">Download MOVE IT app</a><a class="btn ghost" id="apkOpen" href="#" style="margin-top:8px">Open MOVE IT app</a>
+<div class="msg" id="apkNote" style="margin-top:8px"></div></section>
 <section class="list" id="list"></section>
 </main>
 <div class="sheet hide" id="sheet"><div><h3>Cancel transfer?</h3><p>The file being sent right now will be discarded. Files that already arrived stay on the PC.</p><div class="row"><button class="btn dim" id="keep">Keep sending</button><button class="btn red" id="yes">Cancel transfer</button></div></div></div>
@@ -410,7 +433,7 @@ const ext=n=>{const i=n.lastIndexOf('.');return i>0&&i<n.length-1?n.slice(i+1,i+
 const FX=(()=>{const c=$('fx'),g=c.getContext('2d'),red=matchMedia('(prefers-reduced-motion: reduce)').matches;let P=[],raf=0,lastB=0,last=0,acc=0;
 function size(){const d=devicePixelRatio||1;c.width=innerWidth*d;c.height=innerHeight*d;g.setTransform(d,0,0,d,0,0)}addEventListener('resize',size);size();
 function org(){const r=$('dial').getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]}
-function add(a,sp,life,fall){if(P.length>90)return;const[x,y]=org();P.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,age:0,life,sz:2+Math.random()*3.5,h:190+Math.random()*70,fall})}
+function add(a,sp,life,fall){if(P.length>90)return;const[x,y]=org();P.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,age:0,life,sz:2+Math.random()*3.5,h:150+Math.random()*150,fall})}
 function loop(t){const dt=Math.min((t-last)/1000||0,.05);last=t;g.clearRect(0,0,innerWidth,innerHeight);
  if(busy&&!cancelled&&Date.now()-lastB<1500){acc+=dt;while(acc>.045){acc-=.045;add(-Math.PI/2+(Math.random()-.5)*2.4,110+Math.random()*150,1.4+Math.random(),false)}}
  P=P.filter(p=>(p.age+=dt)<p.life);
@@ -421,7 +444,12 @@ function run(){if(!raf&&!red){last=performance.now();raf=requestAnimationFrame(l
 return{feed(){if(red)return;lastB=Date.now();run()},
  cancel(){if(red)return;for(let i=0;i<46;i++)add(Math.random()*6.283,90+Math.random()*230,1+Math.random()*.9,true);run()},
  stop(){lastB=0}}})();
-function chip(t,cls){$('chip').className='chip '+cls;$('chipT').textContent=t}
+const HAS_APK=%%APK%%;
+function appLinks(){if(!/Android/i.test(navigator.userAgent)||!code)return;$('appcard').classList.remove('hide');
+ $('apkGet').href='/moveit.apk?c='+encodeURIComponent(code);$('apkGet').style.display=HAS_APK?'':'none';
+ $('apkOpen').href='moveit://pair?host='+encodeURIComponent(location.hostname)+'&port='+(location.port||'50507')+'&c='+encodeURIComponent(code);
+ $('apkNote').textContent=HAS_APK?'After the download, open the file and allow installing from this browser when Android asks. Then tap Open MOVE IT app.':'The app file is not part of this copy of MOVE IT yet. Use Choose files to send photos and files instead.'}
+function chip(t,cls){$('conn').classList.toggle('hide',cls!='on');if(cls=='on')$('connT').textContent='Same WiFi · ready to send to '+pcName;if(cls=='on'&&!busy)document.body.classList.add('st-ok');else if(cls!='on')document.body.classList.remove('st-ok');$('chip').className='chip '+cls;$('chipT').textContent=t}
 function msg(t,cls){$('msg').textContent=t;$('msg').className='msg '+(cls||'')}
 function dial(cls){if(cls=='bad')FX.cancel();else if(cls!='busy')FX.stop();$('dial').className='dial '+(cls||'');document.body.className=cls?'st-'+cls:'';
  $('ic').innerHTML=cls=='bad'?'<path d="M6 6l12 12M18 6L6 18"/>':cls=='done'?'<path d="M5 12.5l4.5 4.5L19 7.5"/>':'<path d="M12 19V5M5 12l7-7 7 7"/>'}
@@ -429,7 +457,7 @@ function ring(p){$('arc').style.strokeDashoffset=C*(1-Math.min(100,p)/100);$('pc
 function idle(){busy=false;$('cancel').classList.add('hide');$('btn').classList.toggle('off',!connected);$('btn').classList.remove('hide')}
 async function hello(){
  try{const r=await fetch('/hello?c='+encodeURIComponent(code),{cache:'no-store'});
-  if(r.ok){connected=true;fails=0;chip('Connected to '+pcName,'on');msg('');idle();$('code').classList.add('hide');start();return}
+  if(r.ok){connected=true;fails=0;appLinks();chip('Connected to '+pcName,'on');msg('');idle();$('code').classList.add('hide');start();return}
   connected=false;chip('Wrong code','err');msg('That pairing code does not match. Check the code shown on the PC.','bad');$('code').classList.remove('hide');
  }catch(e){connected=false;chip('Not reachable','err');msg('Cannot reach the PC. Make sure both devices are on the same WiFi.','bad');setTimeout(hello,3000)}}
 function start(){clearInterval(poll);poll=setInterval(async()=>{

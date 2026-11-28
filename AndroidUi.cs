@@ -217,6 +217,8 @@ public sealed partial class MainWindow
     static Style Sty(string k) => (Style)Application.Current.Resources[k];
     static TextBlock ATb(string t, string style = "MiBody", double op = 1, bool wrap = true) => new() { Text = t, Style = Sty(style), Opacity = op, TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap };
     static Border ACard(UIElement child, double pad = 18) { var b = new Border { Style = Sty("GlassCard"), Padding = new Thickness(pad), Child = child }; return b; }
+    // each category gets its own colour (photos pink, videos violet, music teal ...) so the list is not one flat blue
+    static string TileKey(string id) => id switch { "images" => "TilePink", "videos" => "TileViolet", "audio" => "TileTeal", "contacts" => "TileGreen", "documents" => "TileAmber", _ => "TileBlue" };
     static Border ATile(string glyph, string brushKey = "TileBlue", double size = 40) => new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 3), Background = (Brush)Application.Current.Resources[brushKey], VerticalAlignment = VerticalAlignment.Center, Child = new FontIcon { Glyph = glyph, FontSize = size * 0.45, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } };
     static Button ABtn(string text, Action a, bool accent = false)
     {
@@ -274,7 +276,7 @@ public sealed partial class MainWindow
     void RenderConnect()
     {
         var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
-        p.Children.Add(ATb("1. Install and open the MOVE IT Android Companion App on your phone.\n2. Tap Scan and point the camera at this code.\n3. Allow only the permissions you want to use.", "MiBody"));
+        p.Children.Add(ATb("1. Scan this code with the phone\u2019s normal camera and open the page.\n2. Tap Download MOVE IT app and install it (Android asks you to allow installs from the browser).\n3. Tap Open MOVE IT app on that page. Already installed? Open the app and tap Scan QR.\n4. Allow only the permissions you want to use.", "MiBody"));
         if (aQr != null) p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 220, Height = 220 } });
         p.Children.Add(ATb($"Manual pairing: open the companion app, choose Enter code, type\nAddress  {Net.LocalIp()}:{WebShare.Port}\nCode  {aCode}", "MiBody", 0.9));
         p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : "Waiting for your phone… (same WiFi needed)", "MiCaption"));
@@ -298,7 +300,7 @@ public sealed partial class MainWindow
             cb.Click += (_, _) => { cat.Selected = cb.IsChecked == true; aPreset = Preset.Custom; RenderAndroid(); };
             AName(cb, $"Select {cat.Title}");
             g.Children.Add(cb);
-            var tile = ATile(cat.Glyph); Grid.SetColumn(tile, 1); g.Children.Add(tile);
+            var tile = ATile(cat.Glyph, TileKey(cat.Id)); Grid.SetColumn(tile, 1); g.Children.Add(tile);
             var mid = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
             mid.Children.Add(ATb(cat.Title, "MiSubhead"));
             mid.Children.Add(ATb(can ? RowNote(cat) : AndroidPlanner.Why(cat), "MiCaption"));
