@@ -272,13 +272,25 @@ class MainActivity : Activity() {
                 c.setRequestProperty("X-Offset", sent.toString()); c.setRequestProperty("X-BatchTotal", total.toString()); c.setRequestProperty("X-Cat", j.cat)
                 if (j.rel.isNotEmpty()) c.setRequestProperty("X-Rel", URLEncoder.encode(j.rel, "UTF-8").replace("+", "%20").replace("%2F", "/"))
                 var wrote = 0L
-                c.outputStream.use { o ->
-                    if (j.bytes != null) { o.write(j.bytes); wrote = j.bytes.size.toLong() }
-                    else contentResolver.openInputStream(j.uri!!)?.use { ins ->
-                        val buf = ByteArray(64 * 1024)
-                        while (wrote < j.size && !cancelled) { val r = ins.read(buf, 0, minOf(buf.size.toLong(), j.size - wrote).toInt()); if (r < 0) break; o.write(buf, 0, r); wrote += r }
+                val o = c.outputStream
+                try {
+                    val jb = j.bytes
+                    if (jb != null) {
+                        o.write(jb); wrote = jb.size.toLong()
+                    } else {
+                        val ins = contentResolver.openInputStream(j.uri!!)
+                        if (ins != null) {
+                            try {
+                                val buf = ByteArray(64 * 1024)
+                                while (wrote < j.size && !cancelled) {
+                                    val r = ins.read(buf, 0, minOf(buf.size.toLong(), j.size - wrote).toInt())
+                                    if (r < 0) break
+                                    o.write(buf, 0, r); wrote += r.toLong()
+                                }
+                            } finally { ins.close() }
+                        }
                     }
-                }
+                } finally { o.close() }
                 val rc = c.responseCode; c.disconnect()
                 if (rc == 409) { cancelled = true; break }
                 if (rc != 200 || wrote != j.size) failed++
