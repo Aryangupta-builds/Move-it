@@ -38,7 +38,7 @@ public sealed partial class MainWindow
         StopAll();
         aScan = new AndroidScan(); aPreset = Preset.None; aStep = AStep.Connect; aConnected = aScanned = aChecking = aTransfer = aFinished = aCancelled = false;
         aPlanJson = ""; aErr = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aFailedReported = 0; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
-        aUrl = $"http://{Net.LocalIp()}:{WebShare.Port}/?c={aCode}";
+        aUrl = $"http://{Net.LocalIp()}:{WebShare.Port}/app?c={aCode}";   // the app-download page (the plain send page is at / )
         Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => OnAndroidEvent(ev));
         Action<Prog> prog = p => OnAndroidProg(p);
         try

@@ -8,30 +8,30 @@
       </ResourceDictionary.MergedDictionaries>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
-          <SolidColorBrush x:Key="BgBrush" Color="#FF0B0E24"/>
-          <SolidColorBrush x:Key="GlassBrush" Color="#FF171B3A"/>
+          <SolidColorBrush x:Key="BgBrush" Color="#FF101114"/>
+          <SolidColorBrush x:Key="GlassBrush" Color="#FF1C1E23"/>
           <SolidColorBrush x:Key="ScrimBrush" Color="#00000000"/>
-          <SolidColorBrush x:Key="GlassStroke" Color="#FF2E3570"/>
-          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF7C6BFF"/>
-          <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E67C6BFF"/>
-          <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CC7C6BFF"/>
+          <SolidColorBrush x:Key="GlassStroke" Color="#FF2A2D34"/>
+          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF3E91FF"/>
+          <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E63E91FF"/>
+          <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CC3E91FF"/>
           <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFFFF"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="BgBrush" Color="#FFEEF1FF"/>
+          <SolidColorBrush x:Key="BgBrush" Color="#FFF3F5F9"/>
           <SolidColorBrush x:Key="GlassBrush" Color="#FFFFFFFF"/>
           <SolidColorBrush x:Key="ScrimBrush" Color="#00FFFFFF"/>
-          <SolidColorBrush x:Key="GlassStroke" Color="#FFD5DBF7"/>
-          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF5B4BEA"/>
-          <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E65B4BEA"/>
-          <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CC5B4BEA"/>
+          <SolidColorBrush x:Key="GlassStroke" Color="#FFE4E8EF"/>
+          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF1A73E8"/>
+          <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E61A73E8"/>
+          <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CC1A73E8"/>
           <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFFFF"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
       <!-- Dark panel behind the particle animation (same in light and dark theme) - same near-black as the web page (#060a18) -->
-      <LinearGradientBrush x:Key="StageBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF0A0F33" Offset="0"/><GradientStop Color="#FF1A1250" Offset="1"/></LinearGradientBrush>
-      <SolidColorBrush x:Key="QrRing" Color="#FF7C6BFF"/>
+      <LinearGradientBrush x:Key="StageBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF050506" Offset="0"/><GradientStop Color="#FF050506" Offset="1"/></LinearGradientBrush>
+      <SolidColorBrush x:Key="QrRing" Color="#FF2F7BF5"/>
       <SolidColorBrush x:Key="TileBlue" Color="#FF3B82F6"/>
       <SolidColorBrush x:Key="TileViolet" Color="#FF8B5CF6"/>
       <SolidColorBrush x:Key="TileTeal" Color="#FF14B8A6"/>

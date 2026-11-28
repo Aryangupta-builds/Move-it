@@ -206,7 +206,11 @@ public class WebShare
                         if (!CodeOk(Q(first[1], "c"))) { await Reply(s, 403, "text/plain", "Wrong code"); return; }
                         var ap = ApkPath();
                         if (ap == null) { await Reply(s, 404, "text/plain", "The Android app file is not included in this copy of MOVE IT."); return; }
-                        await Reply(s, 200, "application/vnd.android.package-archive", File.ReadAllBytes(ap)); return;
+                        await ReplyFile(s, "application/vnd.android.package-archive", File.ReadAllBytes(ap), "MoveIt-Companion.apk"); return;
+                    }
+                    if (route == "/app")   // separate page: only "get the MOVE IT app" (the transfer page lives at /)
+                    {
+                        await Reply(s, 200, "text/html; charset=utf-8", AppPage.Replace("%%NAME%%", WebUtility.HtmlEncode(devName)).Replace("%%APK%%", ApkPath() != null ? "true" : "false")); return;
                     }
                     await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName)).Replace("%%APK%%", ApkPath() != null ? "true" : "false")); return;
                 }
@@ -325,20 +329,69 @@ public class WebShare
         await s.WriteAsync(head); await s.WriteAsync(b); await s.FlushAsync();
     }
 
+    // file download with a proper name, so Android Chrome saves it as MoveIt-Companion.apk and offers "Open"
+    static async Task ReplyFile(Stream s, string type, byte[] b, string name)
+    {
+        var head = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {type}\r\nContent-Disposition: attachment; filename=\"{name}\"\r\nContent-Length: {b.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+        await s.WriteAsync(head); await s.WriteAsync(b); await s.FlushAsync();
+    }
+
+    const string AppPage = """
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09090b"><title>MOVE IT app</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--bg:#09090b;--card:#141418;--line:#2a2a31;--txt:#f5f5f7;--dim:#a1a1aa}
+body{margin:0;min-height:100dvh;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--txt);background:radial-gradient(90% 45% at 50% -8%,rgba(99,102,241,.25),transparent 65%),var(--bg);display:flex;justify-content:center;padding:max(20px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom))}
+main{width:100%;max-width:480px;display:flex;flex-direction:column;gap:14px}
+.hero{text-align:center;padding:18px 0 6px}
+.logo{width:76px;height:76px;border-radius:22px;box-shadow:0 10px 36px rgba(99,102,241,.45)}
+h1{margin:14px 0 4px;font-size:26px;letter-spacing:.2px}.sub{margin:0;color:var(--dim);font-size:15px;line-height:1.45}
+.sub b{color:#fff}
+.card{background:linear-gradient(180deg,#1a1a20,#121216);border:1px solid var(--line);border-radius:22px;padding:18px}
+.step{display:flex;gap:14px;align-items:flex-start}
+.num{flex:none;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;color:#fff;background:linear-gradient(135deg,#6366f1,#06b6d4)}
+.step h2{margin:3px 0 4px;font-size:17px}.step p{margin:0;color:var(--dim);font-size:14px;line-height:1.45}
+.btn{display:block;width:100%;margin-top:14px;padding:16px;border-radius:16px;border:0;text-align:center;text-decoration:none;font-size:16px;font-weight:650;color:#fff;background:linear-gradient(135deg,#6366f1,#06b6d4);box-shadow:0 8px 24px rgba(6,182,212,.28)}
+.btn:active{transform:scale(.98)}.btn.ghost{background:#1f1f26;border:1px solid #34343d;box-shadow:none}
+.note{padding:14px 16px;border-radius:16px;font-size:14px;line-height:1.45;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.4);color:#fde68a}
+.note.bad{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.45);color:#fecaca}
+.ok{color:#6ee7b7}.hide{display:none!important}
+.foot{text-align:center;color:var(--dim);font-size:12px;padding:4px 10px}
+</style></head><body><main>
+<div class="hero"><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>MOVE IT for Android</h1><p class="sub">Install the app to move photos, videos, music and contacts to <b>%%NAME%%</b>.</p></div>
+<div class="note bad hide" id="noApk"><b>The app file is not on this laptop yet.</b><br>Ask the owner to build the app (GitHub Actions &rarr; android-companion) and update MOVE IT. Until then use the transfer page to send photos and files.</div>
+<div class="note hide" id="notAndroid">Open this page on an <b>Android</b> phone. iPhone and iPad cannot install this app.</div>
+<section class="card"><div class="step"><div class="num">1</div><div><h2>Download the app</h2><p>It comes straight from this laptop over your WiFi, no internet needed.</p></div></div>
+<a class="btn" id="get" href="#" download="MoveIt-Companion.apk">Download MOVE IT app</a><p class="sub hide" id="got" style="margin-top:10px;font-size:13px">Downloading&hellip; when it finishes, tap <b>Open</b> in the notification or in your Downloads.</p></section>
+<section class="card"><div class="step"><div class="num">2</div><div><h2>Install it</h2><p>Android may ask <b>&ldquo;Allow from this source&rdquo;</b> for your browser. Allow it once, then tap <b>Install</b>. If Play Protect warns, choose <b>Install anyway</b>: the app is made by you, not from the Play Store.</p></div></div></section>
+<section class="card"><div class="step"><div class="num">3</div><div><h2>Open and connect</h2><p>The app connects to this laptop by itself.</p></div></div>
+<a class="btn ghost" id="open" href="#">Open MOVE IT app</a></section>
+<div class="foot">Only files you choose are sent, and only after you press Start on the laptop.</div>
+</main><script>
+const $=id=>document.getElementById(id),q=new URLSearchParams(location.search),code=q.get('c')||'';
+const HAS=%%APK%%,AND=/Android/i.test(navigator.userAgent);
+if(!HAS){$('noApk').classList.remove('hide');$('get').classList.add('hide')}
+if(!AND){$('notAndroid').classList.remove('hide')}
+$('get').href='/moveit.apk?c='+encodeURIComponent(code);
+$('get').onclick=()=>{$('got').classList.remove('hide')};
+$('open').href='moveit://pair?host='+encodeURIComponent(location.hostname)+'&port='+(location.port||'50507')+'&c='+encodeURIComponent(code);
+</script></body></html>
+""";
+
     const string Page = """
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b0f2e"><title>MoveIt</title><style>
+<meta name="theme-color" content="#09090b"><title>MoveIt</title><style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-:root{--bg:#0b0f2e;--card:rgba(255,255,255,.07);--line:rgba(167,139,250,.28);--txt:#f5f7ff;--dim:rgba(226,232,255,.72);--acc:#22d3ee;--acc2:#8b5cf6;--pink:#f472b6;--ok:#34d399;--bad:#f87171}
+:root{--bg:#09090b;--card:#141418;--line:#2a2a31;--txt:#f5f5f7;--dim:#a1a1aa;--acc:#22d3ee;--acc2:#8b5cf6;--pink:#f472b6;--ok:#34d399;--bad:#f87171}
 html,body{margin:0;min-height:100%}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--txt);background:radial-gradient(120% 80% at 10% 0%,#2a1670 0%,transparent 55%),radial-gradient(110% 70% at 100% 100%,#06485e 0%,transparent 55%),var(--bg);min-height:100dvh;display:flex;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--txt);background:radial-gradient(90% 45% at 50% -8%,rgba(99,102,241,.22),transparent 65%),var(--bg);min-height:100dvh;display:flex;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
 .bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
-.bg i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.5;transition:background 1s}
+.bg i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.12;transition:background 1s}
 .bg .glow{left:50%;top:-34vh;width:150vw;height:70vh;transform:translateX(-50%);background:radial-gradient(closest-side,var(--g1),var(--g2) 55%,transparent 100%);filter:blur(24px);opacity:.55;transition:opacity .6s}
-body{--g1:rgba(139,92,246,.75);--g2:rgba(34,211,238,.4)}
+body{--g1:rgba(99,102,241,.5);--g2:rgba(34,211,238,.22)}
 body.st-ok{--g1:rgba(52,211,153,.62);--g2:rgba(45,212,191,.3)}
 .chip.on{background:rgba(52,211,153,.16);border-color:rgba(52,211,153,.55);color:#a7f3d0}
-.card{background:linear-gradient(160deg,rgba(139,92,246,.22),rgba(34,211,238,.08) 60%,rgba(255,255,255,.04));box-shadow:0 12px 40px rgba(10,6,50,.55),inset 0 1px 0 rgba(255,255,255,.14)}
+.card{background:linear-gradient(180deg,#1a1a20,#121216);box-shadow:0 12px 40px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06)}
 @keyframes breathe{50%{opacity:.95;transform:translateX(-50%) scale(1.07)}}
 body.st-busy .glow{animation:breathe 2.4s ease-in-out infinite}
 body.st-done{--g1:rgba(52,211,153,.7);--g2:rgba(16,185,129,.28)}
@@ -365,11 +418,11 @@ body.st-ok .dial:before{content:"";position:absolute;inset:-8px;border-radius:50
 a.btn{display:block;text-align:center;text-decoration:none}
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}header,.card,.list{position:relative;z-index:1}
 .card{border-radius:24px;background:var(--card);border:1px solid var(--line);padding:20px;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
-.to{font-size:14px;color:var(--dim);text-align:center}.to b{color:#c4b5fd}
+.to{font-size:14px;color:var(--dim);text-align:center}.to b{color:#fff}
 .dial{position:relative;width:176px;height:176px;margin:14px auto 10px;display:flex;align-items:center;justify-content:center}
 .dial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
-.trk{fill:none;stroke:rgba(167,139,250,.22);stroke-width:7}.arc{fill:none;stroke:url(#g);stroke-width:7;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:326.7;transition:stroke-dashoffset .3s linear}
-.core{width:124px;height:124px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(135deg,var(--pink),var(--acc2) 50%,var(--acc));box-shadow:0 10px 34px rgba(139,92,246,.55);transition:background .3s}
+.trk{fill:none;stroke:#26262d;stroke-width:7}.arc{fill:none;stroke:url(#g);stroke-width:7;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:326.7;transition:stroke-dashoffset .3s linear}
+.core{width:124px;height:124px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(135deg,var(--pink),var(--acc2) 50%,var(--acc));box-shadow:0 10px 30px rgba(99,102,241,.4);transition:background .3s}
 .core svg{position:static;width:44px;height:44px;transform:none;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .core .pct{font-size:30px;font-weight:700;display:none}
 .busy .core{background:rgba(6,10,24,.7);box-shadow:none}.busy .core svg{display:none}.busy .core .pct{display:block}
@@ -378,20 +431,20 @@ a.btn{display:block;text-align:center;text-decoration:none}
 .file .m{font-size:13px;color:var(--dim);margin-top:3px}
 .badge{display:inline-block;padding:1px 7px;border-radius:6px;background:rgba(244,114,182,.2);color:#fbcfe8;font-size:11px;font-weight:700;margin-right:6px;vertical-align:1px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
-.stats div{background:rgba(139,92,246,.16);border:1px solid rgba(167,139,250,.2);border-radius:14px;padding:9px 6px;text-align:center}
+.stats div{background:#1c1c22;border:1px solid #2a2a31;border-radius:14px;padding:9px 6px;text-align:center}
 .stats b{display:block;font-size:15px}.stats span{font-size:11px;color:var(--dim)}
 .msg{text-align:center;font-size:14px;color:var(--dim);margin-top:12px;min-height:20px;line-height:1.4}.msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
-.btn{display:block;width:100%;padding:16px;border:0;border-radius:18px;font-size:16px;font-weight:650;color:#fff;background:linear-gradient(135deg,#a855f7,#6366f1 50%,#06b6d4);box-shadow:0 8px 26px rgba(99,102,241,.5);cursor:pointer;text-align:center;transition:transform .12s,opacity .2s;margin-top:14px}
+.btn{display:block;width:100%;padding:16px;border:0;border-radius:18px;font-size:16px;font-weight:650;color:#fff;background:linear-gradient(135deg,#6366f1,#06b6d4);box-shadow:0 8px 24px rgba(6,182,212,.28);cursor:pointer;text-align:center;transition:transform .12s,opacity .2s;margin-top:14px}
 .btn:active{transform:scale(.98)}.btn[disabled],.btn.off{opacity:.4;pointer-events:none}
 .btn.ghost{background:transparent;border:1px solid rgba(248,113,113,.55);color:var(--bad);box-shadow:none}
 input[type=file]{display:none}
-input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid rgba(167,139,250,.5);background:rgba(139,92,246,.14);color:#fff;font-size:22px;text-align:center;letter-spacing:8px;margin-top:12px}
-.list{max-height:220px;overflow:auto}.f{padding:10px 12px;border-radius:14px;background:rgba(139,92,246,.14);border:1px solid rgba(167,139,250,.16);margin-top:8px;font-size:14px}
+input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid #3a3a44;background:#1c1c22;color:#fff;font-size:22px;text-align:center;letter-spacing:8px;margin-top:12px}
+.list{max-height:220px;overflow:auto}.f{padding:10px 12px;border-radius:14px;background:#1c1c22;border:1px solid #2a2a31;margin-top:8px;font-size:14px}
 .f span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.f small{color:var(--dim)}
 .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:7px}.bar i{display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--pink),var(--acc2),var(--acc));transition:width .2s}
 .hide{display:none!important}
 .sheet{position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:16px}
-.sheet>div{width:100%;max-width:520px;background:#151a45;border:1px solid var(--line);border-radius:24px;padding:22px}
+.sheet>div{width:100%;max-width:520px;background:#16161a;border:1px solid var(--line);border-radius:24px;padding:22px}
 .sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:0;color:var(--dim);font-size:14px;line-height:1.45}
 .row{display:flex;gap:10px}.row .btn{margin-top:16px;padding:14px}.btn.dim{background:rgba(255,255,255,.1);box-shadow:none}.btn.red{background:#dc2626;box-shadow:none}
 @media(min-width:700px){body{align-items:center}}
@@ -415,10 +468,6 @@ input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid rgb
 <label class="btn off" for="pick" id="btn">Choose files</label><input id="pick" type="file" multiple>
 <button class="btn ghost hide" id="cancel">Cancel transfer</button>
 </section>
-<section class="card hide" id="appcard"><div class="to"><b>Complete migration needs the MOVE IT app</b></div>
-<div class="m" style="text-align:center;margin:8px 0;font-size:13px;color:var(--dim)">Contacts, app list and account setup cannot be read by a browser. Install the app from this laptop, then open it.</div>
-<a class="btn" id="apkGet" href="#">Download MOVE IT app</a><a class="btn ghost" id="apkOpen" href="#" style="margin-top:8px">Open MOVE IT app</a>
-<div class="msg" id="apkNote" style="margin-top:8px"></div></section>
 <section class="list" id="list"></section>
 </main>
 <div class="sheet hide" id="sheet"><div><h3>Cancel transfer?</h3><p>The file being sent right now will be discarded. Files that already arrived stay on the PC.</p><div class="row"><button class="btn dim" id="keep">Keep sending</button><button class="btn red" id="yes">Cancel transfer</button></div></div></div>
@@ -444,11 +493,6 @@ function run(){if(!raf&&!red){last=performance.now();raf=requestAnimationFrame(l
 return{feed(){if(red)return;lastB=Date.now();run()},
  cancel(){if(red)return;for(let i=0;i<46;i++)add(Math.random()*6.283,90+Math.random()*230,1+Math.random()*.9,true);run()},
  stop(){lastB=0}}})();
-const HAS_APK=%%APK%%;
-function appLinks(){if(!/Android/i.test(navigator.userAgent)||!code)return;$('appcard').classList.remove('hide');
- $('apkGet').href='/moveit.apk?c='+encodeURIComponent(code);$('apkGet').style.display=HAS_APK?'':'none';
- $('apkOpen').href='moveit://pair?host='+encodeURIComponent(location.hostname)+'&port='+(location.port||'50507')+'&c='+encodeURIComponent(code);
- $('apkNote').textContent=HAS_APK?'After the download, open the file and allow installing from this browser when Android asks. Then tap Open MOVE IT app.':'The app file is not part of this copy of MOVE IT yet. Use Choose files to send photos and files instead.'}
 function chip(t,cls){$('conn').classList.toggle('hide',cls!='on');if(cls=='on')$('connT').textContent='Same WiFi · ready to send to '+pcName;if(cls=='on'&&!busy)document.body.classList.add('st-ok');else if(cls!='on')document.body.classList.remove('st-ok');$('chip').className='chip '+cls;$('chipT').textContent=t}
 function msg(t,cls){$('msg').textContent=t;$('msg').className='msg '+(cls||'')}
 function dial(cls){if(cls=='bad')FX.cancel();else if(cls!='busy')FX.stop();$('dial').className='dial '+(cls||'');document.body.className=cls?'st-'+cls:'';
@@ -457,7 +501,7 @@ function ring(p){$('arc').style.strokeDashoffset=C*(1-Math.min(100,p)/100);$('pc
 function idle(){busy=false;$('cancel').classList.add('hide');$('btn').classList.toggle('off',!connected);$('btn').classList.remove('hide')}
 async function hello(){
  try{const r=await fetch('/hello?c='+encodeURIComponent(code),{cache:'no-store'});
-  if(r.ok){connected=true;fails=0;appLinks();chip('Connected to '+pcName,'on');msg('');idle();$('code').classList.add('hide');start();return}
+  if(r.ok){connected=true;fails=0;chip('Connected to '+pcName,'on');msg('');idle();$('code').classList.add('hide');start();return}
   connected=false;chip('Wrong code','err');msg('That pairing code does not match. Check the code shown on the PC.','bad');$('code').classList.remove('hide');
  }catch(e){connected=false;chip('Not reachable','err');msg('Cannot reach the PC. Make sure both devices are on the same WiFi.','bad');setTimeout(hello,3000)}}
 function start(){clearInterval(poll);poll=setInterval(async()=>{

@@ -37,8 +37,7 @@
       </Grid>
 
       <!-- DATA SCAN overlay (Smart-Switch style): "Connected to ..." then "Searching for data to transfer..." with a glowing laptop and a real percentage -->
-      <Grid x:Name="ScanOverlay" Grid.Row="1" Visibility="Collapsed" Canvas.ZIndex="20" RequestedTheme="Dark" Padding="24,0,24,24">
-        <Grid.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FF0A0F33" Offset="0"/><GradientStop Color="#FF1E1160" Offset="0.55"/><GradientStop Color="#FF063B4F" Offset="1"/></LinearGradientBrush></Grid.Background>
+      <Grid x:Name="ScanOverlay" Grid.Row="1" Visibility="Collapsed" Canvas.ZIndex="20" RequestedTheme="Dark" Background="#FF000000" Padding="24,0,24,24">
         <Grid MaxWidth="1100" HorizontalAlignment="Center" ColumnSpacing="40">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="260"/><ColumnDefinition Width="*" MinWidth="320"/></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Center" Spacing="22" HorizontalAlignment="Center" MaxWidth="460">
@@ -52,7 +51,7 @@
                 <Ellipse Width="460" Height="360" IsHitTestVisible="False">
                   <Ellipse.Fill>
                     <RadialGradientBrush>
-                      <GradientStop Color="#707C6BFF" Offset="0"/><GradientStop Color="#3014B8A6" Offset="0.5"/><GradientStop Color="#00000000" Offset="1"/>
+                      <GradientStop Color="#40605040" Offset="0"/><GradientStop Color="#20302830" Offset="0.5"/><GradientStop Color="#00000000" Offset="1"/>
                     </RadialGradientBrush>
                   </Ellipse.Fill>
                 </Ellipse>
