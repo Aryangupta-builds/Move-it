@@ -89,8 +89,10 @@ public static class Net
         using var doc = JsonDocument.Parse(d); return doc.RootElement.Clone();   // Clone, then free the pooled parser memory (matters on weak PCs)
     }
 
+    public static string? ShareIp;   // set by the Wireless / Cable choice: the address shown to the other device
     public static string LocalIp()
     {
+        if (ShareIp != null) return ShareIp;
         try { using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0); s.Connect("8.8.8.8", 80); return ((IPEndPoint)s.LocalEndPoint!).Address.ToString(); }
         catch { return "127.0.0.1"; }
     }
@@ -422,10 +424,23 @@ public static class Sender
             .Where(f => !f.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase))
             .Select(f => (f, prefix + "/" + Path.GetRelativePath(folder, f).Replace('\\', '/')));
 
-    public static async Task<List<(string Ip, string Name)>> Scan()
+    // locals = this laptop's adapter addresses to search on (each one separately); null or empty = Windows chooses
+    public static async Task<List<(string Ip, string Name)>> Scan(IReadOnlyList<string>? locals = null)
+    {
+        if (locals == null || locals.Count == 0) return await ScanOn(null);
+        var all = await Task.WhenAll(locals.Select(async ip =>
+        {
+            try { return await ScanOn(ip); }
+            catch { return new List<(string Ip, string Name)>(); }   // one adapter failing must not hide the others
+        }));
+        return all.SelectMany(x => x).GroupBy(x => x.Ip).Select(g => g.First()).ToList();
+    }
+
+    static async Task<List<(string Ip, string Name)>> ScanOn(string? local)
     {
         var found = new List<(string Ip, string Name)>();
-        using var u = new UdpClient { EnableBroadcast = true };
+        using var u = local == null ? new UdpClient() : new UdpClient(new IPEndPoint(IPAddress.Parse(local), 0));
+        u.EnableBroadcast = true;
         var q = Encoding.ASCII.GetBytes("MOVEIT?");
         await u.SendAsync(q, q.Length, new IPEndPoint(IPAddress.Broadcast, Net.DiscPort));
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));

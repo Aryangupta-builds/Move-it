@@ -96,6 +96,7 @@ public sealed partial class MainWindow : Window
         SettingsBtn.Visibility = page == SettingsPage || page == SetupPage ? Visibility.Collapsed : Visibility.Visible;
         HistoryBtn.Visibility = page == HistoryPage || page == SetupPage ? Visibility.Collapsed : Visibility.Visible;
         UpdateHeaderStage();
+        if (page == HomePage) ResetLink();   // the Wireless / Cable choice is asked again next time
     }
 
     // while the full-screen particle stage is open it also runs under the header (no seam): header + caption buttons turn light
@@ -387,10 +388,10 @@ public sealed partial class MainWindow : Window
     }
 
     // ---------- home ----------
-    void SendCard_Click(object s, RoutedEventArgs e) { ShowPage(ScanPage); StartScan(); }
-    void RxCard_Click(object s, RoutedEventArgs e) { if (cfg.MobileShare) ShowPage(RxChoosePage); else StartReceiving(false); }
-    void RxFromLaptop_Click(object s, RoutedEventArgs e) => StartReceiving(false);
-    void RxFromPhone_Click(object s, RoutedEventArgs e) => ShowPage(RxAndroidPage);   // "Android phone or tablet": options page
+    async void SendCard_Click(object s, RoutedEventArgs e) { if (await AskLink(LinkUse.Send)) { ShowPage(ScanPage); StartScan(); } }
+    async void RxCard_Click(object s, RoutedEventArgs e) { if (cfg.MobileShare) ShowPage(RxChoosePage); else if (await AskLink(LinkUse.ReceiveLaptop)) StartReceiving(false); }
+    async void RxFromLaptop_Click(object s, RoutedEventArgs e) { if (await AskLink(LinkUse.ReceiveLaptop)) StartReceiving(false); }
+    async void RxFromPhone_Click(object s, RoutedEventArgs e) { if (await AskLink(LinkUse.ReceivePhone)) ShowPage(RxAndroidPage); }   // "Android phone or tablet": options page
     void RxAndroidQr_Click(object s, RoutedEventArgs e) => StartReceiving(true);       // browser QR / link (no app)
     void RxAndroidMigrate_Click(object s, RoutedEventArgs e) { ShowPage(AndroidPage); StartAndroid(); }
 
@@ -404,7 +405,7 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                var found = await Sender.Scan();
+                var found = await LinkScan();
                 if (ct.IsCancellationRequested) break;
                 scanRounds++;
                 foreach (var (ip, name) in found)
@@ -447,8 +448,8 @@ public sealed partial class MainWindow : Window
         string host = ip.Text.Trim(), name = host;
         if (host == "")
         {
-            var found = await Sender.Scan();
-            if (found.Count == 0) { await Msg("Not found", "No laptop found on this WiFi. Type its IP address too."); return; }
+            var found = await LinkScan();
+            if (found.Count == 0) { await Msg("Not found", useCable ? "No laptop found on the cable. Type its IP address too." : "No laptop found on this WiFi. Type its IP address too."); return; }
             host = found[0].Ip; name = found[0].Name;
         }
         GoSend(host, name, code.Text.Trim());
@@ -468,6 +469,7 @@ public sealed partial class MainWindow : Window
 
     void GoSend(string ip, string name, string code)
     {
+        if (!PrepareRoute(ip)) { _ = Msg("Not on the cable", "This address is not reachable over the cable connection. Check the cable and choose Cable on both laptops, or go back and choose Wireless."); return; }
         targetIp = ip; targetCode = code; targetName = name;
         scanCts?.Cancel(); ScanRadar.Stop();
         SendTitle.Text = $"Send to {name}";
@@ -825,7 +827,7 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             SendParticle.Error();
-            ShowTxResult("\uE7BA", Res("ErrBrush"), "Transfer failed", ex.Message, ex.Message.Contains("pairing code") ? "Go back and enter the code shown on the receiving laptop." : "Check that both laptops are on the same WiFi and the receiving laptop is still on the Receive screen.", true);
+            ShowTxResult("\uE7BA", Res("ErrBrush"), "Transfer failed", ex.Message, ex.Message.Contains("pairing code") ? "Go back and enter the code shown on the receiving laptop." : useCable ? "Check that the cable is still connected and the receiving laptop is still on the Receive screen." : "Check that both laptops are on the same WiFi and the receiving laptop is still on the Receive screen.", true);
             StartReconnectWatch();
         }
         finally
@@ -945,7 +947,8 @@ public sealed partial class MainWindow : Window
         CodeCard.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         PhoneCard.Visibility = Visibility.Collapsed;
         RxTitle.Text = phone ? "Scan to send files" : "Ready to receive";
-        RxName.Text = $"Visible as {DeviceName}  •  {Net.LocalIp()}";
+        RxName.Text = $"Visible as {DeviceName}  •  {Net.LocalIp()}" + (linkActive ? useCable ? "  •  Cable" : "  •  Wireless" : "");
+        ApplyLinkTexts();
         RxName.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         RxInstallHint.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         ResetRxView(phone ? "" : "Waiting for the other laptop…");
