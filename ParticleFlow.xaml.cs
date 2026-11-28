@@ -34,18 +34,18 @@ public sealed partial class ParticleFlow : UserControl
     // aura layout: peak, anchor x/y (fractions of w/h), size x/y (fractions)
     static readonly (double Peak, double Ax, double Ay, double Sx, double Sy)[] Defs =
     {
-        (0.60, 0.25, -0.02, 1.30, 0.95), (0.45, 0.75, -0.02, 1.25, 0.85), (0.55, 0.50, 0.00, 1.00, 0.60), (0.28, 0.90, 0.06, 0.80, 0.50),
-        (0.45, 0.50, -0.03, 0.70, 0.22)   // white hot-spot on the top edge
+        (0.32, 0.25, -0.02, 1.30, 0.95), (0.24, 0.75, -0.02, 1.25, 0.85), (0.30, 0.50, 0.00, 1.00, 0.60), (0.15, 0.90, 0.06, 0.80, 0.50),
+        (0.26, 0.50, -0.03, 0.70, 0.22)   // white hot-spot on the top edge
     };
     static readonly (byte R, byte G, byte B)[][] AuraCols =
     {
-        new (byte, byte, byte)[] { (56, 189, 248), (99, 102, 241), (56, 189, 248), (47, 128, 237), (235, 245, 255) },
+        new (byte, byte, byte)[] { (148, 163, 184), (203, 213, 225), (212, 212, 216), (161, 161, 170), (244, 244, 245) },   // neutral silver on black
         new (byte, byte, byte)[] { (16, 185, 129), (45, 212, 191), (52, 211, 153), (134, 239, 172), (236, 253, 245) },
         new (byte, byte, byte)[] { (239, 68, 68), (249, 115, 22), (244, 63, 94), (251, 146, 60), (255, 236, 236) }
     };
     static readonly (byte R, byte G, byte B)[][] DotCols =
     {
-        new (byte, byte, byte)[] { (125, 211, 252), (96, 165, 250), (129, 140, 248), (103, 200, 249) },
+        new (byte, byte, byte)[] { (244, 244, 245), (212, 212, 216), (186, 200, 220), (228, 228, 231) },
         new (byte, byte, byte)[] { (52, 211, 153), (110, 231, 183), (125, 211, 252), (167, 243, 208) },
         new (byte, byte, byte)[] { (248, 113, 113), (251, 146, 60), (244, 63, 94), (252, 165, 165) }
     };
@@ -365,8 +365,8 @@ public sealed partial class ParticleFlow : UserControl
     void PlayBadge(int kind)
     {
         badgeSb?.Stop();
-        (byte, byte, byte) a = kind == 2 ? ((byte)220, (byte)38, (byte)38) : kind == 1 ? ((byte)16, (byte)185, (byte)129) : ((byte)47, (byte)128, (byte)237);
-        (byte, byte, byte) b = kind == 2 ? ((byte)248, (byte)113, (byte)113) : kind == 1 ? ((byte)52, (byte)211, (byte)153) : ((byte)56, (byte)189, (byte)248);
+        (byte, byte, byte) a = kind == 2 ? ((byte)220, (byte)38, (byte)38) : kind == 1 ? ((byte)16, (byte)185, (byte)129) : ((byte)82, (byte)82, (byte)91);
+        (byte, byte, byte) b = kind == 2 ? ((byte)248, (byte)113, (byte)113) : kind == 1 ? ((byte)52, (byte)211, (byte)153) : ((byte)161, (byte)161, (byte)170);
         BadgeFill.Fill = new LinearGradientBrush
         {
             StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1),

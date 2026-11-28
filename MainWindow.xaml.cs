@@ -947,6 +947,7 @@ public sealed partial class MainWindow : Window
         RxTitle.Text = phone ? "Scan to send files" : "Ready to receive";
         RxName.Text = $"Visible as {DeviceName}  •  {Net.LocalIp()}";
         RxName.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
+        RxInstallHint.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         ResetRxView(phone ? "" : "Waiting for the other laptop…");
         ShowPage(RxPage);
         Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => { if (gen == rxGen) OnRxEvent(ev); });
