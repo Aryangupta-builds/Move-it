@@ -781,8 +781,17 @@ public sealed partial class MainWindow : Window
             PendingStore.Save(targetName, files, resuming ? resumeDirSnap : plan?.EmptyDirs);
             var rep = await Sender.Send(targetIp, targetCode, DeviceName, files, prog, token, resuming ? resumeDirSnap : plan?.EmptyDirs);
             txFiles = rep.Sent;
+            // Final check (full migration / resume): compare EVERY file with the other laptop by SHA-256 and send again whatever is missing or different
+            int finalOk = -1, repaired = 0; var stillMissing = new List<string>();
+            if ((full || resuming) && rep.Checked)
+            {
+                TxStat.Text = $"Final check: comparing every file with {targetName}…";
+                try { (finalOk, repaired, stillMissing) = await FinalCheckAndRepair(files, prog, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception ex) { finalOk = -1; TxStat.Text = "The final check could not finish: " + ex.Message; }
+            }
             TxBar.Value = 100; TxPercent.Text = "100%"; SendParticle.Complete();
-            bool clean = rep.Clean; status = clean ? "Completed" : "Partial";
+            bool clean = finalOk >= 0 ? stillMissing.Count == 0 : rep.Clean; status = clean ? "Completed" : "Partial";
             if (clean) PendingStore.Clear();   // otherwise the manifest stays so the rest can be resumed
             if (clean && !full) MarkScheduledDone(snapshot.Select(x => x.path));
             var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0));
@@ -790,12 +799,14 @@ public sealed partial class MainWindow : Window
                 + (rep.EmptyFolders > 0 ? $"\nEmpty folders created: {rep.EmptyFolders}" : "")
                 + (rep.Encrypted ? "\nThe connection was encrypted (AES-256-GCM)." : "\nNOT encrypted: the other laptop runs an older MoveIt. Use only on a network you trust.")
                 + (rep.Checked ? "\nEvery file was verified with a SHA-256 checksum." : "\nChecksum verification was not available (the other laptop runs an older MoveIt).")
+                + (finalOk >= 0 ? $"\nFinal check: {finalOk} of {files.Count} file(s) verified on {targetName}" + (repaired > 0 ? $" ({repaired} sent again and fixed)" : "") + (stillMissing.Count > 0 ? $"\n{stillMissing.Count} file(s) are still missing, for example: " + string.Join(", ", stillMissing.Take(5)) : "") : "")
                 + (clean ? "" : $"\n\nNOT sent ({rep.NotSent}):\n - " + string.Join("\n - ", rep.Problems.Take(8)) + (rep.Problems.Count > 8 ? $"\n - … and {rep.Problems.Count - 8} more (see the report)" : ""))
                 + (plan != null && plan.Blocked > 0 ? $"\n\n{plan.Blocked} item(s) were left out for safety (passwords, keys, tokens)." : "")
                                 + (full && plan != null ? MigrationSummary(plan, clean) : "")
                 + (saved != null ? "\n\nReport saved: " + saved : "");
             ShowTxResult(clean ? "\uE73E" : "\uE7BA", clean ? Res("OkBrush") : Res("WarnBrush"), clean ? "Transfer Complete" : "Completed with problems",
-                clean ? $"Sent to {targetName}" : $"{rep.NotSent} item(s) were not sent", details, !clean);
+                clean ? $"Sent to {targetName}" : $"{Math.Max(rep.NotSent, stillMissing.Count)} item(s) were not sent", details, !clean);
+            if (clean && full && plan != null && finalOk == files.Count) await OfferFreeUpOldLaptop(files);   // only after EVERY file was verified on the new laptop
         }
         catch (RemoteCancelledException)
         {
