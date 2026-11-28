@@ -16,9 +16,9 @@ namespace MoveIt;
 // Written, NOT compiled, NOT tested on a real Android phone. The Android companion app does not exist yet (see ANDROID_PROTOCOL.md).
 public sealed partial class MainWindow
 {
-    enum AStep { Connect, Select, Mode, Apps, Accounts, Review, Progress, Summary }
+    enum AStep { HaveApp, GetApp, Connect, Select, Mode, Apps, Accounts, Review, Progress, Summary }
 
-    AStep aStep = AStep.Connect;
+    AStep aStep = AStep.HaveApp;
     AndroidScan aScan = new();
     Preset aPreset = Preset.None;
     string aCode = "", aUrl = "", aPlanJson = "", aErr = "";
@@ -26,8 +26,8 @@ public sealed partial class MainWindow
     readonly HashSet<AndroidCat> aOpen = new();
     CancellationTokenSource? aCts;
     DispatcherTimer? aTimer;
-    long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; DateTime aStart; string aEndMsg = ""; int aFailedReported;
-    BitmapImage? aQr, aQrApp;
+    long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; DateTime aStart, aLastT; long aLastDone; double aSpeedAvg; string aEndMsg = ""; int aFailedReported;
+    BitmapImage? aQr, aQrApp, aQrApk;
     const string AppSiteUrl = "https://aryangupta-builds.github.io/Move-it/";   // the download page of the Android app (docs/ folder on GitHub Pages)
     ProgressBar? aBar; TextBlock? aT1, aT2, aT3;
     (int Done, int Total, string Name) aAppProg;
@@ -42,7 +42,7 @@ public sealed partial class MainWindow
     void StartAndroid()
     {
         StopAll();
-        aScan = new AndroidScan(); aPreset = Preset.None; aStep = AStep.Connect; aConnected = aScanned = aChecking = aTransfer = aFinished = aCancelled = false;
+        aScan = new AndroidScan(); aPreset = Preset.None; aStep = AStep.HaveApp; aConnected = aScanned = aChecking = aTransfer = aFinished = aCancelled = false;
         aPlanJson = ""; aErr = ""; aPhoneChose = aScanning = aScanTablet = false; aScanPct = 0; aScanText = aScanStage = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aFailedReported = 0; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
         aUrl = $"http://{Net.LocalIp()}:{WebShare.Port}/?c={aCode}";
         Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => OnAndroidEvent(ev));
@@ -66,7 +66,14 @@ public sealed partial class MainWindow
             var png2 = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(AppSiteUrl, QRCodeGenerator.ECCLevel.M)).GetGraphic(6);
             var ms2 = new InMemoryRandomAccessStream(); await ms2.WriteAsync(png2.AsBuffer()); ms2.Seek(0);
             var bi2 = new BitmapImage(); await bi2.SetSourceAsync(ms2); aQrApp = bi2;
-            if (aStep == AStep.Connect) RenderAndroid();
+            // the app file is inside this copy of MOVE IT: a second code downloads it straight from this laptop (same Wi-Fi, no internet needed)
+            if (WebShare.ApkPath() != null)
+            {
+                var png3 = new PngByteQRCode(new QRCodeGenerator().CreateQrCode($"http://{Net.LocalIp()}:{WebShare.Port}/moveit.apk?c={aCode}", QRCodeGenerator.ECCLevel.M)).GetGraphic(6);
+                var ms3 = new InMemoryRandomAccessStream(); await ms3.WriteAsync(png3.AsBuffer()); ms3.Seek(0);
+                var bi3 = new BitmapImage(); await bi3.SetSourceAsync(ms3); aQrApk = bi3;
+            }
+            if (aStep == AStep.Connect || aStep == AStep.GetApp) RenderAndroid();
         }
         catch { }
     }
@@ -78,6 +85,7 @@ public sealed partial class MainWindow
         switch (ev.State)
         {
             case RxState.Connected:
+                if (web != null && web.Companion && (aStep == AStep.HaveApp || aStep == AStep.GetApp)) aStep = AStep.Connect;   // the app connected already: no need to ask about it
                 aConnected = true; if (!aScanned) aScan.DeviceName = ev.Device;
                 // the MOVE IT app just paired: show the scanning animation on this laptop at once (the phone starts scanning right away too)
                 if (web != null && web.Companion && !aScanned && !aTransfer && aStep == AStep.Connect && !aScanning) { aScanning = true; aErr = ""; aScanPct = 0; aScanText = "Getting ready…"; aScanStage = "scan"; aScanTablet = ev.DeviceType == "Tablet"; }
@@ -120,7 +128,9 @@ public sealed partial class MainWindow
     // live scan progress from the phone: icon animation + percent (no full redraw for every update)
     void OnAndroidScanProg(int pct, string text, bool tablet, string stage)
     {
-        if (current != AndroidPage || aStep != AStep.Connect || aScanned || aTransfer) return;
+        if (current != AndroidPage || aScanned || aTransfer) return;
+        if (aStep == AStep.HaveApp || aStep == AStep.GetApp) aStep = AStep.Connect;
+        if (aStep != AStep.Connect) return;
         bool first = !aScanning;
         aScanning = true; aConnected = true; aErr = ""; aScanPct = pct; aScanText = text; aScanTablet = tablet; aScanStage = stage;
         if (first || aSpT == null) { RenderAndroid(); return; }
@@ -142,7 +152,9 @@ public sealed partial class MainWindow
         if (aFinished && (aStep == AStep.Apps || aStep == AStep.Accounts)) { aStep = AStep.Summary; RenderAndroid(); return; }
         switch (aStep)
         {
-            case AStep.Select: case AStep.Connect: StopAll(); ShowPage(RxAndroidPage); return;
+            case AStep.HaveApp: case AStep.Select: StopAll(); ShowPage(RxAndroidPage); return;
+            case AStep.GetApp: aStep = AStep.HaveApp; break;
+            case AStep.Connect: aStep = AStep.HaveApp; break;
             case AStep.Mode: aStep = AStep.Select; break;
             case AStep.Apps: case AStep.Accounts: case AStep.Review:
                 {
@@ -198,7 +210,7 @@ public sealed partial class MainWindow
         if (!await Confirm("Start migration?", $"{sum.CategoryCount} categories, {sum.FileCount} files, {Fmt(sum.Bytes)}.\nEstimated time: {AndroidPlanner.Eta(sum.Eta)}.\nFiles are saved to: {Path.Combine(dest, "Android-Migration")}\nNothing on your Android phone is changed or deleted.", "Start migration", "Back")) return;
         try { Directory.CreateDirectory(Path.Combine(dest, "Android-Migration")); } catch { }
         aPlanJson = AndroidPlanner.PlanJson(aScan, true);
-        aTransfer = true; aFinished = false; aCancelled = false; aDone = 0; aTotal = sum.Bytes; aStart = DateTime.UtcNow; aStep = AStep.Progress;
+        aTransfer = true; aFinished = false; aCancelled = false; aDone = 0; aTotal = sum.Bytes; aStart = DateTime.UtcNow; aLastT = default; aLastDone = 0; aSpeedAvg = 0; aStep = AStep.Progress;
         aTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; aTimer.Tick -= AndroidTick; aTimer.Tick += AndroidTick; aTimer.Start();
         RenderAndroid();
     }
@@ -213,7 +225,12 @@ public sealed partial class MainWindow
     {
         if (aStep != AStep.Progress || aBar == null) { if (aStep != AStep.Progress) aTimer?.Stop(); return; }
         double pct = aTotal > 0 ? Math.Min(100, 100.0 * aDone / aTotal) : 0;
-        var secs = Math.Max((DateTime.UtcNow - aStart).TotalSeconds, 0.5); double speed = aDone / secs;
+        var secs = Math.Max((DateTime.UtcNow - aStart).TotalSeconds, 0.5);
+        // speed of the last few seconds (moving average): the since-start average made the time left look far too long at the start and after pauses
+        var nowT = DateTime.UtcNow;
+        if (aLastT == default) { aLastT = nowT; aLastDone = aDone; }
+        else if ((nowT - aLastT).TotalSeconds >= 1.0) { double inst = Math.Max(0, aDone - aLastDone) / (nowT - aLastT).TotalSeconds; aSpeedAvg = aSpeedAvg <= 0 ? inst : aSpeedAvg * 0.8 + inst * 0.2; aLastT = nowT; aLastDone = aDone; }
+        double speed = aSpeedAvg > 0 ? aSpeedAvg : aDone / secs;
         if (aDone > 4 << 20) AndroidPlanner.SpeedBytesPerSec = speed;   // next estimate uses the real speed
         var left = speed > 1 ? TimeSpan.FromSeconds(Math.Max(0, aTotal - aDone) / speed) : TimeSpan.Zero;
         aBar.Value = pct;
@@ -286,11 +303,11 @@ public sealed partial class MainWindow
         AndroidBody.Children.Clear();
         AndroidBody.Children.Add(ATb(aStep switch
         {
-            AStep.Connect => "Connect your Android phone", AStep.Select => "Select data to transfer", AStep.Mode => "How much do you want to move?",
+            AStep.HaveApp => "MOVE IT app on your phone", AStep.GetApp => "Get the MOVE IT app", AStep.Connect => "Connect your Android phone", AStep.Select => "Select data to transfer", AStep.Mode => "How much do you want to move?",
             AStep.Apps => "Windows versions of your apps", AStep.Accounts => "Set up your accounts", AStep.Review => "Review before you start",
             AStep.Progress => "Moving your data…", _ => aCancelled ? "Migration cancelled" : "Migration finished"
         }, "MiTitle"));
-        if (aStep != AStep.Connect && aStep != AStep.Progress && aStep != AStep.Summary)
+        if (aStep != AStep.HaveApp && aStep != AStep.GetApp && aStep != AStep.Connect && aStep != AStep.Progress && aStep != AStep.Summary)
         {
             AndroidBody.Children.Add(ATb(aScan.DeviceName == "" ? "Android device" : aScan.DeviceName, "MiSubhead"));
             AndroidBody.Children.Add(ATb($"{(aConnected ? "Connected" : "Not connected")}  •  {(aScanned ? "Scan complete" : "Not scanned")}  •  Selected: {Fmt(sum.Bytes)}  •  Estimated time: {AndroidPlanner.Eta(sum.Eta)}", "MiCaption"));
@@ -298,6 +315,8 @@ public sealed partial class MainWindow
         if (aErr != "") AndroidBody.Children.Add(ACard(ATb(aErr, "MiBody"), 14));
         switch (aStep)
         {
+            case AStep.HaveApp: RenderHaveApp(); break;
+            case AStep.GetApp: RenderGetApp(); break;
             case AStep.Connect: RenderConnect(); break;
             case AStep.Select: RenderSelect(); break;
             case AStep.Mode: RenderMode(sum); break;
@@ -317,10 +336,44 @@ public sealed partial class MainWindow
         else if (aStep == AStep.Summary) { row.Children.Add(ABtn("Done", () => { StopAll(); ShowPage(HomePage); }, true)); }
         else
         {
-            row.Children.Add(ABtn(aStep == AStep.Connect || aStep == AStep.Select ? "Cancel" : "Back", () => _ = AndroidBack()));
-            if (aStep != AStep.Connect) row.Children.Add(ABtn(aStep == AStep.Review ? "Start migration" : "Next", () => _ = AndroidNext(), true));
+            row.Children.Add(ABtn(aStep == AStep.HaveApp || aStep == AStep.Select ? "Cancel" : "Back", () => _ = AndroidBack()));
+            if (aStep == AStep.GetApp) row.Children.Add(ABtn("I installed it – Continue", () => { aStep = AStep.Connect; RenderAndroid(); }, true));
+            else if (aStep != AStep.Connect && aStep != AStep.HaveApp) row.Children.Add(ABtn(aStep == AStep.Review ? "Start migration" : "Next", () => _ = AndroidNext(), true));
         }
         AndroidBody.Children.Add(row);
+    }
+
+    // 0) first question: is the MOVE IT Android Companion app already on the phone?
+    void RenderHaveApp()
+    {
+        var p = new StackPanel { Spacing = 12 };
+        p.Children.Add(ATb("Is the MOVE IT Android Companion app already installed on your phone or tablet?", "MiHeading"));
+        p.Children.Add(ATb("The app scans the phone and sends your data to this laptop. A phone browser alone cannot do a complete migration.", "MiBody", 0.9));
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        row.Children.Add(ABtn("Yes, it is installed – Continue", () => { aStep = AStep.Connect; RenderAndroid(); }, true));
+        row.Children.Add(ABtn("No – I need the app", () => { aStep = AStep.GetApp; RenderAndroid(); }));
+        p.Children.Add(row);
+        AndroidBody.Children.Add(ACard(p, 22));
+    }
+
+    // 0b) get the app: download page code (internet) and, when the app file is inside MOVE IT, a code that downloads it from this laptop
+    void RenderGetApp()
+    {
+        var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        p.Children.Add(ATb("1. Scan a code below with the phone's camera and download the app.\n2. Open the downloaded file and install it. Android may ask you to allow installs from this source; the download page explains every step.\n3. Come back here and press \"I installed it – Continue\".", "MiBody"));
+        if (aQrApk != null)
+        {
+            p.Children.Add(ATb("Download from this laptop (phone and laptop on the same Wi-Fi, no internet needed):", "MiCaption", 0.9));
+            p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(16), Padding = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQrApk, Width = 170, Height = 170 } });
+        }
+        if (aQrApp != null)
+        {
+            p.Children.Add(ATb(aQrApk != null ? "Or open the download page (needs internet on the phone):" : "Open the download page on the phone (needs internet):", "MiCaption", 0.9));
+            p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(16), Padding = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQrApp, Width = aQrApk != null ? 130 : 170, Height = aQrApk != null ? 130 : 170 } });
+            p.Children.Add(ATb(AppSiteUrl.Replace("https://", ""), "MiCaption", 0.7));
+        }
+        if (aQrApk == null && aQrApp == null) p.Children.Add(ATb("Preparing the codes…", "MiCaption", 0.7));
+        AndroidBody.Children.Add(ACard(p, 22));
     }
 
     // 1) connect
@@ -332,12 +385,6 @@ public sealed partial class MainWindow
             ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n3. The phone scans itself and this screen shows it. Choose what to move on the phone, then press Start migration here."
             : "1. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n2. The phone scans itself and this screen shows it. Choose what to move on the phone, then press Start migration here.\n3. Allow only the permissions you want to use.", "MiBody"));
         if (aQr != null) p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 220, Height = 220 } });
-        if (aQrApp != null)
-        {
-            p.Children.Add(ATb("No app on the phone yet? Scan this with the phone's camera to open the download page:", "MiCaption", 0.9));
-            p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(14), Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQrApp, Width = 110, Height = 110 } });
-            p.Children.Add(ATb(AppSiteUrl.Replace("https://", ""), "MiCaption", 0.7));
-        }
         p.Children.Add(ATb($"Manual pairing: open the companion app, choose Enter code, type\nAddress  {Net.LocalIp()}:{WebShare.Port}\nCode  {aCode}", "MiBody", 0.9));
         p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same WiFi needed)", "MiCaption"));
         AndroidBody.Children.Add(ACard(p));
@@ -535,6 +582,7 @@ public sealed partial class MainWindow
         if (ac.Count > 0) { var s = new StackPanel { Spacing = 4 }; s.Children.Add(ATb("Account setup (you sign in yourself)", "MiSubhead")); foreach (var a in ac) s.Children.Add(ATb($"• {a.Provider} {a.Id}: {a.StatusLabel}", "MiBody")); AndroidBody.Children.Add(ACard(s)); }
         if (sum.Excluded.Count > 0) { var s = new StackPanel { Spacing = 4 }; s.Children.Add(ATb("Not transferred", "MiSubhead")); foreach (var x in sum.Excluded) s.Children.Add(ATb("• " + x, "MiCaption")); AndroidBody.Children.Add(ACard(s)); }
         foreach (var w in sum.Warnings) AndroidBody.Children.Add(ATb("⚠ " + w, "MiCaption", 0.9));
+        if (sum.Bytes > (2L << 30) && !aCable) AndroidBody.Children.Add(ATb("Tip: this is a big transfer. A USB cable with USB tethering is usually many times faster than Wi-Fi. Go back to the Wireless / Cable choice to use it.", "MiCaption", 0.9));
         AndroidBody.Children.Add(ATb("Permissions: the phone asks you for each one when it is needed. Denied permissions only skip that category.", "MiCaption", 0.8));
     }
 

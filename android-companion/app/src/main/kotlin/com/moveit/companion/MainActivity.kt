@@ -962,7 +962,7 @@ class MainActivity : Activity() {
                 while (!cancelled && !lostA.get()) {
                     val iv = queue.poll() ?: break
                     val j = iv.value; val n = iv.index + 1
-                    val nParts = if (j.uri != null && j.bytes == null && j.size >= BIG_FILE && jobs.size <= 2) RANGES else 1
+                    val nParts = if (j.uri != null && j.bytes == null && j.size >= BIG_FILE && jobs.size <= 2) (if (j.size >= 1024L * 1024 * 1024) RANGES * 2 else RANGES) else 1   // 8 parts from 1 GB
                     val res: Int
                     if (nParts <= 1) res = sendPart(j, n, 0L, j.size, "")
                     else {

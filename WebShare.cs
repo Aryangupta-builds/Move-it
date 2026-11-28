@@ -415,17 +415,22 @@ public class WebShare
             }
             Report(b, uid, 0, batchTotal, name, idx, count);
             if (body > 0) { int w = (int)Math.Min(body, total); await RandomAccess.WriteAsync(pf.Handle!, buf.AsMemory(end + 4, w), fileOff, up.Token); got = w; }
-            var b2 = new byte[1 << 19];
+            // two buffers: the network reads the next block while the disk still writes the previous one (a slow laptop disk no longer stops the Wi-Fi)
+            byte[] cur = new byte[1 << 20], other = new byte[1 << 20];
+            Task pending = Task.CompletedTask;
             while (got < total)
             {
                 int n;
-                try { n = await s.ReadAsync(b2.AsMemory(0, (int)Math.Min(b2.Length, total - got)), up.Token); }
+                try { n = await s.ReadAsync(cur.AsMemory(0, (int)Math.Min(cur.Length, total - got)), up.Token); }
                 catch (Exception) when (!up.IsCancellationRequested) { netFail = true; throw; }
                 if (n == 0) { netFail = true; throw new IOException("Phone disconnected during upload"); }
-                await RandomAccess.WriteAsync(pf.Handle!, b2.AsMemory(0, n), fileOff + got, up.Token); got += n;
+                await pending;   // the previous block is on disk, so the other buffer is free again
+                pending = RandomAccess.WriteAsync(pf.Handle!, cur.AsMemory(0, n), fileOff + got, up.Token).AsTask();
+                got += n; var swap = cur; cur = other; other = swap;
                 long now = Environment.TickCount64; lastSeen = now;
                 if (now - lastRaise > 150) { lastRaise = now; Report(b, uid, got, batchTotal, name, idx, count); }
             }
+            await pending;
             bool added = false, finish = false;
             lock (pf) { if (pf.DoneOffsets.Add(fileOff)) { pf.DoneBytes += total; added = true; } if (pf.DoneBytes >= pf.Size && !pf.Finished) { pf.Finished = true; finish = true; } }
             lock (gate) { if (added) b.Done += total; live.Remove(uid); }
@@ -613,7 +618,7 @@ function up(f,i,n,off,tot,onp,part){return new Promise(r=>{const x=new XMLHttpRe
  x.onload=()=>r(x.status==200?'ok':x.status==409?'cancel':'fail');x.onerror=()=>r('fail');x.onabort=()=>r('cancel');x.send(part?f.slice(part.o,part.o+part.l):f)})}
 // one big file (when only 1-2 files are sent) goes as 4 parts at the same time: much faster than one single connection
 async function upFile(f,i,n,off,tot,row,onp){
- const P=(f.size>=8388608&&n<=2)?4:1,bar=l=>{row.querySelector('i').style.width=(100*l/Math.max(f.size,1))+'%';onp(l)};
+ const P=(f.size>=8388608&&n<=2)?(f.size>=1073741824?8:4):1,bar=l=>{row.querySelector('i').style.width=(100*l/Math.max(f.size,1))+'%';onp(l)};
  if(P==1)return up(f,i,n,off,tot,bar);
  const ch=Math.ceil(f.size/P),got=new Array(P).fill(0);
  const rs=await Promise.all(got.map((_,k)=>up(f,i,n,off,tot,l=>{got[k]=l;bar(got.reduce((a,b)=>a+b,0))},{o:k*ch,l:Math.min(ch,f.size-k*ch)})));
