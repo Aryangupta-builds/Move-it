@@ -1,0 +1,470 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Security.Cryptography;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using QRCoder;
+using Windows.Storage.Streams;
+
+namespace MoveIt;
+
+// ANDROID -> PC MIGRATION screens. The page is AndroidPage (MainWindow.xaml); everything inside is built here in code, one step at a time:
+// Connect -> Select data -> Mode (Everything / Essential / Custom) -> Apps -> Accounts -> Review -> Progress -> Summary.
+// Written, NOT compiled, NOT tested on a real Android phone. The Android companion app does not exist yet (see ANDROID_PROTOCOL.md).
+public sealed partial class MainWindow
+{
+    enum AStep { Connect, Select, Mode, Apps, Accounts, Review, Progress, Summary }
+
+    AStep aStep = AStep.Connect;
+    AndroidScan aScan = new();
+    Preset aPreset = Preset.None;
+    string aCode = "", aUrl = "", aPlanJson = "", aErr = "";
+    bool aConnected, aScanned, aChecking, aTransfer, aFinished, aCancelled;
+    readonly HashSet<AndroidCat> aOpen = new();
+    CancellationTokenSource? aCts;
+    DispatcherTimer? aTimer;
+    long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; DateTime aStart; string aEndMsg = ""; int aFailedReported;
+    BitmapImage? aQr;
+    ProgressBar? aBar; TextBlock? aT1, aT2, aT3;
+    (int Done, int Total, string Name) aAppProg;
+
+    // ---------- entry ----------
+    // opened from Receive > Android phone or tablet > Android migration (RxAndroidMigrate_Click)
+
+    void StartAndroid()
+    {
+        StopAll();
+        aScan = new AndroidScan(); aPreset = Preset.None; aStep = AStep.Connect; aConnected = aScanned = aChecking = aTransfer = aFinished = aCancelled = false;
+        aPlanJson = ""; aErr = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aFailedReported = 0; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
+        aUrl = $"http://{Net.LocalIp()}:{WebShare.Port}/?c={aCode}";
+        Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => OnAndroidEvent(ev));
+        Action<Prog> prog = p => OnAndroidProg(p);
+        try
+        {
+            web = new WebShare(aCode, dest, DeviceName, raise, prog) { ScanReceived = json => DispatcherQueue.TryEnqueue(() => OnAndroidScan(json)), PlanProvider = () => aPlanJson == "" ? "{\"ready\":false}" : aPlanJson };
+            web.Start();
+        }
+        catch (Exception ex) { web = null; aErr = "Could not start the connection: " + ex.Message; }
+        RenderAndroid(); _ = LoadAndroidQr();
+    }
+
+    async Task LoadAndroidQr()
+    {
+        try
+        {
+            var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(aUrl, QRCodeGenerator.ECCLevel.Q)).GetGraphic(8);
+            var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
+            var bi = new BitmapImage(); await bi.SetSourceAsync(ms); aQr = bi;
+            if (aStep == AStep.Connect) RenderAndroid();
+        }
+        catch { }
+    }
+
+    // ---------- events from the phone ----------
+    void OnAndroidEvent(RxEvent ev)
+    {
+        if (current != AndroidPage) return;
+        switch (ev.State)
+        {
+            case RxState.Connected: aConnected = true; if (!aScanned) aScan.DeviceName = ev.Device; break;
+            case RxState.Disconnected: aConnected = false; if (aTransfer && !aFinished) { aFinished = true; aEndMsg = "The phone disconnected during the transfer. What arrived is kept."; aTransfer = false; aStep = AStep.Summary; } break;
+            case RxState.Complete: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; break;
+            case RxState.Cancelled: aFinished = true; aTransfer = false; aCancelled = true; aEndMsg = ev.Message; aStep = AStep.Summary; break;
+            case RxState.Failed: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; break;
+        }
+        RenderAndroid();
+    }
+
+    void OnAndroidScan(string json)
+    {
+        if (current != AndroidPage || aTransfer) return;
+        var s = AndroidPlanner.ParseScan(json);
+        if (s == null) { aErr = "The phone sent a scan that MoveIt could not read."; RenderAndroid(); return; }
+        aScan = s; aScanned = true; aConnected = true; aErr = ""; aPreset = Preset.None;
+        foreach (var c in aScan.Cats) c.Selected = c.Transferable;
+        if (aStep == AStep.Connect) aStep = AStep.Select;
+        RenderAndroid();
+    }
+
+    void OnAndroidProg(Prog p)
+    {
+        aDone = p.Done; aTotal = p.Total; aFileName = p.File; aIdx = p.Index; aCount = p.Count; aCatKey = web?.CurCat ?? "";
+    }
+
+    // ---------- navigation ----------
+    async Task AndroidBack()
+    {
+        if (aStep == AStep.Progress && aTransfer) { await AndroidCancel(); return; }
+        if (aFinished && (aStep == AStep.Apps || aStep == AStep.Accounts)) { aStep = AStep.Summary; RenderAndroid(); return; }
+        switch (aStep)
+        {
+            case AStep.Select: case AStep.Connect: StopAll(); ShowPage(RxAndroidPage); return;
+            case AStep.Mode: aStep = AStep.Select; break;
+            case AStep.Apps: aStep = AStep.Mode; break;
+            case AStep.Accounts: aStep = aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0 ? AStep.Apps : AStep.Mode; break;
+            case AStep.Review: aStep = aScan.Cat(AndroidCat.Accounts).Selected && aScan.Accounts.Count > 0 ? AStep.Accounts : aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0 ? AStep.Apps : AStep.Mode; break;
+            case AStep.Summary: StopAll(); ShowPage(HomePage); return;
+        }
+        RenderAndroid();
+    }
+
+    async Task AndroidNext()
+    {
+        switch (aStep)
+        {
+            case AStep.Select: aStep = AStep.Mode; break;
+            case AStep.Mode:
+                if (aPreset == Preset.None) { await Msg("Choose an option", "Pick Everything, Essential data or Custom first."); return; }
+                aStep = NextAfterMode(); if (aStep == AStep.Apps) _ = CheckApps(); break;
+            case AStep.Apps:
+                if (aChecking) return;
+                if (!await AskInstall()) return;
+                aStep = aFinished ? AStep.Summary : aScan.Cat(AndroidCat.Accounts).Selected && aScan.Accounts.Count > 0 ? AStep.Accounts : AStep.Review; break;
+            case AStep.Accounts: aStep = aFinished ? AStep.Summary : AStep.Review; break;
+            case AStep.Review: await AndroidStart(); return;
+        }
+        RenderAndroid();
+    }
+
+    AStep NextAfterMode() => aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0 ? AStep.Apps
+        : aScan.Cat(AndroidCat.Accounts).Selected && aScan.Accounts.Count > 0 ? AStep.Accounts : AStep.Review;
+
+    // ---------- start / cancel ----------
+    async Task AndroidStart()
+    {
+        var sum = AndroidPlanner.Summarize(aScan);
+        if (!aScan.Companion) { await Msg("Companion app needed", "A browser connection cannot send scanned categories. Open the MOVE IT Android Companion App and scan the QR code again."); return; }
+        if (sum.FileCount == 0) { await Msg("Nothing to transfer", "No file category is selected. Accounts and apps are guidance only and need no transfer."); return; }
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(dest));
+            if (root != null && new DriveInfo(root).AvailableFreeSpace < sum.Bytes + sum.Bytes / 20 + (64L << 20))
+            { await Msg("Not enough space", $"The migration needs about {Fmt(sum.Bytes)} (+5 %) but the drive {root} has less free space. Free some space or untick categories."); return; }
+        }
+        catch { }
+        if (!await Confirm("Start migration?", $"{sum.CategoryCount} categories, {sum.FileCount} files, {Fmt(sum.Bytes)}.\nEstimated time: {AndroidPlanner.Eta(sum.Eta)}.\nFiles are saved to: {Path.Combine(dest, "Android-Migration")}\nNothing on your Android phone is changed or deleted.", "Start migration", "Back")) return;
+        try { Directory.CreateDirectory(Path.Combine(dest, "Android-Migration")); } catch { }
+        aPlanJson = AndroidPlanner.PlanJson(aScan, true);
+        aTransfer = true; aFinished = false; aCancelled = false; aDone = 0; aTotal = sum.Bytes; aStart = DateTime.UtcNow; aStep = AStep.Progress;
+        aTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) }; aTimer.Tick -= AndroidTick; aTimer.Tick += AndroidTick; aTimer.Start();
+        RenderAndroid();
+    }
+
+    async Task AndroidCancel()
+    {
+        if (!await Confirm("Cancel the migration?", "Files that already arrived are kept. The file in progress is deleted. Nothing on the phone is changed.", "Cancel migration", "Keep going")) return;
+        web?.CancelTransfer();
+    }
+
+    void AndroidTick(object? s, object e)
+    {
+        if (aStep != AStep.Progress || aBar == null) { if (aStep != AStep.Progress) aTimer?.Stop(); return; }
+        double pct = aTotal > 0 ? Math.Min(100, 100.0 * aDone / aTotal) : 0;
+        var secs = Math.Max((DateTime.UtcNow - aStart).TotalSeconds, 0.5); double speed = aDone / secs;
+        if (aDone > 4 << 20) AndroidPlanner.SpeedBytesPerSec = speed;   // next estimate uses the real speed
+        var left = speed > 1 ? TimeSpan.FromSeconds(Math.Max(0, aTotal - aDone) / speed) : TimeSpan.Zero;
+        aBar.Value = pct;
+        if (aT1 != null) aT1.Text = $"{pct:0}%  •  {Fmt(aDone)} of {Fmt(aTotal)}";
+        if (aT2 != null) aT2.Text = (aCatKey == "" ? "Waiting for the phone…" : $"Category: {aCatKey}") + (aFileName != "" ? $"\nFile: {aFileName}" : "") + (aCount > 0 ? $"\nFile {aIdx} of {aCount}  •  {Math.Max(0, aCount - aIdx)} remaining" : "");
+        if (aT3 != null) aT3.Text = $"{Fmt(speed)}/s  •  about {AndroidPlanner.Eta(left)} left";
+    }
+
+    // ---------- apps ----------
+    async Task CheckApps()
+    {
+        if (aChecking || aScan.Apps.Count == 0) return;
+        aChecking = true; aCts?.Cancel(); aCts = new CancellationTokenSource(); var ct = aCts.Token;
+        var todo = aScan.Apps.Where(a => a.Win == AppWin.Unchecked || a.Win == AppWin.Checking).ToList();
+        var pr = new Progress<(int Done, int Total, string Name)>(v => { aAppProg = v; if (aStep == AStep.Apps) RenderAndroid(); });
+        try { await AppMatcher.CheckAsync(todo, pr, ct); }
+        catch (OperationCanceledException) { foreach (var a in todo.Where(x => x.Win == AppWin.Checking)) a.Win = AppWin.Unchecked; }
+        aChecking = false; if (aStep == AStep.Apps) RenderAndroid();
+    }
+
+    async Task<bool> AskInstall()
+    {
+        var pick = aScan.Apps.Where(a => a.Selected && a.Installable && !a.AlreadyHere).ToList();
+        foreach (var a in aScan.Apps.Where(a => a.Selected && a.AlreadyHere)) a.Result = AppResult.AlreadyInstalled;
+        foreach (var a in aScan.Apps.Where(a => !a.Selected && a.Result == AppResult.None)) a.Result = a.Installable ? AppResult.Skipped : a.Win == AppWin.NotFound ? AppResult.NoVersion : AppResult.ManualRequired;
+        if (pick.Count == 0) return true;
+        if (dialogOpen) return false;
+        dialogOpen = true; ContentDialogResult r;
+        try
+        {
+            r = await new ContentDialog
+            {
+                Title = "Install compatible Windows applications?",
+                Content = new TextBlock { Text = $"MOVE IT found Windows versions of {pick.Count} application(s) installed on your Android device.\n\nWould you like to install them on this PC?\n\nInstallation uses winget (official sources) in a separate window. You see and accept every agreement yourself. Some apps may ask for administrator approval. You can skip any app.", TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = "Install Selected Apps", SecondaryButtonText = "Review Applications", CloseButtonText = "Skip for Now", DefaultButton = ContentDialogButton.Secondary,
+                XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
+            }.ShowAsync();
+        }
+        finally { dialogOpen = false; }
+        if (r == ContentDialogResult.Secondary) return false;   // stay on the app list
+        if (r != ContentDialogResult.Primary) { foreach (var a in pick) { a.Result = AppResult.Skipped; a.ResultNote = "Skipped for now."; } return true; }
+        aCts?.Cancel(); aCts = new CancellationTokenSource(); int n = 0;
+        foreach (var a in pick)
+        {
+            ShowToolStatus($"Installing {a.Name} ({++n}/{pick.Count})…", (n - 1) * 100.0 / pick.Count);
+            await AppMatcher.InstallAsync(a, aCts.Token);
+        }
+        HideToolStatus(); return true;
+    }
+
+    // ---------- small UI helpers ----------
+    static Style Sty(string k) => (Style)Application.Current.Resources[k];
+    static TextBlock ATb(string t, string style = "MiBody", double op = 1, bool wrap = true) => new() { Text = t, Style = Sty(style), Opacity = op, TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap };
+    static Border ACard(UIElement child, double pad = 18) { var b = new Border { Style = Sty("GlassCard"), Padding = new Thickness(pad), Child = child }; return b; }
+    static Border ATile(string glyph, string brushKey = "TileBlue", double size = 40) => new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 3), Background = (Brush)Application.Current.Resources[brushKey], VerticalAlignment = VerticalAlignment.Center, Child = new FontIcon { Glyph = glyph, FontSize = size * 0.45, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } };
+    static Button ABtn(string text, Action a, bool accent = false)
+    {
+        var b = new Button { Content = text, Style = accent ? Sty("MiPrimaryButton") : Sty("MiButton") }; b.Click += (_, _) => a(); return b;
+    }
+    static void AName(DependencyObject o, string n) => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(o, n);
+
+    // ---------- render ----------
+    void RenderAndroid()
+    {
+        if (AndroidBody == null) return;
+        aBar = null; aT1 = aT2 = aT3 = null;
+        var sum = AndroidPlanner.Summarize(aScan);
+        AndroidBody.Children.Clear();
+        AndroidBody.Children.Add(ATb(aStep switch
+        {
+            AStep.Connect => "Connect your Android phone", AStep.Select => "Select data to transfer", AStep.Mode => "How much do you want to move?",
+            AStep.Apps => "Windows versions of your apps", AStep.Accounts => "Set up your accounts", AStep.Review => "Review before you start",
+            AStep.Progress => "Moving your data…", _ => aCancelled ? "Migration cancelled" : "Migration finished"
+        }, "MiTitle"));
+        if (aStep != AStep.Connect && aStep != AStep.Progress && aStep != AStep.Summary)
+        {
+            AndroidBody.Children.Add(ATb(aScan.DeviceName == "" ? "Android device" : aScan.DeviceName, "MiSubhead"));
+            AndroidBody.Children.Add(ATb($"{(aConnected ? "Connected" : "Not connected")}  •  {(aScanned ? "Scan complete" : "Not scanned")}  •  Selected: {Fmt(sum.Bytes)}  •  Estimated time: {AndroidPlanner.Eta(sum.Eta)}", "MiCaption"));
+        }
+        if (aErr != "") AndroidBody.Children.Add(ACard(ATb(aErr, "MiBody"), 14));
+        switch (aStep)
+        {
+            case AStep.Connect: RenderConnect(); break;
+            case AStep.Select: RenderSelect(); break;
+            case AStep.Mode: RenderMode(sum); break;
+            case AStep.Apps: RenderApps(); break;
+            case AStep.Accounts: RenderAccounts(); break;
+            case AStep.Review: RenderReview(sum); break;
+            case AStep.Progress: RenderProgressView(); break;
+            case AStep.Summary: RenderSummary(); break;
+        }
+        RenderAndroidFooter();
+    }
+
+    void RenderAndroidFooter()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 24) };
+        if (aStep == AStep.Progress) { if (aTransfer) row.Children.Add(ABtn("Cancel migration", () => _ = AndroidCancel())); }
+        else if (aStep == AStep.Summary) { row.Children.Add(ABtn("Done", () => { StopAll(); ShowPage(HomePage); }, true)); }
+        else
+        {
+            row.Children.Add(ABtn(aStep == AStep.Connect || aStep == AStep.Select ? "Cancel" : "Back", () => _ = AndroidBack()));
+            if (aStep != AStep.Connect) row.Children.Add(ABtn(aStep == AStep.Review ? "Start migration" : "Next", () => _ = AndroidNext(), true));
+        }
+        AndroidBody.Children.Add(row);
+    }
+
+    // 1) connect
+    void RenderConnect()
+    {
+        var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        p.Children.Add(ATb("1. Install and open the MOVE IT Android Companion App on your phone.\n2. Tap Scan and point the camera at this code.\n3. Allow only the permissions you want to use.", "MiBody"));
+        if (aQr != null) p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 220, Height = 220 } });
+        p.Children.Add(ATb($"Manual pairing: open the companion app, choose Enter code, type\nAddress  {Net.LocalIp()}:{WebShare.Port}\nCode  {aCode}", "MiBody", 0.9));
+        p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : "Waiting for your phone… (same WiFi needed)", "MiCaption"));
+        AndroidBody.Children.Add(ACard(p));
+        var fb = new StackPanel { Spacing = 8 };
+        fb.Children.Add(ATb("No companion app yet?", "MiSubhead"));
+        fb.Children.Add(ATb("A phone browser cannot list your apps, accounts, contacts or messages, so MOVE IT will not pretend it can. You can still send photos, videos and files you pick yourself with the normal browser transfer.", "MiCaption"));
+        fb.Children.Add(ABtn("Use browser transfer instead", () => { StartReceiving(true); }));
+        AndroidBody.Children.Add(ACard(fb));
+    }
+
+    // 2) select data (screen 1)
+    void RenderSelect()
+    {
+        foreach (var c in aScan.Cats)
+        {
+            var cat = c; bool can = cat.Transferable || (cat.Id == AndroidCat.Accounts && aScan.Accounts.Count > 0) || (cat.Id == AndroidCat.Apps && aScan.Apps.Count > 0);
+            var g = new Grid { ColumnSpacing = 12 };
+            g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            var cb = new CheckBox { IsChecked = cat.Selected && can, IsEnabled = can, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+            cb.Click += (_, _) => { cat.Selected = cb.IsChecked == true; aPreset = Preset.Custom; RenderAndroid(); };
+            AName(cb, $"Select {cat.Title}");
+            g.Children.Add(cb);
+            var tile = ATile(cat.Glyph); Grid.SetColumn(tile, 1); g.Children.Add(tile);
+            var mid = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            mid.Children.Add(ATb(cat.Title, "MiSubhead"));
+            mid.Children.Add(ATb(can ? RowNote(cat) : AndroidPlanner.Why(cat), "MiCaption"));
+            Grid.SetColumn(mid, 2); g.Children.Add(mid);
+            var size = ATb(cat.Transferable && Capabilities.SendsFiles(cat.Id) ? Fmt(cat.SelBytes) : "", "MiBody", 0.85); size.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(size, 3); g.Children.Add(size);
+            var arrow = new Button { Content = new FontIcon { Glyph = aOpen.Contains(cat.Id) ? "\uE70E" : "\uE70D", FontSize = 14 }, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
+            arrow.Click += (_, _) => { if (!aOpen.Add(cat.Id)) aOpen.Remove(cat.Id); RenderAndroid(); };
+            AName(arrow, $"Details for {cat.Title}");
+            Grid.SetColumn(arrow, 4); g.Children.Add(arrow);
+            var col = new StackPanel { Spacing = 8 }; col.Children.Add(g);
+            if (aOpen.Contains(cat.Id)) col.Children.Add(RenderDetails(cat));
+            AndroidBody.Children.Add(ACard(col, 14));
+        }
+        var sum = AndroidPlanner.Summarize(aScan);
+        foreach (var w in sum.Warnings) AndroidBody.Children.Add(ATb("⚠ " + w, "MiCaption", 0.85));
+    }
+
+    static string RowNote(AndroidCategory c) => c.Id switch
+    {
+        AndroidCat.Accounts => "Setup guidance only. No passwords are moved.",
+        AndroidCat.Apps => "Only checked for Windows versions.",
+        _ => $"{c.Count} item(s)" + (c.Support == Support.Partial ? "  •  partly supported" : "")
+    };
+
+    UIElement RenderDetails(AndroidCategory c)
+    {
+        var p = new StackPanel { Spacing = 6, Margin = new Thickness(52, 0, 0, 0) };
+        p.Children.Add(ATb(c.Why, "MiCaption"));
+        if (c.State != ScanState.Ready && c.Id != AndroidCat.Accounts && c.Id != AndroidCat.Apps) p.Children.Add(ATb("Status: " + AndroidPlanner.Why(c), "MiCaption", 0.9));
+        if (c.Id == AndroidCat.Accounts) foreach (var a in aScan.Accounts) p.Children.Add(ATb($"{a.Provider}  {a.Id}  •  {a.StatusLabel}", "MiCaption"));
+        if (c.Id == AndroidCat.Apps) p.Children.Add(ATb($"{aScan.Apps.Count} app(s) detected. The next steps show which have a Windows version.", "MiCaption"));
+        foreach (var it in c.Items.Take(100))
+        {
+            var item = it; var cb = new CheckBox { Content = $"{item.Name}  ({Fmt(item.Size)})", IsChecked = item.Selected, MinWidth = 0 };
+            cb.Click += (_, _) => { item.Selected = cb.IsChecked == true; aPreset = Preset.Custom; RenderAndroid(); };
+            p.Children.Add(cb);
+        }
+        if (c.Items.Count > 100) p.Children.Add(ATb($"Showing the first 100 of {c.Items.Count} items.", "MiCaption"));
+        if (c.Items.Count > 0 && c.Items.Count < c.Count) p.Children.Add(ATb("Only a preview was sent by the phone. Single items cannot be unticked, only the whole category.", "MiCaption", 0.8));
+        return p;
+    }
+
+    // 3) mode (screen 2)
+    void RenderMode(PlanSummary cur)
+    {
+        void Opt(Preset pr, string title, string desc, string glyph)
+        {
+            var saved = aScan.Cats.Select(c => c.Selected).ToArray();
+            if (pr != Preset.Custom) { AndroidPlanner.Apply(aScan, pr, false); }
+            var s = AndroidPlanner.Summarize(aScan);
+            if (pr != Preset.Custom) { for (int i = 0; i < saved.Length; i++) aScan.Cats[i].Selected = saved[i]; }   // preview only
+            var inner = new StackPanel { Spacing = 6 };
+            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 }; head.Children.Add(ATile(glyph, "TileBlue", 44)); head.Children.Add(ATb(title, "MiHeading", 1, false));
+            inner.Children.Add(head); inner.Children.Add(ATb(desc, "MiBody", 0.8));
+            inner.Children.Add(ATb(pr == Preset.Custom ? "Choose exactly what you want." : $"{s.CategoryCount} categories  •  {Fmt(s.Bytes)}  •  about {AndroidPlanner.Eta(s.Eta)}", "MiCaption"));
+            if (pr == Preset.Essential && s.CategoryCount == 0) inner.Children.Add(ATb("Nothing from this group is available on this phone.", "MiCaption", 0.9));
+            if (pr == Preset.Everything && s.Excluded.Count > 0) { inner.Children.Add(ATb("Not included:", "MiCaption", 0.9)); foreach (var x in s.Excluded) inner.Children.Add(ATb("• " + x, "MiCaption", 0.8)); }
+            var card = new Button { Style = Sty("CardButton"), Content = inner, BorderThickness = new Thickness(aPreset == pr ? 3 : 1.2) };
+            if (aPreset == pr) card.BorderBrush = (Brush)Application.Current.Resources["TileBlue"];
+            card.Click += (_, _) => { aPreset = pr; if (pr == Preset.Custom) { aStep = AStep.Select; } else AndroidPlanner.Apply(aScan, pr); RenderAndroid(); };
+            AName(card, title);
+            AndroidBody.Children.Add(card);
+        }
+        Opt(Preset.Everything, "Everything", "All supported and authorised data. Unsupported items are listed so nothing is promised that cannot happen. Passwords and Android apps never move.", "\uE8FD");
+        Opt(Preset.Essential, "Just accounts, calls, contacts and messages", "A light option: account setup help, contacts, call history and messages, only where this phone allows it.", "\uE77B");
+        Opt(Preset.Custom, "Custom", "Pick categories and single files yourself.", "\uE713");
+        AndroidBody.Children.Add(ATb("Nothing is sent yet. You can review everything on the next screens.", "MiCaption", 0.8));
+    }
+
+    // 4) apps
+    void RenderApps()
+    {
+        AndroidBody.Children.Add(ATb("MOVE IT cannot install Android apps on Windows. It only looks for official Windows versions (winget and Microsoft Store). Only exact name matches are found, so some apps show as not found even if a similar Windows app exists.", "MiCaption"));
+        if (aChecking) AndroidBody.Children.Add(ATb($"Checking {aAppProg.Done}/{aAppProg.Total}  {aAppProg.Name}", "MiCaption"));
+        foreach (var a in aScan.Apps)
+        {
+            var app = a; var g = new Grid { ColumnSpacing = 10 };
+            g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            var cb = new CheckBox { IsChecked = app.Selected, IsEnabled = app.Installable && !app.AlreadyHere, MinWidth = 0 };
+            cb.Click += (_, _) => app.Selected = cb.IsChecked == true; AName(cb, $"Install {app.Name}");
+            g.Children.Add(cb);
+            var t = new StackPanel(); t.Children.Add(ATb(app.Name + (app.Version != "" ? "  " + app.Version : ""), "MiSubhead"));
+            t.Children.Add(ATb(app.AlreadyHere ? "Already installed on this PC" : app.WinLabel + (app.Installable ? $"  •  {app.WinSource}" : ""), "MiCaption"));
+            Grid.SetColumn(t, 1); g.Children.Add(t); AndroidBody.Children.Add(ACard(g, 12));
+        }
+        if (aScan.Apps.Count == 0) AndroidBody.Children.Add(ATb("The phone did not report any apps.", "MiCaption"));
+    }
+
+    // 5) accounts
+    void RenderAccounts()
+    {
+        AndroidBody.Children.Add(ATb("MOVE IT never sees or moves passwords, tokens or cookies. You sign in yourself on the official page.", "MiCaption"));
+        foreach (var a in aScan.Accounts)
+        {
+            var acc = a; var p = new StackPanel { Spacing = 6 };
+            p.Children.Add(ATb(acc.Provider, "MiSubhead")); if (acc.Id != "") p.Children.Add(ATb(acc.Id, "MiCaption"));
+            p.Children.Add(ATb(acc.StatusLabel, "MiBody", 0.9));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            if (acc.Url != "") row.Children.Add(ABtn(acc.Url.StartsWith("ms-settings") ? "Open Windows Account Settings" : "Open Official Sign-in", () => _ = AccountSetup.OpenAsync(acc)));
+            row.Children.Add(ABtn(acc.UserMarkedDone ? "Undo" : "Mark as Completed", () => { acc.UserMarkedDone = !acc.UserMarkedDone; RenderAndroid(); }));
+            p.Children.Add(row); AndroidBody.Children.Add(ACard(p));
+        }
+        if (aScan.Accounts.Count == 0) AndroidBody.Children.Add(ATb("No accounts were reported by the phone.", "MiCaption"));
+    }
+
+    // 6) review
+    void RenderReview(PlanSummary sum)
+    {
+        var p = new StackPanel { Spacing = 6 };
+        p.Children.Add(ATb($"From: {aScan.DeviceName}", "MiBody")); p.Children.Add(ATb($"To: {DeviceName} (this PC)  →  {Path.Combine(dest, "Android-Migration")}", "MiBody"));
+        p.Children.Add(ATb($"Total: {sum.FileCount} files, {Fmt(sum.Bytes)}  •  about {AndroidPlanner.Eta(sum.Eta)}", "MiSubhead"));
+        AndroidBody.Children.Add(ACard(p));
+        var cats = new StackPanel { Spacing = 4 }; cats.Children.Add(ATb("Selected categories", "MiSubhead"));
+        foreach (var c in aScan.Cats.Where(c => c.Selected)) cats.Children.Add(ATb($"• {c.Title}" + (Capabilities.SendsFiles(c.Id) && c.Transferable ? $"  –  {c.SelCount} items, {Fmt(c.SelBytes)}" : "  –  guidance only"), "MiBody"));
+        if (!aScan.Cats.Any(c => c.Selected)) cats.Children.Add(ATb("None", "MiBody", 0.7));
+        AndroidBody.Children.Add(ACard(cats));
+        var ap = aScan.Apps.Where(a => a.Result != AppResult.None).ToList();
+        if (ap.Count > 0) { var s = new StackPanel { Spacing = 4 }; s.Children.Add(ATb("Applications", "MiSubhead")); foreach (var a in ap) s.Children.Add(ATb($"• {a.Name}: {AppResultText(a)}", "MiBody")); AndroidBody.Children.Add(ACard(s)); }
+        var ac = aScan.Cat(AndroidCat.Accounts).Selected ? aScan.Accounts : new();
+        if (ac.Count > 0) { var s = new StackPanel { Spacing = 4 }; s.Children.Add(ATb("Account setup (you sign in yourself)", "MiSubhead")); foreach (var a in ac) s.Children.Add(ATb($"• {a.Provider} {a.Id}: {a.StatusLabel}", "MiBody")); AndroidBody.Children.Add(ACard(s)); }
+        if (sum.Excluded.Count > 0) { var s = new StackPanel { Spacing = 4 }; s.Children.Add(ATb("Not transferred", "MiSubhead")); foreach (var x in sum.Excluded) s.Children.Add(ATb("• " + x, "MiCaption")); AndroidBody.Children.Add(ACard(s)); }
+        foreach (var w in sum.Warnings) AndroidBody.Children.Add(ATb("⚠ " + w, "MiCaption", 0.9));
+        AndroidBody.Children.Add(ATb("Permissions: the phone asks you for each one when it is needed. Denied permissions only skip that category.", "MiCaption", 0.8));
+    }
+
+    static string AppResultText(AndroidApp a) => a.Result switch
+    {
+        AppResult.Installed => "Successfully installed", AppResult.AlreadyInstalled => "Already installed", AppResult.Skipped => "Installation skipped",
+        AppResult.ManualRequired => "Manual installation required", AppResult.NoVersion => "No compatible Windows version found", AppResult.Failed => "Installation failed" + (a.ResultNote != "" ? " (" + a.ResultNote + ")" : ""), _ => "–"
+    };
+
+    // 7) progress
+    void RenderProgressView()
+    {
+        var p = new StackPanel { Spacing = 10 };
+        aBar = new ProgressBar { Maximum = 100, Value = 0, CornerRadius = new CornerRadius(4) };
+        aT1 = ATb("0%", "MiHeading"); aT2 = ATb("Waiting for the phone…", "MiBody"); aT3 = ATb("", "MiCaption");
+        p.Children.Add(aT1); p.Children.Add(aBar); p.Children.Add(aT2); p.Children.Add(aT3);
+        p.Children.Add(ATb("Pause is not offered: the transfer cannot be paused safely in the middle of a file. You can cancel; finished files are kept.", "MiCaption", 0.7));
+        AndroidBody.Children.Add(ACard(p)); AndroidTick(null, null!);
+    }
+
+    // 8) summary (honest: never "success" when something failed or was skipped)
+    void RenderSummary()
+    {
+        var st = web?.CatStats() ?? new(); long bytes = st.Values.Sum(v => v.Bytes); int ok = st.Values.Sum(v => v.Ok), bad = st.Values.Sum(v => v.Failed);
+        var done = new List<string>(); var part = new List<string>(); var none = new List<string>();
+        foreach (var c in aScan.Cats.Where(c => c.Selected && Capabilities.SendsFiles(c.Id) && c.Transferable))
+        {
+            st.TryGetValue(c.Key, out var v);
+            if (v.Ok >= c.SelCount && v.Failed == 0) done.Add(c.Title); else if (v.Ok > 0) part.Add($"{c.Title} ({v.Ok}/{c.SelCount})"); else none.Add(c.Title);
+        }
+        bool clean = !aCancelled && part.Count == 0 && none.Count == 0 && bad == 0 && aEndMsg != "" && !aEndMsg.Contains("fail", StringComparison.OrdinalIgnoreCase) && !aEndMsg.Contains("disconnect", StringComparison.OrdinalIgnoreCase);
+        var head = new StackPanel { Spacing = 6 };
+        head.Children.Add(ATb(clean ? "All selected files were received." : aCancelled ? "The migration was cancelled. Files that arrived are kept." : "The migration finished with problems. See the lists below.", "MiHeading"));
+        head.Children.Add(ATb($"{ok} file(s) received  •  {Fmt(bytes)}  •  {bad} failed" + (aEndMsg != "" ? $"\n{aEndMsg}" : ""), "MiBody"));
+        AndroidBody.Children.Add(ACard(head));
+        void List(string title, List<string> l) { if (l.Count == 0) return; var s = new StackPanel { Spacing = 3 }; s.Children.Add(ATb(title, "MiSubhead")); foreach (var x in l) s.Children.Add(ATb("• " + x, "MiBody")); AndroidBody.Children.Add(ACard(s, 14)); }
+        List("Completed", done); List("Partially completed", part); List("Nothing arrived", none);
+        List("Applications", aScan.Apps.Where(a => a.Result != AppResult.None).Select(a => $"{a.Name}: {AppResultText(a)}").ToList());
+        List("Accounts that still need sign-in", aScan.Accounts.Where(a => !a.UserMarkedDone).Select(a => $"{a.Provider} {a.Id}").ToList());
+        List("Not supported / not sent", AndroidPlanner.Summarize(aScan).Excluded);
+        var act = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        act.Children.Add(ABtn("Open Destination Folder", () => { try { Process.Start(new ProcessStartInfo("explorer.exe", Path.Combine(dest, "Android-Migration")) { UseShellExecute = true }); } catch { } }));
+        if (aScan.Accounts.Count > 0) act.Children.Add(ABtn("Complete Account Setup", () => { aStep = AStep.Accounts; RenderAndroid(); }));
+        if (aScan.Apps.Count > 0) act.Children.Add(ABtn("Review Applications", () => { aStep = AStep.Apps; RenderAndroid(); }));
+        AndroidBody.Children.Add(act);
+    }
+}

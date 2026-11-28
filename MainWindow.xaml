@@ -179,6 +179,13 @@
           </ScrollViewer>
         </Grid>
 
+        <!-- ANDROID to PC migration: all content is built in AndroidUi.cs, one step at a time -->
+        <Grid x:Name="AndroidPage" Visibility="Collapsed">
+          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="AndroidBody" MaxWidth="760" HorizontalAlignment="Center" Spacing="12" Margin="12,8,12,16"/>
+          </ScrollViewer>
+        </Grid>
+
         <!-- SCAN / device discovery: radar centred in the page; the "nothing found" help appears BELOW in a reserved area (nothing jumps) -->
         <Grid x:Name="ScanPage" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto" MinHeight="190"/></Grid.RowDefinitions>
@@ -422,8 +429,8 @@
           <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="640" Spacing="24" Margin="0,8,0,28">
               <StackPanel Spacing="4" HorizontalAlignment="Center">
-                <TextBlock Text="How should the files reach you?" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                <TextBlock Text="Pick the way that fits the device you are sending from" Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center"/>
+                <TextBlock Text="Receive from which device?" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                <TextBlock Text="Choose the device that is sending to this laptop" Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center"/>
               </StackPanel>
               <StackPanel Spacing="14" Margin="12,0">
                 <Button x:Name="RxLapCard" Style="{StaticResource CardButton}" Click="RxFromLaptop_Click" AutomationProperties.Name="Receive with a pairing code from another laptop running MoveIt">
@@ -431,23 +438,60 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Border Width="64" Height="64" CornerRadius="18" Background="{StaticResource TileBlue}"><FontIcon Glyph="&#xE7F8;" FontSize="28" Foreground="White"/></Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                      <TextBlock Text="Pairing code" Style="{StaticResource MiHeading}"/>
-                      <TextBlock Text="From another laptop that has MoveIt. Type a 6-digit code on it." Style="{StaticResource MiCaption}"/>
+                      <TextBlock Text="Windows laptop" Style="{StaticResource MiHeading}"/>
+                      <TextBlock Text="Another laptop that has MoveIt. You type a 6-digit pairing code on it." Style="{StaticResource MiCaption}"/>
                     </StackPanel>
                     <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="16" Opacity="0.55" VerticalAlignment="Center"/>
                   </Grid>
                 </Button>
-                <Button x:Name="RxPhoneCard" Style="{StaticResource CardButton}" Click="RxFromPhone_Click" AutomationProperties.Name="Receive with a QR code or link from a phone, tablet or any browser">
+                <Button x:Name="RxPhoneCard" Style="{StaticResource CardButton}" Click="RxFromPhone_Click" AutomationProperties.Name="Receive from an Android phone or tablet">
+                  <Grid ColumnSpacing="18">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Border Width="64" Height="64" CornerRadius="18" Background="{StaticResource TileAmber}"><FontIcon Glyph="&#xE8EA;" FontSize="28" Foreground="White"/></Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="Android phone or tablet" Style="{StaticResource MiHeading}"/>
+                      <TextBlock Text="Move your data, or send photos and files. You choose how on the next screen." Style="{StaticResource MiCaption}"/>
+                    </StackPanel>
+                    <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="16" Opacity="0.55" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- RECEIVE from an Android phone or tablet: which way? -->
+        <Grid x:Name="RxAndroidPage" Visibility="Collapsed">
+          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="640" Spacing="24" Margin="0,8,0,28">
+              <StackPanel Spacing="4" HorizontalAlignment="Center">
+                <TextBlock Text="Receive from an Android phone" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                <TextBlock Text="Choose what you want to do" Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center"/>
+              </StackPanel>
+              <StackPanel Spacing="14" Margin="12,0">
+                <Button x:Name="RxAndroidMigCard" Style="{StaticResource CardButton}" Click="RxAndroidMigrate_Click" AutomationProperties.Name="Android migration with the MOVE IT Android Companion App">
+                  <Grid ColumnSpacing="18">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Border Width="64" Height="64" CornerRadius="18" Background="{StaticResource TileBlue}"><FontIcon Glyph="&#xE8FD;" FontSize="28" Foreground="White"/></Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="Android migration" Style="{StaticResource MiHeading}"/>
+                      <TextBlock Text="Choose what to move: contacts, photos, videos, audio, files, account setup and a check for Windows versions of your apps. Needs the MOVE IT Android Companion App on the phone." Style="{StaticResource MiCaption}"/>
+                    </StackPanel>
+                    <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="16" Opacity="0.55" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+                <Button x:Name="RxAndroidQrCard" Style="{StaticResource CardButton}" Click="RxAndroidQr_Click" AutomationProperties.Name="Quick send with a QR code or link, no app needed">
                   <Grid ColumnSpacing="18">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Border Width="64" Height="64" CornerRadius="18" Background="{StaticResource TileAmber}"><FontIcon Glyph="&#xED14;" FontSize="28" Foreground="White"/></Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                      <TextBlock Text="QR code or link" Style="{StaticResource MiHeading}"/>
-                      <TextBlock Text="From a phone, tablet or any browser. No app needed." Style="{StaticResource MiCaption}"/>
+                      <TextBlock Text="Quick send (QR code or link)" Style="{StaticResource MiHeading}"/>
+                      <TextBlock Text="Send photos and files that you pick on the phone. No app needed, works in any phone browser." Style="{StaticResource MiCaption}"/>
                     </StackPanel>
                     <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="16" Opacity="0.55" VerticalAlignment="Center"/>
                   </Grid>
                 </Button>
+                <TextBlock Text="A phone browser cannot list your apps, accounts, contacts or messages. That is why the full migration needs the companion app." Style="{StaticResource MiCaption}" Opacity="0.7" TextAlignment="Center" TextWrapping="Wrap"/>
               </StackPanel>
             </StackPanel>
           </ScrollViewer>

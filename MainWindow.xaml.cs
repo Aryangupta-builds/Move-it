@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Title = "MoveIt";
-        foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, RxChoosePage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage }) Fx.Fade(el);
+        foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage }) Fx.Fade(el);
         Fx.Fade(RxBottom, 0.35);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 800));
         (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();   // always open maximized
@@ -87,7 +87,7 @@ public sealed partial class MainWindow : Window
         // Settings / History are side pages: remember the real page we came from, not each other
         if (current != null && current != page && current != SettingsPage && current != HistoryPage && current != SoftwarePage) previous = current;
         current = page;
-        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, RxChoosePage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage })
+        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage })
         {
             if (g == page) { g.Opacity = 0; g.Visibility = Visibility.Visible; DispatcherQueue.TryEnqueue(() => g.Opacity = 1); }
             else g.Visibility = Visibility.Collapsed;
@@ -167,6 +167,7 @@ public sealed partial class MainWindow : Window
     async Task GoBackAsync()
     {
         if (current == SetupPage) return;
+        if (current == AndroidPage) { await AndroidBack(); return; }
         if (current == SettingsPage || current == HistoryPage) { ShowPage(previous ?? HomePage); return; }
         if (current == SoftwarePage) { ShowPage(SettingsPage); return; }
         if (current == MigrationPage) { ShowPage(SendPage); return; }   // Migration Center opens from the Send page
@@ -180,7 +181,8 @@ public sealed partial class MainWindow : Window
             if (!await Confirm("Cancel this transfer?", "A transfer is in progress. If you leave now it will be cancelled.", "Cancel transfer", "Keep sending")) return;
             txCts?.Cancel(); await Task.Delay(450);
         }
-        if (current == RxPage && cfg.MobileShare) { StopAll(); ShowPage(RxChoosePage); return; }
+        if (current == RxAndroidPage) { ShowPage(RxChoosePage); return; }
+        if (current == RxPage && cfg.MobileShare) { bool ph = phoneMode; StopAll(); ShowPage(ph ? RxAndroidPage : RxChoosePage); return; }
         StopAll(); ShowPage(HomePage);
     }
     async void Back_Accel(KeyboardAccelerator a, KeyboardAcceleratorInvokedEventArgs e)
@@ -388,7 +390,9 @@ public sealed partial class MainWindow : Window
     void SendCard_Click(object s, RoutedEventArgs e) { ShowPage(ScanPage); StartScan(); }
     void RxCard_Click(object s, RoutedEventArgs e) { if (cfg.MobileShare) ShowPage(RxChoosePage); else StartReceiving(false); }
     void RxFromLaptop_Click(object s, RoutedEventArgs e) => StartReceiving(false);
-    void RxFromPhone_Click(object s, RoutedEventArgs e) => StartReceiving(true);
+    void RxFromPhone_Click(object s, RoutedEventArgs e) => ShowPage(RxAndroidPage);   // "Android phone or tablet": options page
+    void RxAndroidQr_Click(object s, RoutedEventArgs e) => StartReceiving(true);       // browser QR / link (no app)
+    void RxAndroidMigrate_Click(object s, RoutedEventArgs e) { ShowPage(AndroidPage); StartAndroid(); }
 
     // ---------- scan ----------
     async void StartScan()

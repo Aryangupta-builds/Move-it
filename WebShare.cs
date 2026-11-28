@@ -22,6 +22,24 @@ public class WebShare
     readonly Dictionary<string, Batch> batches = new();
     readonly HashSet<CancellationTokenSource> uploads = new();
     string? curBatch; bool connected; string peerName = "", peerType = ""; long lastSeen;
+
+    // ---- Android-to-PC migration (companion app protocol, see ANDROID_PROTOCOL.md) ----
+    public Action<string>? ScanReceived;      // the companion app posted its scan result (JSON)
+    public Func<string>? PlanProvider;        // JSON plan the companion should upload (null = no plan yet)
+    public bool Companion { get; private set; }   // true once a MoveItAndroid/ client talked to us (a browser never sets this)
+    public string CurCat { get; private set; } = "";
+    readonly Dictionary<string, (int Ok, int Failed, long Bytes)> catStats = new();
+    public Dictionary<string, (int Ok, int Failed, long Bytes)> CatStats() { lock (gate) return new(catStats); }
+    void AddStat(string cat, bool ok, long bytes)
+    {
+        if (cat == "") return;
+        lock (gate) { catStats.TryGetValue(cat, out var v); catStats[cat] = ok ? (v.Ok + 1, v.Failed, v.Bytes + bytes) : (v.Ok, v.Failed + 1, v.Bytes); }
+    }
+    static readonly Dictionary<string, string> CatDirs = new()
+    {
+        ["images"] = "Images", ["videos"] = "Videos", ["audio"] = "Audio", ["documents"] = "Documents", ["contacts"] = "Contacts",
+        ["calls"] = "Calls", ["messages"] = "Messages", ["settings"] = "Settings", ["homescreen"] = "HomeScreen"
+    };
     TcpListener? l;
 
     public WebShare(string code, string dest, string devName, Action<RxEvent> raise, Action<Prog> prog)
@@ -71,6 +89,11 @@ public class WebShare
 
     static (string name, string type) Describe(string ua)
     {
+        if (ua.StartsWith("MoveItAndroid/"))
+        {
+            var cm = Regex.Match(ua, @"\(([^)]*)\)"); var cmodel = cm.Success ? cm.Groups[1].Value.Trim() : "";
+            return (cmodel.Length > 1 ? cmodel : "Android device", "Phone");
+        }
         if (ua.Contains("iPad")) return ("iPad", "Tablet");
         if (ua.Contains("iPhone")) return ("iPhone", "Phone");
         if (ua.Contains("Android"))
@@ -90,6 +113,7 @@ public class WebShare
         lock (gate)
         {
             lastSeen = Environment.TickCount64; first = !connected;
+            if (ua.StartsWith("MoveItAndroid/")) Companion = true;
             if (first) { connected = true; (peerName, peerType) = Describe(ua); }
         }
         if (first) raise(new(RxState.Connected, $"Connected to {peerName}", peerName, peerType));
@@ -169,6 +193,12 @@ public class WebShare
                         lock (gate) cancel = bid != "" && batches.TryGetValue(bid, out var b) && b.Cancelled;
                         await Reply(s, 200, "application/json", cancel ? "{\"ok\":true,\"cancel\":true}" : "{\"ok\":true,\"cancel\":false}"); return;
                     }
+                    if (route == "/android/plan")
+                    {
+                        if (!CodeOk(Q(first[1], "c"))) { await Reply(s, 403, "application/json", "{\"ok\":false}"); return; }
+                        Touch(ua);
+                        await Reply(s, 200, "application/json", PlanProvider?.Invoke() ?? "{\"ready\":false}"); return;
+                    }
                     await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName))); return;
                 }
 
@@ -193,6 +223,15 @@ public class WebShare
                         raise(new(RxState.Complete, failed == 0 ? $"{files.Count} file(s) saved" : $"{files.Count} saved, {failed} failed", peerName, peerType, files.Count, files.Sum(f => f.Size), files));
                     await Reply(s, 200, "application/json", b.Cancelled ? "{\"ok\":true,\"cancel\":true}" : "{\"ok\":true}"); return;
                 }
+                if (route == "/android/scan")
+                {
+                    if (!h.TryGetValue("content-length", out var scl) || !int.TryParse(scl, out var sl) || sl < 0 || sl > 8_000_000) { await Reply(s, 411, "text/plain", "Length required (max 8 MB)"); return; }
+                    var body = new byte[sl]; int have = Math.Max(0, Math.Min(len - (end + 4), sl)); if (have > 0) Buffer.BlockCopy(buf, end + 4, body, 0, have);
+                    while (have < sl) { int n = await s.ReadAsync(body.AsMemory(have, sl - have), cts.Token); if (n == 0) return; have += n; }
+                    Touch(ua); Companion = true;
+                    ScanReceived?.Invoke(Encoding.UTF8.GetString(body));
+                    await Reply(s, 200, "application/json", "{\"ok\":true}"); return;
+                }
                 if (route == "/up" && h.TryGetValue("x-name", out var nm)) { await Upload(s, buf, len, end, h, batchId, nm, ua); return; }
                 await Reply(s, 404, "text/plain", "Not found");
             }
@@ -210,10 +249,16 @@ public class WebShare
         Touch(ua);
 
         string name, fin, part;
+        // X-Cat (images/videos/audio/documents/...) = Android migration: files go to Android-Migration/<Category>[/X-Rel subfolders]. No X-Cat = old browser flow (FromPhone).
+        var catKey = h.GetValueOrDefault("x-cat", "").ToLowerInvariant(); if (!CatDirs.ContainsKey(catKey)) catKey = "";
         try
         {
             name = Net.CleanSegment(Path.GetFileName(Uri.UnescapeDataString(nm)));
-            var dir = Path.Combine(dest, "FromPhone"); Directory.CreateDirectory(dir);
+            var dir = catKey == "" ? Path.Combine(dest, "FromPhone") : Path.Combine(dest, "Android-Migration", CatDirs[catKey]);
+            if (catKey != "" && h.TryGetValue("x-rel", out var rel))
+                foreach (var seg in Uri.UnescapeDataString(rel).Split('/', '\\')) { if (seg == "" || seg == "." || seg == "..") continue; dir = Path.Combine(dir, Net.CleanSegment(seg)); }
+            lock (gate) CurCat = catKey;
+            Directory.CreateDirectory(dir);
             fin = Net.UniquePath(Path.Combine(dir, name)); part = fin + ".part";
         }
         catch (Exception e) { await Reply(s, 500, "text/plain", "Cannot save: " + e.Message); raise(new(RxState.Failed, "Cannot save the file: " + e.Message, peerName, peerType)); return; }
@@ -240,6 +285,7 @@ public class WebShare
             }
             File.Move(part, fin); ok = true;
             lock (gate) b.Files.Add(new(Path.GetFileName(fin), total));
+            AddStat(catKey, true, total);
             prog(new(offset + total, batchTotal, 0, name, idx, count));
             await Reply(s, 200, "application/json", "{\"ok\":true}");
         }
@@ -248,6 +294,7 @@ public class WebShare
             if (ok) return;
             Net.TryDelete(part);
             bool cancelled; lock (gate) cancelled = b.Cancelled;
+            if (!cancelled && !cts.IsCancellationRequested) AddStat(catKey, false, 0);
             if (!cancelled && !cts.IsCancellationRequested)
                 raise(new(RxState.Failed, e is IOException ? "Connection to the phone was lost. The transfer was interrupted." : "Error: " + e.Message, peerName, peerType));
             try { await Reply(s, 409, "application/json", "{\"cancel\":true}"); } catch { }
