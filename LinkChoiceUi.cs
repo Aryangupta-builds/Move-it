@@ -57,99 +57,104 @@ public sealed partial class MainWindow
         return true;
     }
 
-    // ---------- the question ----------
-    async Task<bool> AskLink(LinkUse use)
+    // ---------- the question: a full page with two big boxes, like "Receive from which device?" ----------
+    Grid LinkPage = null!; StackPanel linkBody = null!;
+    LinkUse linkUse; Action? linkNext; bool linkCableStep; int linkGen;
+
+    void BuildLinkPage()
     {
-        if (dialogOpen) return false;
-        dialogOpen = true;
-        try
-        {
-            bool? cable = await PickLink(use);
-            if (cable == null) return false;
-            if (cable == false) { ApplyLink(use, null); return true; }
-            return await CableStep(use);
-        }
-        finally { dialogOpen = false; }
+        linkBody = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 760, Spacing = 24, Margin = new Thickness(12, 8, 12, 28) };
+        LinkPage = new Grid { Visibility = Visibility.Collapsed };
+        LinkPage.Children.Add(new ScrollViewer { Content = linkBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        PagesHost.Children.Add(LinkPage); Fx.Fade(LinkPage);
     }
 
-    async Task<bool?> PickLink(LinkUse use)
+    void ChooseLink(LinkUse use, Action next) { linkUse = use; linkNext = next; ShowPage(LinkPage); RenderLinkPick(); }
+
+    void LinkBack()
     {
-        bool phone = use == LinkUse.ReceivePhone;
-        bool? picked = null;
-        var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
-        var dlg = new ContentDialog
+        if (linkCableStep) RenderLinkPick();
+        else ShowPage(linkUse == LinkUse.ReceivePhone || (linkUse == LinkUse.ReceiveLaptop && cfg.MobileShare) ? RxChoosePage : HomePage);
+    }
+
+    void FinishLink(NetCard? cable) { linkGen++; ApplyLink(linkUse, cable); linkNext?.Invoke(); }
+
+    static TextBlock Centered(string text, string style) { var t = ATb(text, style); t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; return t; }
+
+    void LinkHeader(string title, string subtitle)
+    {
+        linkBody.Children.Clear();
+        var h = new StackPanel { Spacing = 4 };
+        h.Children.Add(Centered(title, "MiTitle")); h.Children.Add(Centered(subtitle, "MiBody"));
+        linkBody.Children.Add(h);
+    }
+
+    void RenderLinkPick()
+    {
+        linkGen++; linkCableStep = false;
+        bool phone = linkUse == LinkUse.ReceivePhone;
+        LinkHeader(linkUse == LinkUse.Send ? "How do you want to send?" : "How do you want to receive?", "Choose how the two devices are connected");
+        var g = new Grid { ColumnSpacing = 20 };
+        g.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        void Add(int col, string title, string desc)
         {
-            Title = use == LinkUse.Send ? "How do you want to send?" : "How do you want to receive?",
-            Content = panel, CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
-        };
-        void Add(bool isCable, string brush, string title, string desc)
-        {
-            var g = new Grid { ColumnSpacing = 14 };
-            g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-            g.Children.Add(LinkTile(isCable, brush));
-            var t = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            t.Children.Add(ATb(title, "MiSubhead")); t.Children.Add(ATb(desc, "MiCaption"));
-            Grid.SetColumn(t, 1); g.Children.Add(t);
-            var b = new Button { Style = Sty("CardButton"), Content = g };
-            b.Click += (_, _) => { picked = isCable; dlg.Hide(); };
-            AName(b, title);
-            panel.Children.Add(b);
+            var p = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(8) };
+            p.Children.Add(LinkLogo(col == 1, col == 1 ? "#3DDC84" : "#0078D4", 76));
+            p.Children.Add(Centered(title, "MiHeading")); p.Children.Add(Centered(desc, "MiCaption"));
+            var b = new Button { Style = Sty("CardButton"), Content = p, MinHeight = 260, VerticalAlignment = VerticalAlignment.Stretch };
+            b.Click += (_, _) => { if (col == 1) RenderCableStep(); else FinishLink(null); };
+            AName(b, title); Grid.SetColumn(b, col); g.Children.Add(b);
         }
-        Add(false, "TileBlue", "Wireless", phone ? "Phone and this laptop on the same Wi-Fi." : "Both laptops on the same Wi-Fi network.");
-        Add(true, "TileGreen", "Cable", phone ? "USB cable from the phone, with USB tethering turned on." : "LAN, USB network or Thunderbolt cable between the two laptops.");
-        await dlg.ShowAsync();
-        return picked;
+        Add(0, "Wireless", phone ? "Phone or tablet and this laptop on the same Wi-Fi." : "Both laptops on the same Wi-Fi network.");
+        Add(1, "Cable", phone ? "USB cable from the phone or tablet, with USB tethering turned on." : "LAN, USB network or Thunderbolt cable between the two laptops.");
+        linkBody.Children.Add(g);
+    }
+
+    // Cable steps on the same page. Continue is enabled only while Windows really reports a cable network link.
+    async void RenderCableStep()
+    {
+        int gen = ++linkGen; linkCableStep = true;
+        bool phone = linkUse == LinkUse.ReceivePhone;
+        LinkHeader("Connect with a cable", phone
+            ? "1. Connect the phone with a USB data cable.\n2. On the phone turn on USB tethering (Settings > Hotspot & tethering).\n3. Press Continue. Tethering may use the phone's mobile data, turn it off if needed."
+            : "1. Connect both laptops with a LAN, USB network/bridge or Thunderbolt cable.\n2. Choose Cable on both laptops.\nA normal USB charging cable does not work.");
+        linkBody.Children.Add(LinkLogo(true, "#3DDC84", 96));
+        var status = Centered("Looking for the cable connection…", "MiSubhead"); linkBody.Children.Add(status);
+        NetCard? card = null;
+        var go = ABtn("Continue", () => { if (card != null) FinishLink(card); }, true); go.IsEnabled = false;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        row.Children.Add(go); row.Children.Add(ABtn("Use wireless instead", () => FinishLink(null)));
+        linkBody.Children.Add(row);
+        if (linkUse != LinkUse.Send)
+        {
+            var fw = new HyperlinkButton { Content = "Cannot connect? Allow in Windows Firewall", HorizontalAlignment = HorizontalAlignment.Center };
+            fw.Click += async (_, _) => fw.Content = await AllowCableFirewall() ? "Allowed for the local network" : "Firewall rule was not added. Try again";
+            linkBody.Children.Add(fw);
+        }
+        while (gen == linkGen)
+        {
+            var found = await Task.Run(() => CableCards(phone));
+            if (gen != linkGen) return;
+            card = found.FirstOrDefault(); go.IsEnabled = card != null;
+            status.Text = card == null ? "No cable connection found yet" : $"Cable connected: {card.Name} ({card.Address})";
+            await Task.Delay(1500);
+        }
     }
 
     // Wi-Fi logo / USB cable logo, drawn as vectors so they look the same on every Windows version
-    static Border LinkTile(bool cable, string brush)
+    static UIElement LinkLogo(bool cable, string color, int size)
     {
-        const string line = "Stroke='White' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'";
+        string line = $"Stroke='{color}' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round'";
         string art = cable
             ? $"<Path {line} StrokeThickness='1.8' Data='M 8.5,8 L 8.5,2 L 15.5,2 L 15.5,8'/>" +
-              "<Path Fill='White' Data='M 10,4 L 11.4,4 L 11.4,5.8 L 10,5.8 Z M 12.6,4 L 14,4 L 14,5.8 L 12.6,5.8 Z'/>" +
-              "<Path Fill='White' Data='M 6,8 L 18,8 L 18,13 Q 18,16 15,16 L 9,16 Q 6,16 6,13 Z'/>" +
+              "<Path Fill='Black' Data='M 10,4 L 11.4,4 L 11.4,5.8 L 10,5.8 Z M 12.6,4 L 14,4 L 14,5.8 L 12.6,5.8 Z'/>" +
+              $"<Path Fill='{color}' Data='M 6,8 L 18,8 L 18,13 Q 18,16 15,16 L 9,16 Q 6,16 6,13 Z'/>" +
               $"<Path {line} StrokeThickness='2.2' Data='M 12,16 L 12,18 C 12,22.5 19,22.5 21,20'/>"
             : $"<Path {line} StrokeThickness='2.2' Data='M 2.5,10 A 13.5,13.5 0 0 1 21.5,10'/>" +
               $"<Path {line} StrokeThickness='2.2' Data='M 5.6,13.1 A 9,9 0 0 1 18.4,13.1'/>" +
               $"<Path {line} StrokeThickness='2.2' Data='M 8.8,16.3 A 4.5,4.5 0 0 1 15.2,16.3'/>" +
-              "<Path Fill='White' Data='M 10.2,19.5 A 1.8,1.8 0 1 1 13.8,19.5 A 1.8,1.8 0 1 1 10.2,19.5 Z'/>";
-        var logo = (UIElement)XamlReader.Load("<Viewbox xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='28' Height='28'><Canvas Width='24' Height='24'>" + art + "</Canvas></Viewbox>");
-        return new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(16), Background = (Brush)Application.Current.Resources[brush], VerticalAlignment = VerticalAlignment.Center, Child = logo };
-    }
-
-    // Shows the cable steps and continues only when Windows really reports a cable network link.
-    async Task<bool> CableStep(LinkUse use)
-    {
-        bool phone = use == LinkUse.ReceivePhone;
-        while (true)
-        {
-            var cards = await Task.Run(() => CableCards(phone));
-            bool found = cards.Count > 0;
-            var p = new StackPanel { Spacing = 10 };
-            p.Children.Add(ATb(found ? $"Cable connection found: {cards[0].Name} ({cards[0].Address})" : "No cable connection found yet.", "MiSubhead"));
-            p.Children.Add(ATb(phone
-                ? "1. Connect the phone to this laptop with a USB data cable.\n2. On the phone open Settings > Hotspot & tethering and turn on USB tethering.\n3. Wait a few seconds, then continue.\n\nUSB tethering can let this laptop use the phone's mobile data. Turn mobile data off if you do not want that."
-                : "1. Connect both laptops with a LAN (Ethernet), USB network/bridge or Thunderbolt cable.\n2. Wait up to a minute for Windows to set up the connection.\n3. Choose Cable on both laptops.\n\nA normal USB charging cable between two laptops does not work.", "MiBody"));
-            if (use != LinkUse.Send)
-            {
-                var fwText = ATb("", "MiCaption");
-                var fw = new HyperlinkButton { Content = "Cannot connect? Allow in Windows Firewall", Padding = new Thickness(0) };
-                fw.Click += async (_, _) => fwText.Text = await AllowCableFirewall() ? "Allowed for devices on the local network." : "The firewall rule was not added.";
-                p.Children.Add(fw); p.Children.Add(fwText);
-            }
-            var r = await new ContentDialog
-            {
-                Title = "Connect with a cable", Content = new ScrollViewer { Content = p },
-                PrimaryButtonText = found ? "Continue" : "Check again", SecondaryButtonText = "Use wireless", CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
-            }.ShowAsync();
-            if (r == ContentDialogResult.Secondary) { ApplyLink(use, null); return true; }
-            if (r != ContentDialogResult.Primary) return false;
-            if (!found) continue;
-            var now = await Task.Run(() => CableCards(phone));
-            if (now.Count > 0) { ApplyLink(use, now[0]); return true; }   // unplugged meanwhile: show the steps again
-        }
+              $"<Path Fill='{color}' Data='M 10.2,19.5 A 1.8,1.8 0 1 1 13.8,19.5 A 1.8,1.8 0 1 1 10.2,19.5 Z'/>";
+        return (UIElement)XamlReader.Load($"<Viewbox xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='{size}' Height='{size}' HorizontalAlignment='Center'><Canvas Width='24' Height='24'>{art}</Canvas></Viewbox>");
     }
 
     static async Task<bool> AllowCableFirewall()
@@ -180,7 +185,7 @@ public sealed partial class MainWindow
     void ResetLink()
     {
         if (!linkActive) return;
-        Net.BindIp = savedBindIp; Net.ShareIp = null; useCable = false; linkActive = false;
+        linkGen++; Net.BindIp = savedBindIp; Net.ShareIp = null; useCable = false; linkActive = false;
     }
 
     // Send side: pick the adapter that reaches this laptop. In cable mode an address outside the cable network is refused.

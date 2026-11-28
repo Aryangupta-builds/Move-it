@@ -205,6 +205,20 @@ public static class AndroidPlanner
         catch { return null; }
     }
 
+    // What the person already chose ON THE PHONE (wire ids such as \"images\", \"contacts\"). null = an older companion that sent no choice.
+    public static HashSet<string>? ParseChosen(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json); var r = doc.RootElement;
+            if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("chosen", out var ch) || ch.ValueKind != JsonValueKind.Array) return null;
+            var set = new HashSet<string>();
+            foreach (var x in ch.EnumerateArray()) if (x.ValueKind == JsonValueKind.String) set.Add(x.GetString() ?? "");
+            return set;
+        }
+        catch { return null; }
+    }
+
     static string Str(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     static long Lng(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
     static string Trunc(string s, int n) => s.Length <= n ? s : s[..n];

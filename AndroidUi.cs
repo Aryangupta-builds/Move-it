@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using QRCoder;
 using Windows.Storage.Streams;
@@ -29,6 +30,10 @@ public sealed partial class MainWindow
     BitmapImage? aQr;
     ProgressBar? aBar; TextBlock? aT1, aT2, aT3;
     (int Done, int Total, string Name) aAppProg;
+    // scan progress sent by the phone (companion app) and the choice the person already made on the phone
+    bool aPhoneChose, aScanning, aScanTablet; int aScanPct; string aScanText = "", aScanStage = "";
+    TextBlock? aSpT, aSpS; ProgressBar? aSpBar;
+    bool aCable => linkActive && useCable;   // the Wireless / Cable choice made before this screen
 
     // ---------- entry ----------
     // opened from Receive > Android phone or tablet > Android migration (RxAndroidMigrate_Click)
@@ -37,13 +42,13 @@ public sealed partial class MainWindow
     {
         StopAll();
         aScan = new AndroidScan(); aPreset = Preset.None; aStep = AStep.Connect; aConnected = aScanned = aChecking = aTransfer = aFinished = aCancelled = false;
-        aPlanJson = ""; aErr = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aFailedReported = 0; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
-        aUrl = $"http://{Net.LocalIp()}:{WebShare.Port}/app?c={aCode}";   // the app-download page (the plain send page is at / )
+        aPlanJson = ""; aErr = ""; aPhoneChose = aScanning = aScanTablet = false; aScanPct = 0; aScanText = aScanStage = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aFailedReported = 0; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
+        aUrl = $"http://{Net.LocalIp()}:{WebShare.Port}/?c={aCode}";
         Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => OnAndroidEvent(ev));
         Action<Prog> prog = p => OnAndroidProg(p);
         try
         {
-            web = new WebShare(aCode, dest, DeviceName, raise, prog) { ScanReceived = json => DispatcherQueue.TryEnqueue(() => OnAndroidScan(json)), PlanProvider = () => aPlanJson == "" ? "{\"ready\":false}" : aPlanJson };
+            web = new WebShare(aCode, dest, DeviceName, raise, prog) { Cable = aCable, ScanProgress = (pct, text, tablet, stage) => DispatcherQueue.TryEnqueue(() => OnAndroidScanProg(pct, text, tablet, stage)), ScanReceived = json => DispatcherQueue.TryEnqueue(() => OnAndroidScan(json)), PlanProvider = () => aPlanJson == "" ? "{\"ready\":false}" : aPlanJson };
             web.Start();
         }
         catch (Exception ex) { web = null; aErr = "Could not start the connection: " + ex.Message; }
@@ -69,7 +74,7 @@ public sealed partial class MainWindow
         switch (ev.State)
         {
             case RxState.Connected: aConnected = true; if (!aScanned) aScan.DeviceName = ev.Device; break;
-            case RxState.Disconnected: aConnected = false; if (aTransfer && !aFinished) { aFinished = true; aEndMsg = "The phone disconnected during the transfer. What arrived is kept."; aTransfer = false; aStep = AStep.Summary; } break;
+            case RxState.Disconnected: aConnected = false; if (aScanning && !aScanned) { aScanning = false; aErr = "The phone stopped answering during the scan. Open the MOVE IT app on the phone and connect again."; } if (aTransfer && !aFinished) { aFinished = true; aEndMsg = "The phone disconnected during the transfer. What arrived is kept."; aTransfer = false; aStep = AStep.Summary; } break;
             case RxState.Complete: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; break;
             case RxState.Cancelled: aFinished = true; aTransfer = false; aCancelled = true; aEndMsg = ev.Message; aStep = AStep.Summary; break;
             case RxState.Failed: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; break;
@@ -82,11 +87,40 @@ public sealed partial class MainWindow
         if (current != AndroidPage || aTransfer) return;
         var s = AndroidPlanner.ParseScan(json);
         if (s == null) { aErr = "The phone sent a scan that MoveIt could not read."; RenderAndroid(); return; }
-        aScan = s; aScanned = true; aConnected = true; aErr = ""; aPreset = Preset.None;
-        foreach (var c in aScan.Cats) c.Selected = c.Transferable;
-        if (aStep == AStep.Connect) aStep = AStep.Select;
+        aScan = s; aScanned = true; aScanning = false; aConnected = true; aErr = ""; aPreset = Preset.None;
+        var chosen = AndroidPlanner.ParseChosen(json);
+        if (chosen != null)
+        {
+            // the person already chose on the phone: do not ask again, go straight to the next real step
+            foreach (var c in aScan.Cats)
+            {
+                bool can = c.Transferable || (c.Id == AndroidCat.Accounts && aScan.Accounts.Count > 0) || (c.Id == AndroidCat.Apps && aScan.Apps.Count > 0);
+                c.Selected = can && chosen.Contains(c.Key);
+            }
+            aPhoneChose = true; aPreset = Preset.Custom;
+            if (aStep == AStep.Connect) { aStep = NextAfterMode(); if (aStep == AStep.Apps) _ = CheckApps(); }
+        }
+        else
+        {
+            aPhoneChose = false;
+            foreach (var c in aScan.Cats) c.Selected = c.Transferable;
+            if (aStep == AStep.Connect) aStep = AStep.Select;
+        }
         RenderAndroid();
     }
+
+    // live scan progress from the phone: icon animation + percent (no full redraw for every update)
+    void OnAndroidScanProg(int pct, string text, bool tablet, string stage)
+    {
+        if (current != AndroidPage || aStep != AStep.Connect || aScanned || aTransfer) return;
+        bool first = !aScanning;
+        aScanning = true; aConnected = true; aErr = ""; aScanPct = pct; aScanText = text; aScanTablet = tablet; aScanStage = stage;
+        if (first || aSpT == null) { RenderAndroid(); return; }
+        aSpT.Text = $"{pct}%"; if (aSpBar != null) aSpBar.Value = pct; if (aSpS != null) aSpS.Text = ScanLine();
+    }
+
+    string ScanLine() => aScanStage == "perm" ? "Waiting for you to allow access on the phone…"
+        : aScanStage == "choose" ? "Scan finished. Choose what to move on the phone…" : aScanText == "" ? "Scanning…" : aScanText;
 
     void OnAndroidProg(Prog p)
     {
@@ -102,9 +136,12 @@ public sealed partial class MainWindow
         {
             case AStep.Select: case AStep.Connect: StopAll(); ShowPage(RxAndroidPage); return;
             case AStep.Mode: aStep = AStep.Select; break;
-            case AStep.Apps: aStep = AStep.Mode; break;
-            case AStep.Accounts: aStep = aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0 ? AStep.Apps : AStep.Mode; break;
-            case AStep.Review: aStep = aScan.Cat(AndroidCat.Accounts).Selected && aScan.Accounts.Count > 0 ? AStep.Accounts : aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0 ? AStep.Apps : AStep.Mode; break;
+            case AStep.Apps: case AStep.Accounts: case AStep.Review:
+                {
+                    var prev = Before(aStep);
+                    if (prev == AStep.Mode && aPhoneChose) { StopAll(); ShowPage(RxAndroidPage); return; }   // the choice was made on the phone: there is no Mode screen to go back to
+                    aStep = prev; break;
+                }
             case AStep.Summary: StopAll(); ShowPage(HomePage); return;
         }
         RenderAndroid();
@@ -126,6 +163,12 @@ public sealed partial class MainWindow
             case AStep.Review: await AndroidStart(); return;
         }
         RenderAndroid();
+    }
+
+    AStep Before(AStep step)
+    {
+        bool apps = aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0, acc = aScan.Cat(AndroidCat.Accounts).Selected && aScan.Accounts.Count > 0;
+        return step switch { AStep.Apps => AStep.Mode, AStep.Accounts => apps ? AStep.Apps : AStep.Mode, AStep.Review => acc ? AStep.Accounts : apps ? AStep.Apps : AStep.Mode, _ => AStep.Select };
     }
 
     AStep NextAfterMode() => aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0 ? AStep.Apps
@@ -230,7 +273,7 @@ public sealed partial class MainWindow
     void RenderAndroid()
     {
         if (AndroidBody == null) return;
-        aBar = null; aT1 = aT2 = aT3 = null;
+        aBar = null; aT1 = aT2 = aT3 = null; aSpT = aSpS = null; aSpBar = null;
         var sum = AndroidPlanner.Summarize(aScan);
         AndroidBody.Children.Clear();
         AndroidBody.Children.Add(ATb(aStep switch
@@ -275,17 +318,72 @@ public sealed partial class MainWindow
     // 1) connect
     void RenderConnect()
     {
+        if (aScanning) { RenderScanning(); return; }
         var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
-        p.Children.Add(ATb("1. Scan this code with the phone\u2019s normal camera and open the page.\n2. Tap Download MOVE IT app and install it (Android asks you to allow installs from the browser).\n3. Tap Open MOVE IT app on that page. Already installed? Open the app and tap Scan QR.\n4. Allow only the permissions you want to use.", "MiBody"));
+        p.Children.Add(ATb(aCable
+            ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Scan this code with the phone\u2019s normal camera and open the page, or open the MOVE IT app and tap Scan QR.\n3. No app yet? Tap Download MOVE IT app on that page, install it (Android asks you to allow installs from the browser), then tap Open MOVE IT app.\n4. Allow only the permissions you want to use."
+            : "1. Scan this code with the phone\u2019s normal camera and open the page.\n2. Tap Download MOVE IT app and install it (Android asks you to allow installs from the browser).\n3. Tap Open MOVE IT app on that page. Already installed? Open the app and tap Scan QR.\n4. Allow only the permissions you want to use.", "MiBody"));
         if (aQr != null) p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 220, Height = 220 } });
         p.Children.Add(ATb($"Manual pairing: open the companion app, choose Enter code, type\nAddress  {Net.LocalIp()}:{WebShare.Port}\nCode  {aCode}", "MiBody", 0.9));
-        p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : "Waiting for your phone… (same WiFi needed)", "MiCaption"));
+        p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same WiFi needed)", "MiCaption"));
         AndroidBody.Children.Add(ACard(p));
         var fb = new StackPanel { Spacing = 8 };
         fb.Children.Add(ATb("No companion app yet?", "MiSubhead"));
         fb.Children.Add(ATb("A phone browser cannot list your apps, accounts, contacts or messages, so MOVE IT will not pretend it can. You can still send photos, videos and files you pick yourself with the normal browser transfer.", "MiCaption"));
         fb.Children.Add(ABtn("Use browser transfer instead", () => { StartReceiving(true); }));
         AndroidBody.Children.Add(ACard(fb));
+    }
+
+    // 1b) the phone is scanning itself: phone or tablet picture, moving scan line, rings and the percent the phone reports
+    void RenderScanning()
+    {
+        var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        p.Children.Add(ScanAnim(aScanTablet));
+        p.Children.Add(ATb(aScanTablet ? "Scanning the tablet" : "Scanning the phone", "MiHeading"));
+        aSpT = ATb($"{aScanPct}%", "MiTitle"); aSpT.HorizontalAlignment = HorizontalAlignment.Center; p.Children.Add(aSpT);
+        aSpBar = new ProgressBar { Maximum = 100, Value = aScanPct, MinWidth = 260, CornerRadius = new CornerRadius(4) }; p.Children.Add(aSpBar);
+        aSpS = ATb(ScanLine(), "MiBody", 0.9); aSpS.HorizontalAlignment = HorizontalAlignment.Center; aSpS.TextAlignment = TextAlignment.Center; p.Children.Add(aSpS);
+        p.Children.Add(ATb("Nothing is sent yet. The phone only counts what it has; you choose what to move.", "MiCaption", 0.7));
+        AndroidBody.Children.Add(ACard(p, 24));
+    }
+
+    static void Anim(Storyboard sb, DependencyObject target, string prop, double from, double to, double secs, double begin, bool reverse = false)
+    {
+        var a = new DoubleAnimation { From = from, To = to, Duration = TimeSpan.FromSeconds(secs), BeginTime = TimeSpan.FromSeconds(begin), AutoReverse = reverse, RepeatBehavior = RepeatBehavior.Forever };
+        Storyboard.SetTarget(a, target); Storyboard.SetTargetProperty(a, prop); sb.Children.Add(a);
+    }
+
+    // phone (tall, narrow) or tablet (wider, bigger) outline with pulsing rings and a scan line
+    static UIElement ScanAnim(bool tablet)
+    {
+        var accent = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 56, 189, 248));
+        var g = new Grid { Width = 230, Height = 230, HorizontalAlignment = HorizontalAlignment.Center };
+        var sb = new Storyboard();
+        for (int i = 0; i < 3; i++)
+        {
+            var sc = new ScaleTransform { ScaleX = 0.45, ScaleY = 0.45 };
+            var ring = new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 230, Height = 230, StrokeThickness = 2, Stroke = accent, Opacity = 0, IsHitTestVisible = false,
+                RenderTransform = sc, RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5)
+            };
+            g.Children.Add(ring);
+            Anim(sb, sc, "ScaleX", 0.45, 1, 2.4, i * 0.8); Anim(sb, sc, "ScaleY", 0.45, 1, 2.4, i * 0.8); Anim(sb, ring, "Opacity", 0.7, 0, 2.4, i * 0.8);
+        }
+        double w = tablet ? 118 : 74, h = tablet ? 150 : 136;
+        var line = new Border { Height = 3, Background = accent, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 10, 6, 0), RenderTransform = new TranslateTransform() };
+        Anim(sb, line.RenderTransform, "Y", 0, h - 30, 1.3, 0, true);
+        var inner = new Grid();
+        inner.Children.Add(new FontIcon { Glyph = tablet ? "\uE70A" : "\uE8EA", FontSize = tablet ? 44 : 34, Foreground = accent, Opacity = 0.55, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        inner.Children.Add(line);
+        g.Children.Add(new Border
+        {
+            Width = w, Height = h, CornerRadius = new CornerRadius(tablet ? 12 : 18), BorderThickness = new Thickness(3), BorderBrush = accent,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 23, 24, 28)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = inner
+        });
+        g.Loaded += (_, _) => sb.Begin();
+        g.Unloaded += (_, _) => sb.Stop();
+        return g;
     }
 
     // 2) select data (screen 1)
@@ -300,7 +398,7 @@ public sealed partial class MainWindow
             cb.Click += (_, _) => { cat.Selected = cb.IsChecked == true; aPreset = Preset.Custom; RenderAndroid(); };
             AName(cb, $"Select {cat.Title}");
             g.Children.Add(cb);
-            var tile = ATile(cat.Glyph, TileKey(cat.Key)); Grid.SetColumn(tile, 1); g.Children.Add(tile);
+            var tile = ATile(cat.Glyph, TileKey(cat.Id)); Grid.SetColumn(tile, 1); g.Children.Add(tile);
             var mid = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
             mid.Children.Add(ATb(cat.Title, "MiSubhead"));
             mid.Children.Add(ATb(can ? RowNote(cat) : AndroidPlanner.Why(cat), "MiCaption"));
