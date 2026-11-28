@@ -447,6 +447,18 @@ input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid #3a
 .sheet>div{width:100%;max-width:520px;background:#16161a;border:1px solid var(--line);border-radius:24px;padding:22px}
 .sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:0;color:var(--dim);font-size:14px;line-height:1.45}
 .row{display:flex;gap:10px}.row .btn{margin-top:16px;padding:14px}.btn.dim{background:rgba(255,255,255,.1);box-shadow:none}.btn.red{background:#dc2626;box-shadow:none}
+#card{background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;padding:0 4px;margin:auto 0}
+main{min-height:calc(100dvh - 32px)}
+.pc{display:flex;flex-direction:column;align-items:center;gap:2px}
+.pcIcon{width:64px;height:64px;border-radius:20px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#23232b,#16161b);border:1px solid #34343d;box-shadow:0 0 0 0 rgba(99,102,241,0);transition:box-shadow .4s,border-color .4s}
+.pcIcon svg{width:30px;height:30px;stroke:#c7d2fe;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pcl{font-size:12px;color:var(--dim);margin-top:8px;letter-spacing:.4px}.pc b{font-size:18px}
+body.st-ok .pcIcon{border-color:rgba(52,211,153,.55)}
+body.st-busy .pcIcon{border-color:rgba(99,102,241,.8);animation:pcg 1.3s ease-in-out infinite}
+body.st-done .pcIcon{border-color:rgba(52,211,153,.8);box-shadow:0 0 26px rgba(52,211,153,.45)}
+@keyframes pcg{50%{box-shadow:0 0 30px rgba(99,102,241,.7)}}
+.lane{height:96px;width:2px;margin:0 auto;background:linear-gradient(to top,rgba(99,102,241,.38),transparent);border-radius:2px}
+.dial{margin:0 auto 10px!important}
 @media(min-width:700px){body{align-items:center}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
@@ -456,7 +468,8 @@ input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid #3a
 <header><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>MoveIt</h1><div class="chip wait" id="chip"><i></i><span id="chipT">Connecting…</span></div></header>
 <section class="card" id="card">
 <div class="conn hide" id="conn"><div class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><div><b>Connected</b><span id="connT">Ready to send to this PC</span></div></div>
-<div class="to">Send to <b id="pcn">%%NAME%%</b></div>
+<div class="pc" id="pc"><div class="pcIcon" id="pcIcon"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></svg></div><div class="pcl">Sending to</div><b id="pcn">%%NAME%%</b></div>
+<div class="lane"></div>
 <div class="dial" id="dial">
 <svg viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset=".5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><circle class="trk" cx="60" cy="60" r="52"/><circle id="arc" class="arc" cx="60" cy="60" r="52"/></svg>
 <div class="core"><svg id="ic" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span class="pct" id="pct">0%</span></div>
@@ -481,18 +494,22 @@ const ext=n=>{const i=n.lastIndexOf('.');return i>0&&i<n.length-1?n.slice(i+1,i+
 // Particles: leave the dial only while bytes really move (spawn needs a progress event in the last 1.5 s). Cancel = burst that falls away. Off if the device asks for reduced motion.
 const FX=(()=>{const c=$('fx'),g=c.getContext('2d'),red=matchMedia('(prefers-reduced-motion: reduce)').matches;let P=[],raf=0,lastB=0,last=0,acc=0;
 function size(){const d=devicePixelRatio||1;c.width=innerWidth*d;c.height=innerHeight*d;g.setTransform(d,0,0,d,0,0)}addEventListener('resize',size);size();
-function org(){const r=$('dial').getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]}
-function add(a,sp,life,fall){if(P.length>90)return;const[x,y]=org();P.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,age:0,life,sz:2+Math.random()*3.5,h:150+Math.random()*150,fall})}
-function loop(t){const dt=Math.min((t-last)/1000||0,.05);last=t;g.clearRect(0,0,innerWidth,innerHeight);
- if(busy&&!cancelled&&Date.now()-lastB<1500){acc+=dt;while(acc>.045){acc-=.045;add(-Math.PI/2+(Math.random()-.5)*2.4,110+Math.random()*150,1.4+Math.random(),false)}}
- P=P.filter(p=>(p.age+=dt)<p.life);
- for(const p of P){if(p.fall)p.vy+=520*dt;else{p.vx*=1-.8*dt;p.vy*=1-.8*dt}p.x+=p.vx*dt;p.y+=p.vy*dt;const k=1-p.age/p.life;g.globalAlpha=Math.max(0,k)*.85;g.fillStyle='hsl('+(p.fall?0:p.h)+',85%,'+(p.fall?62:68)+'%)';g.beginPath();g.arc(p.x,p.y,p.sz*(p.fall?1:.5+.5*k),0,6.283);g.fill()}
- g.globalAlpha=1;
+function ctr(id){const r=$(id).getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]}
+function send(){if(P.length>150)return;const[x0,y0]=ctr('dial'),[x1,y1]=ctr('pcIcon');
+ P.push({x0:x0+(Math.random()-.5)*70,y0:y0-20,x1:x1+(Math.random()-.5)*16,y1:y1+6,cx:(x0+x1)/2+(Math.random()-.5)*150,cy:(y0+y1)/2+(Math.random()-.5)*30,t:0,dur:1+Math.random()*.7,sz:1.7+Math.random()*2.6,h:175+Math.random()*85})}
+function burst(){const[x,y]=ctr('dial');for(let i=0;i<46;i++){const a=Math.random()*6.283,sp=90+Math.random()*230;P.push({fall:1,x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,age:0,life:1+Math.random()*.9,sz:2+Math.random()*3.5})}}
+function loop(t){const dt=Math.min((t-last)/1000||0,.05);last=t;g.clearRect(0,0,innerWidth,innerHeight);g.globalCompositeOperation='lighter';
+ if(busy&&!cancelled&&Date.now()-lastB<1500){acc+=dt;while(acc>.04){acc-=.04;send()}}
+ P=P.filter(p=>p.fall?(p.age+=dt)<p.life:(p.t+=dt)<p.dur);
+ for(const p of P){
+  if(p.fall){p.vy+=520*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;g.globalAlpha=Math.max(0,1-p.age/p.life)*.85;g.fillStyle='hsl(0,85%,60%)';g.beginPath();g.arc(p.x,p.y,p.sz,0,6.283);g.fill();continue}
+  const u=p.t/p.dur,e=u*u*(3-2*u),k=u<.12?u/.12:u>.85?(1-u)/.15:1;
+  for(let j=0;j<4;j++){const w=Math.max(0,e-j*.035),a=1-w,x=a*a*p.x0+2*a*w*p.cx+w*w*p.x1,y=a*a*p.y0+2*a*w*p.cy+w*w*p.y1;
+   g.globalAlpha=Math.max(0,k)*(1-j*.24)*.9;g.fillStyle='hsl('+p.h+',90%,66%)';g.beginPath();g.arc(x,y,p.sz*(1-.4*e)*(1-j*.12),0,6.283);g.fill()}}
+ g.globalAlpha=1;g.globalCompositeOperation='source-over';
  if(P.length||(busy&&!cancelled))raf=requestAnimationFrame(loop);else{raf=0;g.clearRect(0,0,innerWidth,innerHeight)}}
 function run(){if(!raf&&!red){last=performance.now();raf=requestAnimationFrame(loop)}}
-return{feed(){if(red)return;lastB=Date.now();run()},
- cancel(){if(red)return;for(let i=0;i<46;i++)add(Math.random()*6.283,90+Math.random()*230,1+Math.random()*.9,true);run()},
- stop(){lastB=0}}})();
+return{feed(){if(red)return;lastB=Date.now();run()},cancel(){if(red)return;burst();run()},stop(){lastB=0}}})();
 function chip(t,cls){$('conn').classList.toggle('hide',cls!='on');if(cls=='on')$('connT').textContent='Same WiFi · ready to send to '+pcName;if(cls=='on'&&!busy)document.body.classList.add('st-ok');else if(cls!='on')document.body.classList.remove('st-ok');$('chip').className='chip '+cls;$('chipT').textContent=t}
 function msg(t,cls){$('msg').textContent=t;$('msg').className='msg '+(cls||'')}
 function dial(cls){if(cls=='bad')FX.cancel();else if(cls!='busy')FX.stop();$('dial').className='dial '+(cls||'');document.body.className=cls?'st-'+cls:'';

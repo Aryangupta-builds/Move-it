@@ -15,7 +15,7 @@
           <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF3E91FF"/>
           <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E63E91FF"/>
           <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CC3E91FF"/>
-          <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFFFF"/>
+          <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FF0B1220"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="BgBrush" Color="#FFF3F5F9"/>
@@ -32,11 +32,11 @@
       <!-- Dark panel behind the particle animation (same in light and dark theme) - same near-black as the web page (#060a18) -->
       <LinearGradientBrush x:Key="StageBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF050506" Offset="0"/><GradientStop Color="#FF050506" Offset="1"/></LinearGradientBrush>
       <SolidColorBrush x:Key="QrRing" Color="#FF2F7BF5"/>
-      <SolidColorBrush x:Key="TileBlue" Color="#FF3B82F6"/>
+      <SolidColorBrush x:Key="TileBlue" Color="#FF2F7BF5"/>
       <SolidColorBrush x:Key="TileViolet" Color="#FF8B5CF6"/>
       <SolidColorBrush x:Key="TileTeal" Color="#FF14B8A6"/>
       <SolidColorBrush x:Key="TilePink" Color="#FFEC4899"/>
-      <SolidColorBrush x:Key="TileGreen" Color="#FF22C55E"/>
+      <SolidColorBrush x:Key="TileGreen" Color="#FF16A34A"/>
       <SolidColorBrush x:Key="TileAmber" Color="#FFF59E0B"/>
       <SolidColorBrush x:Key="OkBrush" Color="#FF10B981"/>
       <SolidColorBrush x:Key="WarnBrush" Color="#FFF59E0B"/>
