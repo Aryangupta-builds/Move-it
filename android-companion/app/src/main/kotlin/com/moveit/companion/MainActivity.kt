@@ -7,8 +7,13 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -17,8 +22,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.MediaStore
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -28,6 +35,9 @@ import com.google.zxing.integration.android.IntentIntegrator
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InterfaceAddress
+import java.net.NetworkInterface
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
@@ -49,6 +59,11 @@ class MainActivity : Activity() {
     private lateinit var codeEdit: EditText
     private lateinit var scanBtn: Button
     private lateinit var cancelBtn: Button
+    private lateinit var wifiBtn: Button
+    private lateinit var cableBtn: Button
+    private lateinit var tetherBtn: Button
+    private lateinit var linkHint: TextView
+    private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
     @Volatile private var cancelled = false
     @Volatile private var running = false
@@ -67,6 +82,20 @@ class MainActivity : Activity() {
         col.addView(TextView(this).apply { text = "Companion for your Windows laptop"; textSize = 14f; setTextColor(0xFF67E8F9.toInt()) })
         status = TextView(this).apply { text = "Not connected."; textSize = 15f; setTextColor(Color.WHITE); setPadding(dp(16), dp(14), dp(16), dp(14)); background = rounded(0x33F59E0B, 16) }
         col.addView(status, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18); it.bottomMargin = dp(10) })
+        col.addView(TextView(this).apply { text = "How do you want to connect?"; textSize = 15f; setTextColor(Color.WHITE); setPadding(0, dp(6), 0, 0) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        wifiBtn = button("Wireless", 0xFF3B82F6.toInt()) { chooseMode(false) }
+        cableBtn = button("Cable (USB)", 0xFF22C55E.toInt()) { chooseMode(true) }
+        listOf(wifiBtn to false, cableBtn to true).forEach { (btn, usb) ->
+            btn.setCompoundDrawablesWithIntrinsicBounds(null, linkIcon(usb), null, null)
+            btn.compoundDrawablePadding = dp(6)
+        }
+        row.addView(wifiBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(8); it.marginEnd = dp(5) })
+        row.addView(cableBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(8); it.marginStart = dp(5) })
+        col.addView(row)
+        linkHint = TextView(this).apply { textSize = 13f; setTextColor(0xFFC7CCE6.toInt()); setPadding(0, dp(8), 0, 0) }
+        col.addView(linkHint)
+        tetherBtn = button("Open USB tethering settings", 0xFF475569.toInt()) { openTetherSettings() }; col.addView(tetherBtn)
         hostEdit = field("Laptop address, e.g. 192.168.1.5", InputType.TYPE_CLASS_TEXT); col.addView(hostEdit)
         portEdit = field("Port (default 50507)", InputType.TYPE_CLASS_NUMBER); col.addView(portEdit)
         codeEdit = field("6-digit pairing code", InputType.TYPE_CLASS_NUMBER); col.addView(codeEdit)
@@ -79,7 +108,81 @@ class MainActivity : Activity() {
             textSize = 12f; setTextColor(0xFFC7CCE6.toInt()); setPadding(0, dp(16), 0, 0)
         })
         setContentView(ScrollView(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF0B0F2E.toInt(), 0xFF1E1160.toInt(), 0xFF063B4F.toInt())); addView(col) })
+        setMode(false)
         handleIntent(intent)
+    }
+
+    // ---------------- wireless or cable ----------------
+    private fun setMode(c: Boolean) {
+        cable = c
+        wifiBtn.alpha = if (c) 0.4f else 1f
+        cableBtn.alpha = if (c) 1f else 0.4f
+        wifiBtn.isSelected = !c
+        cableBtn.isSelected = c
+        tetherBtn.visibility = if (c) View.VISIBLE else View.GONE
+        linkHint.text = if (c) "1. Connect this phone to the laptop with a USB data cable.\n2. Turn on USB tethering.\n3. On the laptop choose Cable, then scan its QR code."
+            else "The phone and the laptop must be on the same Wi-Fi. On the laptop choose Wireless, then scan its QR code."
+    }
+
+    private fun chooseMode(c: Boolean) {
+        if (running) { say("A migration is running. Cancel it before changing the connection."); return }
+        if (c == cable) return
+        setMode(c)
+        connected = false; scanBtn.on(false)
+        say("Connection type changed. Scan the QR code on the laptop again.")
+    }
+
+    // Wi-Fi logo / USB cable logo, drawn on a 24 x 24 grid (no extra image files needed)
+    private fun linkIcon(usb: Boolean): BitmapDrawable {
+        val size = dp(32)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val g = Canvas(bmp); g.scale(size / 24f, size / 24f)
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        if (usb) {
+            g.drawPath(Path().apply { moveTo(8.5f, 8f); lineTo(8.5f, 2f); lineTo(15.5f, 2f); lineTo(15.5f, 8f) }, line)
+            g.drawRect(10f, 4f, 11.4f, 5.8f, fill); g.drawRect(12.6f, 4f, 14f, 5.8f, fill)
+            g.drawRoundRect(6f, 8f, 18f, 16f, 2.5f, 2.5f, fill)
+            g.drawPath(Path().apply { moveTo(12f, 16f); lineTo(12f, 18f); cubicTo(12f, 22.5f, 19f, 22.5f, 21f, 20f) }, line)
+        } else {
+            for (r in listOf(4.5f, 9f, 13.5f)) g.drawArc(12f - r, 19.5f - r, 12f + r, 19.5f + r, 225f, 90f, false, line)
+            g.drawCircle(12f, 19.5f, 1.8f, fill)
+        }
+        return BitmapDrawable(resources, bmp)
+    }
+
+    private fun openTetherSettings() {
+        try { startActivity(Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings")) }
+        catch (e: Exception) {
+            try { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+            catch (x: Exception) { say("Open the phone's Settings and turn on USB tethering.") }
+        }
+    }
+
+    // IPv4 addresses of the USB tethering interface (usual names: rndis0, usb0, ncm0)
+    private fun usbLinks(): List<InterfaceAddress> = try {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { n -> n.isUp && listOf("rndis", "usb", "ncm").any { n.name.startsWith(it) } }
+            .flatMap { it.interfaceAddresses }
+            .filter { it.address is Inet4Address }
+    } catch (e: Exception) { emptyList<InterfaceAddress>() }
+
+    private fun overUsb(h: String): Boolean {
+        val parts = h.split('.').mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return false
+        val target = parts.fold(0) { acc, v -> (acc shl 8) or (v and 255) }
+        return usbLinks().any { a ->
+            val local = a.address.address.fold(0) { acc, b -> (acc shl 8) or (b.toInt() and 255) }
+            val len = a.networkPrefixLength.toInt()
+            len in 1..32 && (target and (-1 shl (32 - len))) == (local and (-1 shl (32 - len)))
+        }
+    }
+
+    private fun connectHelp(onUsb: Boolean): String = when {
+        !cable -> "Both devices need the same Wi-Fi and the right code."
+        onUsb -> "Keep the laptop on the QR screen and allow MOVE IT in Windows Firewall."
+        usbLinks().isEmpty() -> "USB tethering seems to be off. Turn it on, then scan the QR code again."
+        else -> "This address may not be on the USB cable. On the laptop choose Cable and scan the new QR code."
     }
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); handleIntent(i) }
@@ -135,12 +238,15 @@ class MainActivity : Activity() {
     // ---------------- 1) connect ----------------
     private fun connect() {
         if (host.isEmpty() || code.isEmpty()) { say("Enter the laptop address and code, or scan the QR code."); return }
-        say("Connecting…")
+        val onUsb = overUsb(host)
+        if (onUsb) setMode(true)   // the QR code / address points at the cable
+        say(if (cable) "Connecting over the cable…" else "Connecting…")
         io.execute {
             try {
                 val name = JSONObject(get("/hello")).optString("name", "your laptop")
-                connected = true; say("✓ Connected to $name.\nTap Scan this phone.", 0x5522C55E); ui.post { scanBtn.on(true) }
-            } catch (e: Exception) { connected = false; say("Could not connect: ${e.message}. Both devices need the same Wi-Fi and the right code.", 0x55EF4444) }
+                val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
+                connected = true; say("✓ Connected to $name$via.\nTap Scan this phone.", 0x5522C55E); ui.post { scanBtn.on(true) }
+            } catch (e: Exception) { connected = false; say("Could not connect: ${e.message}.\n${connectHelp(onUsb)}", 0x55EF4444) }
         }
     }
 
@@ -272,25 +378,13 @@ class MainActivity : Activity() {
                 c.setRequestProperty("X-Offset", sent.toString()); c.setRequestProperty("X-BatchTotal", total.toString()); c.setRequestProperty("X-Cat", j.cat)
                 if (j.rel.isNotEmpty()) c.setRequestProperty("X-Rel", URLEncoder.encode(j.rel, "UTF-8").replace("+", "%20").replace("%2F", "/"))
                 var wrote = 0L
-                val o = c.outputStream
-                try {
-                    val jb = j.bytes
-                    if (jb != null) {
-                        o.write(jb); wrote = jb.size.toLong()
-                    } else {
-                        val ins = contentResolver.openInputStream(j.uri!!)
-                        if (ins != null) {
-                            try {
-                                val buf = ByteArray(64 * 1024)
-                                while (wrote < j.size && !cancelled) {
-                                    val r = ins.read(buf, 0, minOf(buf.size.toLong(), j.size - wrote).toInt())
-                                    if (r < 0) break
-                                    o.write(buf, 0, r); wrote += r.toLong()
-                                }
-                            } finally { ins.close() }
-                        }
+                c.outputStream.use { o ->
+                    if (j.bytes != null) { o.write(j.bytes); wrote = j.bytes.size.toLong() }
+                    else contentResolver.openInputStream(j.uri!!)?.use { ins ->
+                        val buf = ByteArray(64 * 1024)
+                        while (wrote < j.size && !cancelled) { val r = ins.read(buf, 0, minOf(buf.size.toLong(), j.size - wrote).toInt()); if (r < 0) break; o.write(buf, 0, r); wrote += r }
                     }
-                } finally { o.close() }
+                }
                 val rc = c.responseCode; c.disconnect()
                 if (rc == 409) { cancelled = true; break }
                 if (rc != 200 || wrote != j.size) failed++
