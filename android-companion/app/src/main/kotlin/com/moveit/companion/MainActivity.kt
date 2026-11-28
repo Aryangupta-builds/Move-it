@@ -7,6 +7,7 @@ import android.app.AlertDialog
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -34,6 +35,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -64,8 +66,8 @@ class MainActivity : Activity() {
     private val GREEN = 0xFF34D399.toInt()
     private val RED = 0xFFF87171.toInt()
     private val AMBER = 0xFFFBBF24.toInt()
-    private val CARD = 0xFF1C1C1E.toInt()
-    private val CARD2 = 0xFF2C2C2E.toInt()
+    private val CARD = 0xFF141416.toInt()
+    private val CARD2 = 0xFF232327.toInt()
     private val ui = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val side = Executors.newSingleThreadExecutor()   // small messages to the laptop (scan progress) while io is busy
@@ -83,6 +85,10 @@ class MainActivity : Activity() {
     private lateinit var cableBtn: Button
     private lateinit var tetherBtn: Button
     private lateinit var linkHint: TextView
+    private lateinit var colView: LinearLayout
+    private lateinit var cardsHost: LinearLayout
+    private lateinit var c1v: View
+    private lateinit var c2v: View
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
     @Volatile private var cancelled = false
@@ -131,15 +137,18 @@ class MainActivity : Activity() {
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
-        val col = MaxWidthLinear(this, dp(if (tablet) 640 else 520)).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(28), dp(20), dp(28)) }
-        col.addView(TextView(this).apply { text = "MOVE IT"; textSize = ts(32f); setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE) })
-        col.addView(TextView(this).apply { text = "Companion for your Windows laptop"; textSize = ts(14f); setTextColor(GREY) })
+        val col = MaxWidthLinear(this, dp(if (tablet) 980 else 520)).also { colView = it }.apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(28), dp(20), dp(28)) }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        head.addView(logoMark(if (tablet) 96 else 80), LinearLayout.LayoutParams(dp(if (tablet) 96 else 80), dp(if (tablet) 96 else 80)).also { it.bottomMargin = dp(14) })
+        head.addView(TextView(this).apply { text = "MOVE IT"; textSize = ts(28f); setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+        head.addView(TextView(this).apply { text = "Move everything to your new Windows laptop"; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+        col.addView(head)
         status = TextView(this).apply { text = "Not connected."; textSize = ts(15f); setTextColor(Color.WHITE); setPadding(dp(16), dp(14), dp(16), dp(14)); background = rounded(0x44F59E0B, 18) }
         col.addView(status, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
 
         // card 1: how the phone and the laptop are connected
         val c1 = card()
-        c1.addView(cardTitle("1.  How do you want to connect?"))
+        c1.addView(stepTitle(1, "How do you want to connect?"))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         wifiBtn = button("Wireless", CARD2) { chooseMode(false) }
         cableBtn = button("Cable (USB)", CARD2) { chooseMode(true) }
@@ -153,18 +162,21 @@ class MainActivity : Activity() {
         linkHint = TextView(this).apply { textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(10), 0, 0) }
         c1.addView(linkHint)
         tetherBtn = button("Open USB tethering settings", CARD2) { openTetherSettings() }; c1.addView(tetherBtn)
-        col.addView(c1, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(14) })
+        c1v = c1
 
         // card 2: pairing with the laptop
         val c2 = card()
-        c2.addView(cardTitle("2.  Pair with the laptop"))
+        c2.addView(stepTitle(2, "Pair with the laptop"))
         c2.addView(button("Scan QR from the laptop", 0xFF8B5CF6.toInt()) { IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("Point at the QR code on the laptop").setBeepEnabled(false).initiateScan() })
         c2.addView(TextView(this).apply { text = "Or type what the laptop shows:"; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(14), 0, 0) })
         hostEdit = field("Laptop address, e.g. 192.168.1.5", InputType.TYPE_CLASS_TEXT); c2.addView(hostEdit)
         portEdit = field("Port (default 50507)", InputType.TYPE_CLASS_NUMBER); c2.addView(portEdit)
         codeEdit = field("6-digit pairing code", InputType.TYPE_CLASS_NUMBER); c2.addView(codeEdit)
         c2.addView(button("Connect", 0xFF0EA5A4.toInt()) { connect() })
-        col.addView(c2, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(14) })
+        c2v = c2
+        cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cardsHost.addView(c1); cardsHost.addView(c2)
+        col.addView(cardsHost, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(14) })
 
         scanBtn = button("Scan this phone", BLUE) { askPermissions() }.also { it.on(false) }; col.addView(scanBtn)
         col.addView(TextView(this).apply {
@@ -176,8 +188,23 @@ class MainActivity : Activity() {
         overlay = ScrollView(this).apply { isFillViewport = true; isClickable = true; setBackgroundColor(Color.BLACK); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         setContentView(FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(main); addView(overlay) })
         setMode(false)
+        applyWide()
         handleIntent(intent)
     }
+
+    // Tablet turned sideways (wide screen): the two cards sit side by side. Otherwise one column.
+    private fun applyWide() {
+        val wide = resources.configuration.screenWidthDp >= 840
+        cardsHost.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        val a = if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2)
+        val b = if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2)
+        if (wide) { a.marginEnd = dp(8); b.marginStart = dp(8) } else { b.topMargin = dp(14) }
+        c1v.layoutParams = a; c2v.layoutParams = b
+        val side = if (tablet && !wide) 72 else 20
+        colView.setPadding(dp(side), dp(28), dp(side), dp(28))
+    }
+
+    override fun onConfigurationChanged(n: Configuration) { super.onConfigurationChanged(n); applyWide() }
 
     // ---------------- wireless or cable ----------------
     private fun setMode(c: Boolean) {
@@ -285,10 +312,18 @@ class MainActivity : Activity() {
     private fun rounded(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     private fun Button.on(v: Boolean) { isEnabled = v; alpha = if (v) 1f else 0.4f }
     private fun button(t: String, color: Int, click: () -> Unit) = Button(this).apply {
-        text = t; setTextColor(Color.WHITE); background = rounded(color, 16); isAllCaps = false; textSize = ts(16f); setTypeface(null, Typeface.BOLD); setPadding(dp(16), dp(14), dp(16), dp(14))
+        text = t; setTextColor(Color.WHITE); background = rounded(color, 28); isAllCaps = false; textSize = ts(16f); setTypeface(null, Typeface.BOLD); setPadding(dp(20), dp(16), dp(20), dp(16))
         layoutParams = LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) }; gravity = Gravity.CENTER; setOnClickListener { click() }
     }
-    private fun card() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(18)); background = rounded(CARD, 22) }
+    private fun card() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(18)); background = rounded(CARD, 24) }
+    // the MOVE IT logo (same picture as the app icon)
+    private fun logoMark(sizeDp: Int) = ImageView(this).apply { setImageResource(R.drawable.ic_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; adjustViewBounds = true }
+    private fun overlayLogo() { panel.addView(logoMark(56), LinearLayout.LayoutParams(dp(56), dp(56)).also { it.bottomMargin = dp(10); it.gravity = Gravity.CENTER_HORIZONTAL }) }
+    private fun stepTitle(n: Int, t: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(TextView(this@MainActivity).apply { text = n.toString(); textSize = ts(13f); setTextColor(Color.BLACK); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; background = rounded(BLUE, 14) }, LinearLayout.LayoutParams(dp(28), dp(28)).also { it.marginEnd = dp(12) })
+        addView(TextView(this@MainActivity).apply { text = t; textSize = ts(17f); setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD) })
+    }
     private fun cardTitle(t: String) = TextView(this).apply { text = t; textSize = ts(16f); setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD) }
     private fun say(t: String, color: Int = 0x44F59E0B) = ui.post { status.text = t; status.background = rounded(color, 18) }   // amber = working / not connected, green = connected / done, red = problem
 
@@ -371,6 +406,7 @@ class MainActivity : Activity() {
     private fun showPermissions() {
         openOverlay(); onPerms = true; keepAlive()
         report(0, "Waiting for permissions", "perm")
+        overlayLogo()
         panel.addView(label("Allow access", 28f, Color.WHITE))
         panel.addView(label("Each one is optional. Anything you do not allow is skipped.", 14f, GREY))
         for ((i, p) in permGroups().withIndex()) {
@@ -495,6 +531,7 @@ class MainActivity : Activity() {
     private fun showChoice() {
         openOverlay()
         keepAlive()
+        overlayLogo()
         panel.addView(label("Select data to transfer", 28f, Color.WHITE))
         panel.addView(label("Choose what to move to your laptop.", 14f, GREY))
         option(0, "Everything", summary(setFor(0)))
@@ -511,13 +548,16 @@ class MainActivity : Activity() {
 
     private fun option(p: Int, title: String, sub: String) {
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(16))
-            background = rounded(CARD, 20).apply { if (preset == p) setStroke(dp(2), BLUE) }
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(16))
+            background = rounded(CARD, 24).apply { if (preset == p) setStroke(dp(2), BLUE) }
             isSelected = preset == p
             setOnClickListener { preset = p; if (p == 2) pickCustom() else showChoice() }
         }
-        box.addView(TextView(this).apply { text = title; textSize = ts(17f); setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD) })
-        box.addView(TextView(this).apply { text = sub; textSize = ts(13f); setTextColor(GREY) })
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply { text = title; textSize = ts(17f); setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD) })
+        texts.addView(TextView(this).apply { text = sub; textSize = ts(13f); setTextColor(GREY) })
+        box.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        box.addView(TextView(this).apply { text = if (preset == p) "●" else "○"; textSize = ts(22f); setTextColor(if (preset == p) BLUE else GREY); setPadding(dp(12), 0, 0, 0) })
         panel.addView(box, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
     }
 
@@ -566,6 +606,7 @@ class MainActivity : Activity() {
     // waiting screen: the choice is on the laptop, nothing is sent yet
     private fun showWaiting(sub: String) {
         phase = 1; openOverlay()
+        overlayLogo()
         panel.addView(ring(RingView.SPIN), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
         panel.addView(label("Waiting for the laptop", 26f, Color.WHITE))
         wSub = label(sub, 14f, GREY).also { panel.addView(it) }
@@ -702,7 +743,7 @@ class MainActivity : Activity() {
             c.outputStream.use { o ->
                 if (j.bytes != null) { o.write(j.bytes); wrote = j.bytes.size.toLong(); onBytes(wrote) }
                 else contentResolver.openInputStream(j.uri!!)?.use { ins ->
-                    val buf = ByteArray(64 * 1024)
+                    val buf = ByteArray(256 * 1024)
                     while (wrote < j.size && !cancelled) { val r = ins.read(buf, 0, minOf(buf.size.toLong(), j.size - wrote).toInt()); if (r < 0) break; o.write(buf, 0, r); wrote += r; onBytes(wrote) }
                 }
             }
@@ -733,10 +774,16 @@ class MainActivity : Activity() {
         ui.post { showTransfer() }
         val t0 = SystemClock.uptimeMillis()
         var lastUi = 0L
-        fun tick(n: Int, name: String, done: Long, force: Boolean) {
+        val sentAll = java.util.concurrent.atomic.AtomicLong(0)   // bytes counted so far: finished files + the part of files being sent right now
+        val doneFiles = AtomicInteger(0)
+        val okA = AtomicInteger(0); val failedA = AtomicInteger(0)
+        val lostA = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun tick(name: String, force: Boolean) {
             val now = SystemClock.uptimeMillis()
             if (!force && now - lastUi < 200) return
             lastUi = now
+            val done = sentAll.get()
+            val n = minOf(doneFiles.get() + 1, jobs.size)
             val secs = maxOf((now - t0) / 1000.0, 0.5); val speed = done / secs
             val left = if (speed > 1) ((total - done) / speed).toLong() else 0L
             ui.post {
@@ -747,31 +794,39 @@ class MainActivity : Activity() {
                 tSpeed?.text = "${fmtBytes(speed.toLong())}/s  •  about ${fmtTime(left)} left"
             }
         }
-        var sent = 0L; var failed = 0; var okCount = 0; var lost = false
         val watcher = Thread { while (running && !cancelled) { try { if (JSONObject(get("/status", "&b=$batch")).optBoolean("cancel")) cancelled = true } catch (ignored: Exception) { }; Thread.sleep(1500) } }.also { it.isDaemon = true; it.start() }
-        for ((idx, j) in jobs.withIndex()) {
-            if (cancelled) break
-            val n = idx + 1
-            say("Sending $n of ${jobs.size}: ${j.name}")
-            tick(n, j.name, sent, true)
-            var tries = 0; var res = R_OK
-            while (true) {
-                res = sendOne(j, n, jobs.size, sent, total) { w -> tick(n, j.name, sent + w, false) }
-                if (res != R_NET || cancelled) break
-                if (++tries > 3) break
-                // the connection broke in the middle of this file: wait for the laptop, then send the whole file again
-                say("Connection interrupted. Trying again…")
-                ui.post { tNote?.text = "Connection interrupted. Trying again…" }
-                if (!waitForLaptop()) { lost = true; break }
-                ui.post { tNote?.text = "" }
-                say("Connected again. Sending $n of ${jobs.size}: ${j.name}")
+        say("Sending ${jobs.size} file(s)…")
+        // several files at once (3 connections): much faster for many photos than one file after the other
+        val queue = java.util.concurrent.ConcurrentLinkedQueue(jobs.withIndex().toList())
+        val workers = ArrayList<Thread>()
+        for (w in 0 until minOf(3, jobs.size)) {
+            val t = Thread {
+                while (!cancelled && !lostA.get()) {
+                    val iv = queue.poll() ?: break
+                    val j = iv.value; val n = iv.index + 1
+                    var counted = 0L; var tries = 0; var res = R_OK
+                    while (true) {
+                        res = sendOne(j, n, jobs.size, sentAll.get() - counted, total) { w2 -> val d = w2 - counted; counted = w2; sentAll.addAndGet(d); tick(j.name, false) }
+                        if (res != R_NET || cancelled) break
+                        if (++tries > 3) break
+                        // the connection broke in the middle of this file: wait for the laptop, then send the whole file again
+                        sentAll.addAndGet(-counted); counted = 0L
+                        say("Connection interrupted. Trying again…")
+                        ui.post { tNote?.text = "Connection interrupted. Trying again…" }
+                        if (!waitForLaptop()) { lostA.set(true); break }
+                        ui.post { tNote?.text = "" }
+                    }
+                    if (res == R_CANCEL || cancelled || lostA.get()) break
+                    if (res == R_OK) okA.incrementAndGet() else failedA.incrementAndGet()
+                    sentAll.addAndGet(j.size - counted)
+                    doneFiles.incrementAndGet()
+                    tick(j.name, true)
+                }
             }
-            if (res == R_CANCEL || cancelled) break
-            if (lost) break
-            if (res == R_OK) okCount++ else failed++
-            sent += j.size
-            tick(n, j.name, sent, true)
+            t.start(); workers.add(t)
         }
+        for (t in workers) { try { t.join() } catch (ignored: InterruptedException) { } }
+        val failed = failedA.get(); val okCount = okA.get(); val lost = lostA.get()
         watcher.interrupt()
         if (!lost) try { post("/done", null, "X-Failed" to failed.toString()) } catch (ignored: Exception) { }
         val secs = maxOf((SystemClock.uptimeMillis() - t0) / 1000, 1L)

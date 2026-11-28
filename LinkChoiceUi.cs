@@ -63,9 +63,9 @@ public sealed partial class MainWindow
 
     void BuildLinkPage()
     {
-        linkBody = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 760, Spacing = 24, Margin = new Thickness(12, 8, 12, 28) };
+        linkBody = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 760, Spacing = 24, Margin = new Thickness(12, 8, 12, 28) };
         LinkPage = new Grid { Visibility = Visibility.Collapsed };
-        LinkPage.Children.Add(new ScrollViewer { Content = linkBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        LinkPage.Children.Add(new ScrollViewer { HorizontalAlignment = HorizontalAlignment.Stretch, Content = linkBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(LinkPage); Fx.Fade(LinkPage);
     }
 
@@ -79,7 +79,7 @@ public sealed partial class MainWindow
 
     void FinishLink(NetCard? cable) { linkGen++; ApplyLink(linkUse, cable); linkNext?.Invoke(); }
 
-    static TextBlock Centered(string text, string style) { var t = ATb(text, style); t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; return t; }
+    static TextBlock Centered(string text, string style) { var t = ATb(text, style); t.HorizontalAlignment = HorizontalAlignment.Center; t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.Wrap; return t; }
 
     void LinkHeader(string title, string subtitle)
     {

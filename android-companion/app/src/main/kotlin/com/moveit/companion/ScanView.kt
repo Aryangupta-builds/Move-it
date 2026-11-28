@@ -1,6 +1,7 @@
 package com.moveit.companion
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -13,7 +14,8 @@ import kotlin.math.min
 /** Animated "scanning this device" picture: pulsing rings, a phone or tablet outline and a moving scan line. */
 class ScanView(c: Context) : View(c) {
     private val tablet = resources.configuration.smallestScreenWidthDp >= 600
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val logo = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
     private val blue = 0xFF5AA2FF.toInt()
 
     override fun onDraw(g: Canvas) {
@@ -33,6 +35,11 @@ class ScanView(c: Context) : View(c) {
         val corner = (if (tablet) 14 else 22) * d
         p.style = Paint.Style.FILL; p.color = 0xFF17181C.toInt(); g.drawRoundRect(r, corner, corner, p)
 
+        if (logo != null) {
+            val lw = w * 0.46f
+            p.style = Paint.Style.FILL; p.shader = null; p.alpha = 255
+            g.drawBitmap(logo, null, RectF(cx - lw / 2, cy - lw / 2, cx + lw / 2, cy + lw / 2), p)
+        }
         val s = (now % 2400) / 1200f
         val f = if (s < 1) s else 2 - s
         val y = r.top + 14 * d + f * (h - 28 * d)

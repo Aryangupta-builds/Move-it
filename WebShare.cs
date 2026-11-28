@@ -13,7 +13,13 @@ public class WebShare
 {
     public const int Port = 50507;
 
-    sealed class Batch { public bool Cancelled, CancelRaised; public List<ReceivedFile> Files = new(); }
+    sealed class Batch { public bool Cancelled, CancelRaised; public long Done; public List<ReceivedFile> Files = new(); }
+    int uidSeq; readonly Dictionary<int, long> live = new();   // bytes received so far of every upload running right now (the phone may send several files at once)
+    void Report(Batch b, int uid, long got, long batchTotal, string name, int idx, int count)
+    {
+        long sum; lock (gate) { if (got >= 0) live[uid] = got; sum = b.Done; foreach (var v in live.Values) sum += v; }
+        prog(new(sum, batchTotal, 0, name, idx, count));
+    }
 
     readonly string code, dest, devName;
     readonly Action<RxEvent> raise; readonly Action<Prog> prog;
@@ -76,7 +82,7 @@ public class WebShare
     {
         while (!cts.IsCancellationRequested)
         {
-            try { var c = await l!.AcceptTcpClientAsync(cts.Token); c.NoDelay = true; _ = Task.Run(() => Handle(c)); }
+            try { var c = await l!.AcceptTcpClientAsync(cts.Token); c.NoDelay = true; try { c.ReceiveBufferSize = 1 << 20; } catch { } _ = Task.Run(() => Handle(c)); }
             catch { break; }
         }
     }
@@ -268,6 +274,7 @@ public class WebShare
         if (!h.TryGetValue("content-length", out var cl) || !long.TryParse(cl, out var total) || total < 0) { await Reply(s, 411, "text/plain", "Length required"); return; }
         long offset = Num(h, "x-offset"), batchTotal = Math.Max(Num(h, "x-batchtotal"), total + offset); int idx = (int)Num(h, "x-index"), count = (int)Num(h, "x-count");
         Touch(ua);
+        int uid = Interlocked.Increment(ref uidSeq);
 
         string name, fin, part;
         // X-Cat (images/videos/audio/documents/...) = Android migration: files go to Android-Migration/<Category>[/X-Rel subfolders]. No X-Cat = old browser flow (FromPhone).
@@ -289,12 +296,12 @@ public class WebShare
         bool ok = false, netFail = false;   // netFail: the phone side broke (not a disk problem)
         try
         {
-            await using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))
+            await using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 18, true))
             {
                 long got = 0, lastRaise = 0; int body = len - (end + 4);
-                prog(new(offset, batchTotal, 0, name, idx, count));
+                Report(b, uid, 0, batchTotal, name, idx, count);
                 if (body > 0) { int w = (int)Math.Min(body, total); await fs.WriteAsync(buf.AsMemory(end + 4, w), up.Token); got = w; }
-                var b2 = new byte[1 << 17];
+                var b2 = new byte[1 << 19];
                 while (got < total)
                 {
                     int n;
@@ -303,13 +310,13 @@ public class WebShare
                     if (n == 0) { netFail = true; throw new IOException("Phone disconnected during upload"); }
                     await fs.WriteAsync(b2.AsMemory(0, n), up.Token); got += n;
                     long now = Environment.TickCount64; lastSeen = now;
-                    if (now - lastRaise > 150) { lastRaise = now; prog(new(offset + got, batchTotal, 0, name, idx, count)); }
+                    if (now - lastRaise > 150) { lastRaise = now; Report(b, uid, got, batchTotal, name, idx, count); }
                 }
             }
             File.Move(part, fin); ok = true;
-            lock (gate) b.Files.Add(new(Path.GetFileName(fin), total));
+            lock (gate) { b.Files.Add(new(Path.GetFileName(fin), total)); b.Done += total; live.Remove(uid); }
             AddStat(catKey, true, total);
-            prog(new(offset + total, batchTotal, 0, name, idx, count));
+            Report(b, uid, -1, batchTotal, name, idx, count);
             await Reply(s, 200, "application/json", "{\"ok\":true}");
         }
         catch (Exception e)
@@ -324,7 +331,7 @@ public class WebShare
                 raise(new(RxState.Failed, e is IOException ? "Connection to the phone was lost. The transfer was interrupted." : "Error: " + e.Message, peerName, peerType));
             try { await Reply(s, 409, "application/json", "{\"cancel\":true}"); } catch { }
         }
-        finally { lock (gate) uploads.Remove(up); }
+        finally { lock (gate) { uploads.Remove(up); live.Remove(uid); } }
     }
 
     static int Find(byte[] b, int len)
@@ -410,7 +417,8 @@ input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid rgb
 .sheet>div{width:100%;max-width:520px;background:#151a45;border:1px solid var(--line);border-radius:24px;padding:22px}
 .sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:0;color:var(--dim);font-size:14px;line-height:1.45}
 .row{display:flex;gap:10px}.row .btn{margin-top:16px;padding:14px}.btn.dim{background:rgba(255,255,255,.1);box-shadow:none}.btn.red{background:#dc2626;box-shadow:none}
-@media(min-width:700px){body{align-items:center}}
+@media(min-width:700px){body{align-items:center;padding:32px}main{max-width:720px;gap:20px}.logo{width:56px;height:56px;border-radius:16px}header h1{font-size:28px}.chip{font-size:15px;padding:9px 16px}.card{padding:32px;border-radius:30px}.to{font-size:17px}.dial{width:240px;height:240px;margin:22px auto 16px}.core{width:168px;height:168px}.core svg{width:60px;height:60px}.core .pct{font-size:42px}.file .n{font-size:20px}.file .m{font-size:15px}.stats{gap:14px;margin-top:20px}.stats div{padding:16px 8px;border-radius:18px}.stats b{font-size:20px}.stats span{font-size:13px}.msg{font-size:16px}.btn{padding:20px;font-size:19px;border-radius:22px;margin-top:6px}input[type=text]{font-size:28px;padding:18px}.f{font-size:16px;padding:14px 16px}.list{max-height:40vh}.sheet>div{max-width:620px;padding:30px}.sheet h3{font-size:22px}.sheet p{font-size:16px}}
+@media(min-width:1000px){main{max-width:820px}.dial{width:270px;height:270px}.core{width:190px;height:190px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div class="bg"><i class="glow"></i><i class="b1"></i><i class="b2"></i></div>
