@@ -106,7 +106,7 @@ class MainActivity : Activity() {
     @Volatile private var cancelled = false
     @Volatile private var running = false
     private var batch = ""
-    private lateinit var overlay: ScrollView
+    private lateinit var overlayScreen: ScrollView
     private lateinit var panel: LinearLayout
     @Volatile private var choosing = false
     private var choiceGen = 0
@@ -203,8 +203,8 @@ class MainActivity : Activity() {
         })
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(28), dp(36), dp(28), dp(36)) }
-        overlay = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
-        setContentView(FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(mainView); addView(overlay) })
+        overlayScreen = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
+        setContentView(FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(mainView); addView(overlayScreen) })
         setMode(false)
         applyWide()
         handleIntent(intent)
@@ -543,12 +543,12 @@ class MainActivity : Activity() {
     // ---------------- overlay screens (transparent: the aurora shows through, nothing is boxed) ----------------
     private fun openOverlay() {
         wSub = null; tRing = null; tFile = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
-        panel.removeAllViews(); mainView.visibility = View.GONE; overlay.visibility = View.VISIBLE
+        panel.removeAllViews(); mainView.visibility = View.GONE; overlayScreen.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
     }
     private fun closeOverlay() {
         choosing = false; phase = 0; scanShown = false
-        overlay.visibility = View.GONE; mainView.visibility = View.VISIBLE; panel.removeAllViews()
+        overlayScreen.visibility = View.GONE; mainView.visibility = View.VISIBLE; panel.removeAllViews()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false); showScan(connected)
     }
     private fun label(t: String, size: Float, color: Int) = TextView(this).apply { text = t; textSize = ts(size); setTextColor(color); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }
@@ -721,7 +721,7 @@ class MainActivity : Activity() {
 
     @Deprecated("legacy back handling")
     override fun onBackPressed() {
-        if (overlay.visibility != View.VISIBLE) { super.onBackPressed(); return }
+        if (overlayScreen.visibility != View.VISIBLE) { super.onBackPressed(); return }
         when {
             phase == 1 || phase == 2 -> confirmCancel()
             phase == 3 -> closeOverlay()
