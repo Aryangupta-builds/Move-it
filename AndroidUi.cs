@@ -27,7 +27,8 @@ public sealed partial class MainWindow
     CancellationTokenSource? aCts;
     DispatcherTimer? aTimer;
     long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; DateTime aStart; string aEndMsg = ""; int aFailedReported;
-    BitmapImage? aQr;
+    BitmapImage? aQr, aQrApp;
+    const string AppSiteUrl = "https://aryangupta-builds.github.io/Move-it/";   // the download page of the Android app (docs/ folder on GitHub Pages)
     ProgressBar? aBar; TextBlock? aT1, aT2, aT3;
     (int Done, int Total, string Name) aAppProg;
     // scan progress sent by the phone (companion app) and the choice the person already made on the phone
@@ -62,6 +63,9 @@ public sealed partial class MainWindow
             var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(aUrl, QRCodeGenerator.ECCLevel.Q)).GetGraphic(8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms); aQr = bi;
+            var png2 = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(AppSiteUrl, QRCodeGenerator.ECCLevel.M)).GetGraphic(6);
+            var ms2 = new InMemoryRandomAccessStream(); await ms2.WriteAsync(png2.AsBuffer()); ms2.Seek(0);
+            var bi2 = new BitmapImage(); await bi2.SetSourceAsync(ms2); aQrApp = bi2;
             if (aStep == AStep.Connect) RenderAndroid();
         }
         catch { }
@@ -73,7 +77,11 @@ public sealed partial class MainWindow
         if (current != AndroidPage) return;
         switch (ev.State)
         {
-            case RxState.Connected: aConnected = true; if (!aScanned) aScan.DeviceName = ev.Device; break;
+            case RxState.Connected:
+                aConnected = true; if (!aScanned) aScan.DeviceName = ev.Device;
+                // the MOVE IT app just paired: show the scanning animation on this laptop at once (the phone starts scanning right away too)
+                if (web != null && web.Companion && !aScanned && !aTransfer && aStep == AStep.Connect && !aScanning) { aScanning = true; aErr = ""; aScanPct = 0; aScanText = "Getting ready…"; aScanStage = "scan"; aScanTablet = ev.DeviceType == "Tablet"; }
+                break;
             case RxState.Disconnected: aConnected = false; if (aScanning && !aScanned) { aScanning = false; aErr = "The phone stopped answering during the scan. Open the MOVE IT app on the phone and connect again."; } if (aTransfer && !aFinished) { aFinished = true; aEndMsg = "The phone disconnected during the transfer. What arrived is kept."; aTransfer = false; aStep = AStep.Summary; } break;
             case RxState.Complete: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; break;
             case RxState.Cancelled: aFinished = true; aTransfer = false; aCancelled = true; aEndMsg = ev.Message; aStep = AStep.Summary; break;
@@ -321,9 +329,15 @@ public sealed partial class MainWindow
         if (aScanning) { RenderScanning(); return; }
         var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
         p.Children.Add(ATb(aCable
-            ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Scan this code with the phone\u2019s normal camera and open the page, or open the MOVE IT app and tap Scan QR.\n3. No app yet? Tap Download MOVE IT app on that page, install it (Android asks you to allow installs from the browser), then tap Open MOVE IT app.\n4. Allow only the permissions you want to use."
-            : "1. Scan this code with the phone\u2019s normal camera and open the page.\n2. Tap Download MOVE IT app and install it (Android asks you to allow installs from the browser).\n3. Tap Open MOVE IT app on that page. Already installed? Open the app and tap Scan QR.\n4. Allow only the permissions you want to use.", "MiBody"));
+            ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n3. The phone scans itself and this screen shows it. Choose what to move on the phone, then press Start migration here."
+            : "1. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n2. The phone scans itself and this screen shows it. Choose what to move on the phone, then press Start migration here.\n3. Allow only the permissions you want to use.", "MiBody"));
         if (aQr != null) p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 220, Height = 220 } });
+        if (aQrApp != null)
+        {
+            p.Children.Add(ATb("No app on the phone yet? Scan this with the phone's camera to open the download page:", "MiCaption", 0.9));
+            p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(14), Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQrApp, Width = 110, Height = 110 } });
+            p.Children.Add(ATb(AppSiteUrl.Replace("https://", ""), "MiCaption", 0.7));
+        }
         p.Children.Add(ATb($"Manual pairing: open the companion app, choose Enter code, type\nAddress  {Net.LocalIp()}:{WebShare.Port}\nCode  {aCode}", "MiBody", 0.9));
         p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same WiFi needed)", "MiCaption"));
         AndroidBody.Children.Add(ACard(p));

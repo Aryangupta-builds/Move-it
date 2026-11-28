@@ -56,8 +56,8 @@ public class WebShare
     public WebShare(string code, string dest, string devName, Action<RxEvent> raise, Action<Prog> prog)
     { this.code = code; this.dest = dest; this.devName = devName; this.raise = raise; this.prog = prog; }
 
-    public void Start() { l = new TcpListener(IPAddress.Any, Port); l.Start(); _ = Task.Run(Loop); _ = Task.Run(Watch); }
-    public void Stop() { cts.Cancel(); CancelUploads(); try { l?.Stop(); } catch { } }
+    public void Start() { l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } l.Start(); _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
+    public void Stop() { cts.Cancel(); CancelUploads(); DropParts(""); try { l?.Stop(); } catch { } }
 
     // PC-side cancel: marks the running batch cancelled; the phone learns about it from its next /status poll.
     public void CancelTransfer()
@@ -226,7 +226,7 @@ public class WebShare
                         if (ap == null) { await Reply(s, 404, "text/plain", "The Android app file is not included in this copy of MOVE IT."); return; }
                         await Reply(s, 200, "application/vnd.android.package-archive", File.ReadAllBytes(ap)); return;
                     }
-                    await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName)).Replace("%%APK%%", ApkPath() != null ? "true" : "false").Replace("%%CABLE%%", Cable ? "true" : "false")); return;
+                    await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName)).Replace("%%CABLE%%", Cable ? "true" : "false")); return;
                 }
 
                 if (first[0] != "POST" || !h.TryGetValue("x-code", out var cd) || !CodeOk(cd))
@@ -237,7 +237,7 @@ public class WebShare
                 {
                     var b = GetBatch(batchId); bool raiseIt;
                     lock (gate) { b.Cancelled = true; raiseIt = !b.CancelRaised; b.CancelRaised = true; androidBusy = false; }
-                    CancelUploads();
+                    CancelUploads(); DropParts(batchId + "|");
                     if (raiseIt) raise(new(RxState.Cancelled, "Cancelled from the phone", peerName, peerType));
                     await Reply(s, 200, "application/json", "{\"ok\":true}"); return;
                 }
@@ -245,6 +245,7 @@ public class WebShare
                 {
                     var b = GetBatch(batchId, false); List<ReceivedFile> files;
                     lock (gate) { files = b.Files.ToList(); androidBusy = false; }
+                    DropParts(batchId + "|");   // a big file whose parts did not all arrive: remove the half file
                     int failed = (int)Num(h, "x-failed");
                     if (!b.Cancelled && files.Count + failed > 0)
                         raise(new(RxState.Complete, failed == 0 ? $"{files.Count} file(s) saved" : $"{files.Count} saved, {failed} failed", peerName, peerType, files.Count, files.Sum(f => f.Size), files));
@@ -259,7 +260,7 @@ public class WebShare
                     ScanReceived?.Invoke(Encoding.UTF8.GetString(body));
                     await Reply(s, 200, "application/json", "{\"ok\":true}"); return;
                 }
-                if (route == "/up" && h.TryGetValue("x-name", out var nm)) { await Upload(s, buf, len, end, h, batchId, nm, ua); return; }
+                if (route == "/up" && h.TryGetValue("x-name", out var nm)) { if (h.ContainsKey("x-fileid")) await UploadRange(s, buf, len, end, h, batchId, nm, ua); else await Upload(s, buf, len, end, h, batchId, nm, ua); return; }
                 await Reply(s, 404, "text/plain", "Not found");
             }
             catch { }
@@ -296,8 +297,9 @@ public class WebShare
         bool ok = false, netFail = false;   // netFail: the phone side broke (not a disk problem)
         try
         {
-            await using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 18, true))
+            await using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 18, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
+                try { if (total > 0 && total < (1L << 40)) fs.SetLength(total); } catch { }   // reserve the disk space once: faster writes, less fragmentation
                 long got = 0, lastRaise = 0; int body = len - (end + 4);
                 Report(b, uid, 0, batchTotal, name, idx, count);
                 if (body > 0) { int w = (int)Math.Min(body, total); await fs.WriteAsync(buf.AsMemory(end + 4, w), up.Token); got = w; }
@@ -334,13 +336,133 @@ public class WebShare
         finally { lock (gate) { uploads.Remove(up); live.Remove(uid); } }
     }
 
+    // ---- ONE big file sent as several parts at the same time (parallel TCP connections) ----
+    // Headers: X-FileId (same for all parts of the file), X-FileSize (whole file), X-FileOffset (where this part starts); Content-Length = length of this part.
+    // All parts are written into ONE pre-sized .part file at their own offsets; when every byte has arrived the file is renamed.
+    sealed class PartFile
+    {
+        public string Part = "", Fin = "", Name = "", CatKey = "";
+        public long Size, DoneBytes; public bool Finished;
+        public Microsoft.Win32.SafeHandles.SafeFileHandle? Handle;
+        public readonly HashSet<long> DoneOffsets = new();
+    }
+    readonly Dictionary<string, PartFile> partFiles = new();
+    readonly object partLock = new();
+
+    // removes (and deletes the half file of) every unfinished big file whose key starts with prefix ("" = all). Returns true if something was removed.
+    bool DropParts(string prefix)
+    {
+        List<PartFile> gone = new();
+        lock (partLock)
+        {
+            foreach (var k in partFiles.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList()) { gone.Add(partFiles[k]); partFiles.Remove(k); }
+        }
+        foreach (var pf in gone) { try { pf.Handle?.Dispose(); } catch { } Net.TryDelete(pf.Part); }
+        return gone.Count > 0;
+    }
+
+    async Task UploadRange(NetworkStream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string nm, string ua)
+    {
+        var b = GetBatch(batchId);
+        bool already; lock (gate) already = b.Cancelled;
+        if (already) { await Reply(s, 409, "application/json", "{\"cancel\":true}"); return; }
+        if (!h.TryGetValue("content-length", out var cl) || !long.TryParse(cl, out var total) || total < 0) { await Reply(s, 411, "text/plain", "Length required"); return; }
+        long fileSize = Num(h, "x-filesize"), fileOff = Num(h, "x-fileoffset");
+        if (fileSize <= 0 || fileSize >= (1L << 40) || fileOff + total > fileSize) { await Reply(s, 400, "text/plain", "Bad part"); return; }
+        string fileId = h.GetValueOrDefault("x-fileid", ""); if (fileId.Length == 0 || fileId.Length > 64) { await Reply(s, 400, "text/plain", "Bad id"); return; }
+        string key = batchId + "|" + fileId;
+        long batchTotal = Math.Max(Num(h, "x-batchtotal"), total); int idx = (int)Num(h, "x-index"), count = (int)Num(h, "x-count");
+        Touch(ua);
+        int uid = Interlocked.Increment(ref uidSeq);
+        var catKey = h.GetValueOrDefault("x-cat", "").ToLowerInvariant(); if (!CatDirs.ContainsKey(catKey)) catKey = "";
+
+        PartFile pf; string name;
+        try
+        {
+            lock (partLock)
+            {
+                if (!partFiles.TryGetValue(key, out pf!))
+                {
+                    var nm2 = Net.CleanSegment(Path.GetFileName(Uri.UnescapeDataString(nm)));
+                    var dir = catKey == "" ? Path.Combine(dest, "FromPhone") : Path.Combine(dest, "Android-Migration", CatDirs[catKey]);
+                    if (catKey != "" && h.TryGetValue("x-rel", out var rel))
+                        foreach (var seg in Uri.UnescapeDataString(rel).Split('/', '\\')) { if (seg == "" || seg == "." || seg == "..") continue; dir = Path.Combine(dir, Net.CleanSegment(seg)); }
+                    Directory.CreateDirectory(dir);
+                    var fin2 = Net.UniquePath(Path.Combine(dir, nm2));
+                    pf = new PartFile { Name = nm2, CatKey = catKey, Size = fileSize, Fin = fin2, Part = fin2 + ".part" };
+                    pf.Handle = File.OpenHandle(pf.Part, FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.Asynchronous, fileSize);   // reserves the whole size once
+                    partFiles[key] = pf;
+                }
+                name = pf.Name;
+            }
+            lock (gate) { CurCat = catKey; if (catKey != "") androidBusy = true; }
+        }
+        catch (Exception e) { await Reply(s, 500, "text/plain", "Cannot save: " + e.Message); raise(new(RxState.Failed, "Cannot save the file: " + e.Message, peerName, peerType)); return; }
+
+        bool dup; lock (pf) dup = pf.DoneOffsets.Contains(fileOff);
+        using var up = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+        lock (gate) uploads.Add(up);
+        bool ok = false, netFail = false;
+        try
+        {
+            long got = 0, lastRaise = 0; int body = len - (end + 4);
+            if (dup)
+            {
+                // this part arrived before (the phone did not see our answer): read it and throw it away
+                var junk = new byte[1 << 16]; got = Math.Max(0, Math.Min(body, total));
+                while (got < total) { int n = await s.ReadAsync(junk.AsMemory(0, (int)Math.Min(junk.Length, total - got)), up.Token); if (n == 0) { netFail = true; throw new IOException("Phone disconnected during upload"); } got += n; }
+                ok = true; await Reply(s, 200, "application/json", "{\"ok\":true}"); return;
+            }
+            Report(b, uid, 0, batchTotal, name, idx, count);
+            if (body > 0) { int w = (int)Math.Min(body, total); await RandomAccess.WriteAsync(pf.Handle!, buf.AsMemory(end + 4, w), fileOff, up.Token); got = w; }
+            var b2 = new byte[1 << 19];
+            while (got < total)
+            {
+                int n;
+                try { n = await s.ReadAsync(b2.AsMemory(0, (int)Math.Min(b2.Length, total - got)), up.Token); }
+                catch (Exception) when (!up.IsCancellationRequested) { netFail = true; throw; }
+                if (n == 0) { netFail = true; throw new IOException("Phone disconnected during upload"); }
+                await RandomAccess.WriteAsync(pf.Handle!, b2.AsMemory(0, n), fileOff + got, up.Token); got += n;
+                long now = Environment.TickCount64; lastSeen = now;
+                if (now - lastRaise > 150) { lastRaise = now; Report(b, uid, got, batchTotal, name, idx, count); }
+            }
+            bool added = false, finish = false;
+            lock (pf) { if (pf.DoneOffsets.Add(fileOff)) { pf.DoneBytes += total; added = true; } if (pf.DoneBytes >= pf.Size && !pf.Finished) { pf.Finished = true; finish = true; } }
+            lock (gate) { if (added) b.Done += total; live.Remove(uid); }
+            ok = true;
+            if (finish)
+            {
+                lock (partLock) partFiles.Remove(key);
+                try { pf.Handle?.Dispose(); } catch { }
+                File.Move(pf.Part, pf.Fin);
+                lock (gate) b.Files.Add(new(Path.GetFileName(pf.Fin), pf.Size));
+                AddStat(catKey, true, pf.Size);
+            }
+            Report(b, uid, -1, batchTotal, name, idx, count);
+            await Reply(s, 200, "application/json", "{\"ok\":true}");
+        }
+        catch (Exception e)
+        {
+            if (ok) return;
+            bool cancelled; lock (gate) cancelled = b.Cancelled;
+            bool again = Companion && catKey != "" && netFail && !cancelled;   // the app sends this part again: keep the half file
+            bool first = false;
+            if (!again) first = DropParts(key);
+            if (first && !cancelled && !cts.IsCancellationRequested) AddStat(catKey, false, 0);
+            if (first && !cancelled && !cts.IsCancellationRequested)
+                raise(new(RxState.Failed, e is IOException ? "Connection to the phone was lost. The transfer was interrupted." : "Error: " + e.Message, peerName, peerType));
+            try { await Reply(s, 409, "application/json", "{\"cancel\":true}"); } catch { }
+        }
+        finally { lock (gate) { uploads.Remove(up); live.Remove(uid); } }
+    }
+
     static int Find(byte[] b, int len)
     {
         for (int i = 0; i + 3 < len; i++) if (b[i] == 13 && b[i + 1] == 10 && b[i + 2] == 13 && b[i + 3] == 10) return i;
         return -1;
     }
 
-    static string Reason(int c) => c switch { 200 => "OK", 403 => "Forbidden", 404 => "Not Found", 409 => "Conflict", 411 => "Length Required", _ => "Error" };
+    static string Reason(int c) => c switch { 200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 409 => "Conflict", 411 => "Length Required", _ => "Error" };
     static Task Reply(Stream s, int code, string type, string body) => Reply(s, code, type, Encoding.UTF8.GetBytes(body));
     static async Task Reply(Stream s, int code, string type, byte[] b)
     {
@@ -439,17 +561,13 @@ input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid rgb
 <label class="btn off" for="pick" id="btn">Choose files</label><input id="pick" type="file" multiple>
 <button class="btn ghost hide" id="cancel">Cancel transfer</button>
 </section>
-<section class="card hide" id="appcard"><div class="to"><b>Complete migration needs the MOVE IT app</b></div>
-<div class="m" style="text-align:center;margin:8px 0;font-size:13px;color:var(--dim)">Contacts, app list and account setup cannot be read by a browser. Install the app from this laptop, then open it.</div>
-<a class="btn" id="apkGet" href="#">Download MOVE IT app</a><a class="btn ghost" id="apkOpen" href="#" style="margin-top:8px">Open MOVE IT app</a>
-<div class="msg" id="apkNote" style="margin-top:8px"></div></section>
 <section class="list" id="list"></section>
 </main>
 <div class="sheet hide" id="sheet"><div><h3>Cancel transfer?</h3><p>The file being sent right now will be discarded. Files that already arrived stay on the PC.</p><div class="row"><button class="btn dim" id="keep">Keep sending</button><button class="btn red" id="yes">Cancel transfer</button></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
 const q=new URLSearchParams(location.search);let code=q.get('c')||'';
-const C=326.7;let batch='',xhr=null,busy=false,connected=false,cancelled=false,remoteCancel=false,lost=false,fails=0,poll=null,pcName=document.getElementById('pcn').textContent;
+const C=326.7;let batch='',xhrs=[],busy=false,connected=false,cancelled=false,remoteCancel=false,lost=false,fails=0,poll=null,pcName=document.getElementById('pcn').textContent;
 const fmt=n=>{const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]};
 const fmtT=s=>!isFinite(s)||s<0?'–':s<60?Math.ceil(s)+'s':s<3600?Math.floor(s/60)+'m '+Math.ceil(s%60)+'s':Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';
 const ext=n=>{const i=n.lastIndexOf('.');return i>0&&i<n.length-1?n.slice(i+1,i+6).toUpperCase():'FILE'};
@@ -468,11 +586,7 @@ function run(){if(!raf&&!red){last=performance.now();raf=requestAnimationFrame(l
 return{feed(){if(red)return;lastB=Date.now();run()},
  cancel(){if(red)return;for(let i=0;i<46;i++)add(Math.random()*6.283,90+Math.random()*230,1+Math.random()*.9,true);run()},
  stop(){lastB=0}}})();
-const HAS_APK=%%APK%%,CABLE=%%CABLE%%;
-function appLinks(){if(!/Android/i.test(navigator.userAgent)||!code)return;$('appcard').classList.remove('hide');
- $('apkGet').href='/moveit.apk?c='+encodeURIComponent(code);$('apkGet').style.display=HAS_APK?'':'none';
- $('apkOpen').href='moveit://pair?host='+encodeURIComponent(location.hostname)+'&port='+(location.port||'50507')+'&c='+encodeURIComponent(code);
- $('apkNote').textContent=HAS_APK?'After the download, open the file and allow installing from this browser when Android asks. Then tap Open MOVE IT app.':'The app file is not part of this copy of MOVE IT yet. Use Choose files to send photos and files instead.'}
+const CABLE=%%CABLE%%;
 function chip(t,cls){$('conn').classList.toggle('hide',cls!='on');if(cls=='on')$('connT').textContent=(CABLE?'USB cable':'Same WiFi')+' · ready to send to '+pcName;if(cls=='on'&&!busy)document.body.classList.add('st-ok');else if(cls!='on')document.body.classList.remove('st-ok');$('chip').className='chip '+cls;$('chipT').textContent=t}
 function msg(t,cls){$('msg').textContent=t;$('msg').className='msg '+(cls||'')}
 function dial(cls){if(cls=='bad')FX.cancel();else if(cls!='busy')FX.stop();$('dial').className='dial '+(cls||'');document.body.className=cls?'st-'+cls:'';
@@ -481,7 +595,7 @@ function ring(p){$('arc').style.strokeDashoffset=C*(1-Math.min(100,p)/100);$('pc
 function idle(){busy=false;$('cancel').classList.add('hide');$('btn').classList.toggle('off',!connected);$('btn').classList.remove('hide')}
 async function hello(){
  try{const r=await fetch('/hello?c='+encodeURIComponent(code),{cache:'no-store'});
-  if(r.ok){connected=true;fails=0;appLinks();chip('Connected to '+pcName,'on');msg('');idle();$('code').classList.add('hide');start();return}
+  if(r.ok){connected=true;fails=0;chip('Connected to '+pcName,'on');msg('');idle();$('code').classList.add('hide');start();return}
   connected=false;chip('Wrong code','err');msg('That pairing code does not match. Check the code shown on the PC.','bad');$('code').classList.remove('hide');
  }catch(e){connected=false;chip('Not reachable','err');msg(CABLE?'Cannot reach the PC over the cable. Check the cable and that USB tethering is on.':'Cannot reach the PC. Make sure both devices are on the same WiFi.','bad');setTimeout(hello,3000)}}
 function start(){clearInterval(poll);poll=setInterval(async()=>{
@@ -489,15 +603,24 @@ function start(){clearInterval(poll);poll=setInterval(async()=>{
   if(!r.ok){throw 0}
   if(fails>=3){chip('Connected to '+pcName,'on');connected=true;if(!busy)idle()}fails=0;
   if(j.cancel&&busy&&!cancelled){remoteCancel=true;doCancel(true)}
- }catch(e){if(++fails>=3){connected=false;chip('Connection lost','err');if(busy){lost=true;if(xhr)xhr.abort();msg('Connection lost. The transfer was interrupted.','bad')}else{$('btn').classList.add('off')}}}},1500)}
+ }catch(e){if(++fails>=3){connected=false;chip('Connection lost','err');if(busy){lost=true;xhrs.forEach(q=>q.abort());msg('Connection lost. The transfer was interrupted.','bad')}else{$('btn').classList.add('off')}}}},1500)}
 if(!code){$('code').classList.remove('hide');chip('Enter code','wait');msg('Enter the 6-digit pairing code shown on the PC.');$('code').oninput=e=>{code=e.target.value.trim();if(code.length==6)hello()}}else hello();
-function up(f,i,n,off,tot,row,onp){return new Promise(r=>{const x=new XMLHttpRequest();xhr=x;x.open('POST','/up');
- [['X-Code',code],['X-Name',encodeURIComponent(f.name)],['X-Batch',batch],['X-Index',i+1],['X-Count',n],['X-Offset',off],['X-BatchTotal',tot]].forEach(([k,v])=>x.setRequestHeader(k,v));
- x.upload.onprogress=p=>{row.querySelector('i').style.width=(100*p.loaded/Math.max(p.total,1))+'%';onp(p.loaded)};
- x.onload=()=>r(x.status==200?'ok':x.status==409?'cancel':'fail');x.onerror=()=>r('fail');x.onabort=()=>r('cancel');x.send(f)})}
+function up(f,i,n,off,tot,onp,part){return new Promise(r=>{const x=new XMLHttpRequest();xhrs.push(x);x.open('POST','/up');
+ const hd=[['X-Code',code],['X-Name',encodeURIComponent(f.name)],['X-Batch',batch],['X-Index',i+1],['X-Count',n],['X-Offset',off],['X-BatchTotal',tot]];
+ if(part)hd.push(['X-FileId','f'+(i+1)],['X-FileSize',f.size],['X-FileOffset',part.o]);
+ hd.forEach(([k,v])=>x.setRequestHeader(k,v));
+ x.upload.onprogress=p=>onp(p.loaded);
+ x.onload=()=>r(x.status==200?'ok':x.status==409?'cancel':'fail');x.onerror=()=>r('fail');x.onabort=()=>r('cancel');x.send(part?f.slice(part.o,part.o+part.l):f)})}
+// one big file (when only 1-2 files are sent) goes as 4 parts at the same time: much faster than one single connection
+async function upFile(f,i,n,off,tot,row,onp){
+ const P=(f.size>=8388608&&n<=2)?4:1,bar=l=>{row.querySelector('i').style.width=(100*l/Math.max(f.size,1))+'%';onp(l)};
+ if(P==1)return up(f,i,n,off,tot,bar);
+ const ch=Math.ceil(f.size/P),got=new Array(P).fill(0);
+ const rs=await Promise.all(got.map((_,k)=>up(f,i,n,off,tot,l=>{got[k]=l;bar(got.reduce((a,b)=>a+b,0))},{o:k*ch,l:Math.min(ch,f.size-k*ch)})));
+ return rs.includes('cancel')?'cancel':rs.every(x=>x=='ok')?'ok':'fail'}
 async function doCancel(fromPc){
  cancelled=true;if(!fromPc){try{await fetch('/cancel',{method:'POST',headers:{'X-Code':code,'X-Batch':batch}})}catch(e){}}
- if(xhr)xhr.abort()}
+ xhrs.forEach(q=>q.abort())}
 $('cancel').onclick=()=>$('sheet').classList.remove('hide');
 $('keep').onclick=()=>$('sheet').classList.add('hide');
 $('yes').onclick=()=>{$('sheet').classList.add('hide');if(busy)doCancel(false)};
@@ -511,13 +634,13 @@ $('pick').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!
   $('sSp').textContent=fmt(sp||done/Math.max((now-t0)/1000,.3))+'/s';$('sEta').textContent=fmtT((total-done)/(sp||done/Math.max((now-t0)/1000,.3)));$('sCnt').textContent=(i+1)+' / '+fs.length};
  set(0,0);
  for(let i=0;i<fs.length;i++){
-  const res=await up(fs[i],i,fs.length,sent,total,rows[i],l=>set(sent+l,i));
+  const res=await upFile(fs[i],i,fs.length,sent,total,rows[i],l=>set(sent+l,i));
   if(res=='cancel'&&!cancelled&&!lost){cancelled=true;remoteCancel=true}
   if(res=='cancel'||cancelled){rows[i].querySelector('span').textContent='✗ '+fs[i].name;break}
   if(res=='ok'){okc++;consec=0;rows[i].querySelector('span').textContent='✓ '+fs[i].name;rows[i].querySelector('i').style.width='100%'}
   else{bad++;consec++;rows[i].querySelector('span').textContent='✗ '+fs[i].name;if(consec>=2&&!connected)break}
   sent+=fs[i].size;set(sent,i)}
- xhr=null;$('stats').classList.add('hide');
+ xhrs=[];$('stats').classList.add('hide');
  if(!cancelled&&connected&&!lost){try{const rr=await fetch('/done',{method:'POST',headers:{'X-Code':code,'X-Batch':batch,'X-Failed':bad}});const jj=await rr.json();if(jj.cancel){cancelled=true;remoteCancel=true}}catch(e){}}
  if(cancelled){try{navigator.vibrate&&navigator.vibrate([70,50,70])}catch(e){}dial('bad');ring(0);$('fn').textContent='Cancelled';$('fm').textContent=okc?okc+' file(s) arrived before cancelling':'Nothing was transferred';msg(remoteCancel?'Cancelled by the PC':'Transfer cancelled','bad')}
  else if(!connected){dial('bad');$('fn').textContent='Interrupted';$('fm').textContent=okc+' of '+fs.length+' files arrived';msg('Connection lost. Reconnect and send again.','bad')}

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>MOVE IT for Android - Download</title>
+<meta name="description" content="Download the MOVE IT Android app. Move photos, videos, music and contacts to your Windows laptop over Wi-Fi or a cable. No cloud, no account.">
+<link rel="icon" href="logo.png">
+<style>
+:root{--bg:#000;--txt:#f5f7ff;--dim:#9aa0c0;--line:rgba(255,255,255,.14);--teal:#2dd4bf;--violet:#8b5cf6;--pink:#ec4899;--ok:#34d399;--warn:#fbbf24}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.55;overflow-x:hidden}
+/* aurora + particles: the same look as the MOVE IT desktop app */
+.aurora{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.aurora i{position:absolute;top:-30vh;border-radius:50%;filter:blur(70px);opacity:.55;will-change:transform}
+.aurora .a{left:-10vw;width:70vw;height:70vh;background:radial-gradient(closest-side,rgba(139,92,246,.85),transparent);animation:d1 16s ease-in-out infinite alternate}
+.aurora .b{right:-12vw;width:70vw;height:66vh;background:radial-gradient(closest-side,rgba(45,212,191,.7),transparent);animation:d2 19s ease-in-out infinite alternate}
+.aurora .c{left:25vw;width:50vw;height:50vh;background:radial-gradient(closest-side,rgba(236,72,153,.55),transparent);animation:d3 23s ease-in-out infinite alternate}
+@keyframes d1{to{transform:translateX(9vw)}}@keyframes d2{to{transform:translateX(-8vw)}}@keyframes d3{to{transform:translateX(-6vw) scale(1.15)}}
+#fx{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+main,header,footer{position:relative;z-index:1}
+.wrap{max-width:760px;margin:0 auto;padding:0 22px}
+header{display:flex;align-items:center;gap:12px;padding:calc(22px + env(safe-area-inset-top)) 0 0}
+header img{width:38px;height:38px}
+header b{letter-spacing:.14em;font-size:15px}
+.hero{text-align:center;padding:64px 0 28px}
+.hero img{width:104px;height:104px;filter:drop-shadow(0 10px 40px rgba(45,212,191,.35))}
+h1{font-weight:300;font-size:clamp(32px,7vw,52px);line-height:1.1;margin:22px 0 14px;letter-spacing:-.01em}
+h1 b{font-weight:600;background:linear-gradient(90deg,var(--violet),var(--teal));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:var(--dim);font-size:clamp(16px,2.6vw,19px);max-width:560px;margin:0 auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;color:#fff;font-weight:650;font-size:18px;padding:18px 34px;border-radius:999px;background:linear-gradient(90deg,var(--violet),var(--teal));box-shadow:0 12px 44px rgba(45,212,191,.28);margin-top:30px;transition:transform .15s,box-shadow .15s}
+.btn:hover{transform:translateY(-2px);box-shadow:0 16px 54px rgba(45,212,191,.4)}.btn:active{transform:scale(.98)}
+.btn svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.meta{color:var(--dim);font-size:13px;margin-top:14px}
+.meta code{font-size:11px;word-break:break-all;color:#c9cff0}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12px;color:var(--dim);margin:3px}
+section{padding:46px 0 0}
+h2{font-weight:400;font-size:clamp(24px,4.6vw,32px);margin:0 0 6px;letter-spacing:-.01em}
+.sub{color:var(--dim);margin:0 0 26px}
+.step{display:grid;grid-template-columns:44px 1fr;gap:16px;padding:26px 0;border-top:1px solid var(--line)}
+.num{width:36px;height:36px;border-radius:50%;border:1.5px solid var(--teal);color:var(--teal);display:flex;align-items:center;justify-content:center;font-weight:700}
+.step h3{margin:4px 0 6px;font-size:19px;font-weight:600}
+.step p{margin:0 0 10px;color:#d3d8f4}
+.hl{color:var(--teal);font-weight:600}
+/* little replicas of the Android messages, the button to tap is outlined */
+.mock{max-width:330px;border:1px solid var(--line);border-radius:22px;background:rgba(255,255,255,.04);padding:18px 18px 12px;margin:12px 0 4px;backdrop-filter:blur(8px)}
+.mock h4{margin:0 0 8px;font-size:15px;font-weight:600}.mock p{margin:0 0 14px;font-size:13.5px;color:var(--dim)}
+.mock .row{display:flex;justify-content:flex-end;gap:18px;font-size:14px;font-weight:600;color:#cfd4f5}
+.mock .tap{color:#fff;border:1.5px solid var(--teal);border-radius:999px;padding:6px 14px;box-shadow:0 0 0 4px rgba(45,212,191,.14);animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(45,212,191,.04)}}
+.note{font-size:12px;color:var(--dim);margin-top:6px}
+.alt{border-left:2px solid var(--warn);padding:2px 0 2px 14px;margin:14px 0 0;color:#ece3c2;font-size:14.5px}
+.faq details{border-top:1px solid var(--line);padding:16px 2px}
+.faq summary{cursor:pointer;font-weight:600;font-size:17px;list-style:none;display:flex;justify-content:space-between;gap:12px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary:after{content:"+";color:var(--teal);font-size:22px;line-height:1}
+.faq details[open] summary:after{content:"–"}
+.faq p{color:#d3d8f4;margin:10px 0 0}
+.faq ul{color:#d3d8f4;padding-left:20px;margin:10px 0 0}
+.faq li{margin:4px 0}
+.good{color:var(--ok)}.bad{color:#f87171}
+.perms{width:100%;border-collapse:collapse;font-size:14.5px}
+.perms td{padding:11px 0;border-top:1px solid var(--line);vertical-align:top}
+.perms td:first-child{font-weight:600;padding-right:14px;white-space:nowrap}
+.perms td:last-child{color:var(--dim)}
+footer{padding:54px 0 calc(40px + env(safe-area-inset-bottom));color:var(--dim);font-size:13px;text-align:center}
+footer a{color:#c9cff0}
+@media(max-width:520px){.step{grid-template-columns:36px 1fr;gap:12px}.num{width:30px;height:30px;font-size:14px}.perms td:first-child{white-space:normal}.hero{padding-top:44px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<header class="wrap"><img src="logo.png" alt=""><b>MOVE IT</b></header>
+
+<main class="wrap">
+  <div class="hero">
+    <img src="logo.png" alt="MOVE IT logo">
+    <h1>MOVE IT for <b>Android</b></h1>
+    <p class="lead">Move your photos, videos, music and contacts to your Windows laptop. Straight over Wi-Fi or a cable. No cloud, no account.</p>
+    <a class="btn" id="dl" href="https://github.com/Aryangupta-builds/Move-it/raw/main/Companion/MoveIt-Companion.apk" download>
+      <svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Download for Android
+    </a>
+    <div class="meta" id="meta">Free · Android 7.0 or newer · works with MOVE IT on Windows</div>
+    <div style="margin-top:14px"><span class="pill">No sign-up</span><span class="pill">Nothing goes to the internet</span><span class="pill">No ads</span></div>
+  </div>
+
+  <section id="install">
+    <h2>Install, then connect</h2>
+    <p class="sub">The app is not on the Play Store, so Android will ask a few extra questions. This is normal. Here is exactly what to tap.</p>
+
+    <div class="step"><div class="num">1</div><div>
+      <h3>Download the file</h3>
+      <p>Tap <span class="hl">Download for Android</span> above. Your browser may warn that this type of file can harm your device. That message appears for every app file (.apk), so tap <span class="hl">Download anyway</span> / <span class="hl">OK</span>.</p>
+      <div class="mock"><h4>This type of file can harm your device</h4><p>MoveIt-Companion.apk</p><div class="row"><span>Cancel</span><span class="tap">Download anyway</span></div></div>
+    </div></div>
+
+    <div class="step"><div class="num">2</div><div>
+      <h3>Open it and allow the install</h3>
+      <p>Open the downloaded file (from the browser's download bar, or from <b>Files &rarr; Downloads</b>). Android says your phone is not allowed to install unknown apps from this source. Tap <span class="hl">Settings</span>, switch on <span class="hl">Allow from this source</span>, then go back.</p>
+      <div class="mock"><h4>For your security, your phone is not allowed to install unknown apps from this source</h4><div class="row"><span>Cancel</span><span class="tap">Settings</span></div></div>
+      <p class="note">You only do this once. You can switch it off again afterwards.</p>
+    </div></div>
+
+    <div class="step"><div class="num">3</div><div>
+      <h3>Tap Install. If it says "blocked", choose Install anyway</h3>
+      <p>Tap <span class="hl">Install</span>. Google Play Protect may show <i>"App blocked"</i> or <i>"Unsafe app blocked"</i> because MOVE IT is new and from a developer it has not seen before. Tap <span class="hl">More details</span>, then <span class="hl">Install anyway</span>.</p>
+      <div class="mock"><h4>App blocked to protect your device</h4><p>This app is from an unknown developer.</p><div class="row"><span class="tap">More details</span><span>OK</span></div></div>
+      <div class="mock"><h4>Unsafe app blocked</h4><p>MOVE IT has not been seen before by Play Protect.</p><div class="row"><span class="tap">Install anyway</span><span>Don't install</span></div></div>
+      <p class="alt"><b>Samsung phone?</b> If "Auto Blocker" stops the install, open <b>Settings &rarr; Security and privacy &rarr; Auto Blocker</b> and switch it off for now. You can switch it on again after installing.</p>
+      <p class="note">Your screen may look a little different depending on the phone and the Android version. The idea is always the same: choose the option that lets you continue.</p>
+    </div></div>
+
+    <div class="step"><div class="num">4</div><div>
+      <h3>Open MOVE IT on both devices</h3>
+      <p>On the laptop open MOVE IT, choose <span class="hl">Receive</span> &rarr; <span class="hl">Android phone or tablet</span>. On the phone open the MOVE IT app and tap <span class="hl">Scan QR from the laptop</span>. The scan starts by itself; you choose what to move, and the laptop starts the transfer.</p>
+    </div></div>
+  </section>
+
+  <section class="faq">
+    <h2>Questions you may have</h2>
+    <p class="sub">Short, honest answers.</p>
+
+    <details open><summary>Chrome or Play Protect calls it a threat. Is it a virus?</summary>
+      <p>No. These warnings are shown for <b>every</b> app that is installed from outside the Play Store, and for apps from developers Google has not seen yet. MOVE IT also asks for access to your photos and contacts, and security scanners are cautious about that kind of app by design. The warning is about "unknown", not about "harmful".</p>
+      <p>You can ignore the threat message for this app. If you are unsure, install it only when you downloaded it from this page, and check the fingerprint below.</p>
+    </details>
+
+    <details><summary>What does "Install anyway" mean?</summary>
+      <p>It means: "I know this app is not from the Play Store, and I choose to install it." It does not turn off Android's protection for your other apps. Android keeps scanning apps in the background after the install.</p>
+    </details>
+
+    <details><summary>What can the app see, and what does it never do?</summary>
+      <table class="perms">
+        <tr><td>Photos and videos</td><td>To copy the pictures and videos you choose to the laptop.</td></tr>
+        <tr><td>Music and audio</td><td>To copy songs and recordings.</td></tr>
+        <tr><td>Contacts and accounts</td><td>Contacts are sent as one .vcf file. Account addresses are masked. No passwords.</td></tr>
+        <tr><td>List of installed apps</td><td>Only the names, to show you which apps you had. Never the apps themselves.</td></tr>
+        <tr><td>Wi-Fi and wake lock</td><td>Keeps the Wi-Fi fast and the phone awake while files are being sent.</td></tr>
+      </table>
+      <p><span class="good">Never:</span> passwords, sign-ins, cookies, Wi-Fi passwords, SMS, call history, or other apps' data. Each permission is optional, and nothing leaves the phone until you press <b>Start migration</b> on the laptop. Files travel directly between your two devices, not through any server.</p>
+    </details>
+
+    <details><summary>Do I need internet?</summary>
+      <p>Only to download the app. Moving files needs no internet: the phone and the laptop just have to be on the same Wi-Fi, or connected with a USB cable and USB tethering.</p>
+    </details>
+
+    <details><summary>Does it work on iPhone?</summary>
+      <p>Not yet. This app is for Android phones and tablets. iPhones can still send files with the normal browser page: scan the QR code on the laptop with the iPhone camera.</p>
+    </details>
+
+    <details><summary>How do I remove it?</summary>
+      <p>Long-press the MOVE IT icon, tap <b>App info</b> (or <b>Uninstall</b>). Files already copied stay on the laptop.</p>
+    </details>
+
+    <details><summary>Check that the file is genuine (SHA-256)</summary>
+      <p>Every build is created automatically by GitHub from the project's code. The fingerprint of the current file:</p>
+      <p><code id="sha" style="word-break:break-all;color:#c9cff0">loading…</code></p>
+      <p class="note">On Android you can compare it with an app such as "Hash Droid". If it is different, do not install the file.</p>
+    </details>
+  </section>
+</main>
+
+<footer class="wrap">
+  MOVE IT · made by Aryan Gupta · <a href="https://github.com/Aryangupta-builds/Move-it">GitHub</a>
+</footer>
+
+<script>
+// download details (size, date, fingerprint, real link) are written by the build workflow into apk.json
+fetch('apk.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
+  if(!j)return;
+  if(j.url)document.getElementById('dl').href=j.url;
+  const mb=j.size?(j.size/1048576).toFixed(1)+' MB · ':'';
+  document.getElementById('meta').textContent='Version '+(j.version||'1.4.0')+' · '+mb+'Updated '+(j.built||'')+' · Android 7.0+';
+  if(j.sha256)document.getElementById('sha').textContent=j.sha256;
+}).catch(()=>{document.getElementById('sha').textContent='not available yet'});
+
+// particles: soft glowing dots drifting up (off when the device asks for reduced motion)
+(()=>{const c=document.getElementById('fx'),g=c.getContext('2d');if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+let W=0,H=0,P=[],last=0;const cols=['153,246,228','196,181,253','251,182,217','147,197,253'];
+function size(){const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0)}addEventListener('resize',size);size();
+function add(){P.push({x:Math.random()*W,y:H*(.2+Math.random()*.9),vx:(Math.random()-.5)*10,vy:-(6+Math.random()*16),a:0,life:6+Math.random()*5,r:1+Math.random()*1.8,c:cols[Math.random()*4|0]})}
+function loop(t){const dt=Math.min((t-last)/1000||0,.05);last=t;g.clearRect(0,0,W,H);
+ if(P.length<46&&Math.random()<dt*7)add();
+ P=P.filter(p=>(p.a+=dt)<p.life);
+ for(const p of P){p.x+=p.vx*dt;p.y+=p.vy*dt;const k=Math.sin(Math.PI*p.a/p.life)*.7;
+  g.fillStyle='rgba('+p.c+','+k*.25+')';g.beginPath();g.arc(p.x,p.y,p.r*3.4,0,6.283);g.fill();
+  g.fillStyle='rgba('+p.c+','+k+')';g.beginPath();g.arc(p.x,p.y,p.r,0,6.283);g.fill()}
+ requestAnimationFrame(loop)}
+requestAnimationFrame(loop)})();
+</script>
+</body>
+</html>
