@@ -300,7 +300,7 @@ public sealed partial class MainWindow
             cb.Click += (_, _) => { cat.Selected = cb.IsChecked == true; aPreset = Preset.Custom; RenderAndroid(); };
             AName(cb, $"Select {cat.Title}");
             g.Children.Add(cb);
-            var tile = ATile(cat.Glyph, TileKey(cat.Id)); Grid.SetColumn(tile, 1); g.Children.Add(tile);
+            var tile = ATile(cat.Glyph, TileKey(cat.Key)); Grid.SetColumn(tile, 1); g.Children.Add(tile);
             var mid = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
             mid.Children.Add(ATb(cat.Title, "MiSubhead"));
             mid.Children.Add(ATb(can ? RowNote(cat) : AndroidPlanner.Why(cat), "MiCaption"));
