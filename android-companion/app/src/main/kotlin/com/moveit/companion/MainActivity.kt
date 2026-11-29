@@ -147,6 +147,12 @@ class MainActivity : Activity() {
     private var sPct: TextView? = null
     private var wSub: TextView? = null
     private var tRing: RingView? = null
+    private var tLink: TextView? = null                 // the link test line (transfer + connected screens)
+    private var dimRing: RingView? = null               // progress ring on the automatic dim screen
+    @Volatile private var linkLine = ""                 // result of the link test, shown on screen
+    @Volatile private var lastFrac = 0f
+    private val catRows = HashMap<String, Triple<TextView, android.widget.ProgressBar, Int>>()   // category rows on the sending screen
+    private val dimRun = Runnable { if (phase == 2 && uploading) setDim(true) }
     private var tFile: TextView? = null
     private var tCount: TextView? = null
     private var tBytes: TextView? = null
@@ -454,7 +460,7 @@ class MainActivity : Activity() {
                 for (t in ts) { try { t.join(6000) } catch (ignored: InterruptedException) { } }
                 val secs = maxOf((System.nanoTime() - t0) / 1e9, 0.2)
                 kbs[idx] = (maxOf(0L, total.get() - n * allow) / secs / 1024).toInt()
-                if (uploading) return   // sending started: stop testing, do not disturb it
+                if (uploading) { if (linkLine.isEmpty()) { linkLine = "Link test: skipped (sending started first)"; ui.post { tLink?.text = linkLine } }; return }   // sending started: stop testing, do not disturb it
             }
             val (a, b, c) = Triple(kbs[0], kbs[1], kbs[2])
             tunedParts = if (a <= 0 && b <= 0 && c <= 0) 4 else if (c > b * 1.15 && c > a) 8 else if (b > a * 1.15) 4 else 1
@@ -463,6 +469,8 @@ class MainActivity : Activity() {
             val advice = if (best in 1..3071) "Slow link (under 3 MB/s). Try the 5 GHz Wi-Fi, the USB cable, or the hotspot." else ""
             val live = if (best > 0) "Speed test: up to ${mb(best)} (${if (tunedParts <= 1) "1 connection" else "$tunedParts connections"} work best)." + (if (advice.isEmpty()) "" else "\n$advice") else ""
             if (live.isNotEmpty()) ui.post { if (connected && !uploading && status.text.startsWith("Connected")) status.text = status.text.toString().substringBefore("\n\u26A1") + "\n\u26A1 " + live }
+            linkLine = if (best > 0) "Link test: up to ${mb(best)}  •  " + (if (tunedParts <= 1) "1 connection works best" else "$tunedParts connections work best") + (if (advice.isEmpty()) "" else "\n$advice") else "Link test: no result"
+            ui.post { tLink?.text = linkLine }
             linkResult = "Link test: 1 connection ${mb(a)}, 4 connections ${mb(b)}, 8 connections ${mb(c)}. Big files use ${if (tunedParts <= 1) "1 connection" else "$tunedParts parallel connections"}."
         } catch (ignored: Exception) { }
     }
@@ -641,7 +649,7 @@ class MainActivity : Activity() {
         say(if (cable) "Connecting over the cable…" else "Connecting…")
         io.execute {
             try {
-                val name = JSONObject(get("/hello")).optString("name", "your laptop"); laptopName = name; linkResult = ""
+                val name = JSONObject(get("/hello")).optString("name", "your laptop"); laptopName = name; linkResult = ""; linkLine = ""
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
                 connected = true; say("Connected to $name$via", 0x5522C55E)
                 ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
@@ -765,7 +773,7 @@ class MainActivity : Activity() {
 
     // ---------------- overlay screens (transparent: the aurora shows through, nothing is boxed) ----------------
     private fun openOverlay() {
-        wSub = null; tRing = null; tFile = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
+        wSub = null; tRing = null; tLink = null; tFile = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
         panel.removeAllViews(); mainView.visibility = View.GONE; overlayScreen.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
         val step = when (phase) { 1 -> 3; 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
@@ -834,25 +842,39 @@ class MainActivity : Activity() {
         } catch (e: Exception) { }
     }
 
-    // battery saver: a black screen with one small line, minimum brightness. The transfer goes on. Tap to wake.
+    // battery saver: switches on by itself a few seconds after you stop touching the phone while sending.
+    // Black screen, the MOVE IT logo and the progress ring, minimum brightness. The transfer goes on. Tap to wake.
     private fun setDim(on: Boolean) {
         try {
             val content = findViewById<android.view.ViewGroup>(android.R.id.content)
             val lp = window.attributes
             if (on) {
                 if (dimView != null) return
-                val tx = TextView(this).apply { setTextColor(0xFF7A8496.toInt()); textSize = 16f; gravity = Gravity.CENTER; text = "Sending…\nTap the screen to wake it up" }
-                dimText = tx
-                val v = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true; setOnClickListener { setDim(false) }; addView(tx, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER }) }
+                val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+                box.addView(logoMark(56), LinearLayout.LayoutParams(dp(56), dp(56)).also { it.bottomMargin = dp(20) })
+                val rg = RingView(this).apply { mode = RingView.PROGRESS; onDark = true; setProgress(lastFrac) }
+                dimRing = rg; box.addView(rg, LinearLayout.LayoutParams(dp(190), dp(190)))
+                val tx = TextView(this).apply { setTextColor(0xFF7A8496.toInt()); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0); text = "Sending to the laptop…\nTap the screen to wake it up" }
+                dimText = tx; box.addView(tx)
+                val v = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true; setOnClickListener { setDim(false) }; addView(box, FrameLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.CENTER }) }
                 dimView = v; content.addView(v, FrameLayout.LayoutParams(-1, -1))
                 lp.screenBrightness = 0.01f
             } else {
-                dimView?.let { content.removeView(it) }; dimView = null; dimText = null
+                dimView?.let { content.removeView(it) }; dimView = null; dimText = null; dimRing = null
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                armDim()
             }
             window.attributes = lp
         } catch (e: Exception) { }
     }
+
+    // after 20 seconds without a touch while sending, the dim screen comes on by itself
+    private fun armDim() {
+        ui.removeCallbacks(dimRun)
+        if (phase == 2 && uploading && dimView == null) ui.postDelayed(dimRun, 20_000L)
+    }
+
+    override fun onUserInteraction() { super.onUserInteraction(); armDim() }
 
     // after the scan: only the laptop's name. Everything else (what to move) is decided on the laptop.
     private fun showConnectedScreen() {
@@ -861,27 +883,59 @@ class MainActivity : Activity() {
         panel.addView(ring(RingView.DONE), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
         panel.addView(heading("Connected to $laptopName", GREEN))
         wSub = label("Scan finished. Choose what to move on the laptop.", 14f, GREY).also { panel.addView(it) }
+        tLink = label(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
         panel.addView(ghostButton("Cancel") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
     }
 
-    // sending screen: ring with percent, file name, counts, speed. Particles fly in while data moves.
-    private fun showTransfer() {
+    // sending screen (like a phone-switch app): big ring, numbers, link test, one row per category with its own bar
+    private fun showTransfer(catTotal: Map<String, Int>) {
         phase = 2; openOverlay(); fx(AuroraView.IDLE, true)
-        tRing = ring(RingView.PROGRESS).also { panel.addView(it, LinearLayout.LayoutParams(ringSize(), ringSize()).also { lp -> lp.bottomMargin = dp(14) }) }
         panel.addView(heading("Sending to the laptop"))
-        tFile = label("Starting…", 15f, WHITE).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }.also { panel.addView(it) }
-        tCount = label("", 14f, WHITE).also { panel.addView(it) }
-        tBytes = label("", 14f, GREY).also { panel.addView(it) }
+        tRing = ring(RingView.PROGRESS).also { panel.addView(it, LinearLayout.LayoutParams(ringSize(), ringSize()).also { lp -> lp.bottomMargin = dp(8) }) }
+        tBytes = label("", 15f, WHITE).also { panel.addView(it) }
         tSpeed = label("", 14f, ACC).also { panel.addView(it) }
+        tCount = label("", 13f, GREY).also { panel.addView(it) }
+        tFile = label("Starting…", 12f, GREY).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }.also { panel.addView(it) }
+        tLink = label(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
+        catRows.clear()
+        if (catTotal.isNotEmpty()) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4))
+                background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+            }
+            val colors = mapOf("images" to 0xFFEC4899.toInt(), "videos" to 0xFF8B5CF6.toInt(), "audio" to 0xFF14B8A6.toInt(), "contacts" to 0xFF22C55E.toInt())
+            val titles = mapOf("images" to "Photos", "videos" to "Videos", "audio" to "Audio", "contacts" to "Contacts")
+            var i = 0
+            for ((id, n) in catTotal) {
+                val color = colors[id] ?: ACC; val title = titles[id] ?: id
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
+                row.addView(TextView(this).apply { text = title.take(1); setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; textSize = ts(15f); background = dot(color) },
+                    LinearLayout.LayoutParams(dp(38), dp(38)).also { it.marginEnd = dp(12) })
+                val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                mid.addView(TextView(this).apply { text = title; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+                val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = maxOf(1, n); progress = 0
+                    progressTintList = ColorStateList.valueOf(color); progressBackgroundTintList = ColorStateList.valueOf(Theme.track)
+                }
+                mid.addView(bar, LinearLayout.LayoutParams(-1, dp(6)).also { it.topMargin = dp(8) })
+                row.addView(mid, LinearLayout.LayoutParams(0, -2, 1f))
+                val cnt = TextView(this).apply { text = "0 / $n"; textSize = ts(13f); setTextColor(GREY); setPadding(dp(12), 0, 0, 0) }
+                row.addView(cnt)
+                card.addView(row)
+                if (++i < catTotal.size) card.addView(hairline(), LinearLayout.LayoutParams(-1, dp(1)))
+                catRows[id] = Triple(cnt, bar, n)
+            }
+            panel.addView(card, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
+        }
         tNote = label("", 14f, AMBER).also { panel.addView(it) }
-        panel.addView(ghostButton("Dim screen (save battery)") { setDim(true) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
-        panel.addView(label("The transfer also continues if the screen turns off.", 12f, GREY))
+        panel.addView(label("The screen dims by itself to save battery. Tap it to wake it up. The transfer also continues if the screen turns off.", 12f, GREY).apply { setPadding(0, dp(16), 0, dp(4)) })
         panel.addView(dangerButton("Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
+        armDim()
     }
 
     // finished screen: tick (all good) or cross (problems / cancelled)
     private fun showDone(kind: Int, title: String, lines: List<String>) {
-        setDim(false); doneKind = kind; phase = 3; openOverlay()
+        ui.removeCallbacks(dimRun); setDim(false); doneKind = kind; phase = 3; openOverlay()
         fx(if (kind == K_OK) AuroraView.OK else if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
         panel.addView(ring(if (kind == K_OK) RingView.DONE else RingView.ERROR), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
         panel.addView(heading(title, if (kind == K_OK) GREEN else if (kind == K_CANCEL) AMBER else RED))
@@ -1116,8 +1170,11 @@ class MainActivity : Activity() {
             say("✓ Nothing to send.", 0x5522C55E)
             end(K_OK, "Nothing to send", listOf("The laptop plan had no files.")); return
         }
+        val catTotal = LinkedHashMap<String, Int>()
+        for (id in listOf("images", "videos", "audio", "contacts")) { val n = jobs.count { it.cat == id }; if (n > 0) catTotal[id] = n }
+        val catDone = HashMap<String, AtomicInteger>(); for (id in catTotal.keys) catDone[id] = AtomicInteger(0)
         uploading = true
-        ui.post { showTransfer() }
+        ui.post { showTransfer(catTotal) }
         rdNs.set(0); wrNs.set(0); rdBytes.set(0); peakHeap.set(0)
         cpuStartMs = android.os.Process.getElapsedCpuTime(); wallStartMs = SystemClock.elapsedRealtime()
         val t0 = SystemClock.uptimeMillis()
@@ -1135,13 +1192,17 @@ class MainActivity : Activity() {
             val n = minOf(doneFiles.get() + 1, jobs.size)
             val secs = maxOf((now - t0) / 1000.0, 0.5); val speed = done / secs
             val left = if (speed > 1) ((total - done) / speed).toLong() else 0L
+            val frac = if (total > 0) done.toFloat() / total else 1f
+            lastFrac = frac
             ui.post {
-                tRing?.setProgress(if (total > 0) done.toFloat() / total else 1f)
+                tRing?.setProgress(frac)
+                for ((id, tr) in catRows) { val d = minOf(catDone[id]?.get() ?: 0, tr.third); tr.second.progress = d; tr.first.text = if (d >= tr.third) "✓ ${tr.third}" else "$d / ${tr.third}"; if (d >= tr.third) tr.first.setTextColor(GREEN) }
                 tFile?.text = name
                 tCount?.text = "File $n of ${jobs.size}"
                 tBytes?.text = "${fmtBytes(done)} of ${fmtBytes(total)}"
                 tSpeed?.text = "${fmtBytes(speed.toLong())}/s  •  about ${fmtTime(left)} left"
-                dimText?.text = "Sending ${if (total > 0) (100L * done / total).toInt() else 100}%\nFile $n of ${jobs.size}\nTap the screen to wake it up"
+                dimRing?.setProgress(frac)
+                dimText?.text = "File $n of ${jobs.size}\nTap the screen to wake it up"
             }
         }
         val watcher = Thread { while (running && !cancelled) { try { if (JSONObject(get("/status", "&b=$batch")).optBoolean("cancel")) { cancelled = true; dropSockets() } } catch (ignored: Exception) { }; Thread.sleep(1500) } }.also { it.isDaemon = true; it.start() }
@@ -1212,7 +1273,7 @@ class MainActivity : Activity() {
                     }
                     if (res == R_CANCEL || cancelled || lostA.get()) break
                     if (res == R_OK) okA.incrementAndGet() else failedA.incrementAndGet()
-                    doneFiles.incrementAndGet()
+                    doneFiles.incrementAndGet(); catDone[j.cat]?.incrementAndGet()
                     tick(j.name, true)
                     } finally { busy.decrementAndGet() }
                 }

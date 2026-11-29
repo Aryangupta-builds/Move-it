@@ -26,6 +26,7 @@ class MaxWidthLinear(c: Context, private val maxPx: Int) : LinearLayout(c) {
 class RingView(c: Context) : View(c) {
     companion object { const val PROGRESS = 0; const val DONE = 1; const val ERROR = 2; const val SPIN = 3 }
 
+    var onDark = false   // true on the black dim screen: white text, light track
     var mode = PROGRESS
         set(v) { field = v; invalidate() }
     private var target = 0f
@@ -45,7 +46,7 @@ class RingView(c: Context) : View(c) {
         val cx = width / 2f; val cy = height / 2f; val r = size / 2f - sw * 1.3f
         val box = RectF(cx - r, cy - r, cx + r, cy + r)
         p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-        p.color = Theme.track; g.drawCircle(cx, cy, r, p)
+        p.color = if (onDark) 0x33FFFFFF else Theme.track; g.drawCircle(cx, cy, r, p)
         when (mode) {
             DONE -> {
                 p.color = green; g.drawCircle(cx, cy, r, p)
@@ -72,7 +73,7 @@ class RingView(c: Context) : View(c) {
                     p.alpha = 45; p.strokeWidth = sw * 2.2f; g.drawArc(box, -90f, 360f * shown, false, p)   // soft glow
                     p.alpha = 255; p.strokeWidth = sw; g.drawArc(box, -90f, 360f * shown, false, p)
                 }
-                p.style = Paint.Style.FILL; p.color = Theme.ink; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); p.textSize = size * 0.24f
+                p.style = Paint.Style.FILL; p.color = if (onDark) 0xFFFFFFFF.toInt() else Theme.ink; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); p.textSize = size * 0.24f
                 g.drawText("${(shown * 100).toInt()}%", cx, cy - (p.descent() + p.ascent()) / 2, p)
                 if (shown != target && isShown) postInvalidateOnAnimation()
             }

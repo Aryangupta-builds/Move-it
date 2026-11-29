@@ -29,7 +29,8 @@ public sealed partial class MainWindow
     long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; bool aApkViaSite; DateTime aStart, aLastT; long aLastDone; double aSpeedAvg; string aEndMsg = ""; int aFailedReported;
     BitmapImage? aQr, aQrApp, aQrApk;
     const string AppSiteUrl = "https://aryangupta-builds.github.io/Move-it/";   // the download page of the Android app (docs/ folder on GitHub Pages)
-    ProgressBar? aBar; TextBlock? aT1, aT2, aT3;
+    ProgressRing? aBar; TextBlock? aT1, aT2, aT3;
+    readonly Dictionary<string, (ProgressBar Bar, TextBlock Cnt, FontIcon Tick, int Total)> aCatRows = new();   // one row per category on the progress screen
     (int Done, int Total, string Name) aAppProg;
     // scan progress sent by the phone (companion app) and the choice the person already made on the phone
     bool aPhoneChose, aScanning, aScanTablet; int aScanPct; string aScanText = "", aScanStage = "";
@@ -247,9 +248,17 @@ public sealed partial class MainWindow
         if (aDone > 4 << 20) AndroidPlanner.SpeedBytesPerSec = speed;   // next estimate uses the real speed
         var left = speed > 1 ? TimeSpan.FromSeconds(Math.Max(0, aTotal - aDone) / speed) : TimeSpan.Zero;
         aBar.Value = pct;
-        if (aT1 != null) aT1.Text = $"{pct:0}%  •  {Fmt(aDone)} of {Fmt(aTotal)}";
-        if (aT2 != null) aT2.Text = (aCatKey == "" ? "Waiting for the phone…" : $"Category: {aCatKey}") + (aFileName != "" ? $"\nFile: {aFileName}" : "") + (aCount > 0 ? $"\nFile {aIdx} of {aCount}  •  {Math.Max(0, aCount - aIdx)} remaining" : "");
-        if (aT3 != null) aT3.Text = $"{Fmt(speed)}/s  •  about {AndroidPlanner.Eta(left)} left";
+        if (aT1 != null) aT1.Text = $"{pct:0}%";
+        if (aT2 != null) aT2.Text = $"{Fmt(aDone)} of {Fmt(aTotal)}" + (aCount > 0 ? $"\nFile {aIdx} of {aCount}  •  {Math.Max(0, aCount - aIdx)} remaining" : "") + (aFileName != "" ? $"\n{aFileName}" : "");
+        if (aT3 != null) aT3.Text = $"{(aCable ? "USB cable" : "Wireless")}  •  {Fmt(speed)}/s  •  about {AndroidPlanner.Eta(left)} left";
+        var st = web?.CatStats();
+        if (st != null) foreach (var kv in aCatRows)
+        {
+            if (!st.TryGetValue(kv.Key, out var v)) continue;
+            int d = Math.Min(v.Ok + v.Failed, kv.Value.Total);
+            kv.Value.Bar.Value = d; kv.Value.Cnt.Text = d >= kv.Value.Total ? $"{kv.Value.Total}" : $"{d} / {kv.Value.Total}";
+            kv.Value.Tick.Visibility = d >= kv.Value.Total ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     // ---------- apps ----------
@@ -687,12 +696,43 @@ public sealed partial class MainWindow
     // 7) progress
     void RenderProgressView()
     {
-        var p = new StackPanel { Spacing = 10 };
-        aBar = new ProgressBar { Maximum = 100, Value = 0, CornerRadius = new CornerRadius(4) };
-        aT1 = ATb("0%", "MiHeading"); aT2 = ATb("Waiting for the phone…", "MiBody"); aT3 = ATb("", "MiCaption");
-        p.Children.Add(aT1); p.Children.Add(aBar); p.Children.Add(aT2); p.Children.Add(aT3);
-        p.Children.Add(ATb("Pause is not offered: the transfer cannot be paused safely in the middle of a file. You can cancel; finished files are kept.", "MiCaption", 0.7));
-        AndroidBody.Children.Add(ACard(p)); AndroidTick(null, null!);
+        var page = new StackPanel { Spacing = 14, MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Center };
+        page.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 52, Height = 52, HorizontalAlignment = HorizontalAlignment.Center });
+        // big ring with the percent in the middle
+        var ring = new Grid { Width = 190, Height = 190, HorizontalAlignment = HorizontalAlignment.Center };
+        ring.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 170, Height = 170, StrokeThickness = 8, Stroke = new SolidColorBrush(Microsoft.UI.Colors.Gray) { Opacity = 0.25 } });
+        aBar = new ProgressRing { IsIndeterminate = false, Minimum = 0, Maximum = 100, Value = 0, Width = 190, Height = 190, Foreground = (Brush)Application.Current.Resources["TileBlue"] };
+        ring.Children.Add(aBar);
+        aT1 = ATb("0%", "MiTitle", 1, false); aT1.HorizontalAlignment = HorizontalAlignment.Center; aT1.VerticalAlignment = VerticalAlignment.Center; aT1.FontSize = 38;
+        ring.Children.Add(aT1);
+        page.Children.Add(ring);
+        aT2 = Centered("Waiting for the phone…", "MiBody"); aT3 = Centered("", "MiCaption");
+        page.Children.Add(aT2); page.Children.Add(aT3);
+        // one row per category, each with its own bar (photos, videos, audio, contacts)
+        aCatRows.Clear();
+        var list = new StackPanel { Spacing = 0 };
+        var cats = aScan.Cats.Where(c => c.Selected && Capabilities.SendsFiles(c.Id) && c.Transferable).ToList();
+        for (int i = 0; i < cats.Count; i++)
+        {
+            var c = cats[i]; int total = Math.Max(1, c.SelCount);
+            var g = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 12, 0, 12) };
+            g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            var tile = ATile(c.Glyph, TileKey(c.Key), 38); g.Children.Add(tile);
+            var mid = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            mid.Children.Add(ATb(c.Title, "MiSubhead"));
+            var bar = new ProgressBar { Minimum = 0, Maximum = total, Value = 0, Foreground = (Brush)Application.Current.Resources[TileKey(c.Key)] };
+            mid.Children.Add(bar); Grid.SetColumn(mid, 1); g.Children.Add(mid);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            var cnt = ATb($"0 / {total}", "MiCaption", 0.85, false);
+            var tick = new FontIcon { Glyph = "\uE73E", FontSize = 14, Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 34, 197, 94)), Visibility = Visibility.Collapsed };
+            right.Children.Add(tick); right.Children.Add(cnt); Grid.SetColumn(right, 2); g.Children.Add(right);
+            list.Children.Add(g);
+            if (i < cats.Count - 1) list.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Microsoft.UI.Colors.Gray) { Opacity = 0.3 } });
+            aCatRows[c.Key] = (bar, cnt, tick, total);
+        }
+        if (cats.Count > 0) page.Children.Add(ACard(list, 16));
+        page.Children.Add(Centered("Pause is not offered: the transfer cannot be paused safely in the middle of a file. You can cancel; finished files are kept.", "MiCaption"));
+        AndroidBody.Children.Add(page); AndroidTick(null, null!);
     }
 
     // 8) summary (honest: never "success" when something failed or was skipped)
@@ -700,25 +740,67 @@ public sealed partial class MainWindow
     {
         var st = web?.CatStats() ?? new(); long bytes = st.Values.Sum(v => v.Bytes); int ok = st.Values.Sum(v => v.Ok), bad = st.Values.Sum(v => v.Failed);
         var done = new List<string>(); var part = new List<string>(); var none = new List<string>();
+        var rows = new List<(AndroidCategory Cat, string Right, bool Good)>();
         foreach (var c in aScan.Cats.Where(c => c.Selected && Capabilities.SendsFiles(c.Id) && c.Transferable))
         {
             st.TryGetValue(c.Key, out var v);
-            if (v.Ok >= c.SelCount && v.Failed == 0) done.Add(c.Title); else if (v.Ok > 0) part.Add($"{c.Title} ({v.Ok}/{c.SelCount})"); else none.Add(c.Title);
+            if (v.Ok >= c.SelCount && v.Failed == 0) { done.Add(c.Title); rows.Add((c, $"{v.Ok} files  •  {Fmt(v.Bytes)}", true)); }
+            else if (v.Ok > 0) { part.Add($"{c.Title} ({v.Ok}/{c.SelCount})"); rows.Add((c, $"{v.Ok} of {c.SelCount} files", false)); }
+            else { none.Add(c.Title); rows.Add((c, "Nothing arrived", false)); }
         }
         bool clean = !aCancelled && part.Count == 0 && none.Count == 0 && bad == 0 && aEndMsg != "" && !aEndMsg.Contains("fail", StringComparison.OrdinalIgnoreCase) && !aEndMsg.Contains("disconnect", StringComparison.OrdinalIgnoreCase);
-        var head = new StackPanel { Spacing = 6 };
-        head.Children.Add(ATb(clean ? "All selected files were received." : aCancelled ? "The migration was cancelled. Files that arrived are kept." : "The migration finished with problems. See the lists below.", "MiHeading"));
-        head.Children.Add(ATb($"{ok} file(s) received  •  {Fmt(bytes)}  •  {bad} failed" + (aEndMsg != "" ? $"\n{aEndMsg}" : ""), "MiBody"));
-        AndroidBody.Children.Add(ACard(head));
-        void List(string title, List<string> l) { if (l.Count == 0) return; var s = new StackPanel { Spacing = 3 }; s.Children.Add(ATb(title, "MiSubhead")); foreach (var x in l) s.Children.Add(ATb("• " + x, "MiBody")); AndroidBody.Children.Add(ACard(s, 14)); }
-        List("Completed", done); List("Partially completed", part); List("Nothing arrived", none);
-        List("Applications", aScan.Apps.Where(a => a.Result != AppResult.None).Select(a => $"{a.Name}: {AppResultText(a)}").ToList());
-        List("Accounts that still need sign-in", aScan.Accounts.Where(a => !a.UserMarkedDone).Select(a => $"{a.Provider} {a.Id}").ToList());
-        List("Not supported / not sent", AndroidPlanner.Summarize(aScan).Excluded);
-        var act = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var page = new StackPanel { Spacing = 14, MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Center };
+        // big badge: green tick (all good), amber cross (cancelled) or red warning (problems)
+        var col = clean ? Windows.UI.Color.FromArgb(255, 34, 197, 94) : aCancelled ? Windows.UI.Color.FromArgb(255, 245, 158, 11) : Windows.UI.Color.FromArgb(255, 239, 68, 68);
+        var badge = new Grid { Width = 96, Height = 96, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+        badge.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 96, Height = 96, Fill = new SolidColorBrush(col) });
+        badge.Children.Add(new FontIcon { Glyph = clean ? "\uE73E" : aCancelled ? "\uE711" : "\uE7BA", FontSize = 44, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) });
+        page.Children.Add(badge);
+        page.Children.Add(Centered(clean ? "All selected files were received." : aCancelled ? "The migration was cancelled. Files that arrived are kept." : "The migration finished with problems. See the lists below.", "MiHeading"));
+        if (aEndMsg != "") page.Children.Add(Centered(aEndMsg, "MiCaption"));
+        // three numbers
+        var nums = new Grid { ColumnSpacing = 10 };
+        for (int i = 0; i < 3; i++) nums.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        void Num(int col2, string big, string small) { var sp = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center }; sp.Children.Add(new TextBlock { Text = big, FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }); sp.Children.Add(Centered(small, "MiCaption")); var card = ACard(sp, 14); Grid.SetColumn(card, col2); nums.Children.Add(card); }
+        Num(0, ok.ToString(), "files received"); Num(1, Fmt(bytes), "saved"); Num(2, bad.ToString(), "failed");
+        page.Children.Add(nums);
+        // what was moved, one row per category
+        if (rows.Count > 0)
+        {
+            var list = new StackPanel { Spacing = 0 };
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i]; var g = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 10, 0, 10) };
+                g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+                g.Children.Add(ATile(r.Cat.Glyph, TileKey(r.Cat.Key), 36));
+                var t = ATb(r.Cat.Title, "MiSubhead"); t.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(t, 1); g.Children.Add(t);
+                var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+                right.Children.Add(ATb(r.Right, "MiCaption", 0.9, false));
+                right.Children.Add(new FontIcon { Glyph = r.Good ? "\uE73E" : "\uE7BA", FontSize = 14, Foreground = new SolidColorBrush(r.Good ? Windows.UI.Color.FromArgb(255, 34, 197, 94) : Windows.UI.Color.FromArgb(255, 245, 158, 11)) });
+                Grid.SetColumn(right, 2); g.Children.Add(right);
+                list.Children.Add(g);
+                if (i < rows.Count - 1) list.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Microsoft.UI.Colors.Gray) { Opacity = 0.3 } });
+            }
+            page.Children.Add(ACard(list, 16));
+        }
+        // long lists stay closed until the person opens them
+        void Fold(string title, List<string> l)
+        {
+            if (l.Count == 0) return;
+            var s2 = new StackPanel { Spacing = 3 }; foreach (var x in l) s2.Children.Add(ATb("• " + x, "MiBody"));
+            page.Children.Add(new Expander { Header = $"{title} ({l.Count})", Content = s2, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+        }
+        Fold("Applications", aScan.Apps.Where(a => a.Result != AppResult.None).Select(a => $"{a.Name}: {AppResultText(a)}").ToList());
+        Fold("Accounts that still need sign-in", aScan.Accounts.Where(a => !a.UserMarkedDone).Select(a => $"{a.Provider} {a.Id}").ToList());
+        Fold("Not supported / not sent", AndroidPlanner.Summarize(aScan).Excluded);
+        // speed details, including the phone's link test
+        var spd = web?.PhoneSpeed ?? "";
+        if (spd != "") page.Children.Add(new Expander { Header = "Speed details (link test)", Content = ATb(spd, "MiCaption"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+        var act = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
         act.Children.Add(ABtn("Open Destination Folder", () => { try { Process.Start(new ProcessStartInfo("explorer.exe", Path.Combine(dest, "Android-Migration")) { UseShellExecute = true }); } catch { } }));
         if (aScan.Accounts.Count > 0) act.Children.Add(ABtn("Complete Account Setup", () => { aStep = AStep.Accounts; RenderAndroid(); }));
         if (aScan.Apps.Count > 0) act.Children.Add(ABtn("Review Applications", () => { aStep = AStep.Apps; RenderAndroid(); }));
-        AndroidBody.Children.Add(act);
+        page.Children.Add(act);
+        AndroidBody.Children.Add(page);
     }
 }
