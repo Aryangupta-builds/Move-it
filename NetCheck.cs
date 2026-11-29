@@ -46,11 +46,7 @@ public sealed partial class MainWindow
 
     async void OpenReports_Click(object s, RoutedEventArgs e)
     {
-        try
-        {
-            Directory.CreateDirectory(ReportStore.Folder);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ReportStore.Folder) { UseShellExecute = true });
-        }
+        try { await ShowReportViewer(null); }
         catch (Exception ex) { await Msg("Cannot open reports", ex.Message); }
     }
 }

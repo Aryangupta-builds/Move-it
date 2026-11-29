@@ -38,6 +38,7 @@ public class WebShare
     // Companion\MoveIt-Companion.apk next to MoveIt.exe (built by the android-companion workflow, copied in by the project file / installer)
     public static string? ApkPath() { var p = Path.Combine(AppContext.BaseDirectory, "Companion", "MoveIt-Companion.apk"); return File.Exists(p) ? p : null; }
     public bool Companion { get; private set; }   // true once a MoveItAndroid/ client talked to us (a browser never sets this)
+    public string PhoneSpeed = "";   // text from the phone after a migration (shown in the report)
     public string CurCat { get; private set; } = "";
     readonly Dictionary<string, (int Ok, int Failed, long Bytes)> catStats = new();
     public Dictionary<string, (int Ok, int Failed, long Bytes)> CatStats() { lock (gate) return new(catStats); }
@@ -254,6 +255,8 @@ public class WebShare
                     lock (gate) { files = b.Files.ToList(); androidBusy = false; }
                     DropParts(batchId + "|");   // a big file whose parts did not all arrive: remove the half file
                     int failed = (int)Num(h, "x-failed");
+                    var spd = h.GetValueOrDefault("x-speed", "");   // the phone's own speed check lines (link test, storage read vs Wi-Fi send)
+                    if (spd != "") { try { PhoneSpeed = Uri.UnescapeDataString(spd); } catch { } }
                     if (!b.Cancelled && files.Count + failed > 0)
                         raise(new(RxState.Complete, failed == 0 ? $"{files.Count} file(s) saved" : $"{files.Count} saved, {failed} failed", peerName, peerType, files.Count, files.Sum(f => f.Size), files));
                     await Reply(s, 200, "application/json", b.Cancelled ? "{\"ok\":true,\"cancel\":true}" : "{\"ok\":true}"); return;

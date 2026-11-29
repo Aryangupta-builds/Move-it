@@ -45,7 +45,7 @@ class RingView(c: Context) : View(c) {
         val cx = width / 2f; val cy = height / 2f; val r = size / 2f - sw * 1.3f
         val box = RectF(cx - r, cy - r, cx + r, cy + r)
         p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-        p.color = 0x1F0F1B2D; g.drawCircle(cx, cy, r, p)
+        p.color = Theme.track; g.drawCircle(cx, cy, r, p)
         when (mode) {
             DONE -> {
                 p.color = green; g.drawCircle(cx, cy, r, p)
@@ -72,7 +72,7 @@ class RingView(c: Context) : View(c) {
                     p.alpha = 45; p.strokeWidth = sw * 2.2f; g.drawArc(box, -90f, 360f * shown, false, p)   // soft glow
                     p.alpha = 255; p.strokeWidth = sw; g.drawArc(box, -90f, 360f * shown, false, p)
                 }
-                p.style = Paint.Style.FILL; p.color = 0xFF0F1B2D.toInt(); p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); p.textSize = size * 0.24f
+                p.style = Paint.Style.FILL; p.color = Theme.ink; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); p.textSize = size * 0.24f
                 g.drawText("${(shown * 100).toInt()}%", cx, cy - (p.descent() + p.ascent()) / 2, p)
                 if (shown != target && isShown) postInvalidateOnAnimation()
             }
@@ -88,9 +88,9 @@ class StepsView(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val names = arrayOf("Connect", "Pair Devices", "Select Data", "Transfer")
     private val blue = 0xFF2563EB.toInt()
-    private val grey = 0xFFB4C0D0.toInt()
-    private val ink = 0xFF0F1B2D.toInt()
-    private val mute = 0xFF6B7A90.toInt()
+    private val grey get() = Theme.stepOff
+    private val ink get() = Theme.ink
+    private val mute get() = Theme.mute
     private val white = 0xFFFFFFFF.toInt()
 
     override fun onDraw(g: Canvas) {
@@ -105,7 +105,7 @@ class StepsView(c: Context) : View(c) {
             }
             val s = i + 1
             val done = s < step; val cur = s == step
-            p.style = Paint.Style.FILL; p.color = if (done) blue else white; g.drawCircle(cx, cy, r, p)
+            p.style = Paint.Style.FILL; p.color = if (done) blue else Theme.card; g.drawCircle(cx, cy, r, p)
             p.style = Paint.Style.STROKE; p.strokeWidth = (if (cur) 2.5f else 1.5f) * d; p.color = if (done || cur) blue else grey; g.drawCircle(cx, cy, r, p)
             if (done) {
                 p.color = white; p.strokeWidth = 2.2f * d; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND

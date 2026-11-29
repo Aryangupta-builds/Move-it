@@ -91,11 +91,23 @@ public sealed partial class MainWindow
                 if (web != null && web.Companion && !aScanned && !aTransfer && aStep == AStep.Connect && !aScanning) { aScanning = true; aErr = ""; aScanPct = 0; aScanText = "Getting ready…"; aScanStage = "scan"; aScanTablet = ev.DeviceType == "Tablet"; }
                 break;
             case RxState.Disconnected: aConnected = false; if (aScanning && !aScanned) { aScanning = false; aErr = "The phone stopped answering during the scan. Open the MOVE IT app on the phone and connect again."; } if (aTransfer && !aFinished) { aFinished = true; aEndMsg = "The phone disconnected during the transfer. What arrived is kept."; aTransfer = false; aStep = AStep.Summary; } break;
-            case RxState.Complete: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; break;
-            case RxState.Cancelled: aFinished = true; aTransfer = false; aCancelled = true; aEndMsg = ev.Message; aStep = AStep.Summary; break;
-            case RxState.Failed: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; break;
+            case RxState.Complete: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; AndroidReport(ev, "Completed"); break;
+            case RxState.Cancelled: aFinished = true; aTransfer = false; aCancelled = true; aEndMsg = ev.Message; aStep = AStep.Summary; AndroidReport(ev, "Cancelled"); break;
+            case RxState.Failed: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; AndroidReport(ev, "Failed"); break;
         }
         RenderAndroid();
+    }
+
+    // saves a report (shown inside MoveIt: History, or Settings > Open reports) for an Android migration
+    void AndroidReport(RxEvent ev, string status)
+    {
+        try
+        {
+            int ok = ev.Files?.Count ?? 0, bad = ev.Problems?.Count ?? 0;
+            long bytes = ev.Total > 0 ? ev.Total : (ev.Files?.Sum(f => f.Size) ?? 0);
+            SaveSimpleReport("Android migration", string.IsNullOrEmpty(aScan.DeviceName) ? "Android device" : aScan.DeviceName, DeviceName, aStart == default ? DateTime.Now : aStart.ToLocalTime(), Math.Max(aCount, ok + bad), ok, bad, null, bytes, status, ev.Problems, web?.PhoneSpeed);
+        }
+        catch { }
     }
 
     void OnAndroidScan(string json)
@@ -138,7 +150,7 @@ public sealed partial class MainWindow
     }
 
     string ScanLine() => aScanStage == "perm" ? "Waiting for you to allow access on the phone…"
-        : aScanStage == "choose" ? "Scan finished. Choose what to move on the phone…" : aScanText == "" ? "Scanning…" : aScanText;
+        : aScanStage == "choose" ? "Scan finished. Opening the list of what you can move…" : aScanText == "" ? "Scanning…" : aScanText;
 
     void OnAndroidProg(Prog p)
     {
@@ -444,8 +456,8 @@ public sealed partial class MainWindow
         if (aScanning) { RenderScanning(); return; }
         var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
         p.Children.Add(ATb(aCable
-            ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n3. The phone scans itself and this screen shows it. Choose what to move on the phone, then press Start migration here."
-            : "1. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n2. The phone scans itself and this screen shows it. Choose what to move on the phone, then press Start migration here.\n3. Allow only the permissions you want to use.", "MiBody"));
+            ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n3. The phone scans itself and this screen shows it. Choose what to move here on the laptop, then press Start migration here."
+            : "1. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n2. The phone scans itself and this screen shows it. Choose what to move here on the laptop, then press Start migration here.\n3. Allow only the permissions you want to use.", "MiBody"));
         if (aQr != null) p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 220, Height = 220 } });
         p.Children.Add(ManualPairingCard());
         p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same WiFi needed)", "MiCaption"));

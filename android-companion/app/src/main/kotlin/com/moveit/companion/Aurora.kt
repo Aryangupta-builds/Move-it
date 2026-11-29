@@ -89,7 +89,7 @@ class AuroraView(c: Context) : View(c) {
         val now = SystemClock.uptimeMillis()
         val dt = if (last == 0L) 0.016f else minOf((now - last) / 1000f, 0.05f)
         last = now; clock += dt
-        g.drawColor(0xFFF4F7FB.toInt())   // soft white-grey; only a very faint tinted glow at the top (blue / green / red)
+        g.drawColor(Theme.bg)   // soft white-grey; only a very faint tinted glow at the top (blue / green / red)
 
         // colours glide towards the current mode
         val target = sets[mode]

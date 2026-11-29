@@ -70,16 +70,16 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class MainActivity : Activity() {
     // LIGHT theme: soft white-grey background, white cards, blue + cyan accents (names kept so the rest of the code did not change)
-    private val ACC = 0xFF2563EB.toInt()       // blue accent
+    private val ACC get() = Theme.acc             // blue accent (lighter in dark mode)
     private val VIOLET = 0xFF06B6D4.toInt()    // cyan (second colour of the gradient buttons)
-    private val WHITE = 0xFF0F1B2D.toInt()     // main text colour (dark ink)
-    private val GREY = 0xFF5F6F85.toInt()      // secondary text
+    private val WHITE get() = Theme.ink           // main text colour
+    private val GREY get() = Theme.grey           // secondary text
     private val GREEN = 0xFF16A34A.toInt()
     private val RED = 0xFFDC2626.toInt()
     private val AMBER = 0xFFF59E0B.toInt()
-    private val LINE = 0xFFD5DEEA.toInt()      // hairline / card border
-    private val BG = 0xFFF4F7FB.toInt()        // screen background
-    private val CARD = 0xFFFFFFFF.toInt()      // card surface
+    private val LINE get() = Theme.line           // hairline / card border
+    private val BG get() = Theme.bg               // screen background
+    private val CARD get() = Theme.card           // card surface
     private val ui = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val side = Executors.newSingleThreadExecutor()   // small messages to the laptop (scan progress) while io is busy
@@ -132,6 +132,10 @@ class MainActivity : Activity() {
     private val ids = listOf("images", "videos", "audio", "contacts", "apps", "accounts")
     private val names = listOf("Photos", "Videos", "Audio", "Contacts", "App list", "Accounts")
     private var wifiLock: WifiManager.WifiLock? = null
+    private var laptopName = "your laptop"
+    @Volatile private var uploading = false           // true while files are being sent (the link test must not disturb that)
+    private var dimView: FrameLayout? = null          // black "battery saver" screen
+    private var dimText: TextView? = null
     @Volatile private var cpuStartMs = 0L; @Volatile private var wallStartMs = 0L; private val peakHeap = java.util.concurrent.atomic.AtomicLong(0)   // phone CPU / memory during the transfer (for the speed check line)
     private val rdNs = java.util.concurrent.atomic.AtomicLong(0); private val wrNs = java.util.concurrent.atomic.AtomicLong(0); private val rdBytes = java.util.concurrent.atomic.AtomicLong(0)   // speed check: time spent reading the phone storage vs. pushing into Wi-Fi
     // views of the scanning / waiting / sending screens
@@ -163,12 +167,13 @@ class MainActivity : Activity() {
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Theme.init(this)
         if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT   // phones stay upright, tablets may turn
         window.setBackgroundDrawable(ColorDrawable(BG))
         window.statusBarColor = BG
         window.navigationBarColor = BG
         @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
+        window.decorView.systemUiVisibility = if (Theme.dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0))
         aurora = AuroraView(this)
         val col = MaxWidthLinear(this, dp(if (tablet) 980 else 520)).also { colView = it }.apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(36), dp(24), dp(32)) }
         val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -250,7 +255,15 @@ class MainActivity : Activity() {
         colView.setPadding(dp(pad), dp(36), dp(pad), dp(32))
     }
 
-    override fun onConfigurationChanged(n: Configuration) { super.onConfigurationChanged(n); applyWide() }
+    override fun onConfigurationChanged(n: Configuration) {
+        super.onConfigurationChanged(n); applyWide()
+        redrawIfThemeChanged()
+    }
+
+    // the phone switched between light and dark: build the screen again (not while a migration is on screen)
+    private fun redrawIfThemeChanged() {
+        if (Theme.systemDark(this) != Theme.dark && !running && overlayScreen.visibility != View.VISIBLE) recreate()
+    }
 
     // ---------------- wireless or cable ----------------
     private fun setMode(c: Boolean) {
@@ -319,7 +332,7 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
-    override fun onResume() { super.onResume(); if (!cable && !running) setMode(false) }   // refreshes the Wi-Fi line when the user comes back from Settings
+    override fun onResume() { super.onResume(); redrawIfThemeChanged(); if (!cable && !running) setMode(false) }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
     // Some phones refuse it (for example when tethering is blocked): then the manual guide below opens.
@@ -385,7 +398,7 @@ class MainActivity : Activity() {
                             val out = sk.getOutputStream()
                             out.write("POST /sink HTTP/1.1\r\nHost: $host:$port\r\nX-Code: $code\r\nContent-Length: $want\r\n\r\n".toByteArray())
                             var sent = 0L
-                            while (sent < want && System.nanoTime() < deadline && !running) { out.write(zeros); sent += zeros.size; total.addAndGet(zeros.size.toLong()) }
+                            while (sent < want && System.nanoTime() < deadline && !uploading) { out.write(zeros); sent += zeros.size; total.addAndGet(zeros.size.toLong()) }
                             out.flush()
                         } catch (ignored: Exception) { } finally { try { sock?.close() } catch (ignored: Exception) { } }
                     }
@@ -394,7 +407,7 @@ class MainActivity : Activity() {
                 for (t in ts) { try { t.join(6000) } catch (ignored: InterruptedException) { } }
                 val secs = maxOf((System.nanoTime() - t0) / 1e9, 0.2)
                 kbs[idx] = (maxOf(0L, total.get() - n * allow) / secs / 1024).toInt()
-                if (running) return   // a migration started: stop testing, do not disturb it
+                if (uploading) return   // sending started: stop testing, do not disturb it
             }
             val (a, b, c) = Triple(kbs[0], kbs[1], kbs[2])
             tunedParts = if (a <= 0 && b <= 0 && c <= 0) 4 else if (c > b * 1.15 && c > a) 8 else if (b > a * 1.15) 4 else 1
@@ -402,7 +415,7 @@ class MainActivity : Activity() {
             val best = maxOf(a, maxOf(b, c))
             val advice = if (best in 1..3071) "Slow link (under 3 MB/s). Try the 5 GHz Wi-Fi, the USB cable, or the hotspot." else ""
             val live = if (best > 0) "Speed test: up to ${mb(best)} (${if (tunedParts <= 1) "1 connection" else "$tunedParts connections"} work best)." + (if (advice.isEmpty()) "" else "\n$advice") else ""
-            if (live.isNotEmpty()) ui.post { if (connected && !running && status.text.startsWith("Connected")) status.text = status.text.toString().substringBefore("\n\u26A1") + "\n\u26A1 " + live }
+            if (live.isNotEmpty()) ui.post { if (connected && !uploading && status.text.startsWith("Connected")) status.text = status.text.toString().substringBefore("\n\u26A1") + "\n\u26A1 " + live }
             linkResult = "Link test: 1 connection ${mb(a)}, 4 connections ${mb(b)}, 8 connections ${mb(c)}. Big files use ${if (tunedParts <= 1) "1 connection" else "$tunedParts parallel connections"}."
         } catch (ignored: Exception) { }
     }
@@ -490,9 +503,9 @@ class MainActivity : Activity() {
 
     // text field: light rounded box with a thin border that turns blue while you type
     private fun field(parent: LinearLayout, hint: String, type: Int): EditText {
-        fun bg(f: Boolean) = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(0xFFF3F6FB.toInt()); setStroke(dp(if (f) 2 else 1), if (f) ACC else LINE) }
+        fun bg(f: Boolean) = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Theme.field); setStroke(dp(if (f) 2 else 1), if (f) ACC else LINE) }
         val e = EditText(this).apply {
-            this.hint = hint; inputType = type; textSize = ts(16f); setTextColor(WHITE); setHintTextColor(0xFF8A97AB.toInt())
+            this.hint = hint; inputType = type; textSize = ts(16f); setTextColor(WHITE); setHintTextColor(Theme.hint)
             background = bg(false); setPadding(dp(14), dp(13), dp(14), dp(13)); maxLines = 1
         }
         e.setOnFocusChangeListener { _, focus -> e.background = bg(focus) }
@@ -580,10 +593,9 @@ class MainActivity : Activity() {
         say(if (cable) "Connecting over the cable…" else "Connecting…")
         io.execute {
             try {
-                val name = JSONObject(get("/hello")).optString("name", "your laptop")
+                val name = JSONObject(get("/hello")).optString("name", "your laptop"); laptopName = name; linkResult = ""
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
                 connected = true; say("Connected to $name$via", 0x5522C55E)
-                Thread { linkTest() }.also { it.isDaemon = true }.start()
                 ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
             } catch (e: Exception) { connected = false; say("Could not connect: ${e.message}.\n${connectHelp(onUsb)}", 0x55EF4444) }
         }
@@ -668,12 +680,14 @@ class MainActivity : Activity() {
     private fun scanAndWait() {
         if (running) return
         running = true; cancelled = false; choosing = false
+        keepRunning(true)
         ui.post { showScanScreen("Getting ready…") }
         fun progress(i: Int, part: Float, text: String) {
             val p = ((i + part) * 100 / 6).toInt()
             ui.post { sPct?.text = "$p%"; sStep?.text = text }
             report(p, text, "scan")   // the laptop shows the same percent
         }
+        var scanOk = false
         try {
             found.clear(); scanned.clear()
             for ((i, kind) in listOf("images", "videos", "audio").withIndex()) {
@@ -692,10 +706,13 @@ class MainActivity : Activity() {
             progress(4, 0f, "Listing apps…"); apps = appList()
             progress(5, 0f, "Checking accounts…"); accounts = accountList()
             progress(6, 0f, "Scan complete")
-            report(100, "Scan complete", "choose")   // the laptop now waits for the choice made on this phone
-            Thread.sleep(600)
-            ui.post { showChoice() }
-        } catch (e: Exception) { ui.post { closeOverlay() }; say("Scan failed: ${e.message}", 0x55EF4444) } finally { running = false }
+            report(100, "Scan complete", "choose")
+            scanOk = true
+        } catch (e: Exception) { ui.post { closeOverlay() }; say("Scan failed: ${e.message}", 0x55EF4444) }
+        if (!scanOk) { running = false; keepRunning(false); return }
+        Thread.sleep(600)
+        ui.post { showConnectedScreen() }   // phone: only "Connected to <laptop>"; the laptop shows what to move
+        sendScanToLaptop()
     }
 
     // ---------------- overlay screens (transparent: the aurora shows through, nothing is boxed) ----------------
@@ -703,7 +720,7 @@ class MainActivity : Activity() {
         wSub = null; tRing = null; tFile = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
         panel.removeAllViews(); mainView.visibility = View.GONE; overlayScreen.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
-        val step = when (phase) { 1, 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
+        val step = when (phase) { 1 -> 3; 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
         panel.addView(StepsView(this).also { it.step = step }, LinearLayout.LayoutParams(-1, dp(76)).also { it.bottomMargin = dp(14) })
     }
     private fun closeOverlay() {
@@ -728,14 +745,6 @@ class MainActivity : Activity() {
         sPct = label("0%", 34f, ACC).also { panel.addView(it) }
     }
 
-    private fun setFor(p: Int) = when (p) { 0 -> ids.toSet(); 1 -> setOf("contacts", "accounts"); else -> custom }
-    private fun summary(set: Set<String>): String {
-        val bytes = set.sumOf { scanned[it]?.optLong("bytes") ?: 0L }
-        val size = if (bytes >= 1L shl 30) "%.2f GB".format(bytes / 1073741824.0) else "%.1f MB".format(bytes / 1048576.0)
-        val minutes = maxOf(1L, bytes / (if (cable) 40_000_000L else 20_000_000L) / 60)   // rough estimate
-        return "$size, about $minutes min"
-    }
-
     // keeps the laptop connection alive while the user decides
     private fun keepAlive() {
         if (choosing) return
@@ -743,106 +752,67 @@ class MainActivity : Activity() {
         Thread { while (choosing && gen == choiceGen && !isDestroyed) { try { get("/status") } catch (ignored: Exception) { }; Thread.sleep(4000) } }.start()
     }
 
-    // ---------------- choose what to move ----------------
-    private fun showChoice() {
-        openOverlay()
-        keepAlive()
-        overlayLogo()
-        panel.addView(heading("Select data to transfer"))
-        panel.addView(label("Choose what to move to your laptop.", 14f, GREY))
-        panel.addView(View(this), LinearLayout.LayoutParams(-1, dp(14)))
-        panel.addView(hairline(), LinearLayout.LayoutParams(-1, dp(1)))
-        option(0, "Everything", summary(setFor(0)))
-        option(1, "Just accounts and contacts", summary(setFor(1)) + "\nCalls and messages cannot be moved.")
-        option(2, "Custom", if (custom.isEmpty()) "Choose items yourself" else summary(custom))
-        if (scanned.values.any { it.optString("state") == "denied" })
-            panel.addView(label("Some access is off. Open settings", 14f, AMBER).apply {
-                paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG; setPadding(0, dp(18), 0, dp(4))
-                setOnClickListener { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) } catch (e: Exception) { } }
-            })
-        panel.addView(label("See what can't be transferred", 14f, GREY).apply {
-            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG; setPadding(0, dp(14), 0, dp(8))
-            setOnClickListener { AlertDialog.Builder(this@MainActivity).setTitle("Cannot be transferred")
-                .setMessage("Passwords and sign-ins, SMS and call history, app data and app files, phone settings, home screen layout. Documents are not supported yet.")
-                .setPositiveButton("OK", null).show() }
-        })
-        panel.addView(primaryButton("Next") { sendChoice() })
-    }
-
-    private fun radio(on: Boolean): Drawable {
-        val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x00000000); setStroke(dp(2), if (on) ACC else 0xFF9FB0C7.toInt()) }
-        if (!on) return ring
-        val inner = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ACC) }
-        return LayerDrawable(arrayOf<Drawable>(ring, inner)).also { it.setLayerInset(1, dp(6), dp(6), dp(6), dp(6)) }
-    }
-
-    // one choice: title + small text + a round selector. No box: rows are separated by a hairline, the picked row turns teal.
-    private fun option(p: Int, title: String, sub: String) {
-        val on = preset == p
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(18), dp(4), dp(18))
-            background = ripple(ColorDrawable(Color.TRANSPARENT))
-            isSelected = on
-            setOnClickListener { preset = p; if (p == 2) pickCustom() else showChoice() }
+    // ---------------- the laptop asks what to move ----------------
+    private fun sendScanToLaptop() {
+        batch = System.currentTimeMillis().toString(36)
+        try {
+            val cats = JSONArray()
+            for (id in listOf("images", "videos", "audio", "contacts")) { val o = scanned[id] ?: continue; cats.put(o) }
+            cats.put(cat("documents", "unavailable", 0, 0, "Android only lets an app read documents in folders you pick. Not in this version."))
+            cats.put(cat("messages", "unavailable", 0, 0, "SMS and call history are restricted by Android. This app does not read them."))
+            cats.put(cat("settings", "unavailable", 0, 0, "Phone settings cannot be read by an ordinary app."))
+            cats.put(cat("homescreen", "unavailable", 0, 0, "Home screen layout cannot be read by an ordinary app."))
+            // no "chosen" list: the laptop shows the choice screen (Everything / Essential / Custom) and sends back the plan
+            val body = JSONObject().put("v", 1)
+                .put("device", JSONObject().put("name", Build.MODEL).put("model", "${Build.MANUFACTURER} ${Build.MODEL}").put("android", Build.VERSION.RELEASE).put("tablet", tablet))
+                .put("categories", cats).put("apps", apps).put("accounts", accounts)
+            post("/android/scan", body.toString().toByteArray(Charsets.UTF_8))
+            say("Connected to $laptopName. Choose what to move on the laptop.", 0x5522C55E)
+            Thread { linkTest() }.also { it.isDaemon = true }.start()   // speed test while the person chooses on the laptop
+            waitForPlan()
+        } catch (e: Exception) {
+            say("Could not send: ${e.message}", 0x55EF4444)
+            end(K_PROBLEM, "Could not reach the laptop", listOf("${e.message}", "Check the connection and the pairing code, then try again."))
+        } finally {
+            running = false; keepRunning(false); ui.post { setDim(false); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
-        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(TextView(this).apply { text = title; textSize = ts(17f); setTextColor(if (on) ACC else WHITE); setTypeface(null, Typeface.BOLD) })
-        texts.addView(TextView(this).apply { text = sub; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(3), 0, 0) })
-        box.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-        box.addView(View(this).apply { background = radio(on) }, LinearLayout.LayoutParams(dp(24), dp(24)).also { it.marginStart = dp(14) })
-        panel.addView(box, LinearLayout.LayoutParams(-1, -2))
-        panel.addView(hairline(), LinearLayout.LayoutParams(-1, dp(1)))
     }
 
-    private fun pickCustom() {
-        val ticks = BooleanArray(ids.size) { ids[it] in custom }
-        val rows = Array<CharSequence>(ids.size) { i -> names[i] + if (scanned[ids[i]]?.optString("state") == "denied") " (not allowed)" else "" }
-        AlertDialog.Builder(this).setTitle("Custom").setMultiChoiceItems(rows, ticks) { _, i, on -> ticks[i] = on }
-            .setPositiveButton("Done") { _, _ -> custom = ids.filterIndexed { i, _ -> ticks[i] }.toSet(); showChoice() }
-            .setOnCancelListener { showChoice() }.show()
+    // keeps the app and the CPU awake (foreground service) so the transfer continues with the screen off
+    private fun keepRunning(on: Boolean) {
+        try {
+            val i = Intent(this, TransferService::class.java)
+            if (on) { if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i) } else stopService(i)
+        } catch (e: Exception) { }
     }
 
-    private fun sendChoice() {
-        val set = setFor(preset)
-        if (set.isEmpty()) { pickCustom(); return }
-        chosen = set; choosing = false; showWaiting("Sending your choice to the laptop…")
-        say("Sending your choice to the laptop…")
-        io.execute {
-            running = true; cancelled = false; batch = System.currentTimeMillis().toString(36)
-            try {
-                val cats = JSONArray()
-                for (id in listOf("images", "videos", "audio", "contacts")) {
-                    val o = scanned[id] ?: continue
-                    cats.put(if (id in set) o else cat(id, "unavailable", 0, 0, "Not chosen on the phone."))
-                }
-                cats.put(cat("documents", "unavailable", 0, 0, "Android only lets an app read documents in folders you pick. Not in this version."))
-                cats.put(cat("messages", "unavailable", 0, 0, "SMS and call history are restricted by Android. This app does not read them."))
-                cats.put(cat("settings", "unavailable", 0, 0, "Phone settings cannot be read by an ordinary app."))
-                cats.put(cat("homescreen", "unavailable", 0, 0, "Home screen layout cannot be read by an ordinary app."))
-                val body = JSONObject().put("v", 1)
-                    .put("device", JSONObject().put("name", Build.MODEL).put("model", "${Build.MANUFACTURER} ${Build.MODEL}").put("android", Build.VERSION.RELEASE).put("tablet", tablet))
-                    .put("choice", listOf("everything", "essential", "custom")[preset]).put("chosen", JSONArray(set.toList()))   // the laptop does not ask this again
-                    .put("categories", cats).put("apps", if ("apps" in set) apps else JSONArray()).put("accounts", if ("accounts" in set) accounts else JSONArray())
-                post("/android/scan", body.toString().toByteArray(Charsets.UTF_8))
-                ui.post { wSub?.text = "Your choice was sent. On the laptop check the list, then press Start migration." }
-                say("Sent. On the laptop check the list, then press Start migration.")
-                waitForPlan()
-            } catch (e: Exception) {
-                say("Could not send: ${e.message}", 0x55EF4444)
-                end(K_PROBLEM, "Could not send your choice", listOf("${e.message}", "Check the connection and the pairing code, then try again."))
-            } finally {
-                running = false; ui.post { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    // battery saver: a black screen with one small line, minimum brightness. The transfer goes on. Tap to wake.
+    private fun setDim(on: Boolean) {
+        try {
+            val content = findViewById<android.view.ViewGroup>(android.R.id.content)
+            val lp = window.attributes
+            if (on) {
+                if (dimView != null) return
+                val tx = TextView(this).apply { setTextColor(0xFF7A8496.toInt()); textSize = 16f; gravity = Gravity.CENTER; text = "Sending…\nTap the screen to wake it up" }
+                dimText = tx
+                val v = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true; setOnClickListener { setDim(false) }; addView(tx, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER }) }
+                dimView = v; content.addView(v, FrameLayout.LayoutParams(-1, -1))
+                lp.screenBrightness = 0.01f
+            } else {
+                dimView?.let { content.removeView(it) }; dimView = null; dimText = null
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
-        }
+            window.attributes = lp
+        } catch (e: Exception) { }
     }
 
-    // waiting screen: the choice is on the laptop, nothing is sent yet
-    private fun showWaiting(sub: String) {
+    // after the scan: only the laptop's name. Everything else (what to move) is decided on the laptop.
+    private fun showConnectedScreen() {
         phase = 1; openOverlay()
         overlayLogo()
-        panel.addView(ring(RingView.SPIN), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
-        panel.addView(heading("Waiting for the laptop"))
-        wSub = label(sub, 14f, GREY).also { panel.addView(it) }
+        panel.addView(ring(RingView.DONE), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
+        panel.addView(heading("Connected to $laptopName", GREEN))
+        wSub = label("Scan finished. Choose what to move on the laptop.", 14f, GREY).also { panel.addView(it) }
         panel.addView(ghostButton("Cancel") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
     }
 
@@ -856,12 +826,14 @@ class MainActivity : Activity() {
         tBytes = label("", 14f, GREY).also { panel.addView(it) }
         tSpeed = label("", 14f, ACC).also { panel.addView(it) }
         tNote = label("", 14f, AMBER).also { panel.addView(it) }
-        panel.addView(dangerButton("Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
+        panel.addView(ghostButton("Dim screen (save battery)") { setDim(true) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
+        panel.addView(label("The transfer also continues if the screen turns off.", 12f, GREY))
+        panel.addView(dangerButton("Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
     }
 
     // finished screen: tick (all good) or cross (problems / cancelled)
     private fun showDone(kind: Int, title: String, lines: List<String>) {
-        doneKind = kind; phase = 3; openOverlay()
+        setDim(false); doneKind = kind; phase = 3; openOverlay()
         fx(if (kind == K_OK) AuroraView.OK else if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
         panel.addView(ring(if (kind == K_OK) RingView.DONE else RingView.ERROR), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
         panel.addView(heading(title, if (kind == K_OK) GREEN else if (kind == K_CANCEL) AMBER else RED))
@@ -1077,7 +1049,7 @@ class MainActivity : Activity() {
 
     private fun upload(plan: JSONObject) {
         boostWifi(true)
-        try { uploadInner(plan) } finally { boostWifi(false) }
+        try { uploadInner(plan) } finally { uploading = false; boostWifi(false) }
     }
 
     private fun uploadInner(plan: JSONObject) {
@@ -1086,8 +1058,8 @@ class MainActivity : Activity() {
             val c = cs.getJSONObject(i); val id = c.optString("id"); val excl = HashSet<String>()
             c.optJSONArray("excluded")?.let { for (k in 0 until it.length()) excl += it.getString(k) }
             when (id) {
-                "images", "videos", "audio" -> if (id in chosen) found[id].orEmpty().filter { it.id.toString() !in excl }.forEach { jobs += Job(id, it.name, it.rel, it.size, it.uri, null) }
-                "contacts" -> if (id in chosen && has(Manifest.permission.READ_CONTACTS)) { val v = buildVcf(); if (v.isNotEmpty()) jobs += Job("contacts", "contacts.vcf", "", v.size.toLong(), null, v) }
+                "images", "videos", "audio" -> found[id].orEmpty().filter { it.id.toString() !in excl }.forEach { jobs += Job(id, it.name, it.rel, it.size, it.uri, null) }
+                "contacts" -> if (has(Manifest.permission.READ_CONTACTS)) { val v = buildVcf(); if (v.isNotEmpty()) jobs += Job("contacts", "contacts.vcf", "", v.size.toLong(), null, v) }
             }
         }
         val total = jobs.sumOf { it.size }
@@ -1096,6 +1068,7 @@ class MainActivity : Activity() {
             say("✓ Nothing to send.", 0x5522C55E)
             end(K_OK, "Nothing to send", listOf("The laptop plan had no files.")); return
         }
+        uploading = true
         ui.post { showTransfer() }
         rdNs.set(0); wrNs.set(0); rdBytes.set(0); peakHeap.set(0)
         cpuStartMs = android.os.Process.getElapsedCpuTime(); wallStartMs = SystemClock.elapsedRealtime()
@@ -1120,6 +1093,7 @@ class MainActivity : Activity() {
                 tCount?.text = "File $n of ${jobs.size}"
                 tBytes?.text = "${fmtBytes(done)} of ${fmtBytes(total)}"
                 tSpeed?.text = "${fmtBytes(speed.toLong())}/s  •  about ${fmtTime(left)} left"
+                dimText?.text = "Sending ${if (total > 0) (100L * done / total).toInt() else 100}%\nFile $n of ${jobs.size}\nTap the screen to wake it up"
             }
         }
         val watcher = Thread { while (running && !cancelled) { try { if (JSONObject(get("/status", "&b=$batch")).optBoolean("cancel")) { cancelled = true; dropSockets() } } catch (ignored: Exception) { }; Thread.sleep(1500) } }.also { it.isDaemon = true; it.start() }
@@ -1200,7 +1174,8 @@ class MainActivity : Activity() {
         for (t in workers) { try { t.join() } catch (ignored: InterruptedException) { } }
         val failed = failedA.get(); val okCount = okA.get(); val lost = lostA.get()
         watcher.interrupt()
-        if (!lost) try { post("/done", null, "X-Failed" to failed.toString()) } catch (ignored: Exception) { }
+        val speedTxt = try { speedCheck() } catch (e: Exception) { "" }
+        if (!lost) try { post("/done", null, "X-Failed" to failed.toString(), "X-Speed" to URLEncoder.encode(speedTxt, "UTF-8").replace("+", "%20")) } catch (ignored: Exception) { }
         val secs = maxOf((SystemClock.uptimeMillis() - t0) / 1000, 1L)
         when {
             cancelled -> {
@@ -1213,11 +1188,11 @@ class MainActivity : Activity() {
             }
             failed == 0 -> {
                 say("✓ Done. ${jobs.size} file(s) sent.", 0x5522C55E)
-                end(K_OK, "Transfer complete", listOf("${jobs.size} file(s) sent", "${fmtBytes(total)} in ${fmtTime(secs)}", speedCheck(), "They are on the laptop in the Android-Migration folder."))
+                end(K_OK, "Transfer complete", listOf("${jobs.size} file(s) sent", "${fmtBytes(total)} in ${fmtTime(secs)}", speedTxt, "They are on the laptop in the Android-Migration folder."))
             }
             else -> {
                 say("Finished: ${jobs.size - failed} sent, $failed failed.", 0x55EF4444)
-                end(K_PROBLEM, "Finished with problems", listOf("${jobs.size - failed} of ${jobs.size} files arrived.", "$failed file(s) failed. Start again to send them."))
+                end(K_PROBLEM, "Finished with problems", listOf("${jobs.size - failed} of ${jobs.size} files arrived.", "$failed file(s) failed. Start again to send them.", speedTxt))
             }
         }
     }

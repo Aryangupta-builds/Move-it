@@ -959,7 +959,7 @@ public sealed partial class MainWindow : Window
         Action<Prog> prog = p => OnRxProg(p, gen);
         if (phone)
         {
-            web = new WebShare(code, recvDir, DeviceName, raise, prog) { Cable = linkActive && useCable };
+            web = new WebShare(code, recvDir, DeviceName, raise, prog);
             try { web.Start(); ShowQr($"http://{Net.LocalIp()}:{WebShare.Port}/?c={code}"); }
             catch (Exception ex) { web = null; RxStatus.Text = "Could not start phone sharing: " + ex.Message; }
             return;
@@ -1086,7 +1086,12 @@ public sealed partial class MainWindow : Window
                 HistoryStore.Add(new HistoryEntry(DateTime.Now, "Received", peerName == "" ? "Device" : peerName, 0, rxTotal, hist));
             _ = FlushAfterStopAsync(st, gen);   // finished files go to the default save folder
         }
-        if (was) SaveSimpleReport("Receive", peerName == "" ? "Device" : peerName, DeviceName, DateTime.Now.AddMilliseconds(rxStartMs - Environment.TickCount64), rxCount, ev.Files?.Count, ev.Problems?.Count, null, rxTotal, hist, ev.Problems);
+        if (was)
+        {
+            int rxOk = ev.Files?.Count ?? 0, rxBad = ev.Problems?.Count ?? 0;
+            long rxBytes = rxTotal > 0 ? rxTotal : (ev.Total > 0 ? ev.Total : (ev.Files?.Sum(f => f.Size) ?? 0));
+            SaveSimpleReport("Receive", peerName == "" ? "Device" : peerName, DeviceName, DateTime.Now.AddMilliseconds(rxStartMs - Environment.TickCount64), Math.Max(rxCount, rxOk + rxBad), rxOk, rxBad, null, rxBytes, hist, ev.Problems, web?.PhoneSpeed);
+        }
         RxResIcon.Glyph = glyph; RxResDot.Fill = dot; RxResTitle.Text = title; RxResMsg.Text = msg; RxResDetails.Text = details;
         ShowRxResult(true);
     }

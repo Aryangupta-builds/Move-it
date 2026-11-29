@@ -34,7 +34,7 @@ class ScanView(c: Context) : View(c) {
         val h = size * 0.66f; val w = h * (if (tablet) 0.74f else 0.5f)
         val r = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
         val corner = (if (tablet) 14 else 22) * d
-        p.style = Paint.Style.FILL; p.color = 0xFFFFFFFF.toInt(); g.drawRoundRect(r, corner, corner, p)
+        p.style = Paint.Style.FILL; p.color = Theme.card; g.drawRoundRect(r, corner, corner, p)
 
         if (logo != null) {
             val lw = w * 0.46f

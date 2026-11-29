@@ -35,6 +35,7 @@ public record HistoryEntry(DateTime Time, string Direction, string Device, int F
 // Display model for the History page
 public sealed class HistoryRow
 {
+    public DateTime Time { get; init; }
     public string Glyph { get; init; } = "";
     public string Title { get; init; } = "";
     public string Sub { get; init; } = "";
@@ -49,6 +50,7 @@ public sealed class HistoryRow
         bool sent = e.Direction == "Sent";
         return new HistoryRow
         {
+            Time = e.Time,
             Glyph = sent ? "\uE898" : "\uE896",
             Title = sent ? $"Sent to {e.Device}" : $"Received from {e.Device}",
             Sub = $"{e.Time:d MMM yyyy, h:mm tt}  •  {e.Files} file{(e.Files == 1 ? "" : "s")}  •  {AppInfo.Fmt(e.Size)}",
