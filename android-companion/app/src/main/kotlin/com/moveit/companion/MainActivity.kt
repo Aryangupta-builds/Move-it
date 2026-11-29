@@ -111,6 +111,9 @@ class MainActivity : Activity() {
     private lateinit var cardsHost: LinearLayout
     private lateinit var c1v: View
     private lateinit var c2v: View
+    private lateinit var c3v: View            // the USB cable guide
+    private lateinit var modeChip: TextView   // "Wireless" / "USB cable" + Change, on the pairing card
+    private var stage = 0                     // 0 = choose Wireless or USB cable, 1 = USB cable guide, 2 = pair with the laptop
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
     @Volatile private var cancelled = false
@@ -200,15 +203,35 @@ class MainActivity : Activity() {
         row.addView(wifiBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginEnd = dp(6) })
         row.addView(cableBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginStart = dp(6) })
         c1.addView(row)
-        linkHint = TextView(this).apply { textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(12), dp(4), 0) }
-        c1.addView(linkHint)
-        tetherBtn = ghostButton("Open USB tethering settings") { openTetherSettings() }; c1.addView(tetherBtn)
-        hotBtn = ghostButton("No Wi-Fi? Start a hotspot on this phone") { startOwnHotspot() }; c1.addView(hotBtn)
         c1v = c1
+
+        // 1b) USB cable guide (shown only after "USB Cable Transfer" is chosen)
+        val c3 = section()
+        c3.addView(stepTitle(1, "Connect with a USB cable"))
+        fun guide(n: Int, t: String) = c3.addView(TextView(this).apply { text = "$n.  $t"; textSize = ts(14f); setTextColor(GREY); setPadding(dp(4), dp(12), dp(4), 0) })
+        guide(1, "Connect the phone to the laptop with a USB data cable. A charge-only cable will not work.")
+        guide(2, "Turn on USB debugging. First open Settings > About phone and tap Build number 7 times. Then open Settings > System > Developer options and turn on USB debugging.")
+        guide(3, "If the phone asks \"Allow USB debugging?\", tap Allow.")
+        guide(4, "Turn on USB tethering (Settings > Hotspot & tethering > USB tethering). This is the setting that carries the files. It may use mobile data, so turn it off if needed.")
+        guide(5, "On the laptop choose Cable.")
+        c3.addView(ghostButton("Open Developer options") { openDevSettings() })
+        c3.addView(ghostButton("Open USB tethering settings") { openTetherSettings() })
+        c3.addView(primaryButton("Done, continue") { showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
+        c3.addView(ghostButton("Back") { showStage(0) })
+        c3v = c3
 
         // 2) pairing with the laptop
         val c2 = section()
         c2.addView(stepTitle(2, "Pair with the laptop"))
+        modeChip = TextView(this).apply {
+            textSize = ts(14f); setTextColor(ACC); setTypeface(null, Typeface.BOLD); setPadding(dp(4), dp(10), dp(4), dp(4))
+            isClickable = true; setOnClickListener { if (running) say("A migration is running. Cancel it before changing the connection.") else showStage(0) }
+        }
+        c2.addView(modeChip)
+        linkHint = TextView(this).apply { textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(4), dp(4), 0) }
+        c2.addView(linkHint)
+        tetherBtn = ghostButton("Open USB tethering settings") { openTetherSettings() }; c2.addView(tetherBtn)
+        hotBtn = ghostButton("No Wi-Fi? Start a hotspot on this phone") { startOwnHotspot() }; c2.addView(hotBtn)
         linkView = LinkView(this)
         c2.addView(linkView, LinearLayout.LayoutParams(-1, dp(96)).also { it.topMargin = dp(6) })
         c2.addView(primaryButton("Scan QR Code") { startQrScan() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
@@ -226,7 +249,7 @@ class MainActivity : Activity() {
         c2.addView(ghostButton("Connect") { connect() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
         c2v = c2
         cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cardsHost.addView(c1); cardsHost.addView(c2)
+        cardsHost.addView(c1); cardsHost.addView(c3); cardsHost.addView(c2)
         col.addView(cardsHost, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
 
         scanBtn = primaryButton("Scan this phone again") { beginScan() }.also { it.visibility = View.GONE }; col.addView(scanBtn, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
@@ -234,25 +257,46 @@ class MainActivity : Activity() {
             text = "Your data stays on your devices. Nothing is transferred until you authorize the migration."
             textSize = ts(12f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
         })
+        col.addView(TextView(this).apply {
+            text = "Build WIP87  •  ${if (Theme.dark) "Dark" else "Light"} theme (follows the phone)"
+            textSize = ts(11f); setTextColor(Theme.hint); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
+        })
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(28), dp(36), dp(28), dp(36)) }
         overlayScreen = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(mainView); addView(overlayScreen) })
         setMode(false)
         applyWide()
+        showStage(0)
         handleIntent(intent)
     }
 
     // Tablet turned sideways (wide screen): the two sections sit side by side. Otherwise one column.
     private fun applyWide() {
         val wide = resources.configuration.screenWidthDp >= 840
-        cardsHost.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        val a = if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2)
-        val b = if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2)
-        if (wide) { a.marginEnd = dp(24); b.marginStart = dp(24) } else { b.topMargin = dp(30) }
-        c1v.layoutParams = a; c2v.layoutParams = b
+        cardsHost.orientation = LinearLayout.VERTICAL
         val pad = if (tablet && !wide) 72 else 24
         colView.setPadding(dp(pad), dp(36), dp(pad), dp(32))
+        // only one card is on screen at a time: on a tablet it stays a comfortable width in the middle
+        val w = if (tablet) minOf(dp(560), resources.displayMetrics.widthPixels - dp(pad * 2)) else -1
+        for (v in listOf(c1v, c2v, c3v)) v.layoutParams = LinearLayout.LayoutParams(w, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }
+    }
+
+    // the connect steps, one after the other: choose Wireless or USB cable -> (USB cable guide) -> pair with the laptop
+    private fun showStage(n: Int) {
+        stage = n
+        c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
+        c3v.visibility = if (n == 1) View.VISIBLE else View.GONE
+        c2v.visibility = if (n == 2) View.VISIBLE else View.GONE
+        modeChip.text = (if (cable) "USB cable" else "Wireless") + "  •  Change"
+    }
+
+    private fun openDevSettings() {
+        try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+        catch (e: Exception) {
+            try { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+            catch (x: Exception) { say("Open the phone's Settings > About phone and tap Build number 7 times.") }
+        }
     }
 
     override fun onConfigurationChanged(n: Configuration) {
@@ -269,6 +313,7 @@ class MainActivity : Activity() {
     private fun setMode(c: Boolean) {
         cable = c
         styleMode(wifiBtn, !c); styleMode(cableBtn, c)
+        if (::modeChip.isInitialized) modeChip.text = (if (c) "USB cable" else "Wireless") + "  •  Change"
         tetherBtn.visibility = if (c) View.VISIBLE else View.GONE
         hotBtn.visibility = if (c) View.GONE else View.VISIBLE
         linkHint.text = if (c) "1. Connect this phone to the laptop with a USB data cable.\n2. Turn on USB tethering.\n3. On the laptop choose Cable, then scan its QR code."
@@ -295,10 +340,12 @@ class MainActivity : Activity() {
 
     private fun chooseMode(c: Boolean) {
         if (running) { say("A migration is running. Cancel it before changing the connection."); return }
-        if (c == cable) return
-        setMode(c)
-        connected = false; showScan(false)
-        say("Connection type changed. Scan the QR code on the laptop again.")
+        if (c != cable) {
+            setMode(c)
+            connected = false; showScan(false)
+            say("Connection type changed. Scan the QR code on the laptop again.")
+        }
+        showStage(if (c) 1 else 2)   // Wireless: start pairing at once. USB cable: explain the cable steps first.
     }
 
     // Wi-Fi logo / USB cable logo, drawn on a 24 x 24 grid (no extra image files needed)
@@ -470,6 +517,7 @@ class MainActivity : Activity() {
     }
 
     private fun fill(h: String?, p: String?, c: String?, go: Boolean) {
+        if (stage != 2) showStage(2)
         if (!h.isNullOrBlank()) hostEdit.setText(h)
         if (!p.isNullOrBlank()) portEdit.setText(p)
         if (!c.isNullOrBlank()) codeEdit.setText(c)

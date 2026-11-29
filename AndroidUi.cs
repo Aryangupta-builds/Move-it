@@ -132,7 +132,8 @@ public sealed partial class MainWindow
         {
             aPhoneChose = false;
             foreach (var c in aScan.Cats) c.Selected = c.Transferable;
-            if (aStep == AStep.Connect) aStep = AStep.Select;
+            aPreset = Preset.Everything; AndroidPlanner.Apply(aScan, Preset.Everything);   // same as the phone used to do: "Everything" is ticked first
+            if (aStep == AStep.Connect) aStep = AStep.Mode;
         }
         RenderAndroid();
     }
@@ -164,10 +165,10 @@ public sealed partial class MainWindow
         if (aFinished && (aStep == AStep.Apps || aStep == AStep.Accounts)) { aStep = AStep.Summary; RenderAndroid(); return; }
         switch (aStep)
         {
-            case AStep.HaveApp: case AStep.Select: StopAll(); ShowPage(RxAndroidPage); return;
+            case AStep.HaveApp: case AStep.Mode: StopAll(); ShowPage(RxAndroidPage); return;
             case AStep.GetApp: aStep = AStep.HaveApp; break;
             case AStep.Connect: aStep = AStep.HaveApp; break;
-            case AStep.Mode: aStep = AStep.Select; break;
+            case AStep.Select: aStep = AStep.Mode; break;   // the Custom list goes back to the three options
             case AStep.Apps: case AStep.Accounts: case AStep.Review:
                 {
                     var prev = Before(aStep);
@@ -183,9 +184,8 @@ public sealed partial class MainWindow
     {
         switch (aStep)
         {
-            case AStep.Select: aStep = AStep.Mode; break;
-            case AStep.Mode:
-                if (aPreset == Preset.None) { await Msg("Choose an option", "Pick Everything, Essential data or Custom first."); return; }
+            case AStep.Select: case AStep.Mode:
+                if (aPreset == Preset.None) { await Msg("Choose an option", "Pick Everything, Just accounts and contacts, or Custom first."); return; }
                 aStep = NextAfterMode(); if (aStep == AStep.Apps) _ = CheckApps(); break;
             case AStep.Apps:
                 if (aChecking) return;
@@ -200,7 +200,8 @@ public sealed partial class MainWindow
     AStep Before(AStep step)
     {
         bool apps = aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0, acc = aScan.Cat(AndroidCat.Accounts).Selected && aScan.Accounts.Count > 0;
-        return step switch { AStep.Apps => AStep.Mode, AStep.Accounts => apps ? AStep.Apps : AStep.Mode, AStep.Review => acc ? AStep.Accounts : apps ? AStep.Apps : AStep.Mode, _ => AStep.Select };
+        var first = aPreset == Preset.Custom ? AStep.Select : AStep.Mode;   // the page the person chose on
+        return step switch { AStep.Apps => first, AStep.Accounts => apps ? AStep.Apps : first, AStep.Review => acc ? AStep.Accounts : apps ? AStep.Apps : first, _ => AStep.Mode };
     }
 
     AStep NextAfterMode() => aScan.Cat(AndroidCat.Apps).Selected && aScan.Apps.Count > 0 ? AStep.Apps
@@ -315,7 +316,7 @@ public sealed partial class MainWindow
         AndroidBody.Children.Clear();
         AndroidBody.Children.Add(ATb(aStep switch
         {
-            AStep.HaveApp => "MOVE IT app on your phone", AStep.GetApp => "Get the MOVE IT app", AStep.Connect => "Connect your Android phone", AStep.Select => "Select data to transfer", AStep.Mode => "How much do you want to move?",
+            AStep.HaveApp => "MOVE IT app on your phone", AStep.GetApp => "Get the MOVE IT app", AStep.Connect => "Connect your Android phone", AStep.Select => "Custom", AStep.Mode => "Select data to transfer",
             AStep.Apps => "Windows versions of your apps", AStep.Accounts => "Set up your accounts", AStep.Review => "Review before you start",
             AStep.Progress => "Moving your data…", _ => aCancelled ? "Migration cancelled" : "Migration finished"
         }, "MiTitle"));
@@ -348,7 +349,7 @@ public sealed partial class MainWindow
         else if (aStep == AStep.Summary) { row.Children.Add(ABtn("Done", () => { StopAll(); ShowPage(HomePage); }, true)); }
         else
         {
-            row.Children.Add(ABtn(aStep == AStep.HaveApp || aStep == AStep.Select ? "Cancel" : "Back", () => _ = AndroidBack()));
+            row.Children.Add(ABtn(aStep == AStep.HaveApp || aStep == AStep.Mode ? "Cancel" : "Back", () => _ = AndroidBack()));
             if (aStep == AStep.GetApp) { }   // the connection code is generated on the screen itself (right side)
             else if (aStep != AStep.Connect && aStep != AStep.HaveApp) row.Children.Add(ABtn(aStep == AStep.Review ? "Start migration" : "Next", () => _ = AndroidNext(), true));
         }
@@ -505,11 +506,13 @@ public sealed partial class MainWindow
             g.Children.Add(ring);
             Anim(sb, sc, "ScaleX", 0.45, 1, 2.4, i * 0.8); Anim(sb, sc, "ScaleY", 0.45, 1, 2.4, i * 0.8); Anim(sb, ring, "Opacity", 0.7, 0, 2.4, i * 0.8);
         }
-        double w = tablet ? 118 : 74, h = tablet ? 150 : 136;
+        double w = tablet ? 130 : 86, h = tablet ? 162 : 160;
         var line = new Border { Height = 3, Background = accent, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 10, 6, 0), RenderTransform = new TranslateTransform() };
         Anim(sb, line.RenderTransform, "Y", 0, h - 30, 1.3, 0, true);
         var inner = new Grid();
-        inner.Children.Add(new FontIcon { Glyph = tablet ? "\uE70A" : "\uE8EA", FontSize = tablet ? 44 : 34, Foreground = accent, Opacity = 0.55, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        double lw = w * 0.5;   // the MOVE IT logo sits in the middle of the phone (same picture as on the phone's own scan screen)
+        inner.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = lw, Height = lw, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        inner.Children.Add(new Border { Width = 24, Height = 4, CornerRadius = new CornerRadius(2), Background = accent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 7, 0, 0) });
         inner.Children.Add(line);
         g.Children.Add(new Border
         {
@@ -576,31 +579,46 @@ public sealed partial class MainWindow
         return p;
     }
 
-    // 3) mode (screen 2)
+    // 3) "Select data to transfer": same look as the phone app had it: logo, three radio rows separated by hairlines, "See what can't be transferred"
     void RenderMode(PlanSummary cur)
     {
-        void Opt(Preset pr, string title, string desc, string glyph)
+        var accent = (Brush)Application.Current.Resources["TileBlue"];
+        var page = new StackPanel { Spacing = 0, MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Center };
+        page.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 64, Height = 64, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) });
+        page.Children.Add(Centered("Choose what to move to your laptop.", "MiBody"));
+        Border Hair() => new Border { Height = 1, Background = new SolidColorBrush(Microsoft.UI.Colors.Gray) { Opacity = 0.35 } };
+        page.Children.Add(new Border { Height = 14 }); page.Children.Add(Hair());
+        void Opt(Preset pr, string title, string desc)
         {
+            bool on = aPreset == pr;
             var saved = aScan.Cats.Select(c => c.Selected).ToArray();
-            if (pr != Preset.Custom) { AndroidPlanner.Apply(aScan, pr, false); }
+            if (pr != Preset.Custom) AndroidPlanner.Apply(aScan, pr, false);
             var s = AndroidPlanner.Summarize(aScan);
             if (pr != Preset.Custom) { for (int i = 0; i < saved.Length; i++) aScan.Cats[i].Selected = saved[i]; }   // preview only
-            var inner = new StackPanel { Spacing = 6 };
-            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 }; head.Children.Add(ATile(glyph, "TileBlue", 44)); head.Children.Add(ATb(title, "MiHeading", 1, false));
-            inner.Children.Add(head); inner.Children.Add(ATb(desc, "MiBody", 0.8));
-            inner.Children.Add(ATb(pr == Preset.Custom ? "Choose exactly what you want." : $"{s.CategoryCount} categories  •  {Fmt(s.Bytes)}  •  about {AndroidPlanner.Eta(s.Eta)}", "MiCaption"));
-            if (pr == Preset.Essential && s.CategoryCount == 0) inner.Children.Add(ATb("Nothing from this group is available on this phone.", "MiCaption", 0.9));
-            if (pr == Preset.Everything && s.Excluded.Count > 0) { inner.Children.Add(ATb("Not included:", "MiCaption", 0.9)); foreach (var x in s.Excluded) inner.Children.Add(ATb("• " + x, "MiCaption", 0.8)); }
-            var card = new Button { Style = Sty("CardButton"), Content = inner, BorderThickness = new Thickness(aPreset == pr ? 3 : 1.2) };
-            if (aPreset == pr) card.BorderBrush = (Brush)Application.Current.Resources["TileBlue"];
-            card.Click += (_, _) => { aPreset = pr; if (pr == Preset.Custom) { aStep = AStep.Select; } else AndroidPlanner.Apply(aScan, pr); RenderAndroid(); };
-            AName(card, title);
-            AndroidBody.Children.Add(card);
+            string line = pr == Preset.Custom ? (aPreset == Preset.Custom ? $"{cur.CategoryCount} categories  •  {Fmt(cur.Bytes)}" : "Choose items yourself")
+                : s.CategoryCount == 0 ? "Nothing from this group is available on this phone." : $"{s.CategoryCount} categories  •  {Fmt(s.Bytes)}  •  about {AndroidPlanner.Eta(s.Eta)}";
+            var texts = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+            var tt = ATb(title, "MiHeading", 1, false); if (on) tt.Foreground = accent; texts.Children.Add(tt);
+            texts.Children.Add(ATb(line + (desc == "" ? "" : "\n" + desc), "MiCaption", 0.85));
+            var dot = new Grid { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
+            dot.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 24, Height = 24, StrokeThickness = 2, Stroke = on ? accent : new SolidColorBrush(Windows.UI.Color.FromArgb(255, 159, 176, 199)) });
+            if (on) dot.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 12, Height = 12, Fill = accent });
+            var g = new Grid { ColumnSpacing = 14, Padding = new Thickness(4, 16, 4, 16) };
+            g.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            g.Children.Add(texts); Grid.SetColumn(dot, 1); g.Children.Add(dot);
+            var btn = new Button { Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(0), CornerRadius = new CornerRadius(0) };
+            btn.Click += (_, _) => { aPreset = pr; if (pr == Preset.Custom) aStep = AStep.Select; else AndroidPlanner.Apply(aScan, pr); RenderAndroid(); };
+            AName(btn, title); page.Children.Add(btn); page.Children.Add(Hair());
         }
-        Opt(Preset.Everything, "Everything", "All supported and authorised data. Unsupported items are listed so nothing is promised that cannot happen. Passwords and Android apps never move.", "\uE8FD");
-        Opt(Preset.Essential, "Just accounts, calls, contacts and messages", "A light option: account setup help, contacts, call history and messages, only where this phone allows it.", "\uE77B");
-        Opt(Preset.Custom, "Custom", "Pick categories and single files yourself.", "\uE713");
-        AndroidBody.Children.Add(ATb("Nothing is sent yet. You can review everything on the next screens.", "MiCaption", 0.8));
+        Opt(Preset.Everything, "Everything", "");
+        Opt(Preset.Essential, "Just accounts and contacts", "Calls and messages cannot be moved.");
+        Opt(Preset.Custom, "Custom", "");
+        if (aScan.Cats.Any(c => c.State == ScanState.PermissionDenied))
+            page.Children.Add(new TextBlock { Text = "Some access is off on the phone. Open the MOVE IT app settings on the phone to allow it, then scan again.", Style = Sty("MiCaption"), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 245, 158, 11)), Margin = new Thickness(0, 16, 0, 0), TextAlignment = TextAlignment.Center });
+        var why = new HyperlinkButton { Content = "See what can't be transferred", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 4) };
+        why.Click += async (_, _) => await Msg("Cannot be transferred", "Passwords and sign-ins, SMS and call history, app data and app files, phone settings, home screen layout. Documents are not supported yet.");
+        page.Children.Add(why);
+        AndroidBody.Children.Add(page);
     }
 
     // 4) apps
