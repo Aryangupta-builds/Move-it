@@ -46,6 +46,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.google.zxing.integration.android.IntentIntegrator
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.ResultPoint
+import com.journeyapps.barcodescanner.BarcodeCallback
+import com.journeyapps.barcodescanner.BarcodeResult
+import com.journeyapps.barcodescanner.DecoratedBarcodeView
+import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -147,6 +153,8 @@ class MainActivity : Activity() {
     private var sPct: TextView? = null
     private var wSub: TextView? = null
     private var tRing: RingView? = null
+    private var qrView: DecoratedBarcodeView? = null    // the camera view of the QR scanner (inside this screen, no second activity)
+    private var qrLayer: FrameLayout? = null
     private var tLink: TextView? = null                 // the link test line (transfer + connected screens)
     private var dimRing: RingView? = null               // progress ring on the automatic dim screen
     @Volatile private var linkLine = ""                 // result of the link test, shown on screen
@@ -176,6 +184,7 @@ class MainActivity : Activity() {
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        installCrashReporter()
         Theme.init(this)
         if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT   // phones stay upright, tablets may turn
         window.setBackgroundDrawable(ColorDrawable(BG))
@@ -275,6 +284,33 @@ class MainActivity : Activity() {
         applyWide()
         showStage(0)
         handleIntent(intent)
+        showLastCrash()
+    }
+
+    // If the app ever crashes, the error text is kept and shown the next time the app opens (with a Copy button).
+    private fun installCrashReporter() {
+        try {
+            val prefs = getSharedPreferences("crash", MODE_PRIVATE)
+            val old = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { t, e ->
+                try { prefs.edit().putString("last", android.util.Log.getStackTraceString(e).take(3500)).commit() } catch (x: Throwable) { }
+                old?.uncaughtException(t, e)
+            }
+        } catch (e: Throwable) { }
+    }
+
+    private fun showLastCrash() {
+        try {
+            val prefs = getSharedPreferences("crash", MODE_PRIVATE)
+            val txt = prefs.getString("last", null) ?: return
+            prefs.edit().remove("last").apply()
+            AlertDialog.Builder(this).setTitle("The app closed by itself last time")
+                .setMessage(txt)
+                .setPositiveButton("Copy") { _, _ ->
+                    try { (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("MOVE IT error", txt)) } catch (x: Throwable) { }
+                }
+                .setNegativeButton("Close", null).show()
+        } catch (e: Throwable) { }
     }
 
     // Tablet turned sideways (wide screen): the two sections sit side by side. Otherwise one column.
@@ -385,7 +421,8 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
-    override fun onResume() { super.onResume(); redrawIfThemeChanged(); if (!cable && !running) setMode(false) }   // refreshes the Wi-Fi line when the user comes back from Settings
+    override fun onResume() { super.onResume(); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false) }
+    override fun onPause() { try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
     // Some phones refuse it (for example when tethering is blocked): then the manual guide below opens.
@@ -505,9 +542,40 @@ class MainActivity : Activity() {
     // QR scanner: ask for the camera first (before this the button did nothing when the permission was missing)
     private fun startQrScan() {
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.CAMERA), 9); return }
+        if (qrLayer != null) return
         try {
-            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("Point at the QR code on the laptop").setBeepEnabled(false).setOrientationLocked(false).initiateScan()
-        } catch (e: Exception) { say("Could not open the camera: ${e.message}. Type the address and code instead.", 0x55EF4444) }
+            val content = findViewById<android.view.ViewGroup>(android.R.id.content)
+            val bv = DecoratedBarcodeView(this)
+            bv.setStatusText("Point at the QR code on the laptop")
+            bv.barcodeView.decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
+            val layer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true }
+            layer.addView(bv, FrameLayout.LayoutParams(-1, -1))
+            layer.addView(ghostButton("Cancel") { closeQr() }, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.BOTTOM; it.setMargins(dp(24), 0, dp(24), dp(40)) })
+            content.addView(layer, FrameLayout.LayoutParams(-1, -1))
+            qrView = bv; qrLayer = layer
+            bv.decodeSingle(object : BarcodeCallback {
+                override fun barcodeResult(result: BarcodeResult) { val t = result.text; ui.post { closeQr(); onQrText(t) } }
+                override fun possibleResultPoints(resultPoints: List<ResultPoint>) { }
+            })
+            bv.resume()
+        } catch (e: Throwable) {
+            closeQr()
+            say("Could not open the camera: ${e.message}. Type the address and code instead.", 0x55EF4444)
+        }
+    }
+
+    private fun closeQr() {
+        try { qrView?.pause() } catch (e: Throwable) { }
+        try { qrLayer?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) } } catch (e: Throwable) { }
+        qrView = null; qrLayer = null
+    }
+
+    // text of a scanned QR code: http://<pc-ip>:50507/?c=123456
+    private fun onQrText(text: String?) {
+        if (text == null) return
+        val u = Uri.parse(text)
+        if (u.host.isNullOrBlank()) { say("That QR code is not from MOVE IT."); return }
+        fill(u.host, if (u.port > 0) u.port.toString() else "50507", u.getQueryParameter("c"), true)
     }
 
     private fun connectHelp(onUsb: Boolean): String = when {
@@ -534,12 +602,9 @@ class MainActivity : Activity() {
 
     @Deprecated("ZXing legacy result callback")
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
-        val r = IntentIntegrator.parseActivityResult(rq, rs, data)
-        val text = r?.contents
+        val text = IntentIntegrator.parseActivityResult(rq, rs, data)?.contents
         if (text == null) { super.onActivityResult(rq, rs, data); return }
-        val u = Uri.parse(text)   // http://<pc-ip>:50507/?c=123456
-        if (u.host.isNullOrBlank()) { say("That QR code is not from MOVE IT."); return }
-        fill(u.host, if (u.port > 0) u.port.toString() else "50507", u.getQueryParameter("c"), true)
+        onQrText(text)
     }
 
     // ---------------- small helpers ----------------
@@ -955,6 +1020,7 @@ class MainActivity : Activity() {
 
     @Deprecated("legacy back handling")
     override fun onBackPressed() {
+        if (qrLayer != null) { closeQr(); return }
         if (overlayScreen.visibility != View.VISIBLE) { super.onBackPressed(); return }
         when {
             phase == 1 || phase == 2 -> confirmCancel()
