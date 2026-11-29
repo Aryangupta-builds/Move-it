@@ -69,14 +69,17 @@ import java.util.concurrent.atomic.AtomicInteger
  * What it never does: send passwords, tokens, cookies, Wi-Fi passwords or APKs; read SMS / call history.
  */
 class MainActivity : Activity() {
-    private val ACC = 0xFF2DD4BF.toInt()       // teal (same accent as the laptop app)
-    private val VIOLET = 0xFF8B5CF6.toInt()
-    private val WHITE = 0xFFF5F7FF.toInt()
-    private val GREY = 0xFF9AA0C0.toInt()
-    private val GREEN = 0xFF34D399.toInt()
-    private val RED = 0xFFF87171.toInt()
-    private val AMBER = 0xFFFBBF24.toInt()
-    private val LINE = 0x26FFFFFF              // hairline
+    // LIGHT theme: soft white-grey background, white cards, blue + cyan accents (names kept so the rest of the code did not change)
+    private val ACC = 0xFF2563EB.toInt()       // blue accent
+    private val VIOLET = 0xFF06B6D4.toInt()    // cyan (second colour of the gradient buttons)
+    private val WHITE = 0xFF0F1B2D.toInt()     // main text colour (dark ink)
+    private val GREY = 0xFF5F6F85.toInt()      // secondary text
+    private val GREEN = 0xFF16A34A.toInt()
+    private val RED = 0xFFDC2626.toInt()
+    private val AMBER = 0xFFF59E0B.toInt()
+    private val LINE = 0xFFD5DEEA.toInt()      // hairline / card border
+    private val BG = 0xFFF4F7FB.toInt()        // screen background
+    private val CARD = 0xFFFFFFFF.toInt()      // card surface
     private val ui = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val side = Executors.newSingleThreadExecutor()   // small messages to the laptop (scan progress) while io is busy
@@ -87,6 +90,10 @@ class MainActivity : Activity() {
     private val tablet by lazy { resources.configuration.smallestScreenWidthDp >= 600 }
     private lateinit var status: TextView
     private lateinit var statusDot: View
+    private lateinit var stepsView: StepsView
+    private lateinit var linkView: LinkView
+    private var doneKind = 0
+    private val openSocks = java.util.concurrent.CopyOnWriteArraySet<Socket>()   // sockets of the running upload (closed at once when the user cancels)
     private lateinit var aurora: AuroraView
     private lateinit var mainView: ScrollView
     private lateinit var hostEdit: EditText
@@ -96,6 +103,9 @@ class MainActivity : Activity() {
     private lateinit var wifiBtn: TextView
     private lateinit var cableBtn: TextView
     private lateinit var tetherBtn: Button
+    private lateinit var hotBtn: Button
+    @Volatile private var tunedParts = 4        // parallel connections for ONE big file, chosen by the link test after connecting
+    @Volatile private var linkResult = ""      // text of the link test, shown on the finished screen
     private lateinit var linkHint: TextView
     private lateinit var colView: LinearLayout
     private lateinit var cardsHost: LinearLayout
@@ -122,6 +132,7 @@ class MainActivity : Activity() {
     private val ids = listOf("images", "videos", "audio", "contacts", "apps", "accounts")
     private val names = listOf("Photos", "Videos", "Audio", "Contacts", "App list", "Accounts")
     private var wifiLock: WifiManager.WifiLock? = null
+    @Volatile private var cpuStartMs = 0L; @Volatile private var wallStartMs = 0L; private val peakHeap = java.util.concurrent.atomic.AtomicLong(0)   // phone CPU / memory during the transfer (for the speed check line)
     private val rdNs = java.util.concurrent.atomic.AtomicLong(0); private val wrNs = java.util.concurrent.atomic.AtomicLong(0); private val rdBytes = java.util.concurrent.atomic.AtomicLong(0)   // speed check: time spent reading the phone storage vs. pushing into Wi-Fi
     // views of the scanning / waiting / sending screens
     private var scanShown = false
@@ -142,8 +153,9 @@ class MainActivity : Activity() {
         const val PARALLEL = 4                                                                 // files sent at the same time
     }
 
-    private val host get() = hostEdit.text.toString().trim()
-    private val port get() = portEdit.text.toString().trim().ifEmpty { "50507" }
+    private val hostRaw get() = hostEdit.text.toString().trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+    private val host get() = hostRaw.substringBefore(':')   // "192.168.1.13:50507" typed in the address box works too
+    private val port get() = portEdit.text.toString().trim().ifEmpty { hostRaw.substringAfter(':', "").ifEmpty { "50507" } }
     private val code get() = codeEdit.text.toString().trim()
     private val ua get() = "MoveItAndroid/1.4.0 (${Build.MANUFACTURER} ${Build.MODEL})"
     private fun ts(v: Float) = if (tablet) v * 1.15f else v
@@ -152,9 +164,11 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT   // phones stay upright, tablets may turn
-        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
+        window.setBackgroundDrawable(ColorDrawable(BG))
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
         aurora = AuroraView(this)
         val col = MaxWidthLinear(this, dp(if (tablet) 980 else 520)).also { colView = it }.apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(36), dp(24), dp(32)) }
         val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -167,29 +181,43 @@ class MainActivity : Activity() {
         st.addView(statusDot, LinearLayout.LayoutParams(dp(8), dp(8)).also { it.marginEnd = dp(10) })
         status = TextView(this).apply { text = "Not connected."; textSize = ts(14f); setTextColor(WHITE); gravity = Gravity.CENTER }
         st.addView(status, LinearLayout.LayoutParams(-2, -2))
-        col.addView(st, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(24) })
+        stepsView = StepsView(this); stepsView.step = 1
+        col.addView(stepsView, LinearLayout.LayoutParams(-1, dp(76)).also { it.topMargin = dp(18) })
+        st.background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+        st.setPadding(dp(16), dp(9), dp(16), dp(9))
+        col.addView(st, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(8); it.gravity = Gravity.CENTER_HORIZONTAL })
 
         // 1) how the phone and the laptop are connected (no box: just a title and two outlined choices)
         val c1 = section()
-        c1.addView(stepTitle(1, "Connection"))
+        c1.addView(stepTitle(1, "How do you want to connect?"))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        wifiBtn = modeButton("Wireless", false); cableBtn = modeButton("Cable (USB)", true)
+        wifiBtn = modeButton("Wireless Transfer", false); cableBtn = modeButton("USB Cable Transfer", true)
         row.addView(wifiBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginEnd = dp(6) })
         row.addView(cableBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginStart = dp(6) })
         c1.addView(row)
         linkHint = TextView(this).apply { textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(12), dp(4), 0) }
         c1.addView(linkHint)
         tetherBtn = ghostButton("Open USB tethering settings") { openTetherSettings() }; c1.addView(tetherBtn)
+        hotBtn = ghostButton("No Wi-Fi? Start a hotspot on this phone") { startOwnHotspot() }; c1.addView(hotBtn)
         c1v = c1
 
         // 2) pairing with the laptop
         val c2 = section()
         c2.addView(stepTitle(2, "Pair with the laptop"))
-        c2.addView(primaryButton("Scan QR from the laptop") { IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("Point at the QR code on the laptop").setBeepEnabled(false).initiateScan() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(14) })
-        c2.addView(TextView(this).apply { text = "or type what the laptop shows"; textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(18), 0, 0) })
-        hostEdit = field(c2, "Laptop address, e.g. 192.168.1.5", InputType.TYPE_CLASS_TEXT)
-        portEdit = field(c2, "Port (default 50507)", InputType.TYPE_CLASS_NUMBER)
-        codeEdit = field(c2, "6-digit pairing code", InputType.TYPE_CLASS_NUMBER)
+        linkView = LinkView(this)
+        c2.addView(linkView, LinearLayout.LayoutParams(-1, dp(96)).also { it.topMargin = dp(6) })
+        c2.addView(primaryButton("Scan QR Code") { startQrScan() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
+        // manual pairing: a clearly separated block, every value has its own label (what the laptop shows in its "No camera?" box)
+        c2.addView(View(this).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, dp(1)).also { it.topMargin = dp(22) })
+        c2.addView(TextView(this).apply { text = "Connect manually"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(18), 0, 0) })
+        c2.addView(TextView(this).apply { text = "QR not working or no camera? Type the three values that the laptop shows under \"No camera?\"."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(4), 0, 0) })
+        fun lab(t: String) = c2.addView(TextView(this).apply { text = t; textSize = ts(12f); setTextColor(GREY); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(14), 0, 0) })
+        lab("1  LAPTOP IP ADDRESS")
+        hostEdit = field(c2, "e.g. 192.168.1.5", InputType.TYPE_CLASS_TEXT)
+        lab("2  PORT")
+        portEdit = field(c2, "50507", InputType.TYPE_CLASS_NUMBER); portEdit.setText("50507")
+        lab("3  6-DIGIT PAIRING CODE")
+        codeEdit = field(c2, "6 digits", InputType.TYPE_CLASS_NUMBER)
         c2.addView(ghostButton("Connect") { connect() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
         c2v = c2
         cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -198,13 +226,13 @@ class MainActivity : Activity() {
 
         scanBtn = primaryButton("Scan this phone again") { beginScan() }.also { it.visibility = View.GONE }; col.addView(scanBtn, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
         col.addView(TextView(this).apply {
-            text = "Nothing leaves this phone until you press Start migration on the laptop. Passwords, app data, SMS and call history are never read or sent."
+            text = "Your data stays on your devices. Nothing is transferred until you authorize the migration."
             textSize = ts(12f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
         })
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(28), dp(36), dp(28), dp(36)) }
         overlayScreen = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
-        setContentView(FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(mainView); addView(overlayScreen) })
+        setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(mainView); addView(overlayScreen) })
         setMode(false)
         applyWide()
         handleIntent(intent)
@@ -229,19 +257,27 @@ class MainActivity : Activity() {
         cable = c
         styleMode(wifiBtn, !c); styleMode(cableBtn, c)
         tetherBtn.visibility = if (c) View.VISIBLE else View.GONE
+        hotBtn.visibility = if (c) View.GONE else View.VISIBLE
         linkHint.text = if (c) "1. Connect this phone to the laptop with a USB data cable.\n2. Turn on USB tethering.\n3. On the laptop choose Cable, then scan its QR code."
-            else "The phone and the laptop must be on the same Wi-Fi. On the laptop choose Wireless, then scan its QR code."
+            else "The phone and the laptop must be on the same Wi-Fi. On the laptop choose Wireless, then scan its QR code.\n" + wifiInfo()
     }
 
     private fun modeButton(t: String, usb: Boolean) = TextView(this).apply {
-        text = t; textSize = ts(15f); setTextColor(WHITE); gravity = Gravity.CENTER; setPadding(dp(12), dp(18), dp(12), dp(16))
-        setCompoundDrawablesWithIntrinsicBounds(null, linkIcon(usb), null, null); compoundDrawablePadding = dp(8)
+        val cap = if (usb) "Fastest for big files" else "Same Wi-Fi, no cable"
+        text = android.text.SpannableStringBuilder(t + "\n" + cap).also { sp ->
+            sp.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, t.length, 0)
+            sp.setSpan(android.text.style.RelativeSizeSpan(0.82f), t.length + 1, sp.length, 0)
+            sp.setSpan(android.text.style.ForegroundColorSpan(GREY), t.length + 1, sp.length, 0)
+        }
+        textSize = ts(15f); setTextColor(WHITE); gravity = Gravity.CENTER; setPadding(dp(10), dp(18), dp(10), dp(16))
+        setCompoundDrawablesWithIntrinsicBounds(null, linkIcon(usb, GREY), null, null); compoundDrawablePadding = dp(10)
         isClickable = true; setOnClickListener { chooseMode(usb) }
     }
 
     private fun styleMode(btn: TextView, selected: Boolean) {
-        btn.alpha = if (selected) 1f else 0.55f
-        btn.background = ripple(GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(if (selected) 0x1A2DD4BF else 0x00000000); setStroke(dp(if (selected) 2 else 1), if (selected) ACC else LINE) })
+        btn.alpha = if (selected) 1f else 0.7f
+        btn.setCompoundDrawablesWithIntrinsicBounds(null, linkIcon(btn === cableBtn, if (selected) ACC else GREY), null, null)
+        btn.background = ripple(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (selected) 0x142563EB else CARD); setStroke(dp(if (selected) 2 else 1), if (selected) ACC else LINE) })
     }
 
     private fun chooseMode(c: Boolean) {
@@ -253,12 +289,12 @@ class MainActivity : Activity() {
     }
 
     // Wi-Fi logo / USB cable logo, drawn on a 24 x 24 grid (no extra image files needed)
-    private fun linkIcon(usb: Boolean): BitmapDrawable {
+    private fun linkIcon(usb: Boolean, col: Int): BitmapDrawable {
         val size = dp(32)
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val g = Canvas(bmp); g.scale(size / 24f, size / 24f)
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.STROKE; strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.FILL }
         if (usb) {
             g.drawPath(Path().apply { moveTo(8.5f, 8f); lineTo(8.5f, 2f); lineTo(15.5f, 2f); lineTo(15.5f, 8f) }, line)
             g.drawRect(10f, 4f, 11.4f, 5.8f, fill); g.drawRect(12.6f, 4f, 14f, 5.8f, fill)
@@ -269,6 +305,106 @@ class MainActivity : Activity() {
             g.drawCircle(12f, 19.5f, 1.8f, fill)
         }
         return BitmapDrawable(resources, bmp)
+    }
+
+    // what kind of Wi-Fi the phone is on (a 2.4 GHz network is the usual reason for a slow transfer)
+    private fun wifiInfo(): String = try {
+        val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION") val i = wm.connectionInfo
+        if (hotRes != null) "This phone's own hotspot is on: the laptop must join it."
+        else if (i == null || i.networkId == -1) "This phone is not on Wi-Fi. Join the laptop's network, use the cable, or use the phone hotspot (button below)."
+        else {
+            val band = if (i.frequency >= 5900) "6 GHz" else if (i.frequency >= 4900) "5 GHz" else "2.4 GHz"
+            "Wi-Fi: $band, link speed ${i.linkSpeed} Mbps" + (if (i.frequency in 1..3000) ". Slow band: for big files join the 5 GHz network, or use the cable or the hotspot." else "")
+        }
+    } catch (e: Exception) { "" }
+
+    override fun onResume() { super.onResume(); if (!cable && !running) setMode(false) }   // refreshes the Wi-Fi line when the user comes back from Settings
+
+    // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
+    // Some phones refuse it (for example when tethering is blocked): then the manual guide below opens.
+    private var hotRes: WifiManager.LocalOnlyHotspotReservation? = null
+
+    private fun startOwnHotspot() {
+        if (Build.VERSION.SDK_INT < 26) { showHotspotHelp(); return }
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+        if (!has(perm)) { requestPermissions(arrayOf(perm), 10); return }
+        hotRes?.let { showHotspotInfo(it); return }
+        say("Starting the hotspot…")
+        try {
+            val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as WifiManager
+            wm.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
+                override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) { hotRes = reservation; ui.post { setMode(false); say("Hotspot is on."); showHotspotInfo(reservation) } }
+                override fun onStopped() { hotRes = null }
+                override fun onFailed(reason: Int) { ui.post { say("This phone could not start the hotspot by itself (code $reason). Turn it on by hand."); showHotspotHelp() } }
+            }, Handler(Looper.getMainLooper()))
+        } catch (e: Exception) { say("Could not start the hotspot: ${e.message}"); showHotspotHelp() }
+    }
+
+    private fun showHotspotInfo(r: WifiManager.LocalOnlyHotspotReservation) {
+        var ssid = ""; var pass = ""
+        try {
+            if (Build.VERSION.SDK_INT >= 30) { val c = r.softApConfiguration; ssid = c.ssid ?: ""; pass = c.passphrase ?: "" }
+            else { @Suppress("DEPRECATION") val c = r.wifiConfiguration; ssid = c?.SSID ?: ""; pass = c?.preSharedKey ?: "" }
+        } catch (e: Exception) { }
+        ssid = ssid.trim('"'); pass = pass.trim('"')
+        AlertDialog.Builder(this).setTitle("Hotspot is on")
+            .setMessage("1. On the laptop, join this Wi-Fi:\n\nName:  $ssid\nPassword:  $pass\n\n2. On the laptop open MOVE IT, choose Wireless. Its QR code now carries the hotspot address.\n3. Come back here and tap Scan QR Code.\n\nNo router and no mobile data needed. This hotspot has no internet, only the transfer.")
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Turn hotspot off") { _, _ -> try { hotRes?.close() } catch (e: Exception) { }; hotRes = null; say("Hotspot is off.") }
+            .show()
+    }
+
+    override fun onDestroy() { try { hotRes?.close() } catch (e: Exception) { }; super.onDestroy() }
+
+    private fun showHotspotHelp() {
+        AlertDialog.Builder(this).setTitle("Use this phone's hotspot")
+            .setMessage("No router needed, and no mobile data is used for the transfer itself.\n\n1. Turn on this phone's Mobile hotspot (5 GHz band if the phone offers it).\n2. Connect the laptop to the hotspot's Wi-Fi name.\n3. On the laptop open MOVE IT: its QR code now carries the hotspot address. Scan it here.\n\nTip: set the laptop's hotspot connection to \"metered\" so Windows does not update in the background.")
+            .setPositiveButton("Open hotspot settings") { _, _ -> openTetherSettings() }
+            .setNegativeButton("Close", null).show()
+    }
+
+    // LINK TEST (about 6 seconds, in the background right after connecting): sends zeros to the laptop's /sink with 1, then 4, then 8 connections
+    // and measures what each setup really delivers. The best count is used for big files. Nothing is written on the laptop.
+    private fun linkTest() {
+        try {
+            val counts = intArrayOf(1, 4, 8); val kbs = IntArray(3)
+            val zeros = ByteArray(256 * 1024)
+            val allow = 1L shl 20   // what each socket can swallow into its buffer before the network is really used: not counted
+            for ((idx, n) in counts.withIndex()) {
+                val total = java.util.concurrent.atomic.AtomicLong(0)
+                val t0 = System.nanoTime(); val deadline = t0 + 2_000_000_000L
+                val ts = ArrayList<Thread>()
+                repeat(n) {
+                    val t = Thread {
+                        var sock: Socket? = null
+                        try {
+                            val sk = Socket(); sock = sk; sk.tcpNoDelay = true; sk.sendBufferSize = 1 shl 20
+                            sk.connect(InetSocketAddress(host, port.toInt()), 4000); sk.soTimeout = 8000
+                            val want = 64L * 1024 * 1024
+                            val out = sk.getOutputStream()
+                            out.write("POST /sink HTTP/1.1\r\nHost: $host:$port\r\nX-Code: $code\r\nContent-Length: $want\r\n\r\n".toByteArray())
+                            var sent = 0L
+                            while (sent < want && System.nanoTime() < deadline && !running) { out.write(zeros); sent += zeros.size; total.addAndGet(zeros.size.toLong()) }
+                            out.flush()
+                        } catch (ignored: Exception) { } finally { try { sock?.close() } catch (ignored: Exception) { } }
+                    }
+                    t.isDaemon = true; t.start(); ts.add(t)
+                }
+                for (t in ts) { try { t.join(6000) } catch (ignored: InterruptedException) { } }
+                val secs = maxOf((System.nanoTime() - t0) / 1e9, 0.2)
+                kbs[idx] = (maxOf(0L, total.get() - n * allow) / secs / 1024).toInt()
+                if (running) return   // a migration started: stop testing, do not disturb it
+            }
+            val (a, b, c) = Triple(kbs[0], kbs[1], kbs[2])
+            tunedParts = if (a <= 0 && b <= 0 && c <= 0) 4 else if (c > b * 1.15 && c > a) 8 else if (b > a * 1.15) 4 else 1
+            fun mb(k: Int) = "%.1f MB/s".format(k / 1024.0)
+            val best = maxOf(a, maxOf(b, c))
+            val advice = if (best in 1..3071) "Slow link (under 3 MB/s). Try the 5 GHz Wi-Fi, the USB cable, or the hotspot." else ""
+            val live = if (best > 0) "Speed test: up to ${mb(best)} (${if (tunedParts <= 1) "1 connection" else "$tunedParts connections"} work best)." + (if (advice.isEmpty()) "" else "\n$advice") else ""
+            if (live.isNotEmpty()) ui.post { if (connected && !running && status.text.startsWith("Connected")) status.text = status.text.toString().substringBefore("\n\u26A1") + "\n\u26A1 " + live }
+            linkResult = "Link test: 1 connection ${mb(a)}, 4 connections ${mb(b)}, 8 connections ${mb(c)}. Big files use ${if (tunedParts <= 1) "1 connection" else "$tunedParts parallel connections"}."
+        } catch (ignored: Exception) { }
     }
 
     private fun openTetherSettings() {
@@ -296,6 +432,14 @@ class MainActivity : Activity() {
             val len = a.networkPrefixLength.toInt()
             len in 1..32 && (target and (-1 shl (32 - len))) == (local and (-1 shl (32 - len)))
         }
+    }
+
+    // QR scanner: ask for the camera first (before this the button did nothing when the permission was missing)
+    private fun startQrScan() {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.CAMERA), 9); return }
+        try {
+            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("Point at the QR code on the laptop").setBeepEnabled(false).setOrientationLocked(false).initiateScan()
+        } catch (e: Exception) { say("Could not open the camera: ${e.message}. Type the address and code instead.", 0x55EF4444) }
     }
 
     private fun connectHelp(onUsb: Boolean): String = when {
@@ -333,23 +477,26 @@ class MainActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     private fun dot(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
-    private fun ripple(d: Drawable): Drawable = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), d, null)
+    private fun ripple(d: Drawable): Drawable = RippleDrawable(ColorStateList.valueOf(0x222563EB), d, null)
     private fun showScan(v: Boolean) { scanBtn.visibility = if (v) View.VISIBLE else View.GONE }
     private fun fx(m: Int, flow: Boolean) { aurora.mode = m; aurora.flow = flow }
 
-    // a section is just a column with a title: no background, no border (seamless on the black screen)
-    private fun section() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    // a section is a white rounded card with a thin border
+    private fun section() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(22))
+        background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+        elevation = dp(2).toFloat()
+    }
 
-    // text field with a thin line under it instead of a filled box; the line turns teal while you type
+    // text field: light rounded box with a thin border that turns blue while you type
     private fun field(parent: LinearLayout, hint: String, type: Int): EditText {
+        fun bg(f: Boolean) = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(0xFFF3F6FB.toInt()); setStroke(dp(if (f) 2 else 1), if (f) ACC else LINE) }
         val e = EditText(this).apply {
-            this.hint = hint; inputType = type; textSize = ts(16f); setTextColor(WHITE); setHintTextColor(0x66FFFFFF)
-            setBackgroundColor(Color.TRANSPARENT); setPadding(dp(4), dp(14), dp(4), dp(10)); maxLines = 1
+            this.hint = hint; inputType = type; textSize = ts(16f); setTextColor(WHITE); setHintTextColor(0xFF8A97AB.toInt())
+            background = bg(false); setPadding(dp(14), dp(13), dp(14), dp(13)); maxLines = 1
         }
-        val line = View(this).apply { setBackgroundColor(LINE) }
-        e.setOnFocusChangeListener { _, focus -> line.setBackgroundColor(if (focus) ACC else LINE) }
-        parent.addView(e, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(4) })
-        parent.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
+        e.setOnFocusChangeListener { _, focus -> e.background = bg(focus) }
+        parent.addView(e, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
         return e
     }
 
@@ -361,31 +508,31 @@ class MainActivity : Activity() {
     }
     // filled pill: violet to teal (the laptop app's colours)
     private fun primaryButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
+        setTextColor(Color.WHITE)
         background = ripple(GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(VIOLET, ACC)).apply { cornerRadius = dp(30).toFloat() })
     }
     // outlined pill
     private fun ghostButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
-        background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(0x00000000); setStroke(dp(1), 0x55FFFFFF) })
+        setTextColor(ACC)
+        background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(CARD); setStroke(dp(1), ACC) })
     }
     private fun dangerButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
         setTextColor(RED)
-        background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(0x00000000); setStroke(dp(1), 0x88F87171.toInt()) })
+        background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(0x00000000); setStroke(dp(1), 0x88DC2626.toInt()) })
     }
     // the MOVE IT logo (same picture as the app icon)
     private fun logoMark(sizeDp: Int) = ImageView(this).apply { setImageResource(R.drawable.ic_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; adjustViewBounds = true }
     private fun overlayLogo() { panel.addView(logoMark(56), LinearLayout.LayoutParams(dp(56), dp(56)).also { it.bottomMargin = dp(10); it.gravity = Gravity.CENTER_HORIZONTAL }) }
     private fun stepTitle(n: Int, t: String) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        addView(TextView(this@MainActivity).apply {
-            text = n.toString(); textSize = ts(12f); setTextColor(ACC); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x00000000); setStroke(dp(1), ACC) }
-        }, LinearLayout.LayoutParams(dp(26), dp(26)).also { it.marginEnd = dp(12) })
         addView(TextView(this@MainActivity).apply { text = t; textSize = ts(17f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
     }
     // green = connected / done, red = problem, amber = working / not connected (the colour constants are only used to pick the dot colour)
     private fun say(t: String, color: Int = 0x44F59E0B) = ui.post {
         status.text = t
         statusDot.background = dot(when (color) { 0x5522C55E -> GREEN; 0x55EF4444 -> RED; else -> AMBER })
+        linkView.state = if (color == 0x5522C55E) 2 else if (color == 0x55EF4444) 3 else if (t.startsWith("Connecting")) 1 else 0
+        stepsView.step = if (color == 0x5522C55E) 3 else if (t.startsWith("Connecting")) 2 else 1
     }
 
     private fun fmtBytes(n: Long): String = when {
@@ -436,6 +583,7 @@ class MainActivity : Activity() {
                 val name = JSONObject(get("/hello")).optString("name", "your laptop")
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
                 connected = true; say("Connected to $name$via", 0x5522C55E)
+                Thread { linkTest() }.also { it.isDaemon = true }.start()
                 ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
             } catch (e: Exception) { connected = false; say("Could not connect: ${e.message}.\n${connectHelp(onUsb)}", 0x55EF4444) }
         }
@@ -477,6 +625,16 @@ class MainActivity : Activity() {
 
     @Deprecated("legacy permission callback")
     override fun onRequestPermissionsResult(rq: Int, perms: Array<out String>, res: IntArray) {
+        if (rq == 9) {
+            if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) startQrScan()
+            else say("Camera permission is off. Allow Camera for MOVE IT in the phone's Settings, or type the address and code.", 0x55EF4444)
+            return
+        }
+        if (rq == 10) {
+            if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) startOwnHotspot()
+            else say("Permission is off. Allow it for MOVE IT in Settings, or turn the hotspot on by hand.", 0x55EF4444)
+            return
+        }
         if (rq != 8) return
         choosing = false
         io.execute { scanAndWait() }
@@ -545,6 +703,8 @@ class MainActivity : Activity() {
         wSub = null; tRing = null; tFile = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
         panel.removeAllViews(); mainView.visibility = View.GONE; overlayScreen.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
+        val step = when (phase) { 1, 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
+        panel.addView(StepsView(this).also { it.step = step }, LinearLayout.LayoutParams(-1, dp(76)).also { it.bottomMargin = dp(14) })
     }
     private fun closeOverlay() {
         choosing = false; phase = 0; scanShown = false
@@ -610,7 +770,7 @@ class MainActivity : Activity() {
     }
 
     private fun radio(on: Boolean): Drawable {
-        val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x00000000); setStroke(dp(2), if (on) ACC else 0x66FFFFFF) }
+        val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x00000000); setStroke(dp(2), if (on) ACC else 0xFF9FB0C7.toInt()) }
         if (!on) return ring
         val inner = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(ACC) }
         return LayerDrawable(arrayOf<Drawable>(ring, inner)).also { it.setLayerInset(1, dp(6), dp(6), dp(6), dp(6)) }
@@ -701,7 +861,7 @@ class MainActivity : Activity() {
 
     // finished screen: tick (all good) or cross (problems / cancelled)
     private fun showDone(kind: Int, title: String, lines: List<String>) {
-        phase = 3; openOverlay()
+        doneKind = kind; phase = 3; openOverlay()
         fx(if (kind == K_OK) AuroraView.OK else if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
         panel.addView(ring(if (kind == K_OK) RingView.DONE else RingView.ERROR), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
         panel.addView(heading(title, if (kind == K_OK) GREEN else if (kind == K_CANCEL) AMBER else RED))
@@ -828,7 +988,7 @@ class MainActivity : Activity() {
     private fun sendOne(j: Job, n: Int, count: Int, sent: Long, total: Long, off: Long, len: Long, fileId: String, onBytes: (Long) -> Unit): Int {
         var sock: Socket? = null
         try {
-            val s = Socket(); sock = s
+            val s = Socket(); sock = s; openSocks.add(s)
             s.tcpNoDelay = true
             try { s.trafficClass = 0x08 } catch (ignored: Exception) { }   // "I want throughput"
             s.sendBufferSize = 1 shl 20          // must be set before connect() so that a big TCP window is negotiated
@@ -850,16 +1010,41 @@ class MainActivity : Activity() {
             var wrote = 0L
             if (j.bytes != null) { out.write(j.bytes); wrote = j.bytes.size.toLong(); onBytes(wrote) }
             else openAt(j.uri!!, off)?.use { ins ->
-                val buf = ByteArray(512 * 1024)
-                while (wrote < len && !cancelled) {
-                    val t1 = System.nanoTime()
-                    val r = ins.read(buf, 0, minOf(buf.size.toLong(), len - wrote).toInt()); if (r < 0) break
-                    val t2 = System.nanoTime()
-                    out.write(buf, 0, r)
-                    val t3 = System.nanoTime()
-                    rdNs.addAndGet(t2 - t1); wrNs.addAndGet(t3 - t2); rdBytes.addAndGet(r.toLong())
-                    wrote += r; onBytes(wrote)
+                // READ-AHEAD: one thread reads the phone storage into a few buffers while this thread pushes the previous buffer into Wi-Fi
+                // (before, both waited for each other). Four 512 KB buffers go round and round, so memory stays small.
+                class Blk(val b: ByteArray, var n: Int)
+                val full = java.util.concurrent.ArrayBlockingQueue<Blk>(5); val free = java.util.concurrent.ArrayBlockingQueue<Blk>(4)
+                repeat(4) { free.add(Blk(ByteArray(512 * 1024), 0)) }
+                val eof = Blk(ByteArray(0), -1)
+                val stopRd = java.util.concurrent.atomic.AtomicBoolean(false)
+                fun give(b: Blk) { while (!stopRd.get() && !full.offer(b, 200, java.util.concurrent.TimeUnit.MILLISECONDS)) { } }
+                val reader = Thread {
+                    try {
+                        var left = len
+                        while (left > 0 && !cancelled && !stopRd.get()) {
+                            val blk = free.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                            val t1 = System.nanoTime()
+                            val r = ins.read(blk.b, 0, minOf(blk.b.size.toLong(), left).toInt())
+                            rdNs.addAndGet(System.nanoTime() - t1)
+                            if (r < 0) break
+                            blk.n = r; left -= r; rdBytes.addAndGet(r.toLong())
+                            give(blk)
+                        }
+                    } catch (ignored: Exception) { }
+                    give(eof)   // always tell the sender that the reading is over (normal end or error)
                 }
+                reader.isDaemon = true; reader.start()
+                while (wrote < len && !cancelled) {
+                    val blk = full.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                    if (blk.n < 0) break
+                    val t2 = System.nanoTime()
+                    out.write(blk.b, 0, blk.n)
+                    wrNs.addAndGet(System.nanoTime() - t2)
+                    wrote += blk.n; onBytes(wrote)
+                    free.offer(blk)
+                }
+                stopRd.set(true)
+                try { reader.join(2000) } catch (ignored: InterruptedException) { }
             }
             out.flush()
             if (cancelled) return R_CANCEL
@@ -872,7 +1057,7 @@ class MainActivity : Activity() {
             val rc = try { sock?.soTimeout = 2000; if (sock != null) readStatus(sock) else 0 } catch (x: Exception) { 0 }
             if (rc == 409) { cancelled = true; return R_CANCEL }
             return R_NET
-        } finally { try { sock?.close() } catch (ignored: Exception) { } }
+        } finally { try { sock?.close() } catch (ignored: Exception) { }; sock?.let { openSocks.remove(it) } }
     }
 
     // keeps the Wi-Fi chip out of power-saving while files are sent (phones slow Wi-Fi down on purpose otherwise)
@@ -912,7 +1097,8 @@ class MainActivity : Activity() {
             end(K_OK, "Nothing to send", listOf("The laptop plan had no files.")); return
         }
         ui.post { showTransfer() }
-        rdNs.set(0); wrNs.set(0); rdBytes.set(0)
+        rdNs.set(0); wrNs.set(0); rdBytes.set(0); peakHeap.set(0)
+        cpuStartMs = android.os.Process.getElapsedCpuTime(); wallStartMs = SystemClock.elapsedRealtime()
         val t0 = SystemClock.uptimeMillis()
         var lastUi = 0L
         val sentAll = java.util.concurrent.atomic.AtomicLong(0)   // bytes counted so far: finished files + the part of files being sent right now
@@ -923,6 +1109,7 @@ class MainActivity : Activity() {
             val now = SystemClock.uptimeMillis()
             if (!force && now - lastUi < 200) return
             lastUi = now
+            try { val rt = Runtime.getRuntime(); val used = rt.totalMemory() - rt.freeMemory(); if (used > peakHeap.get()) peakHeap.set(used) } catch (ignored: Exception) { }
             val done = sentAll.get()
             val n = minOf(doneFiles.get() + 1, jobs.size)
             val secs = maxOf((now - t0) / 1000.0, 0.5); val speed = done / secs
@@ -935,7 +1122,7 @@ class MainActivity : Activity() {
                 tSpeed?.text = "${fmtBytes(speed.toLong())}/s  •  about ${fmtTime(left)} left"
             }
         }
-        val watcher = Thread { while (running && !cancelled) { try { if (JSONObject(get("/status", "&b=$batch")).optBoolean("cancel")) cancelled = true } catch (ignored: Exception) { }; Thread.sleep(1500) } }.also { it.isDaemon = true; it.start() }
+        val watcher = Thread { while (running && !cancelled) { try { if (JSONObject(get("/status", "&b=$batch")).optBoolean("cancel")) { cancelled = true; dropSockets() } } catch (ignored: Exception) { }; Thread.sleep(1500) } }.also { it.isDaemon = true; it.start() }
         say("Sending ${jobs.size} file(s)…")
         // several files at once (PARALLEL connections): much faster for many photos than one file after the other
         // sends one file (len = j.size, off = 0) or ONE PART of a big file; sends again after a broken connection
@@ -957,12 +1144,33 @@ class MainActivity : Activity() {
         }
         val queue = java.util.concurrent.ConcurrentLinkedQueue(jobs.withIndex().toList())
         val workers = ArrayList<Thread>()
-        for (w in 0 until minOf(PARALLEL, jobs.size)) {
+        val par = if (tunedParts >= 8) 8 else if (tunedParts <= 1) 2 else PARALLEL   // the link test decides how many files go at the same time
+        // ADAPTIVE CONCURRENCY (many files): up to 8 worker threads exist, but only "allowed" of them work at a time. A controller looks at the
+        // real speed every 3 seconds: if the last change (one more or one less file at a time) made it clearly faster it goes on in that direction,
+        // if clearly slower it turns around, otherwise it holds. Never below 2 or above 8.
+        val allowed = AtomicInteger(par); val busy = AtomicInteger(0)
+        if (jobs.size >= 8) Thread {
+            var lastBytes = sentAll.get(); var lastRate = -1.0; var dir = 1
+            while (running && !cancelled && !lostA.get() && doneFiles.get() < jobs.size) {
+                try { Thread.sleep(3000) } catch (ignored: InterruptedException) { return@Thread }
+                val nowBytes = sentAll.get(); val rate = (nowBytes - lastBytes) / 3.0; lastBytes = nowBytes
+                if (lastRate >= 0) {
+                    if (rate < lastRate * 0.92) dir = -dir
+                    else if (rate <= lastRate * 1.08) { lastRate = rate; continue }
+                }
+                lastRate = rate
+                allowed.set((allowed.get() + dir).coerceIn(2, 8))
+            }
+        }.also { it.isDaemon = true; it.start() }
+        for (w in 0 until minOf(8, jobs.size)) {
             val t = Thread {
                 while (!cancelled && !lostA.get()) {
+                    if (busy.get() >= allowed.get()) { try { Thread.sleep(150) } catch (ignored: InterruptedException) { }; continue }
                     val iv = queue.poll() ?: break
+                    busy.incrementAndGet()
+                    try {
                     val j = iv.value; val n = iv.index + 1
-                    val nParts = if (j.uri != null && j.bytes == null && j.size >= BIG_FILE && jobs.size <= 2) (if (j.size >= 1024L * 1024 * 1024) RANGES * 2 else RANGES) else 1   // 8 parts from 1 GB
+                    val nParts = if (j.uri != null && j.bytes == null && j.size >= BIG_FILE && jobs.size <= 2 && tunedParts >= 2) (if (jobs.size == 2) maxOf(2, tunedParts / 2) else tunedParts) else 1   // chosen by the link test
                     val res: Int
                     if (nParts <= 1) res = sendPart(j, n, 0L, j.size, "")
                     else {
@@ -984,6 +1192,7 @@ class MainActivity : Activity() {
                     if (res == R_OK) okA.incrementAndGet() else failedA.incrementAndGet()
                     doneFiles.incrementAndGet()
                     tick(j.name, true)
+                    } finally { busy.decrementAndGet() }
                 }
             }
             t.start(); workers.add(t)
@@ -1016,9 +1225,12 @@ class MainActivity : Activity() {
     // one line that shows where the time went: reading the phone storage or pushing data into Wi-Fi (per connection)
     private fun speedCheck(): String {
         val rb = rdBytes.get()
-        if (rb <= 0L) return "Speed check: –"
+        val lt = if (linkResult.isNotEmpty()) linkResult + "\n" else ""
+        if (rb <= 0L) return lt + "Speed check: –"
         val rs = maxOf(rdNs.get() / 1e9, 0.001); val ws = maxOf(wrNs.get() / 1e9, 0.001)
-        return "Speed check (one connection): storage read ${fmtBytes((rb / rs).toLong())}/s, Wi-Fi send ${fmtBytes((rb / ws).toLong())}/s"
+        val wall = maxOf(SystemClock.elapsedRealtime() - wallStartMs, 1L); val cpu = android.os.Process.getElapsedCpuTime() - cpuStartMs
+        val load = "\nPhone load: CPU ${(100.0 * cpu / wall).toInt()} % of one core, app memory peak ${peakHeap.get() / 1048576} MB"
+        return lt + "Speed check (one connection): storage read ${fmtBytes((rb / rs).toLong())}/s, Wi-Fi send ${fmtBytes((rb / ws).toLong())}/s" + load
     }
 
     private fun buildVcf(): ByteArray {
@@ -1045,8 +1257,10 @@ class MainActivity : Activity() {
         return sb.toString().toByteArray(Charsets.UTF_8)
     }
 
+    private fun dropSockets() { for (k in openSocks) { try { k.close() } catch (ignored: Exception) { } } }
+
     private fun cancelAll() {
-        cancelled = true
+        cancelled = true; dropSockets()   // closing the sockets stops a write that is waiting for the laptop at once
         Thread { try { post("/cancel", null) } catch (ignored: Exception) { } }.start()   // not on io: it is busy with the transfer
         say("Cancelling…")
     }

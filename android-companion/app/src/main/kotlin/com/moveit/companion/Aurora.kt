@@ -32,9 +32,9 @@ class AuroraView(c: Context) : View(c) {
     private class Dot { var x = 0f; var y = 0f; var sx = 0f; var sy = 0f; var tx = 0f; var ty = 0f; var vx = 0f; var vy = 0f; var age = 0f; var life = 1f; var size = 1f; var col = 0; var conv = false }
 
     private val sets = arrayOf(
-        intArrayOf(0xFF8B5CF6.toInt(), 0xFF2DD4BF.toInt(), 0xFFEC4899.toInt()),
-        intArrayOf(0xFF10B981.toInt(), 0xFF2DD4BF.toInt(), 0xFF34D399.toInt()),
-        intArrayOf(0xFFEF4444.toInt(), 0xFFF97316.toInt(), 0xFFF43F5E.toInt())
+        intArrayOf(0xFF2563EB.toInt(), 0xFF06B6D4.toInt(), 0xFF60A5FA.toInt()),
+        intArrayOf(0xFF16A34A.toInt(), 0xFF22C55E.toInt(), 0xFF14B8A6.toInt()),
+        intArrayOf(0xFFDC2626.toInt(), 0xFFF97316.toInt(), 0xFFF43F5E.toInt())
     )
     private val cur = IntArray(3) { sets[0][it] }
     private val filters = arrayOfNulls<PorterDuffColorFilter>(3)
@@ -89,23 +89,30 @@ class AuroraView(c: Context) : View(c) {
         val now = SystemClock.uptimeMillis()
         val dt = if (last == 0L) 0.016f else minOf((now - last) / 1000f, 0.05f)
         last = now; clock += dt
-        g.drawColor(Color.BLACK)
+        g.drawColor(0xFFF4F7FB.toInt())   // soft white-grey; only a very faint tinted glow at the top (blue / green / red)
 
         // colours glide towards the current mode
         val target = sets[mode]
-        for (i in 0..2) cur[i] = lerp(cur[i], target[i], 0.06f)
+        var moving = false
+        for (i in 0..2) {
+            cur[i] = lerp(cur[i], target[i], 0.06f)
+            if (cur[i] != target[i]) {
+                val diff = Math.abs(Color.red(cur[i]) - Color.red(target[i])) + Math.abs(Color.green(cur[i]) - Color.green(target[i])) + Math.abs(Color.blue(cur[i]) - Color.blue(target[i]))
+                if (diff < 24) cur[i] = target[i] else moving = true
+            }
+        }
 
         // aurora: three soft blobs on the top edge that drift very slowly + a faint white hot-spot
         val t = clock
         val s = (sin(t * 0.35 * PI / 2).toFloat())
         val s2 = (sin(t * 0.27 * PI / 2 + 1.7).toFloat())
-        aura(g, 0, w * (0.22f + 0.05f * s), -h * 0.03f, w * 1.15f, 0.50f)
-        aura(g, 1, w * (0.78f + 0.05f * s2), -h * 0.03f, w * 1.05f, 0.40f)
-        aura(g, 2, w * (0.50f - 0.06f * s), h * 0.0f, w * 0.80f, if (flow) 0.34f else 0.22f)
+        aura(g, 0, w * (0.22f + 0.05f * s), -h * 0.03f, w * 1.15f, 0.13f)
+        aura(g, 1, w * (0.78f + 0.05f * s2), -h * 0.03f, w * 1.05f, 0.10f)
+        aura(g, 2, w * (0.50f - 0.06f * s), h * 0.0f, w * 0.80f, if (flow) 0.12f else 0.08f)
         blob.shader = null; blob.colorFilter = null
 
         // particles
-        if (!reduced) {
+        if (false) {   // no floating particles in the light design
             acc += dt * (if (flow) 26f else 2.5f)
             while (acc >= 1f) { acc -= 1f; if (dots.size < 90) spawn(w, h, d) }
             val iter = dots.iterator()
@@ -129,6 +136,6 @@ class AuroraView(c: Context) : View(c) {
             }
         } else dots.clear()
 
-        if (isShown) postInvalidateOnAnimation()
+        if (isShown && moving) postInvalidateOnAnimation()
     }
 }

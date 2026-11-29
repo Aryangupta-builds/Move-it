@@ -201,9 +201,16 @@ public class WebShare
                     {
                         if (!CodeOk(Q(first[1], "c"))) { await Reply(s, 403, "application/json", "{\"ok\":false}"); return; }
                         Touch(ua);
-                        bool cancel; var bid = Q(first[1], "b");
-                        lock (gate) cancel = bid != "" && batches.TryGetValue(bid, out var b) && b.Cancelled;
-                        await Reply(s, 200, "application/json", cancel ? "{\"ok\":true,\"cancel\":true}" : "{\"ok\":true,\"cancel\":false}"); return;
+                        bool cancel = false; long got = -1; var bid = Q(first[1], "b");
+                        lock (gate)
+                        {
+                            if (bid != "" && batches.TryGetValue(bid, out var b))
+                            {
+                                cancel = b.Cancelled; got = b.Done;
+                                foreach (var v in live.Values) got += v;   // bytes the PC has really received (the phone browser's own counter is only what it handed to its network buffer)
+                            }
+                        }
+                        await Reply(s, 200, "application/json", "{\"ok\":true,\"cancel\":" + (cancel ? "true" : "false") + ",\"got\":" + got + "}"); return;
                     }
                     if (route == "/android/prog")
                     {
@@ -259,6 +266,14 @@ public class WebShare
                     Touch(ua); Companion = true;
                     ScanReceived?.Invoke(Encoding.UTF8.GetString(body));
                     await Reply(s, 200, "application/json", "{\"ok\":true}"); return;
+                }
+                if (route == "/sink" && h.TryGetValue("content-length", out var scl) && long.TryParse(scl, out var sinkTotal) && CodeOk(h.GetValueOrDefault("x-code", "")))
+                {
+                    // speed test of the phone: read the bytes and throw them away (no disk, no progress), so only the Wi-Fi / cable speed is measured
+                    long sgot = Math.Max(0, len - (end + 4)); var junk = new byte[1 << 18];
+                    try { while (sgot < sinkTotal) { int sn = await s.ReadAsync(junk.AsMemory(0, (int)Math.Min(junk.Length, sinkTotal - sgot)), cts.Token); if (sn == 0) break; sgot += sn; } } catch { }
+                    try { await Reply(s, 200, "application/json", "{\"ok\":true}"); } catch { }
+                    return;
                 }
                 if (route == "/up" && h.TryGetValue("x-name", out var nm)) { if (h.ContainsKey("x-fileid")) await UploadRange(s, buf, len, end, h, batchId, nm, ua); else await Upload(s, buf, len, end, h, batchId, nm, ua); return; }
                 await Reply(s, 404, "text/plain", "Not found");
@@ -349,6 +364,17 @@ public class WebShare
     readonly Dictionary<string, PartFile> partFiles = new();
     readonly object partLock = new();
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle h, uint code, IntPtr inBuf, uint inSize, IntPtr outBuf, uint outSize, out uint returned, IntPtr overlapped);
+
+    // creates the part file as a SPARSE file of the full size (holes cost nothing and are not zero-filled)
+    static void MakeSparseFile(string path, long size)
+    {
+        using var f = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        try { DeviceIoControl(f.SafeFileHandle, 0x000900C4 /* FSCTL_SET_SPARSE */, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero); } catch { }
+        f.SetLength(size);
+    }
+
     // removes (and deletes the half file of) every unfinished big file whose key starts with prefix ("" = all). Returns true if something was removed.
     bool DropParts(string prefix)
     {
@@ -390,7 +416,8 @@ public class WebShare
                     Directory.CreateDirectory(dir);
                     var fin2 = Net.UniquePath(Path.Combine(dir, nm2));
                     pf = new PartFile { Name = nm2, CatKey = catKey, Size = fileSize, Fin = fin2, Part = fin2 + ".part" };
-                    pf.Handle = File.OpenHandle(pf.Part, FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.Asynchronous, fileSize);   // reserves the whole size once
+                    MakeSparseFile(pf.Part, fileSize);   // NTFS: without this, a part written far into the file makes Windows write zeros up to that place first, and the whole transfer stalls
+                    pf.Handle = File.OpenHandle(pf.Part, FileMode.Open, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
                     partFiles[key] = pf;
                 }
                 name = pf.Name;
@@ -607,6 +634,7 @@ function start(){clearInterval(poll);poll=setInterval(async()=>{
  try{const r=await fetch('/status?c='+encodeURIComponent(code)+'&b='+batch,{cache:'no-store'});const j=await r.json();
   if(!r.ok){throw 0}
   if(fails>=3){chip('Connected to '+pcName,'on');connected=true;if(!busy)idle()}fails=0;
+  if(typeof j.got=='number'&&j.got>=0&&busy&&window.realHook)window.realHook(j.got);
   if(j.cancel&&busy&&!cancelled){remoteCancel=true;doCancel(true)}
  }catch(e){if(++fails>=3){connected=false;chip('Connection lost','err');if(busy){lost=true;xhrs.forEach(q=>q.abort());msg('Connection lost. The transfer was interrupted.','bad')}else{$('btn').classList.add('off')}}}},1500)}
 if(!code){$('code').classList.remove('hide');chip('Enter code','wait');msg('Enter the 6-digit pairing code shown on the PC.');$('code').oninput=e=>{code=e.target.value.trim();if(code.length==6)hello()}}else hello();
@@ -618,14 +646,14 @@ function up(f,i,n,off,tot,onp,part){return new Promise(r=>{const x=new XMLHttpRe
  x.onload=()=>r(x.status==200?'ok':x.status==409?'cancel':'fail');x.onerror=()=>r('fail');x.onabort=()=>r('cancel');x.send(part?f.slice(part.o,part.o+part.l):f)})}
 // one big file (when only 1-2 files are sent) goes as 4 parts at the same time: much faster than one single connection
 async function upFile(f,i,n,off,tot,row,onp){
- const P=(f.size>=8388608&&n<=2)?(f.size>=1073741824?8:4):1,bar=l=>{row.querySelector('i').style.width=(100*l/Math.max(f.size,1))+'%';onp(l)};
+ const P=(f.size>=8388608&&n<=2)?4:1,bar=l=>{row.querySelector('i').style.width=(100*l/Math.max(f.size,1))+'%';onp(l)};
  if(P==1)return up(f,i,n,off,tot,bar);
  const ch=Math.ceil(f.size/P),got=new Array(P).fill(0);
  const rs=await Promise.all(got.map((_,k)=>up(f,i,n,off,tot,l=>{got[k]=l;bar(got.reduce((a,b)=>a+b,0))},{o:k*ch,l:Math.min(ch,f.size-k*ch)})));
  return rs.includes('cancel')?'cancel':rs.every(x=>x=='ok')?'ok':'fail'}
 async function doCancel(fromPc){
- cancelled=true;if(!fromPc){try{await fetch('/cancel',{method:'POST',headers:{'X-Code':code,'X-Batch':batch}})}catch(e){}}
- xhrs.forEach(q=>q.abort())}
+ cancelled=true;xhrs.forEach(q=>q.abort());   // stop the upload FIRST (this also frees the browser's connections), then tell the PC
+ if(!fromPc){try{await fetch('/cancel',{method:'POST',headers:{'X-Code':code,'X-Batch':batch}})}catch(e){}}}
 $('cancel').onclick=()=>$('sheet').classList.remove('hide');
 $('keep').onclick=()=>$('sheet').classList.add('hide');
 $('yes').onclick=()=>{$('sheet').classList.add('hide');if(busy)doCancel(false)};
@@ -634,9 +662,10 @@ $('pick').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!
  $('btn').classList.add('hide');$('cancel').classList.remove('hide');$('stats').classList.remove('hide');$('list').innerHTML='';dial('busy');ring(0);msg('Sending…');
  const total=fs.reduce((a,f)=>a+f.size,0)||1;let sent=0,okc=0,bad=0,consec=0,sp=0,lt=Date.now(),ld=0;const t0=Date.now();
  const rows=fs.map(f=>{const d=document.createElement('div');d.className='f';d.innerHTML='<span></span><small></small><div class="bar"><i></i></div>';d.firstChild.textContent=f.name;d.querySelector('small').textContent=ext(f.name)+' • '+fmt(f.size);$('list').appendChild(d);return d});
- const set=(done,i)=>{const p=100*done/total;ring(p);if(done>0)FX.feed();const now=Date.now();if(now-lt>400){const inst=(done-ld)/((now-lt)/1000);sp=sp?sp*.7+inst*.3:inst;lt=now;ld=done}
+ let rl=0,rt=0,rsp=0,real=false;window.realHook=g=>{real=true;const n=Date.now();if(rt){const inst=(g-rl)/((n-rt)/1000);rsp=rsp?rsp*.6+inst*.4:inst}rt=n;rl=g;ring(100*g/total);$('sSp').textContent=rsp>1?fmt(rsp)+'/s':'—';$('sEta').textContent=rsp>1?fmtT((total-g)/rsp):'—'};
+ const set=(done,i)=>{const p=100*done/total;if(!real)ring(p);if(done>0)FX.feed();const now=Date.now();if(now-lt>400){const inst=(done-ld)/((now-lt)/1000);sp=sp?sp*.7+inst*.3:inst;lt=now;ld=done}
   const f=fs[Math.min(i,fs.length-1)];$('fn').textContent=f.name;$('fm').innerHTML='<span class="badge">'+ext(f.name)+'</span>'+fmt(f.size);
-  $('sSp').textContent=fmt(sp||done/Math.max((now-t0)/1000,.3))+'/s';$('sEta').textContent=fmtT((total-done)/(sp||done/Math.max((now-t0)/1000,.3)));$('sCnt').textContent=(i+1)+' / '+fs.length};
+  if(!real){$('sSp').textContent=fmt(sp||done/Math.max((now-t0)/1000,.3))+'/s';$('sEta').textContent=fmtT((total-done)/(sp||done/Math.max((now-t0)/1000,.3)))}$('sCnt').textContent=(i+1)+' / '+fs.length};
  set(0,0);
  for(let i=0;i<fs.length;i++){
   const res=await upFile(fs[i],i,fs.length,sent,total,rows[i],l=>set(sent+l,i));

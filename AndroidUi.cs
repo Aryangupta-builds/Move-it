@@ -26,7 +26,7 @@ public sealed partial class MainWindow
     readonly HashSet<AndroidCat> aOpen = new();
     CancellationTokenSource? aCts;
     DispatcherTimer? aTimer;
-    long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; DateTime aStart, aLastT; long aLastDone; double aSpeedAvg; string aEndMsg = ""; int aFailedReported;
+    long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; bool aApkViaSite; DateTime aStart, aLastT; long aLastDone; double aSpeedAvg; string aEndMsg = ""; int aFailedReported;
     BitmapImage? aQr, aQrApp, aQrApk;
     const string AppSiteUrl = "https://aryangupta-builds.github.io/Move-it/";   // the download page of the Android app (docs/ folder on GitHub Pages)
     ProgressBar? aBar; TextBlock? aT1, aT2, aT3;
@@ -43,7 +43,7 @@ public sealed partial class MainWindow
     {
         StopAll();
         aScan = new AndroidScan(); aPreset = Preset.None; aStep = AStep.HaveApp; aConnected = aScanned = aChecking = aTransfer = aFinished = aCancelled = false;
-        aPlanJson = ""; aErr = ""; aPhoneChose = aScanning = aScanTablet = false; aScanPct = 0; aScanText = aScanStage = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aFailedReported = 0; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
+        aGenerated = aSpinning = false; aPlanJson = ""; aErr = ""; aPhoneChose = aScanning = aScanTablet = false; aScanPct = 0; aScanText = aScanStage = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aFailedReported = 0; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
         aUrl = $"http://{Net.LocalIp()}:{WebShare.Port}/?c={aCode}";
         Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => OnAndroidEvent(ev));
         Action<Prog> prog = p => OnAndroidProg(p);
@@ -337,7 +337,7 @@ public sealed partial class MainWindow
         else
         {
             row.Children.Add(ABtn(aStep == AStep.HaveApp || aStep == AStep.Select ? "Cancel" : "Back", () => _ = AndroidBack()));
-            if (aStep == AStep.GetApp) row.Children.Add(ABtn("I installed it – Continue", () => { aStep = AStep.Connect; RenderAndroid(); }, true));
+            if (aStep == AStep.GetApp) { }   // the connection code is generated on the screen itself (right side)
             else if (aStep != AStep.Connect && aStep != AStep.HaveApp) row.Children.Add(ABtn(aStep == AStep.Review ? "Start migration" : "Next", () => _ = AndroidNext(), true));
         }
         AndroidBody.Children.Add(row);
@@ -356,24 +356,86 @@ public sealed partial class MainWindow
         AndroidBody.Children.Add(ACard(p, 22));
     }
 
-    // 0b) get the app: download page code (internet) and, when the app file is inside MOVE IT, a code that downloads it from this laptop
+    // 0b) get the app: LEFT = the app download code (laptop or website). RIGHT = the connection code, hidden behind a frosted veil until the person taps "Generate connection QR"
+    bool aGenerated, aSpinning;
     void RenderGetApp()
     {
-        var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
-        p.Children.Add(ATb("1. Scan a code below with the phone's camera and download the app.\n2. Open the downloaded file and install it. Android may ask you to allow installs from this source; the download page explains every step.\n3. Come back here and press \"I installed it – Continue\".", "MiBody"));
-        if (aQrApk != null)
+        bool both = aQrApk != null && aQrApp != null;
+        bool useSite = aQrApk == null || (aApkViaSite && aQrApp != null);
+        var left = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        left.Children.Add(ATb("1  Install the app", "MiSubhead"));
+        left.Children.Add(ATb("Scan this code with the phone's camera, download the app and open the downloaded file to install it. Android may ask you to allow installs from this source; the download page explains every step.", "MiCaption"));
+        var img = useSite ? aQrApp : aQrApk;
+        if (img != null)
         {
-            p.Children.Add(ATb("Download from this laptop (phone and laptop on the same Wi-Fi, no internet needed):", "MiCaption", 0.9));
-            p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(16), Padding = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQrApk, Width = 170, Height = 170 } });
+            left.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = img, Width = 200, Height = 200 } });
+            left.Children.Add(ATb(useSite ? "Download page (the phone needs internet)" : "Download from this laptop (same Wi-Fi, no internet needed)", "MiCaption", 0.8));
+            if (useSite) left.Children.Add(ATb(AppSiteUrl.Replace("https://", ""), "MiCaption", 0.7));
         }
-        if (aQrApp != null)
+        else left.Children.Add(ATb("Preparing the code…", "MiCaption", 0.7));
+        if (both) left.Children.Add(ABtn(useSite ? "Use the laptop download instead" : "Use the website instead", () => { aApkViaSite = !aApkViaSite; RenderAndroid(); }));
+
+        var right = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        right.Children.Add(ATb("2  Connect the app", "MiSubhead"));
+        if (aGenerated)
         {
-            p.Children.Add(ATb(aQrApk != null ? "Or open the download page (needs internet on the phone):" : "Open the download page on the phone (needs internet):", "MiCaption", 0.9));
-            p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(16), Padding = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQrApp, Width = aQrApk != null ? 130 : 170, Height = aQrApk != null ? 130 : 170 } });
-            p.Children.Add(ATb(AppSiteUrl.Replace("https://", ""), "MiCaption", 0.7));
+            right.Children.Add(ATb("Open the MOVE IT app, tap Scan QR Code and scan this code.", "MiCaption"));
+            if (aQr != null) right.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 200, Height = 200 } });
+            right.Children.Add(ManualPairingCard());
+            right.Children.Add(ATb(aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same Wi-Fi needed)", "MiCaption", 0.8));
         }
-        if (aQrApk == null && aQrApp == null) p.Children.Add(ATb("Preparing the codes…", "MiCaption", 0.7));
-        AndroidBody.Children.Add(ACard(p, 22));
+        else
+        {
+            right.Children.Add(ATb("When the app is installed, tap below to show the connection code.", "MiCaption"));
+            var box = new Grid { Width = 224, Height = 224, HorizontalAlignment = HorizontalAlignment.Center };
+            // the real code only shines through very faintly under the veil (cannot be scanned), so it looks blurred
+            box.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Child = aQr != null ? new Image { Source = aQr, Width = 200, Height = 200, Opacity = 0.22 } : null });
+            box.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White) { Opacity = 0.7 }, CornerRadius = new CornerRadius(18) });
+            var spin = new RotateTransform();
+            var icon = new FontIcon { Glyph = "\uE72C", FontSize = 34, RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5), RenderTransform = spin, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Black) };
+            var inner = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+            inner.Children.Add(icon);
+            inner.Children.Add(new TextBlock { Text = "Generate connection QR", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Black), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 170 });
+            var btn = new Button { Content = inner, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(16) };
+            btn.Click += (s, e) =>
+            {
+                if (aSpinning) return;
+                aSpinning = true;
+                var an = new DoubleAnimation { From = 0, To = 360, Duration = new Duration(TimeSpan.FromMilliseconds(700)) };
+                Storyboard.SetTarget(an, spin); Storyboard.SetTargetProperty(an, "Angle");
+                var sb = new Storyboard(); sb.Children.Add(an);
+                sb.Completed += (s2, e2) => { aSpinning = false; aGenerated = true; RenderAndroid(); };
+                sb.Begin();
+            };
+            box.Children.Add(btn);
+            right.Children.Add(box);
+        }
+
+        var g = new Grid { ColumnSpacing = 36, HorizontalAlignment = HorizontalAlignment.Center };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 300 });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 300 });
+        Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); g.Children.Add(left); g.Children.Add(right);
+        AndroidBody.Children.Add(ACard(g, 22));
+    }
+
+    // manual pairing: three clearly labelled values (what the phone asks for)
+    Border ManualPairingCard()
+    {
+        var g = new Grid { ColumnSpacing = 18, RowSpacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        void Row(int r, string k, string v)
+        {
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var kt = ATb(k, "MiCaption", 0.75); Grid.SetRow(kt, r); Grid.SetColumn(kt, 0); g.Children.Add(kt);
+            var vt = new TextBlock { Text = v, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), IsTextSelectionEnabled = true };
+            Grid.SetRow(vt, r); Grid.SetColumn(vt, 1); g.Children.Add(vt);
+        }
+        Row(0, "IP address", Net.LocalIp()); Row(1, "Port", WebShare.Port.ToString()); Row(2, "Pairing code", aCode);
+        var sp = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        sp.Children.Add(ATb("No camera? Type these three values in the MOVE IT app instead:", "MiCaption", 0.9));
+        sp.Children.Add(g);
+        return new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(20, 14, 20, 16), BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.Gray) { Opacity = 0.4 }, Child = sp, HorizontalAlignment = HorizontalAlignment.Center };
     }
 
     // 1) connect
@@ -385,7 +447,7 @@ public sealed partial class MainWindow
             ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n3. The phone scans itself and this screen shows it. Choose what to move on the phone, then press Start migration here."
             : "1. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n2. The phone scans itself and this screen shows it. Choose what to move on the phone, then press Start migration here.\n3. Allow only the permissions you want to use.", "MiBody"));
         if (aQr != null) p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 220, Height = 220 } });
-        p.Children.Add(ATb($"Manual pairing: open the companion app, choose Enter code, type\nAddress  {Net.LocalIp()}:{WebShare.Port}\nCode  {aCode}", "MiBody", 0.9));
+        p.Children.Add(ManualPairingCard());
         p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same WiFi needed)", "MiCaption"));
         AndroidBody.Children.Add(ACard(p));
         var fb = new StackPanel { Spacing = 8 };

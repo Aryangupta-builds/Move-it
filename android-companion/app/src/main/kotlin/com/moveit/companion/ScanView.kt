@@ -16,8 +16,8 @@ class ScanView(c: Context) : View(c) {
     private val tablet = resources.configuration.smallestScreenWidthDp >= 600
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val logo = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
-    private val blue = 0xFF2DD4BF.toInt()      // teal
-    private val violet = 0xFF8B5CF6.toInt()
+    private val blue = 0xFF2563EB.toInt()      // blue
+    private val violet = 0xFF06B6D4.toInt()   // cyan
 
     override fun onDraw(g: Canvas) {
         val d = resources.displayMetrics.density
@@ -34,7 +34,7 @@ class ScanView(c: Context) : View(c) {
         val h = size * 0.66f; val w = h * (if (tablet) 0.74f else 0.5f)
         val r = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
         val corner = (if (tablet) 14 else 22) * d
-        p.style = Paint.Style.FILL; p.color = 0xCC04050A.toInt(); g.drawRoundRect(r, corner, corner, p)
+        p.style = Paint.Style.FILL; p.color = 0xFFFFFFFF.toInt(); g.drawRoundRect(r, corner, corner, p)
 
         if (logo != null) {
             val lw = w * 0.46f
@@ -45,12 +45,12 @@ class ScanView(c: Context) : View(c) {
         val f = if (s < 1) s else 2 - s
         val y = r.top + 14 * d + f * (h - 28 * d)
         val top = maxOf(r.top + 6 * d, y - 36 * d)
-        p.shader = LinearGradient(0f, top, 0f, y + 1, 0x002DD4BF, 0x992DD4BF.toInt(), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f, top, 0f, y + 1, 0x002563EB, 0x992563EB.toInt(), Shader.TileMode.CLAMP)
         g.drawRect(r.left + 6 * d, top, r.right - 6 * d, y, p)
         p.shader = null; p.color = blue
         g.drawRect(r.left + 6 * d, y, r.right - 6 * d, y + 2 * d, p)
 
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = 0xCCFFFFFF.toInt(); g.drawRoundRect(r, corner, corner, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d; p.color = 0xFF2563EB.toInt(); g.drawRoundRect(r, corner, corner, p)
         p.strokeWidth = 4 * d; p.strokeCap = Paint.Cap.ROUND
         g.drawLine(cx - 12 * d, r.top + 9 * d, cx + 12 * d, r.top + 9 * d, p)
 
