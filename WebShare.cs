@@ -267,7 +267,7 @@ public class WebShare
                     ScanReceived?.Invoke(Encoding.UTF8.GetString(body));
                     await Reply(s, 200, "application/json", "{\"ok\":true}"); return;
                 }
-                if (route == "/sink" && h.TryGetValue("content-length", out var scl) && long.TryParse(scl, out var sinkTotal) && CodeOk(h.GetValueOrDefault("x-code", "")))
+                if (route == "/sink" && h.TryGetValue("content-length", out var sinkLen) && long.TryParse(sinkLen, out var sinkTotal) && CodeOk(h.GetValueOrDefault("x-code", "")))
                 {
                     // speed test of the phone: read the bytes and throw them away (no disk, no progress), so only the Wi-Fi / cable speed is measured
                     long sgot = Math.Max(0, len - (end + 4)); var junk = new byte[1 << 18];
