@@ -25,6 +25,8 @@ public class WebShare
     readonly Action<RxEvent> raise; readonly Action<Prog> prog;
     readonly CancellationTokenSource cts = new();
     readonly object gate = new();
+    readonly Dictionary<string, byte[]> encKeys = new();   // session id -> phone-to-laptop session key (WebEnc.cs)
+    public bool Encrypted { get; private set; }            // true once an upload arrived encrypted
     readonly Dictionary<string, Batch> batches = new();
     readonly HashSet<CancellationTokenSource> uploads = new();
     string? curBatch; bool connected; string peerName = "", peerType = ""; long lastSeen;
@@ -216,7 +218,19 @@ public class WebShare
                     {
                         if (!CodeOk(Q(first[1], "c"))) { await Reply(s, 403, "application/json", "{\"ok\":false}"); return; }
                         Touch(ua);
-                        await Reply(s, 200, "application/json", "{\"ok\":true,\"name\":" + System.Text.Json.JsonSerializer.Serialize(devName) + "}"); return;
+                        string encPart = "";
+                        var phoneKey = Q(first[1], "k");
+                        if (phoneKey.Length > 0)
+                        {
+                            try
+                            {
+                                var (srvPub, sid, sessKey) = WebEnc.Accept(Convert.FromBase64String(phoneKey), code);
+                                lock (gate) { if (encKeys.Count > 200) encKeys.Clear(); encKeys[sid] = sessKey; }
+                                encPart = ",\"k\":\"" + Convert.ToBase64String(srvPub) + "\",\"sid\":\"" + sid + "\"";
+                            }
+                            catch { encPart = ""; }   // a bad key: the phone falls back to plain HTTP
+                        }
+                        await Reply(s, 200, "application/json", "{\"ok\":true,\"name\":" + System.Text.Json.JsonSerializer.Serialize(devName) + encPart + "}"); return;
                     }
                     if (route == "/status")
                     {
@@ -261,6 +275,17 @@ public class WebShare
                 { await Reply(s, 403, "text/plain", "Wrong code"); return; }
                 var batchId = h.GetValueOrDefault("x-batch", "default");
 
+                // encrypted body (phone app, see WebEnc.cs): from here on the handlers read plain bytes through bs
+                Stream bs = s; int blen = len;
+                if (h.TryGetValue("x-sid", out var xsid) && (route == "/up" || route == "/pack" || route == "/android/scan"))
+                {
+                    byte[]? sessKey2 = null; lock (gate) encKeys.TryGetValue(xsid, out sessKey2);
+                    if (sessKey2 == null || !h.TryGetValue("x-cn", out var xcn) || xcn.Length != 32 || !h.TryGetValue("x-plainlen", out var xpl) || !long.TryParse(xpl, out var plainLen) || plainLen < 0)
+                    { await Reply(s, 412, "text/plain", "Encryption key unknown. Connect again."); return; }
+                    bs = new WebDecStream(s, buf, end + 4, len - (end + 4), WebEnc.ConnKey(sessKey2, Convert.FromHexString(xcn)));
+                    blen = end + 4; h["content-length"] = plainLen.ToString(); Encrypted = true;
+                }
+
                 if (route == "/cancel")
                 {
                     var b = GetBatch(batchId); bool raiseIt;
@@ -284,8 +309,8 @@ public class WebShare
                 if (route == "/android/scan")
                 {
                     if (!h.TryGetValue("content-length", out var scl) || !int.TryParse(scl, out var sl) || sl < 0 || sl > 8_000_000) { await Reply(s, 411, "text/plain", "Length required (max 8 MB)"); return; }
-                    var body = new byte[sl]; int have = Math.Max(0, Math.Min(len - (end + 4), sl)); if (have > 0) Buffer.BlockCopy(buf, end + 4, body, 0, have);
-                    while (have < sl) { int n = await s.ReadAsync(body.AsMemory(have, sl - have), cts.Token); if (n == 0) return; have += n; }
+                    var body = new byte[sl]; int have = Math.Max(0, Math.Min(blen - (end + 4), sl)); if (have > 0) Buffer.BlockCopy(buf, end + 4, body, 0, have);
+                    while (have < sl) { int n = await bs.ReadAsync(body.AsMemory(have, sl - have), cts.Token); if (n == 0) return; have += n; }
                     Touch(ua); Companion = true;
                     ScanReceived?.Invoke(Encoding.UTF8.GetString(body));
                     await Reply(s, 200, "application/json", "{\"ok\":true}"); return;
@@ -298,15 +323,15 @@ public class WebShare
                     try { await Reply(s, 200, "application/json", "{\"ok\":true}"); } catch { }
                     return;
                 }
-                if (route == "/pack") { await UploadPack(s, buf, len, end, h, batchId, ua); return; }
-                if (route == "/up" && h.TryGetValue("x-name", out var nm)) { if (h.ContainsKey("x-fileid")) await UploadRange(s, buf, len, end, h, batchId, nm, ua); else await Upload(s, buf, len, end, h, batchId, nm, ua); return; }
+                if (route == "/pack") { await UploadPack(bs, buf, blen, end, h, batchId, ua); return; }
+                if (route == "/up" && h.TryGetValue("x-name", out var nm)) { if (h.ContainsKey("x-fileid")) await UploadRange(bs, buf, blen, end, h, batchId, nm, ua); else await Upload(bs, buf, blen, end, h, batchId, nm, ua); return; }
                 await Reply(s, 404, "text/plain", "Not found");
             }
             catch { }
         }
     }
 
-    async Task Upload(NetworkStream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string nm, string ua)
+    async Task Upload(Stream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string nm, string ua)
     {
         var b = GetBatch(batchId);
         bool already; lock (gate) already = b.Cancelled;
@@ -379,7 +404,7 @@ public class WebShare
     // ---- PACK: many small files in ONE request (one connection, one TCP slow start, no per-file handshake) ----
     // Body = repeated [int32 metaLength][meta UTF-8: index \n name \n rel \n size][size bytes of file data]. Content-Length = whole body. X-Cat is the same for the whole pack.
     // Answer: {"ok":true,"saved":N,"failed":[file indexes that could not be written]}. A pack that is sent again after a broken line skips the files already saved (Batch.PackDone).
-    async Task UploadPack(NetworkStream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string ua)
+    async Task UploadPack(Stream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string ua)
     {
         var b = GetBatch(batchId);
         bool already; lock (gate) already = b.Cancelled;
@@ -502,7 +527,7 @@ public class WebShare
         return gone.Count > 0;
     }
 
-    async Task UploadRange(NetworkStream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string nm, string ua)
+    async Task UploadRange(Stream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string nm, string ua)
     {
         var b = GetBatch(batchId);
         bool already; lock (gate) already = b.Cancelled;
@@ -609,7 +634,7 @@ public class WebShare
         return -1;
     }
 
-    static string Reason(int c) => c switch { 200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 409 => "Conflict", 411 => "Length Required", _ => "Error" };
+    static string Reason(int c) => c switch { 200 => "OK", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", 409 => "Conflict", 411 => "Length Required", 412 => "Precondition Failed", _ => "Error" };
     static Task Reply(Stream s, int code, string type, string body) => Reply(s, code, type, Encoding.UTF8.GetBytes(body));
     static async Task Reply(Stream s, int code, string type, byte[] b)
     {

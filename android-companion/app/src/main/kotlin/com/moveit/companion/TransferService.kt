@@ -21,7 +21,7 @@ class TransferService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         try {
-            val n = build(this, "Connected to the laptop. Files keep moving with the screen off.", -1)
+            val n = build(this, "MOVE IT is working. Files keep moving with the screen off.", -1)
             if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(1, n)
             if (wl == null) {
                 val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -67,7 +67,10 @@ class TransferService : Service() {
         }
 
         /** a normal notification when the transfer is over */
+        fun doneNoteOn(c: Context): Boolean = try { c.getSharedPreferences("moveit", Context.MODE_PRIVATE).getBoolean("note_done", true) } catch (e: Exception) { true }
+
         fun finished(c: Context, title: String, text: String) {
+            if (!doneNoteOn(c)) return
             try {
                 val nm = channel(c)
                 nm.notify(2, builder(c).setContentTitle(title).setContentText(text).setSmallIcon(android.R.drawable.stat_sys_upload_done).setAutoCancel(true).build())

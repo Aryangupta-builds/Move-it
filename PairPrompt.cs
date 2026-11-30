@@ -42,6 +42,36 @@ public sealed partial class MainWindow
         catch { }
     }
 
+    // laptop to laptop: the sender passed the pairing code, now the person here decides (Allow / Deny). Asked once per sender while receiving.
+    Task<bool> AskReceiveAsync(string who, int count, long total)
+    {
+        var tcs = new TaskCompletionSource<bool>();
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (pairDialogOpen || dialogOpen) { tcs.TrySetResult(false); return; }
+            pairDialogOpen = true;
+            try
+            {
+                var d = new ContentDialog
+                {
+                    XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Receive files?",
+                    Content = new TextBlock
+                    {
+                        Text = $"{who} wants to send {count} file(s), {Fmt(total)}, to this laptop. Only allow it if it is your laptop. " +
+                               "You will not be asked again for this laptop until you stop receiving.",
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close
+                };
+                var r = await d.ShowAsync();
+                tcs.TrySetResult(r == ContentDialogResult.Primary);
+            }
+            catch { tcs.TrySetResult(false); }
+            finally { pairDialogOpen = false; }
+        });
+        return tcs.Task;
+    }
+
     Task<bool> AskPairAsync(string who)
     {
         var tcs = new TaskCompletionSource<bool>();

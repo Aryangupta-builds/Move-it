@@ -1,0 +1,696 @@
+package com.moveit.companion
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeEncoder
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** All Phone to Phone screens (and "Receive from laptop"). They are drawn inside [host]. */
+class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
+    private val ui = Handler(Looper.getMainLooper())
+    private var rx: P2pReceiver? = null
+    @Volatile private var sock: Socket? = null
+    private var cancel = AtomicBoolean(false)
+    private var stopFind = AtomicBoolean(true)
+    private var scanStop = AtomicBoolean(false)
+    private var gen = 0                       // grows on every new screen: late background results are dropped
+    private var backTo: () -> Unit = { a.showHome() }
+    var busy = false                          // a transfer is running
+        private set
+    private var start = 0L
+    private var lastNote = 0L
+    private var dialog: AlertDialog? = null
+    private var status: TextView? = null
+    private var fileLine: TextView? = null
+    private var bar: ProgressBar? = null
+    private var permBox: LinearLayout? = null
+    private var permNeeds: List<Need> = emptyList()
+    private var found: LinearLayout? = null
+    private var hint: TextView? = null
+
+    // chosen documents (system picker) and the result of the storage scan
+    private val picked = ArrayList<P2pItem>()
+    private var pickedLine: TextView? = null
+    private var library: Map<String, List<P2pItem>> = emptyMap()
+    private val chosen = HashSet<P2pItem>()
+    private var migrate = false
+    private var pcDone: ((List<P2pItem>) -> Unit)? = null   // set while files are being chosen for the laptop
+    private var pcBack: () -> Unit = { }
+
+    private class Need(val title: String, val why: String, val ok: () -> Boolean, val ask: () -> Unit)
+
+    private val deviceName = (Build.MANUFACTURER + " " + Build.MODEL).trim().take(40)
+
+    // ---------------- small building blocks ----------------
+    private fun text(t: String, size: Float, color: Int, bold: Boolean = false): TextView = TextView(a).apply {
+        this.text = t; textSize = a.ts(size); setTextColor(color); setPadding(0, a.dp(4), 0, 0); if (bold) setTypeface(null, Typeface.BOLD)
+    }
+
+    private fun card(title: String, body: String, fill: LinearLayout.() -> Unit = {}) {
+        val c = a.section()
+        if (title.isNotEmpty()) c.addView(text(title, 17f, Theme.ink, true))
+        if (body.isNotEmpty()) c.addView(text(body, 13f, Theme.grey))
+        c.fill()
+        host.addView(c, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
+    }
+
+    private fun screen(title: String, back: () -> Unit) {
+        gen++; stopFind.set(true); scanStop.set(true)
+        status = null; fileLine = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null
+        backTo = back
+        host.removeAllViews()
+        host.addView(text(title, 22f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        a.showP2pHost()
+    }
+
+    private fun backButton() { host.addView(a.ghostButton("Back") { back() }) }
+
+    fun back() {
+        if (busy) {
+            AlertDialog.Builder(a).setTitle("Cancel the transfer?").setMessage("Files that already arrived stay on the receiving phone.")
+                .setPositiveButton("Cancel transfer") { _, _ -> cancelTransfer() }.setNegativeButton("Keep going", null).show()
+        } else backTo()
+    }
+
+    private fun cancelTransfer() {
+        cancel.set(true)
+        try { sock?.close() } catch (e: Exception) { }
+        try { rx?.stop() } catch (e: Exception) { }   // the receiver then reports "stopped", which is saved in History
+    }
+
+    fun stopAll() {
+        gen++; cancel.set(true); stopFind.set(true); scanStop.set(true)
+        P2pDirect.leave(a.applicationContext); P2pDirect.stopFind()
+        stopReceiver()
+        try { sock?.close() } catch (e: Exception) { }
+        try { dialog?.dismiss() } catch (e: Exception) { }
+        if (busy) setRunning(false)
+    }
+
+    private fun stopReceiver() {
+        P2pDirect.stopHost()
+        try { rx?.stop() } catch (e: Exception) { }
+        rx = null
+        if (!busy) a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun setRunning(on: Boolean) {
+        busy = on
+        a.keepRunning(on); a.boostWifi(on)
+        if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun progressCard() {
+        card("", "") {
+            val s = text("", 14f, Theme.ink)
+            val b = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; visibility = View.GONE }
+            val l = text("", 12f, Theme.grey)
+            status = s; bar = b; fileLine = l
+            addView(s); addView(b, LinearLayout.LayoutParams(-1, a.dp(12)).also { it.topMargin = a.dp(10) }); addView(l)
+        }
+    }
+
+    private fun progress(p: P2pProgress) {
+        val el = maxOf(1L, SystemClock.elapsedRealtime() - start)
+        val speed = p.done * 1000 / el
+        val pct = if (p.total > 0) (p.done * 1000 / p.total).toInt().coerceIn(0, 1000) else 0
+        bar?.visibility = View.VISIBLE; bar?.progress = pct
+        val left = if (speed > 0 && p.total > p.done) "  •  about " + a.fmtTime((p.total - p.done) / speed) + " left" else ""
+        status?.text = "${pct / 10}%  •  " + a.fmtBytes(p.done) + " of " + a.fmtBytes(p.total) + "  •  " + a.fmtBytes(speed) + "/s" + left
+        fileLine?.text = if (p.file.isEmpty()) "" else "${p.index} of ${p.count}: ${p.file}"
+        if (SystemClock.elapsedRealtime() - lastNote > 1000) {
+            lastNote = SystemClock.elapsedRealtime()
+            TransferService.update(a.applicationContext, p.file.ifEmpty { "Finishing…" }, pct / 10)
+        }
+    }
+
+    // ---------------- permissions ----------------
+    private fun filesNeed() = Need("All files access", "Photos, videos, music, documents and other files.", { P2pData.hasFiles(a) }) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { a.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + a.packageName))) }
+            catch (e: Exception) { try { a.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } catch (x: Exception) { } }
+        } else a.requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_PERM)
+    }
+
+    private fun need(title: String, why: String, vararg p: String) = Need(title, why, { p.all { P2pData.has(a, it) } }) {
+        a.requestPermissions(arrayOf(*p), REQ_PERM)
+    }
+
+    private fun installNeed() = Need("Install apps", "Needed to install the apps that arrive.", { Build.VERSION.SDK_INT < 26 || a.packageManager.canRequestPackageInstalls() }) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try { a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.packageName))) } catch (e: Exception) { }
+        }
+    }
+
+    private fun permCard(title: String, needs: List<Need>) {
+        card(title, "Each one is optional. What is not allowed is left out.") {
+            permNeeds = needs
+            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            permBox = box; addView(box)
+            addView(a.ghostButton("Open app permissions") {
+                try { a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.packageName))) } catch (e: Exception) { }
+            })
+        }
+        refreshPerms()
+    }
+
+    /** called when the screen comes back from Android's settings or a permission question */
+    fun refreshPerms() {
+        val box = permBox ?: return
+        box.removeAllViews()
+        for (n in permNeeds) {
+            val ok = n.ok()
+            box.addView(text((if (ok) "✓  " else "○  ") + n.title, 15f, Theme.ink, true).apply { setPadding(0, a.dp(12), 0, 0) })
+            box.addView(text(if (ok) "Allowed" else n.why, 12f, Theme.grey))
+            if (!ok) box.addView(a.ghostButton("Allow") { n.ask() })
+        }
+    }
+
+    // ---------------- menu ----------------
+    fun showMenu() {
+        stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
+        screen("Phone to Phone") { stopAll(); a.showHome() }
+        host.addView(text("Both phones need MOVE IT and must be on the same Wi-Fi, or one phone joins the other's hotspot.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(14)) })
+        card("Move everything (old phone)", "Photos, videos, files, contacts, call history, calendar and apps go to your new phone.") {
+            addView(a.primaryButton("This is the OLD phone") { showOldPhone() })
+        }
+        card("Get everything (new phone)", "Open this on the new phone first.") {
+            addView(a.primaryButton("This is the NEW phone") { showReceive(false) })
+        }
+        card("Share some files", "Send chosen files, or receive them.") {
+            addView(a.ghostButton("Send files") { showSendFiles() })
+            addView(a.ghostButton("Receive files") { showReceive(false) })
+        }
+        if ((P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.ghostButton("Received apps") { showApps() })
+        backButton()
+    }
+
+    // ---------------- receive ----------------
+    fun showReceive(fromPc: Boolean) {
+        stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
+        screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showMenu() }
+        progressCard()
+        val ips = P2p.localIps()
+        card(if (fromPc) "On the laptop" else "On the other phone",
+            if (fromPc) "Open MOVE IT, click \"Send files to a phone\", then choose \"" + deviceName + "\" or type the address below."
+            else "Choose \"" + deviceName + "\" in the list, scan this code, or type the address.") {
+            val line = if (ips.isEmpty()) "This phone is not on a network. Join Wi-Fi or turn on a hotspot, then open this screen again." else "Address: " + ips.joinToString("  or  ")
+            addView(text(line, 15f, Theme.ink, true))
+            if (ips.isNotEmpty() && !fromPc) {
+                try {
+                    val bmp = BarcodeEncoder().encodeBitmap("moveitp2p://" + ips[0] + ":" + P2p.TCP_PORT, BarcodeFormat.QR_CODE, a.dp(200), a.dp(200))
+                    addView(ImageView(a).apply { setImageBitmap(bmp) }, LinearLayout.LayoutParams(a.dp(200), a.dp(200)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(10) })
+                } catch (e: Exception) { }
+            }
+        }
+        if (!fromPc) card("No shared Wi-Fi? Use Wi-Fi Direct", "This phone makes its own direct link. The other phone scans the new QR code and joins it (Android 10 or newer on the sending phone). Not tested on all phones yet.") {
+            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            val st = text("", 13f, Theme.grey)
+            addView(a.ghostButton("Start Wi-Fi Direct") {
+                if (!P2pData.has(a, P2pDirect.permission())) {
+                    st.text = "Allow \"Nearby devices\" first."
+                    a.requestPermissions(arrayOf(P2pDirect.permission()), REQ_PERM)
+                } else {
+                    st.text = "Starting Wi-Fi Direct…"; box.removeAllViews()
+                    val g2 = gen
+                    P2pDirect.host(a) { ssid, pass, why ->
+                        if (g2 != gen) return@host
+                        if (ssid == null || pass == null) { st.text = why; return@host }
+                        st.text = "Wi-Fi Direct is ready. On the other phone choose Send, then \"Scan its QR code\" and scan this one. Network: $ssid"
+                        try {
+                            val link = "moveitp2p://" + P2pDirect.GO_IP + ":" + P2p.TCP_PORT + "?ssid=" + Uri.encode(ssid) + "&pass=" + Uri.encode(pass)
+                            val bmp = BarcodeEncoder().encodeBitmap(link, BarcodeFormat.QR_CODE, a.dp(200), a.dp(200))
+                            box.addView(ImageView(a).apply { setImageBitmap(bmp) }, LinearLayout.LayoutParams(a.dp(200), a.dp(200)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(10) })
+                        } catch (e: Exception) { }
+                    }
+                }
+            })
+            addView(st); addView(box)
+        }
+        if (!fromPc) permCard("For a full migration, allow these first", listOf(
+            filesNeed(),
+            need("Contacts", "To add the contacts.", Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
+            need("Call history", "To add the call history.", Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG),
+            need("Calendar", "To add calendar events.", Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+            installNeed()
+        ))
+        host.addView(a.dangerButton("Stop receiving") { if (busy) back() else backTo() })
+        status?.text = "Waiting…\nThis phone is visible as \"$deviceName\"."
+        val g = gen
+        val receiver = P2pReceiver(a.applicationContext, deviceName,
+            onRequest = { r, decide -> ui.post { if (g == gen) incoming(r, decide) else decide(false) } },
+            refusal = { r ->
+                if (r.migrate && !P2pData.hasFiles(a.applicationContext)) "Allow \"All files access\" on the new phone, then send again."
+                else if (!r.migrate && P2p.freeBytes() in 0 until r.bytes) "Not enough free space on the receiving phone."
+                else null
+            },
+            onResume = { r -> ui.post { if (g == gen) { start = SystemClock.elapsedRealtime(); setRunning(true); status?.text = "Connected again to ${r.sender}…" } } },
+            onProgress = { p -> ui.post { if (g == gen && busy) progress(p) } },
+            onFinish = { r, res -> ui.post { if (g == gen) received(r, res) } })
+        try {
+            receiver.start(); rx = receiver
+            a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } catch (e: Exception) {
+            status?.text = "Could not start receiving: " + (e.message ?: "unknown error") + "\nClose the app completely and open it again."
+        }
+    }
+
+    private fun incoming(r: P2pRequest, decide: (Boolean) -> Unit) {
+        val msg = StringBuilder()
+        msg.append(r.sender).append(" wants to send ").append(r.count).append(" item(s), ").append(a.fmtBytes(r.bytes)).append(".\n")
+        if (r.code.isNotEmpty()) msg.append("Code: ").append(r.code).append("  (the other device must show the same code)\n")
+        msg.append("\n")
+        if (r.migrate) {
+            for (c in r.cats) msg.append("• ").append(P2pData.title(c.first)).append(": ").append(c.second).append("  (").append(a.fmtBytes(c.third)).append(")\n")
+        } else {
+            for (n in r.preview) msg.append("• ").append(n).append("\n")
+        }
+        val free = P2p.freeBytes()
+        if (free >= 0 && r.bytes > free) msg.append("\nWarning: only ").append(a.fmtBytes(free)).append(" is free. It may not all fit.\n")
+        msg.append(if (r.migrate) "\nFiles go into the same folders as on the old phone. Nothing is deleted or overwritten." else "\nFiles are saved in Downloads/MOVE IT.")
+        var answered = false
+        try { dialog?.dismiss() } catch (e: Exception) { }
+        dialog = AlertDialog.Builder(a).setTitle("Incoming Files").setMessage(msg.toString()).setCancelable(false)
+            .setPositiveButton("Accept Transfer") { _, _ ->
+                if (!answered) {
+                    answered = true; start = SystemClock.elapsedRealtime(); setRunning(true)
+                    status?.text = "Receiving from ${r.sender}…"; bar?.visibility = View.VISIBLE; bar?.progress = 0
+                    decide(true)
+                }
+            }
+            .setNegativeButton("Reject") { _, _ -> if (!answered) { answered = true; decide(false) } }
+            .show()
+    }
+
+    private fun record(r: P2pRequest?, res: P2pResult, sending: Boolean, device: String, full: Boolean) {
+        val state = if (res.kind == 1) "Completed" else if (res.kind == 3) "Cancelled" else "Failed"
+        val d = StringBuilder("${res.saved} saved, ${res.skipped} already there, ${res.failed} failed  •  " + a.fmtBytes(res.bytes))
+        if (res.message.isNotEmpty()) d.append("\n").append(res.message)
+        for (n in res.notes) d.append("\n").append(n)
+        val dir = if (sending) "Sent to Android" else if (r?.fromPc == true) "Received from PC" else "Received from Android"
+        TransferHistory.add(a.applicationContext, state, if (full) "Full migration" else "Files", device, d.toString(), dir)
+    }
+
+    private fun received(r: P2pRequest?, res: P2pResult) {
+        try { dialog?.dismiss() } catch (e: Exception) { }
+        val was = busy
+        if (busy) setRunning(false)
+        a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!was) { status?.text = res.message + "\n\nStill waiting for a transfer."; return }
+        val full = r?.migrate == true
+        record(r, res, false, r?.sender ?: "Another device", full)
+        if (full && res.kind == 2 && rx?.isListening == true) {
+            // keep listening: the old phone reconnects by itself and files that arrived are skipped
+            a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            bar?.visibility = View.GONE; fileLine?.text = ""
+            status?.text = res.message + "\n\nWaiting for the other phone to connect again. Keep this screen open."
+            return
+        }
+        TransferService.finished(a.applicationContext, if (res.kind == 1) "Transfer completed" else "Transfer stopped", "${res.saved} item(s) received")
+        showDone(res, false, full, r?.sender ?: "the other device")
+    }
+
+    private fun showDone(res: P2pResult, sending: Boolean, full: Boolean, device: String) {
+        stopReceiver()
+        val secs = maxOf(1L, (SystemClock.elapsedRealtime() - start) / 1000)
+        val title = if (res.kind == 1) { if (res.failed > 0) "Finished with some problems" else "Transfer Completed!" } else if (res.kind == 3) "Transfer cancelled" else "Transfer failed"
+        screen(title) { showMenu() }
+        card(if (sending) "Sent to $device" else "Received from $device",
+            (if (res.message.isNotEmpty()) res.message + "\n\n" else "") +
+                "Saved: ${res.saved}\nAlready there: ${res.skipped}\nFailed: ${res.failed}\nData: " + a.fmtBytes(res.bytes) + "\nTime: " + a.fmtTime(secs) +
+                (if (!sending) (if (full) "\nFiles are in the same folders as on the old phone." else "\nSaved in Downloads/MOVE IT.") else ""))
+        if (res.notes.isNotEmpty()) card("Details", res.notes.joinToString("\n"))
+        if (res.kind != 1 && full) card("To continue", "Start the same transfer again. Files that already arrived are skipped.")
+        if (full) card("Not moved by any such app", "SMS, app data and logins (for example chats inside apps), Wi-Fi passwords and phone settings. Sign in to your accounts again on the new phone.")
+        if (!sending) {
+            if (full && (P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.primaryButton("Install received apps") { showApps() })
+            if (!full) host.addView(a.primaryButton("View received files") {
+                try { a.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) { }
+            })
+            host.addView(a.ghostButton("Receive more files") { showReceive(false) })
+        } else host.addView(a.ghostButton("Send more files") { if (full) showOldPhone() else showSendFiles() })
+        host.addView(a.ghostButton("Back to Home") { stopAll(); a.showHome() })
+    }
+
+    // ---------------- received apps ----------------
+    private fun showApps() {
+        screen("Received apps") { showMenu() }
+        permCard("Permission", listOf(installNeed()))
+        val dirs = P2pData.appsDir(a).listFiles()?.filter { it.isDirectory } ?: emptyList()
+        if (dirs.isEmpty()) card("No apps waiting", "")
+        for (d in dirs) {
+            val label = try { java.io.File(d, "label.txt").readText() } catch (e: Exception) { d.name }
+            val installed = try { a.packageManager.getPackageInfo(d.name, 0); true } catch (e: PackageManager.NameNotFoundException) { false }
+            card(label, if (installed) "Installed on this phone" else "Not installed yet") {
+                if (!installed) addView(a.ghostButton("Install") {
+                    val app = a.applicationContext
+                    Thread {
+                        try { P2pData.install(app, d) }
+                        catch (e: Exception) { ui.post { AlertDialog.Builder(a).setTitle("Could not install").setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() } }
+                    }.start()
+                })
+            }
+        }
+        host.addView(a.ghostButton("Refresh list") { showApps() })
+        if (dirs.isNotEmpty()) host.addView(a.dangerButton("Delete the received app files") {
+            AlertDialog.Builder(a).setTitle("Delete app files?").setMessage("Installed apps stay. Only the copied installer files are removed.")
+                .setPositiveButton("Delete") { _, _ -> P2pData.appsDir(a).deleteRecursively(); showMenu() }.setNegativeButton("Keep", null).show()
+        })
+        backButton()
+    }
+
+    // ---------------- send chosen files ----------------
+    /** "Send by category" for the laptop: same browser, the chosen files go back to the caller */
+    fun browseForLaptop(onBack: () -> Unit, onDone: (List<P2pItem>) -> Unit) {
+        pcBack = onBack; pcDone = onDone; migrate = false; picked.clear()
+        if (P2pData.hasFiles(a)) { scan(false); return }
+        screen("Choose files for the laptop") { pcBack() }
+        permCard("Permission needed", listOf(filesNeed()))
+        host.addView(a.primaryButton("Continue") { if (P2pData.hasFiles(a)) scan(false) })
+        backButton()
+    }
+
+    private fun leaveSelect(full: Boolean) { if (pcDone != null) pcBack() else if (full) showOldPhone() else showSendFiles() }
+
+    private fun showSendFiles() {
+        migrate = false; pcDone = null
+        screen("Send Files") { showMenu() }
+        card("Choose files", "") {
+            val line = text("", 13f, Theme.grey); pickedLine = line; addView(line)
+            addView(a.primaryButton("Choose files") { openPicker() })
+            addView(a.ghostButton("Browse by category") { showBrowse() })
+            addView(a.ghostButton("Review chosen files") { showPicked() })
+            addView(a.ghostButton("Clear selection") { picked.clear(); refreshPicked() })
+        }
+        host.addView(a.primaryButton("Continue") { if (picked.isEmpty()) { pickedLine?.setText("Choose at least one file first.") } else { showConnect(ArrayList(picked)) } })
+        backButton()
+        refreshPicked()
+    }
+
+    /** the chosen files one by one, each can be taken out of the selection (first 100 are listed) */
+    private fun showPicked() {
+        screen("Chosen files") { showSendFiles() }
+        if (picked.isEmpty()) {
+            card("No files chosen yet", "Go back and choose files.")
+        } else {
+            card(picked.size.toString() + " file(s)", a.fmtBytes(picked.sumOf { it.size }) + " in total")
+            for (item in picked.take(100)) {
+                card(item.name, a.fmtBytes(item.size)) {
+                    addView(a.ghostButton("Remove") { picked.remove(item); showPicked() })
+                }
+            }
+            if (picked.size > 100) host.addView(text("Only the first 100 are listed. Use Clear selection to start again.", 12f, Theme.grey))
+        }
+        backButton()
+    }
+
+    private fun refreshPicked() {
+        pickedLine?.text = if (picked.isEmpty()) "No files chosen yet." else "${picked.size} file(s), " + a.fmtBytes(picked.sumOf { it.size })
+    }
+
+    private fun openPicker() {
+        try {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }
+            @Suppress("DEPRECATION")
+            a.startActivityForResult(i, REQ_PICK)
+        } catch (e: Exception) { pickedLine?.text = "Could not open the file chooser." }
+    }
+
+    fun onPicked(resultCode: Int, data: Intent?) {
+        if (resultCode != Activity.RESULT_OK || data == null) return
+        val uris = ArrayList<Uri>()
+        val cd = data.clipData
+        if (cd != null) { for (i in 0 until cd.itemCount) uris.add(cd.getItemAt(i).uri) } else data.data?.let { uris.add(it) }
+        var left = 0
+        for (u in uris) {
+            if (picked.any { it.uri == u }) continue
+            var name = "file"; var size = -1L
+            try {
+                a.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        if (!c.isNull(0)) name = c.getString(0)
+                        if (!c.isNull(1)) size = c.getLong(1)
+                    }
+                }
+            } catch (e: Exception) { }
+            if (size < 0) { try { a.contentResolver.openFileDescriptor(u, "r")?.use { size = it.statSize } } catch (e: Exception) { } }
+            if (size < 0 || picked.size >= P2p.MAX_ITEMS) { left++; continue }
+            picked.add(P2pItem("other", P2p.cleanName(name), "", size, uri = u))
+        }
+        refreshPicked()
+        if (left > 0) pickedLine?.text = pickedLine?.text.toString() + "\n$left file(s) skipped: unreadable, still in the cloud (not on this phone), or too many files at once."
+    }
+
+    private fun showBrowse() {
+        screen("Browse by category") { showSendFiles() }
+        if (!P2pData.hasFiles(a)) {
+            permCard("Permission needed", listOf(filesNeed()))
+            host.addView(a.primaryButton("Continue") { if (P2pData.hasFiles(a)) showBrowse() })
+            backButton()
+        } else scan(false)
+    }
+
+    // ---------------- old phone: full migration ----------------
+    private fun showOldPhone() {
+        migrate = true; cancel = AtomicBoolean(false); pcDone = null
+        screen("Old phone") { showMenu() }
+        permCard("Allow what you want to move", listOf(
+            filesNeed(),
+            need("Contacts", "Names, numbers, emails, addresses, photos.", Manifest.permission.READ_CONTACTS),
+            need("Call history", "Incoming, outgoing and missed calls.", Manifest.permission.READ_CALL_LOG),
+            need("Calendar", "Your events.", Manifest.permission.READ_CALENDAR)
+        ))
+        host.addView(a.primaryButton("Scan this phone") { scan(true) })
+        backButton()
+    }
+
+    private fun scan(full: Boolean) {
+        migrate = full
+        screen("Scanning this phone") { leaveSelect(full) }
+        progressCard(); backButton()
+        status?.text = "Looking for your data…"
+        val g = gen
+        val stop = AtomicBoolean(false); scanStop = stop
+        val app = a.applicationContext
+        Thread {
+            val out = LinkedHashMap<String, List<P2pItem>>()
+            val problems = ArrayList<String>()
+            fun say(t: String) { ui.post { if (g == gen) status?.text = t } }
+            try {
+                if (P2pData.hasFiles(app)) {
+                    val files = P2pData.scanFiles(stop) { n -> say("$n files found…") }
+                    for (c in P2pData.FILE_CATS) { val l = files[c]; if (l != null && l.isNotEmpty()) out[c] = l }
+                    if (files.values.sumOf { it.size } >= P2p.MAX_ITEMS - 5000) problems.add("Too many files: only the first ${P2p.MAX_ITEMS - 5000} are listed.")
+                } else problems.add("Files: access is off")
+            } catch (e: Exception) { problems.add("Files: ${e.message}") }
+            if (full) {
+                fun one(title: String, perm: String, make: () -> P2pItem?) {
+                    if (!P2pData.has(app, perm)) { problems.add("$title: access is off"); return }
+                    say("Reading $title…")
+                    try { val item = make(); if (item != null) out[item.cat] = listOf(item) } catch (e: Exception) { problems.add("$title: ${e.message}") }
+                }
+                one("Contacts", Manifest.permission.READ_CONTACTS) { P2pData.exportContacts(app) }
+                one("Call history", Manifest.permission.READ_CALL_LOG) { P2pData.exportCalls(app) }
+                one("Calendar", Manifest.permission.READ_CALENDAR) { P2pData.exportCalendar(app) }
+                say("Listing apps…")
+                val apps = P2pData.scanApps(app)
+                if (apps.isNotEmpty()) out["apps"] = apps
+            }
+            ui.post {
+                if (g == gen) {
+                    library = out; chosen.clear()
+                    if (full) for (l in out.values) chosen.addAll(l)
+                    showSelect(problems)
+                }
+            }
+        }.start()
+    }
+
+    private fun showSelect(problems: List<String> = emptyList()) {
+        val full = migrate
+        screen(if (full) "What to move" else "Choose files") { leaveSelect(full) }
+        val total = text("", 15f, Theme.ink, true)
+        fun refresh() { total.text = "Selected: " + a.fmtBytes(chosen.sumOf { it.size }) }
+        if (library.isEmpty()) card("Nothing found", "Allow access on the previous screen and scan again.")
+        for ((cat, list) in library) {
+            val isData = cat == "contacts" || cat == "calls" || cat == "calendar"
+            val count = if (isData) list.sumOf { it.entries } else if (cat == "apps") list.map { it.rel }.distinct().size else list.size
+            val on = list.count { it in chosen }
+            card("", "") {
+                addView(CheckBox(a).apply {
+                    this.text = P2pData.title(cat) + "  •  " + count + "  •  " + a.fmtBytes(list.sumOf { it.size })
+                    textSize = a.ts(15f); setTextColor(Theme.ink); isChecked = on > 0
+                    setOnCheckedChangeListener { _, v -> if (v) chosen.addAll(list) else chosen.removeAll(list.toSet()); refresh() }
+                })
+                if (on > 0 && on < list.size) addView(text("Only part of this category is selected.", 12f, Theme.grey))
+                if (!isData) addView(a.ghostButton("Choose one by one") { showItems(cat, 0) })
+            }
+        }
+        if (problems.isNotEmpty()) card("Left out", problems.joinToString("\n"))
+        refresh(); host.addView(total)
+        host.addView(a.primaryButton("Continue") {
+            val items = ArrayList<P2pItem>()
+            for (l in library.values) for (f in l) if (f in chosen) items.add(f)
+            val done = pcDone
+            if (items.isEmpty()) { total.setText("Select something first.") }
+            else if (done != null) { pcDone = null; done(items) }
+            else { showConnect(items) }
+        })
+        backButton()
+    }
+
+    private fun showItems(cat: String, page: Int) {
+        val list = library[cat] ?: return
+        screen(P2pData.title(cat)) { showSelect() }
+        // one row per file, or per app (an app can have several package files)
+        val rows: List<List<P2pItem>> = if (cat == "apps") list.groupBy { it.rel }.values.toList() else list.sortedByDescending { it.mtime }.map { listOf(it) }
+        val pages = maxOf(1, (rows.size + PAGE - 1) / PAGE)
+        host.addView(a.ghostButton("Select all") { chosen.addAll(list); showItems(cat, page) })
+        host.addView(a.ghostButton("Select none") { chosen.removeAll(list.toSet()); showItems(cat, page) })
+        card("", "Page ${page + 1} of $pages") {
+            for (r in rows.drop(page * PAGE).take(PAGE)) {
+                val f = r[0]
+                val name = if (cat == "apps") f.label else f.name
+                addView(CheckBox(a).apply {
+                    this.text = name + "\n" + a.fmtBytes(r.sumOf { it.size }) + (if (cat != "apps" && f.rel.isNotEmpty()) "  •  " + f.rel else "")
+                    textSize = a.ts(13f); setTextColor(Theme.ink); isChecked = r.all { it in chosen }
+                    setOnCheckedChangeListener { _, v -> if (v) chosen.addAll(r) else chosen.removeAll(r.toSet()) }
+                })
+            }
+        }
+        if (page + 1 < pages) host.addView(a.ghostButton("Next page") { showItems(cat, page + 1) })
+        if (page > 0) host.addView(a.ghostButton("Previous page") { showItems(cat, page - 1) })
+        host.addView(a.primaryButton("Done") { showSelect() })
+    }
+
+    // ---------------- find the other phone and send ----------------
+    private fun showConnect(items: List<P2pItem>) {
+        val full = migrate
+        cancel = AtomicBoolean(false)
+        screen("Connect") { if (full || library.isNotEmpty() && picked.isEmpty()) showSelect() else showSendFiles() }
+        val code = (1000 + java.security.SecureRandom().nextInt(9000)).toString()
+        card("Ready to send", "${items.size} item(s), " + a.fmtBytes(items.sumOf { it.size }) + "\nA 4-digit code appears on both phones while connecting. It must be the same.")
+        progressCard()
+        card("Choose the receiving phone", "") {
+            val h = text("On the other phone open Phone to Phone and choose NEW phone or Receive files.", 13f, Theme.grey); hint = h; addView(h)
+            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; found = box; addView(box)
+            addView(a.primaryButton("Find nearby phones") { discover(items, code) })
+            addView(a.ghostButton("Find with Wi-Fi Direct (no shared Wi-Fi)") {
+                if (busy) return@ghostButton
+                if (!P2pData.has(a, P2pDirect.permission())) { hint?.text = "Allow \"Nearby devices\", then tap again."; a.requestPermissions(arrayOf(P2pDirect.permission()), REQ_PERM); return@ghostButton }
+                found?.removeAllViews(); hint?.text = "Searching with Wi-Fi Direct… The other phone must have tapped Start Wi-Fi Direct."
+                val g3 = gen
+                P2pDirect.findPeers(a, { list ->
+                    if (g3 == gen) {
+                        found?.removeAllViews()
+                        for (d in list) found?.addView(a.ghostButton((d.deviceName.ifEmpty { "Android phone" }).take(40)) {
+                            hint?.text = "Asking ${d.deviceName} to connect. The other phone may ask you to accept…"
+                            P2pDirect.connectTo(a, d) { ip, why ->
+                                if (g3 != gen) return@connectTo
+                                if (ip != null) send(P2pFound(d.deviceName.ifEmpty { "the other phone" }, ip, P2p.TCP_PORT), items, code) else hint?.text = why
+                            }
+                        })
+                    }
+                }, { why -> if (g3 == gen) { if (why.isNotEmpty()) hint?.text = why else if ((found?.childCount ?: 0) == 0) hint?.text = "No Wi-Fi Direct phone found. Tap Start Wi-Fi Direct on the other phone and try again." else hint?.text = "Tap a phone to connect." } })
+            })
+            addView(a.ghostButton("Scan its QR code") {
+                if (!busy) a.scanQr("Point at the QR code on the other phone") { t ->
+                    val u = Uri.parse(t)
+                    val ip = u.host
+                    val ssid = u.getQueryParameter("ssid"); val pass = u.getQueryParameter("pass")
+                    if (u.scheme == "moveitp2p" && ip != null && ssid != null && pass != null) {
+                        hint?.text = "Joining Wi-Fi Direct. Android may ask you to confirm…"
+                        P2pDirect.join(a, ssid, pass) { ok, why ->
+                            if (ok) send(P2pFound("the other phone", ip, if (u.port > 0) u.port else P2p.TCP_PORT), items, code)
+                            else hint?.text = why
+                        }
+                    }
+                    else if (u.scheme == "moveitp2p" && ip != null) send(P2pFound("the other phone", ip, if (u.port > 0) u.port else P2p.TCP_PORT), items, code)
+                    else { hint?.setText("That is not the QR code of a MOVE IT phone.") }
+                }
+            })
+            val edit = EditText(a).apply { this.hint = "Or type its address, e.g. 192.168.43.1"; inputType = InputType.TYPE_CLASS_TEXT; textSize = a.ts(15f); setTextColor(Theme.ink); setHintTextColor(Theme.hint); maxLines = 1 }
+            addView(edit, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(12) })
+            addView(a.ghostButton("Send to this address") {
+                val ip = edit.text.toString().trim()
+                if (ip.isNotEmpty()) send(P2pFound(ip, ip, P2p.TCP_PORT), items, code)
+            })
+        }
+        host.addView(a.dangerButton("Cancel transfer") { if (busy) back() })
+        backButton()
+    }
+
+    private fun discover(items: List<P2pItem>, code: String) {
+        if (busy) return
+        found?.removeAllViews(); hint?.text = "Searching…"
+        stopFind.set(true)
+        val stop = AtomicBoolean(false); stopFind = stop
+        val g = gen
+        Thread {
+            P2pDiscovery.find(6000, { f -> ui.post { if (g == gen) { hint?.text = "Tap a phone to send."; found?.addView(a.ghostButton(f.name) { send(f, items, code) }) } } }, stop)
+            ui.post {
+                if (g == gen && !stop.get() && (found?.childCount ?: 0) == 0) hint?.text = "No phone found. Check the Wi-Fi, or use the QR code or the address."
+            }
+        }.start()
+    }
+
+    private fun send(f: P2pFound, items: List<P2pItem>, code: String) {
+        if (busy) return
+        stopFind.set(true)
+        val stop = AtomicBoolean(false); cancel = stop
+        val full = migrate
+        start = SystemClock.elapsedRealtime(); setRunning(true)
+        bar?.visibility = View.VISIBLE; bar?.progress = 0; fileLine?.text = ""
+        status?.text = "Connecting to ${f.name}…"
+        val g = gen
+        val app = a.applicationContext
+        Thread {
+            val res = P2pSender.sendWithRetry(app, f.ip, f.port, deviceName, full, code, items, stop, { sock = it },
+                { t -> ui.post { if (g == gen) status?.text = t } },
+                { p -> ui.post { if (g == gen && busy) progress(p) } })
+            ui.post {
+                P2pDirect.leave(app); P2pDirect.disconnect()
+                if (g == gen) {
+                    setRunning(false)
+                    record(null, res, true, f.name, full)
+                    TransferService.finished(app, if (res.kind == 1) "Transfer completed" else "Transfer stopped", "${res.saved} item(s) sent")
+                    if (res.kind == 1) { if (!full) picked.clear(); showDone(res, true, full, f.name) }
+                    else {
+                        bar?.visibility = View.GONE; fileLine?.text = ""
+                        status?.text = (if (res.kind == 3) "" else "Transfer failed.\n") + res.message + "\nYou can try again."
+                    }
+                }
+            }
+        }.start()
+    }
+
+    companion object {
+        const val REQ_PICK = 41
+        const val REQ_PERM = 60
+        private const val PAGE = 60
+    }
+}

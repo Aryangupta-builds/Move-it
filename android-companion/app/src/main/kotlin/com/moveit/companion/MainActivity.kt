@@ -74,7 +74,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * What it does: pair with the PC (QR / link / typed address), scan THIS phone (counts only, nothing is sent yet),
  * tell the laptop the scan progress and the choice made here, wait until the user presses Start on the PC,
  * then upload exactly what the PC's plan lists (a file is sent again if the connection breaks in the middle).
- * What it never does: send passwords, tokens, cookies, Wi-Fi passwords or APKs; read SMS / call history.
+ * The laptop migration never sends passwords, tokens, cookies, Wi-Fi passwords, APKs, SMS or call history.
+ * Phone to Phone (P2p.kt, P2pData.kt) moves call history and app packages too, only when the person selects and allows them. Never SMS or passwords.
  */
 class MainActivity : Activity() {
     // LIGHT theme: soft white-grey background, white cards, blue + cyan accents (names kept so the rest of the code did not change)
@@ -120,6 +121,17 @@ class MainActivity : Activity() {
     private lateinit var c1v: View
     private lateinit var c2v: View
     private lateinit var c3v: View            // the USB cable guide
+    private var homeV: View? = null           // the home screen with the three transfer cards
+    private var histV: LinearLayout? = null   // History screen
+    private var setV: LinearLayout? = null    // Settings screen
+    private var p2pV: LinearLayout? = null           // Phone to Phone screens
+    private lateinit var p2p: P2pScreen              // all Phone to Phone / receive screens
+    private var pillV: View? = null           // the connection status pill (hidden on home / history / settings)
+    private var navBar: LinearLayout? = null  // bottom bar: Home / History / Settings
+    private var navSel = -1                   // selected bottom tab, -1 = bar hidden
+    private var homeCards: LinearLayout? = null
+    private var qrCallback: ((String) -> Unit)? = null   // null = the scanned code is a laptop pairing code
+    private var qrPrompt = "Point at the QR code on the laptop"
     private lateinit var modeChip: TextView   // "Wireless" / "USB cable" + Change, on the pairing card
     // NEARBY + SEND FILES: laptops that answer the broadcast; "pickMode" = the person wants to send chosen files instead of moving everything
     private class Near(val name: String, val port: Int, val ready: Boolean, val seen: Long)
@@ -127,6 +139,7 @@ class MainActivity : Activity() {
     private var nearList: LinearLayout? = null
     @Volatile private var nearOn = false
     private var pickMode = false
+    private var browsePick = false             // pickMode with the category browser instead of the system picker
     @Volatile private var pickedJobs: List<Job>? = null
     private var stage = 0                     // 0 = choose Wireless or USB cable, 1 = USB cable guide, 2 = pair with the laptop
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
@@ -151,6 +164,7 @@ class MainActivity : Activity() {
     private val names = listOf("Photos", "Videos", "Audio", "Contacts", "App list", "Accounts")
     private var wifiLock: WifiManager.WifiLock? = null
     private var laptopName = "your laptop"
+    @Volatile private var webEnc: WebEnc.Session? = null   // set after /hello when the laptop supports encryption (null = old laptop, plain HTTP)
     @Volatile private var uploading = false           // true while files are being sent (the link test must not disturb that)
     private var dimView: FrameLayout? = null          // black "battery saver" screen
     private var dimText: TextView? = null
@@ -189,7 +203,7 @@ class MainActivity : Activity() {
     private val port get() = portEdit.text.toString().trim().ifEmpty { hostRaw.substringAfter(':', "").ifEmpty { "50507" } }
     private val code get() = codeEdit.text.toString().trim()
     private val ua get() = "MoveItAndroid/1.4.0 (${Build.MANUFACTURER} ${Build.MODEL})"
-    private fun ts(v: Float) = if (tablet) v * 1.15f else v
+    internal fun ts(v: Float) = if (tablet) v * 1.15f else v
 
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
@@ -207,7 +221,7 @@ class MainActivity : Activity() {
         val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         head.addView(logoMark(if (tablet) 96 else 80), LinearLayout.LayoutParams(dp(if (tablet) 96 else 80), dp(if (tablet) 96 else 80)).also { it.bottomMargin = dp(12) })
         head.addView(TextView(this).apply { text = "MOVE IT"; textSize = ts(26f); letterSpacing = 0.14f; setTypeface(null, Typeface.BOLD); setTextColor(WHITE); gravity = Gravity.CENTER })
-        head.addView(TextView(this).apply { text = "Move everything to your new Windows laptop"; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+        head.addView(TextView(this).apply { text = "Move your files between your devices"; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
         col.addView(head)
         val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         statusDot = View(this).apply { background = dot(AMBER) }
@@ -216,6 +230,7 @@ class MainActivity : Activity() {
         st.addView(status, LinearLayout.LayoutParams(-2, -2))
         stepsView = StepsView(this); stepsView.step = 1
         col.addView(stepsView, LinearLayout.LayoutParams(-1, dp(76)).also { it.topMargin = dp(18) })
+        pillV = st
         st.background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
         st.setPadding(dp(16), dp(9), dp(16), dp(9))
         col.addView(st, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(8); it.gravity = Gravity.CENTER_HORIZONTAL })
@@ -228,7 +243,8 @@ class MainActivity : Activity() {
         row.addView(wifiBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginEnd = dp(6) })
         row.addView(cableBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginStart = dp(6) })
         c1.addView(row)
-        c1.addView(primaryButton("Send files to a laptop") { pickMode = true; showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
+        c1.addView(primaryButton("Send files to a laptop") { pickMode = true; browsePick = false; showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
+        c1.addView(ghostButton("Choose by category (photos, videos…)") { pickMode = true; browsePick = true; showStage(2) })
         c1.addView(TextView(this).apply { text = "Laptops nearby"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(26), 0, 0) })
         nearList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c1.addView(nearList)
@@ -264,7 +280,7 @@ class MainActivity : Activity() {
         hotBtn = ghostButton("No Wi-Fi? Start a hotspot on this phone") { startOwnHotspot() }; c2.addView(hotBtn)
         linkView = LinkView(this)
         c2.addView(linkView, LinearLayout.LayoutParams(-1, dp(96)).also { it.topMargin = dp(6) })
-        c2.addView(primaryButton("Scan QR Code") { startQrScan() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
+        c2.addView(primaryButton("Scan QR Code") { qrCallback = null; qrPrompt = "Point at the QR code on the laptop"; startQrScan() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
         // manual pairing: a clearly separated block, every value has its own label (what the laptop shows in its "No camera?" box)
         c2.addView(View(this).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, dp(1)).also { it.topMargin = dp(22) })
         c2.addView(TextView(this).apply { text = "Connect manually"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(18), 0, 0) })
@@ -279,7 +295,11 @@ class MainActivity : Activity() {
         c2.addView(ghostButton("Connect") { connect() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
         c2v = c2
         cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        homeV = buildHome(); histV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; setV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        p2pV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cardsHost.addView(homeV!!); cardsHost.addView(histV!!); cardsHost.addView(setV!!); cardsHost.addView(p2pV!!)
         cardsHost.addView(c1); cardsHost.addView(c3); cardsHost.addView(c2)
+        p2p = P2pScreen(this, p2pV!!)
         col.addView(cardsHost, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
 
         scanBtn = primaryButton("Scan this phone again") { beginScan() }.also { it.visibility = View.GONE }; col.addView(scanBtn, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
@@ -288,16 +308,22 @@ class MainActivity : Activity() {
             textSize = ts(12f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = "Build 96  •  ${if (Theme.dark) "Dark" else "Light"} theme (follows the phone)"
+            text = "Build 103  •  ${if (Theme.dark) "Dark" else "Light"} theme"
             textSize = ts(11f); setTextColor(Theme.hint); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         })
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(28), dp(36), dp(28), dp(36)) }
         overlayScreen = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
-        setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(mainView); addView(overlayScreen) })
+        val nav = buildNav(); navBar = nav
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(mainView, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(nav, LinearLayout.LayoutParams(-1, -2))
+        }
+        setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(body, FrameLayout.LayoutParams(-1, -1)); addView(overlayScreen) })
         setMode(false)
         applyWide()
-        showStage(0)
+        showHome()
         handleIntent(intent)
         showLastCrash()
     }
@@ -336,17 +362,312 @@ class MainActivity : Activity() {
         colView.setPadding(dp(pad), dp(36), dp(pad), dp(32))
         // only one card is on screen at a time: on a tablet it stays a comfortable width in the middle
         val w = if (tablet) minOf(dp(560), resources.displayMetrics.widthPixels - dp(pad * 2)) else -1
-        for (v in listOf(c1v, c2v, c3v)) v.layoutParams = LinearLayout.LayoutParams(w, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }
+        for (v in listOfNotNull(c1v, c2v, c3v, homeV, histV, setV, p2pV)) v.layoutParams = LinearLayout.LayoutParams(if (wide && v === homeV) -1 else w, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }
+        // tablet held sideways: the three home cards stand side by side
+        homeCards?.let { row ->
+            row.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            for (i in 0 until row.childCount) {
+                row.getChildAt(i).layoutParams =
+                    if (wide) LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(7); it.marginEnd = dp(7) }
+                    else LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) }
+            }
+        }
     }
 
     // the connect steps, one after the other: choose Wireless or USB cable -> (USB cable guide) -> pair with the laptop
     private fun showStage(n: Int) {
         stage = n
-        if (n == 0) pickMode = false
+        if (n == 0) { try { P2pDirect.leave(this) } catch (e: Exception) { } }   // gives the Wi-Fi Direct network back (no-op when none was joined)
+        homeV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
+        pillV?.visibility = View.VISIBLE; stepsView.visibility = View.VISIBLE; showScan(connected); updateNav(-1)
+        if (n == 0) { pickMode = false; browsePick = false }
         c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
         c3v.visibility = if (n == 1) View.VISIBLE else View.GONE
         c2v.visibility = if (n == 2) View.VISIBLE else View.GONE
         modeChip.text = (if (cable) "USB cable" else "Wireless") + "  •  Change"
+    }
+
+
+
+    // ---------------- phone to phone ----------------
+    internal fun showP2pHost() {
+        hideMainViews(); p2pV?.visibility = View.VISIBLE; mainView.scrollTo(0, 0); p2pV?.let { fadeIn(it) }
+    }
+
+    internal fun scanQr(prompt: String, onText: (String) -> Unit) { qrPrompt = prompt; qrCallback = onText; startQrScan() }
+
+    private fun updateNav(sel: Int) {
+        navSel = sel
+        val bar = navBar ?: return
+        bar.visibility = if (sel < 0) View.GONE else View.VISIBLE
+        for (i in 0 until bar.childCount) (bar.getChildAt(i) as? TextView)?.let {
+            it.setTextColor(if (i == sel) ACC else GREY)
+            it.background = ripple(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (i == sel) 0x1F2563EB else 0x00000000) })
+        }
+    }
+
+    private fun buildNav(): LinearLayout {
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD); setPadding(dp(12), dp(8), dp(12), dp(8)); elevation = dp(8).toFloat() }
+        for ((i, t) in listOf("Home", "History", "Settings").withIndex()) bar.addView(TextView(this).apply {
+            text = t; textSize = ts(14f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(12))
+            isClickable = true; setOnClickListener { if (i == 0) showHome() else if (i == 1) showHistory() else showSettings() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        return bar
+    }
+
+    // ---------------- home, history, settings ----------------
+    private fun hideMainViews() {
+        for (v in listOf(c1v, c2v, c3v)) v.visibility = View.GONE
+        homeV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
+        pillV?.visibility = View.GONE; stepsView.visibility = View.GONE; showScan(false); updateNav(-1)
+    }
+
+    internal fun showHome() {
+        stage = 0; pickMode = false
+        hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
+        mainView.scrollTo(0, 0)
+    }
+
+    private fun homeCard(from: Int, to: Int, title: String, desc: String, action: String, click: () -> Unit): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(18)); elevation = dp(2).toFloat()
+            background = ripple(GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
+            isClickable = true; setOnClickListener { click() }
+        }
+        card.addView(FlowIcon(this, from, to), LinearLayout.LayoutParams(-1, dp(64)))
+        card.addView(TextView(this).apply { text = title; textSize = ts(18f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(0, dp(10), 0, 0) })
+        card.addView(TextView(this).apply { text = desc; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
+        card.addView(TextView(this).apply {
+            text = action; textSize = ts(14f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(dp(16), dp(12), dp(16), dp(12))
+            setTextColor(Color.WHITE); background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(VIOLET, ACC)).apply { cornerRadius = dp(26).toFloat() }
+        }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(14) })
+        return card
+    }
+
+    private fun buildHome(): View {
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        v.addView(TextView(this).apply { text = "Welcome to MOVE IT"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
+        v.addView(TextView(this).apply { text = "Move your files seamlessly between your devices."; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(18)) })
+        val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cards.addView(homeCard(0, 1, "Phone to PC", "Send photos, videos, documents and other files from your Android phone to your Windows laptop.", "Send Files") { showStage(0) })
+        cards.addView(homeCard(1, 0, "PC to Phone", "Receive files directly from your Windows laptop to your Android phone.", "Receive Files") { p2p.showReceive(true) })
+        cards.addView(homeCard(0, 0, "Phone to Phone", "Move everything to a new phone, or share files between two Android phones.", "Transfer Files") { p2p.showMenu() })
+        homeCards = cards
+        v.addView(cards, LinearLayout.LayoutParams(-1, -2))
+        return v
+    }
+
+    private fun showHistory() {
+        val h = histV ?: return
+        h.removeAllViews()
+        h.addView(TextView(this).apply { text = "History"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(12)) })
+        val items = TransferHistory.list(this)
+        if (items.isEmpty()) {
+            h.addView(section().apply {
+                addView(TextView(this@MainActivity).apply { text = "No transfers yet"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
+                addView(TextView(this@MainActivity).apply { text = "Finished, failed and cancelled transfers from this phone will appear here."; textSize = ts(13f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+            })
+        } else {
+            val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            for (rec in items) {
+                h.addView(section().apply {
+                    addView(TextView(this@MainActivity).apply { text = rec.dir + "  •  " + rec.status; textSize = ts(15f); setTextColor(if (rec.status == "Completed") GREEN else if (rec.status == "Cancelled") AMBER else RED); setTypeface(null, Typeface.BOLD) })
+                    addView(TextView(this@MainActivity).apply { text = rec.device + "  •  " + df.format(java.util.Date(rec.time)); textSize = ts(13f); setTextColor(WHITE); setPadding(0, dp(4), 0, 0) })
+                    if (rec.details.isNotEmpty()) addView(TextView(this@MainActivity).apply { text = rec.details.lines().take(2).joinToString("\n"); textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
+                    addView(TextView(this@MainActivity).apply { text = "Tap for details"; textSize = ts(11f); setTextColor(ACC); setPadding(0, dp(6), 0, 0) })
+                    isClickable = true
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity).setTitle(rec.dir + "  •  " + rec.status)
+                            .setMessage("Type: " + rec.title + "\nDevice: " + rec.device + "\nDate: " + df.format(java.util.Date(rec.time)) + "\n\n" + rec.details)
+                            .setPositiveButton("Close", null).show()
+                    }
+                }, LinearLayout.LayoutParams(-1, -2).also { p -> p.bottomMargin = dp(10) })
+            }
+            h.addView(dangerButton("Clear history") {
+                AlertDialog.Builder(this).setTitle("Clear history?").setMessage("This only removes the list on this phone. Files that were sent are not touched.")
+                    .setPositiveButton("Clear") { _, _ -> TransferHistory.clear(this); showHistory() }.setNegativeButton("Keep", null).show()
+            })
+        }
+        hideMainViews(); h.visibility = View.VISIBLE; updateNav(1); mainView.scrollTo(0, 0); fadeIn(h)
+    }
+
+    private fun showSettings() {
+        val s = setV ?: return
+        s.removeAllViews()
+        s.addView(TextView(this).apply { text = "Settings"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(12)) })
+        val bg = try { (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { false }
+        val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
+        val t = section()
+        t.addView(TextView(this).apply { text = "Transfers"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        t.addView(TextView(this).apply { text = "Background transfers: " + (if (bg) "allowed" else "not allowed") + "\nProgress notification: " + (if (notif) "on" else "off"); textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
+        val doneOn = TransferService.doneNoteOn(this)
+        t.addView(ghostButton("Transfer finished notification: " + (if (doneOn) "On" else "Off") + "  (tap to change)") {
+            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_done", !doneOn).apply(); showSettings()
+        })
+        t.addView(ghostButton("Background and battery") { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { } })
+        t.addView(ghostButton("Notification settings") {
+            try {
+                if (Build.VERSION.SDK_INT >= 26) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                else startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (e: Exception) { }
+        })
+        t.addView(ghostButton("App permissions") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } })
+        s.addView(t, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+        val f = section()
+        f.addView(TextView(this).apply { text = "Where files are saved"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        f.addView(TextView(this).apply { text = "Sent to a laptop: in the folder chosen in the MOVE IT laptop app.\nReceived files: Downloads/MOVE IT. If a file with the same name is already there, both are kept and the new one gets (1) in its name.\nPhone migration: the same folders as on the old phone."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
+        s.addView(f, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+        val st = section()
+        st.addView(TextView(this).apply { text = "Storage on this phone"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        val space = try {
+            val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
+            fmtBytes(sf.availableBytes) + " free of " + fmtBytes(sf.totalBytes)
+        } catch (e: Exception) { "Could not read the free space." }
+        st.addView(TextView(this).apply { text = space + "\nPhone to Phone checks the free space before it accepts files."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
+        s.addView(st, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+        val ap = section()
+        ap.addView(TextView(this).apply { text = "Appearance"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        val curTheme = Theme.pref(this)
+        for ((i, label) in listOf("Follow the phone", "Light", "Dark").withIndex()) {
+            ap.addView(ghostButton((if (i == curTheme) "\u2713  " else "") + label) {
+                getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putInt("theme", i).apply()
+                recreate()
+            })
+        }
+        s.addView(ap, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+        val pv = section()
+        pv.addView(TextView(this).apply { text = "Privacy and security"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        pv.addView(TextView(this).apply {
+            text = "Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest MOVE IT (the app tells you when it is not). File names and the pairing code are still visible on your local network, so use your own Wi-Fi.\nIncoming files always wait for your Accept or Reject.\nNo account, no cloud: files go straight between your own devices."
+            textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0)
+        })
+        pv.addView(TextView(this).apply { text = "Text messages: a copy can be saved as a file on this phone (nothing is sent). To put them back on a new phone, use \"Put text messages back\": MOVE IT becomes the default SMS app for a moment, then you set your normal SMS app again."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(10), 0, 0) })
+        pv.addView(ghostButton("Save a copy of text messages") { saveSmsCopy() })
+        pv.addView(ghostButton("Put text messages back (restore)") { smsRestoreStart() })
+        pv.addView(ghostButton("Privacy Policy") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this phone.") } })
+        pv.addView(ghostButton("Clear transfer history (${TransferHistory.list(this).size})") {
+            AlertDialog.Builder(this).setTitle("Clear history?").setMessage("The list of past transfers on this phone is deleted. Received files are not touched.")
+                .setPositiveButton("Clear") { _, _ -> TransferHistory.clear(this); showSettings() }.setNegativeButton("Keep", null).show()
+        })
+        s.addView(pv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+        val a = section()
+        a.addView(TextView(this).apply { text = "About MOVE IT"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        a.addView(TextView(this).apply { text = "Version 1.4.0  •  Build 103\nYour files go straight between your own devices over your local network. No cloud and no account."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
+        s.addView(a, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(8) })
+        hideMainViews(); s.visibility = View.VISIBLE; updateNav(2); mainView.scrollTo(0, 0); fadeIn(s)
+    }
+
+    /** Settings > "Save a copy of text messages": writes Downloads/MOVE IT/MOVE IT messages.xml (SMS Backup & Restore XML format). Nothing is sent. The file can then be sent like any file. */
+    private fun saveSmsCopy() {
+        if (!has(Manifest.permission.READ_SMS)) { requestPermissions(arrayOf(Manifest.permission.READ_SMS), 11); return }
+        android.widget.Toast.makeText(this, "Saving a copy of your text messages…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            var count = 0; var err = ""
+            try {
+                fun esc(s: String?): String {
+                    val sb = StringBuilder()
+                    for (ch in s ?: "") {
+                        when {
+                            ch == '&' -> sb.append("&amp;")
+                            ch == '<' -> sb.append("&lt;")
+                            ch == '>' -> sb.append("&gt;")
+                            ch == '"' -> sb.append("&quot;")
+                            ch.code < 32 && ch != '\n' && ch != '\r' && ch != '\t' -> { }
+                            else -> sb.append(ch)
+                        }
+                    }
+                    return sb.toString()
+                }
+                val rows = StringBuilder()
+                contentResolver.query(Uri.parse("content://sms"), arrayOf("address", "body", "date", "type", "read"), null, null, "date ASC")?.use { c ->
+                    while (c.moveToNext()) {
+                        count++
+                        rows.append("  <sms protocol=\"0\" address=\"").append(esc(c.getString(0))).append("\" date=\"").append(c.getLong(2)).append("\" type=\"").append(c.getInt(3))
+                            .append("\" read=\"").append(c.getInt(4)).append("\" body=\"").append(esc(c.getString(1))).append("\" />\n")
+                    }
+                }
+                val bytes = ("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<smses count=\"" + count + "\">\n" + rows + "</smses>\n").toByteArray(Charsets.UTF_8)
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val cv = android.content.ContentValues()
+                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "MOVE IT messages.xml"); cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/xml")
+                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/MOVE IT")
+                    val u = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: throw java.io.IOException("Could not create the file in Downloads.")
+                    contentResolver.openOutputStream(u)?.use { it.write(bytes) } ?: throw java.io.IOException("Could not write the file.")
+                } else {
+                    val d = java.io.File(getExternalFilesDir(null) ?: filesDir, "MOVE IT"); d.mkdirs()
+                    java.io.File(d, "MOVE IT messages.xml").writeBytes(bytes)
+                }
+            } catch (e: Exception) { err = e.message ?: "unknown error" }
+            ui.post {
+                android.widget.Toast.makeText(this, if (err.isEmpty()) "Saved $count message(s) in Downloads/MOVE IT as \"MOVE IT messages.xml\"." else "Could not save the messages: $err", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    // ---------------- text messages: put back ----------------
+    private var smsFile: Uri? = null
+    private var smsPrev: String? = null
+
+    private fun smsRestoreStart() {
+        AlertDialog.Builder(this).setTitle("Put text messages back")
+            .setMessage("1. Choose the messages file (\"MOVE IT messages.xml\" or an SMS Backup & Restore XML file).\n2. Android asks to make MOVE IT your default SMS app. Allow it, only for this.\n3. The messages are added (ones already on the phone are skipped).\n4. Set your normal SMS app as the default again.\n\nPicture messages (MMS) are not restored. Nothing is sent anywhere.")
+            .setPositiveButton("Choose file") { _, _ ->
+                try {
+                    val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
+                    startActivityForResult(i, 31)
+                } catch (e: Exception) { android.widget.Toast.makeText(this, "No file picker found on this phone.", android.widget.Toast.LENGTH_LONG).show() }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun smsAskDefault() {
+        smsPrev = SmsRestore.currentDefault(this)
+        if (SmsRestore.isDefault(this)) { smsAfterRole(); return }
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val rm = getSystemService(android.app.role.RoleManager::class.java)
+                if (rm == null || !rm.isRoleAvailable(android.app.role.RoleManager.ROLE_SMS)) { smsNoRole(); return }
+                startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS), 32)
+            } else {
+                val i = Intent(android.provider.Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
+                i.putExtra(android.provider.Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)
+                startActivityForResult(i, 32)
+            }
+        } catch (e: Exception) { smsNoRole() }
+    }
+
+    private fun smsNoRole() {
+        android.widget.Toast.makeText(this, "This phone does not let MOVE IT become the SMS app, so the messages cannot be put back here.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun smsAfterRole() {
+        val f = smsFile
+        if (f == null || !SmsRestore.isDefault(this)) {
+            android.widget.Toast.makeText(this, "Not done: MOVE IT was not made the default SMS app. Nothing was changed.", android.widget.Toast.LENGTH_LONG).show(); return
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("Putting messages back…").setMessage("0 messages checked").setCancelable(false).show()
+        Thread {
+            val r = SmsRestore.run(this, f) { n -> ui.post { try { dlg.setMessage("$n messages checked") } catch (e: Exception) { } } }
+            ui.post {
+                try { dlg.dismiss() } catch (e: Exception) { }
+                val t = if (r.error.isEmpty()) "${r.added} added, ${r.skipped} were already there" + (if (r.failed > 0) ", ${r.failed} could not be added" else "") + "."
+                        else "Stopped: ${r.error}\n${r.added} added before that."
+                AlertDialog.Builder(this).setTitle(if (r.error.isEmpty()) "Done" else "Problem").setMessage(t + "\n\nNow set your normal SMS app as the default again, or you will not get your messages there.")
+                    .setPositiveButton("Open default apps") { _, _ -> smsGiveBack() }.setCancelable(false).show()
+            }
+        }.start()
+    }
+
+    private fun smsGiveBack() {
+        try {
+            val prev = smsPrev
+            if (Build.VERSION.SDK_INT < 29 && prev != null && prev != packageName) {
+                val i = Intent(android.provider.Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
+                i.putExtra(android.provider.Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, prev)
+                startActivity(i)
+            } else startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        } catch (e: Exception) {
+            try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (x: Exception) { }
+        }
     }
 
     private fun openDevSettings() {
@@ -364,7 +685,7 @@ class MainActivity : Activity() {
 
     // the phone switched between light and dark: build the screen again (not while a migration is on screen)
     private fun redrawIfThemeChanged() {
-        if (Theme.systemDark(this) != Theme.dark && !running && overlayScreen.visibility != View.VISIBLE) recreate()
+        if (Theme.want(this) != Theme.dark && !running && overlayScreen.visibility != View.VISIBLE && p2pV?.visibility != View.VISIBLE) recreate()
     }
 
     // ---------------- wireless or cable ----------------
@@ -437,7 +758,7 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
-    override fun onResume() { super.onResume(); startNearby(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false) }
+    override fun onResume() { super.onResume(); startNearby(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms() }
     override fun onPause() { nearOn = false; try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
@@ -474,7 +795,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { try { hotRes?.close() } catch (e: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); super.onDestroy() }
 
     private fun showHotspotHelp() {
         AlertDialog.Builder(this).setTitle("Use this phone's hotspot")
@@ -595,7 +916,7 @@ class MainActivity : Activity() {
         try {
             val content = findViewById<android.view.ViewGroup>(android.R.id.content)
             val bv = DecoratedBarcodeView(this)
-            bv.setStatusText("Point at the QR code on the laptop")
+            bv.setStatusText(qrPrompt)
             bv.barcodeView.decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
             val layer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true }
             layer.addView(bv, FrameLayout.LayoutParams(-1, -1))
@@ -603,7 +924,7 @@ class MainActivity : Activity() {
             content.addView(layer, FrameLayout.LayoutParams(-1, -1))
             qrView = bv; qrLayer = layer
             bv.decodeSingle(object : BarcodeCallback {
-                override fun barcodeResult(result: BarcodeResult) { val t = result.text; ui.post { closeQr(); onQrText(t) } }
+                override fun barcodeResult(result: BarcodeResult) { val t = result.text; ui.post { closeQr(); val cb = qrCallback; if (cb != null) cb(t) else onQrText(t) } }
                 override fun possibleResultPoints(resultPoints: List<ResultPoint>) { }
             })
             bv.resume()
@@ -624,7 +945,15 @@ class MainActivity : Activity() {
         if (text == null) return
         val u = Uri.parse(text)
         if (u.host.isNullOrBlank()) { say("That QR code is not from MOVE IT."); return }
-        fill(u.host, if (u.port > 0) u.port.toString() else "50507", u.getQueryParameter("c"), true)
+        val ssid = u.getQueryParameter("ssid"); val pass = u.getQueryParameter("pass")
+        val h = u.host; val prt = if (u.port > 0) u.port.toString() else "50507"; val cd = u.getQueryParameter("c")
+        if (!ssid.isNullOrBlank() && !pass.isNullOrBlank()) {
+            // the laptop made its own Wi-Fi Direct network: join it first (the system asks once), then connect as usual
+            say("Joining the laptop's Wi-Fi Direct network…")
+            P2pDirect.join(this, ssid, pass) { ok, why -> if (ok) fill(h, prt, cd, true) else say(why, 0x55EF4444) }
+            return
+        }
+        fill(h, prt, cd, true)
     }
 
     private fun connectHelp(onUsb: Boolean): String = when {
@@ -652,13 +981,21 @@ class MainActivity : Activity() {
     @Deprecated("ZXing legacy result callback")
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }
+        if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
+        if (rq == 32) { smsAfterRole(); return }
+        if (rq == P2pScreen.REQ_PICK) { p2p.onPicked(rs, data); return }
         val text = IntentIntegrator.parseActivityResult(rq, rs, data)?.contents
         if (text == null) { super.onActivityResult(rq, rs, data); return }
         onQrText(text)
     }
 
     // ---------------- small helpers ----------------
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    internal fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** short fade and slide when a screen appears (the phone's "remove animations" setting switches it off by itself) */
+    internal fun fadeIn(v: View) {
+        try { v.alpha = 0f; v.translationY = dp(12).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(220L).start() } catch (e: Exception) { v.alpha = 1f; v.translationY = 0f }
+    }
     private fun rounded(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     private fun dot(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
     private fun ripple(d: Drawable): Drawable = RippleDrawable(ColorStateList.valueOf(0x222563EB), d, null)
@@ -666,7 +1003,7 @@ class MainActivity : Activity() {
     private fun fx(m: Int, flow: Boolean) { aurora.mode = m; aurora.flow = flow }
 
     // a section is a white rounded card with a thin border
-    private fun section() = LinearLayout(this).apply {
+    internal fun section() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(22))
         background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
         elevation = dp(2).toFloat()
@@ -691,16 +1028,16 @@ class MainActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) }; gravity = Gravity.CENTER; setOnClickListener { click() }
     }
     // filled pill: violet to teal (the laptop app's colours)
-    private fun primaryButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
+    internal fun primaryButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
         setTextColor(Color.WHITE)
         background = ripple(GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(VIOLET, ACC)).apply { cornerRadius = dp(30).toFloat() })
     }
     // outlined pill
-    private fun ghostButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
+    internal fun ghostButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
         setTextColor(ACC)
         background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(CARD); setStroke(dp(1), ACC) })
     }
-    private fun dangerButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
+    internal fun dangerButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
         setTextColor(RED)
         background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(0x00000000); setStroke(dp(1), 0x88DC2626.toInt()) })
     }
@@ -719,12 +1056,12 @@ class MainActivity : Activity() {
         stepsView.step = if (color == 0x5522C55E) 3 else if (t.startsWith("Connecting")) 2 else 1
     }
 
-    private fun fmtBytes(n: Long): String = when {
+    internal fun fmtBytes(n: Long): String = when {
         n >= 1L shl 30 -> "%.2f GB".format(n / 1073741824.0)
         n >= 1L shl 20 -> "%.1f MB".format(n / 1048576.0)
         else -> "%d KB".format(n / 1024)
     }
-    private fun fmtTime(s: Long): String = if (s < 60) "${maxOf(1L, s)} s" else if (s < 3600) "${s / 60} min" else "${s / 3600} h ${(s % 3600) / 60} min"
+    internal fun fmtTime(s: Long): String = if (s < 60) "${maxOf(1L, s)} s" else if (s < 3600) "${s / 60} min" else "${s / 3600} h ${(s % 3600) / 60} min"
 
     // ---------------- network helpers (plain HTTP + code, same as the browser page) ----------------
     private fun url(path: String, q: String = "") = URL("http://$host:$port$path?c=${URLEncoder.encode(code, "UTF-8")}$q")
@@ -757,6 +1094,18 @@ class MainActivity : Activity() {
     }
 
     // ---------------- 1) connect ----------------
+    /** says what really went wrong instead of a bare technical text */
+    private fun connectError(e: Exception): String {
+        val m = e.message ?: ""
+        return when {
+            m.startsWith("HTTP 401") || m.startsWith("HTTP 403") -> "the pairing code was not accepted. Check the 6-digit code on the laptop screen."
+            e is java.net.SocketTimeoutException -> "the laptop did not answer in time. Check that both devices are on the same Wi-Fi and that MOVE IT is open on the laptop."
+            e is java.net.ConnectException -> "nothing answered at this address. Check the address and the port."
+            m.isEmpty() -> "unknown problem."
+            else -> m + "."
+        }
+    }
+
     private fun connect() {
         if (host.isEmpty() || code.isEmpty()) { say("Enter the laptop address and code, or scan the QR code."); return }
         val onUsb = overUsb(host)
@@ -764,11 +1113,15 @@ class MainActivity : Activity() {
         say(if (cable) "Connecting over the cable…" else "Connecting…")
         io.execute {
             try {
-                val name = JSONObject(get("/hello")).optString("name", "your laptop"); laptopName = name; linkResult = ""; linkLine = ""
+                val kp = WebEnc.newPair()
+                val hi = JSONObject(get("/hello", "&k=" + URLEncoder.encode(WebEnc.pubB64(kp), "UTF-8")))
+                val name = hi.optString("name", "your laptop"); laptopName = name; linkResult = ""; linkLine = ""
+                webEnc = try { if (hi.has("k") && hi.optString("sid").isNotEmpty()) WebEnc.finish(kp, hi.getString("k"), hi.getString("sid"), code) else null } catch (e: Exception) { null }
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
-                connected = true; say("Connected to $name$via", 0x5522C55E)
+                val lock = if (webEnc != null) "\n\uD83D\uDD12 File contents are encrypted." else "\nThis laptop has an older MOVE IT: files are sent WITHOUT encryption. Update MOVE IT on the laptop."
+                connected = true; say("Connected to $name$via$lock", 0x5522C55E)
                 if (pickMode) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
-            } catch (e: Exception) { connected = false; say("Could not connect: ${e.message}.\n${connectHelp(onUsb)}", 0x55EF4444) }
+            } catch (e: Exception) { connected = false; say("Could not connect: ${connectError(e)}\n${connectHelp(onUsb)}", 0x55EF4444) }
         }
     }
 
@@ -810,7 +1163,10 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(rq: Int, perms: Array<out String>, res: IntArray) {
         if (rq == 9) {
             if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) startQrScan()
-            else say("Camera permission is off. Allow Camera for MOVE IT in the phone's Settings, or type the address and code.", 0x55EF4444)
+            else {
+                say("Camera permission is off. Allow Camera for MOVE IT in the phone's Settings, or type the address and code.", 0x55EF4444)
+                if (qrCallback != null) android.widget.Toast.makeText(this, "Camera permission is off. Type the address instead.", android.widget.Toast.LENGTH_LONG).show()
+            }
             return
         }
         if (rq == 10) {
@@ -818,6 +1174,12 @@ class MainActivity : Activity() {
             else say("Permission is off. Allow it for MOVE IT in Settings, or turn the hotspot on by hand.", 0x55EF4444)
             return
         }
+        if (rq == 11) {
+            if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) saveSmsCopy()
+            else android.widget.Toast.makeText(this, "Messages permission is off. Allow it for MOVE IT in the phone's Settings.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        if (rq == P2pScreen.REQ_PERM) { p2p.refreshPerms(); return }
         if (rq != 8) return
         choosing = false
         io.execute { scanAndWait() }
@@ -889,14 +1251,14 @@ class MainActivity : Activity() {
     // ---------------- overlay screens (transparent: the aurora shows through, nothing is boxed) ----------------
     private fun openOverlay() {
         wSub = null; tRing = null; tLink = null; tFile = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
-        panel.removeAllViews(); mainView.visibility = View.GONE; overlayScreen.visibility = View.VISIBLE
+        panel.removeAllViews(); mainView.visibility = View.GONE; navBar?.visibility = View.GONE; overlayScreen.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
         val step = when (phase) { 1 -> 3; 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
         panel.addView(StepsView(this).also { it.step = step }, LinearLayout.LayoutParams(-1, dp(76)).also { it.bottomMargin = dp(14) })
     }
     private fun closeOverlay() {
         choosing = false; phase = 0; scanShown = false
-        overlayScreen.visibility = View.GONE; mainView.visibility = View.VISIBLE; panel.removeAllViews()
+        overlayScreen.visibility = View.GONE; mainView.visibility = View.VISIBLE; panel.removeAllViews(); updateNav(navSel)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false); showScan(connected)
     }
     private fun label(t: String, size: Float, color: Int) = TextView(this).apply { text = t; textSize = ts(size); setTextColor(color); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }
@@ -937,7 +1299,10 @@ class MainActivity : Activity() {
             val body = JSONObject().put("v", 1)
                 .put("device", JSONObject().put("name", Build.MODEL).put("model", "${Build.MANUFACTURER} ${Build.MODEL}").put("android", Build.VERSION.RELEASE).put("tablet", tablet))
                 .put("categories", cats).put("apps", apps).put("accounts", accounts)
-            post("/android/scan", body.toString().toByteArray(Charsets.UTF_8))
+            val scanBytes = body.toString().toByteArray(Charsets.UTF_8)
+            val we = webEnc
+            if (we != null) { val (cn, ck) = WebEnc.newConn(we); post("/android/scan", WebEnc.sealAll(ck, scanBytes), "X-Sid" to we.sid, "X-CN" to cn, "X-PlainLen" to scanBytes.size.toString()) }
+            else post("/android/scan", scanBytes)
             say("Connected to $laptopName. Choose what to move on the laptop.", 0x5522C55E)
             Thread { linkTest() }.also { it.isDaemon = true }.start()   // speed test while the person chooses on the laptop
             waitForPlan()
@@ -950,7 +1315,7 @@ class MainActivity : Activity() {
     }
 
     // keeps the app and the CPU awake (foreground service) so the transfer continues with the screen off
-    private fun keepRunning(on: Boolean) {
+    internal fun keepRunning(on: Boolean) {
         try {
             val i = Intent(this, TransferService::class.java)
             if (on) { if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i) } else stopService(i)
@@ -1050,6 +1415,7 @@ class MainActivity : Activity() {
 
     // finished screen: tick (all good) or cross (problems / cancelled)
     private fun showDone(kind: Int, title: String, lines: List<String>) {
+        TransferHistory.add(applicationContext, if (kind == K_OK) "Completed" else if (kind == K_CANCEL) "Cancelled" else "Failed", title, laptopName, lines.take(4).joinToString("\n"))
         if (kind == K_OK || kind == K_PROBLEM) TransferService.finished(applicationContext, title, lines.firstOrNull() ?: "")
         ui.removeCallbacks(dimRun); setDim(false); doneKind = kind; phase = 3; openOverlay()
         fx(if (kind == K_OK) AuroraView.OK else if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
@@ -1072,7 +1438,16 @@ class MainActivity : Activity() {
     @Deprecated("legacy back handling")
     override fun onBackPressed() {
         if (qrLayer != null) { closeQr(); return }
-        if (overlayScreen.visibility != View.VISIBLE) { super.onBackPressed(); return }
+        if (overlayScreen.visibility != View.VISIBLE) {
+            if (p2pV?.visibility == View.VISIBLE) { p2p.back(); return }
+            if (homeV != null && homeV?.visibility != View.VISIBLE && !running) {
+                if (histV?.visibility == View.VISIBLE || setV?.visibility == View.VISIBLE) showHome()
+                else if (stage == 1 || stage == 2) showStage(0)
+                else showHome()
+                return
+            }
+            super.onBackPressed(); return
+        }
         when {
             phase == 1 || phase == 2 -> confirmCancel()
             phase == 3 -> closeOverlay()
@@ -1188,7 +1563,9 @@ class MainActivity : Activity() {
             val h = StringBuilder()
             h.append("POST /up HTTP/1.1\r\nHost: ").append(host).append(':').append(port).append("\r\n")
             h.append("User-Agent: ").append(ua.filter { it.code in 32..126 }).append("\r\n")
-            h.append("Content-Length: ").append(len).append("\r\n")
+            val we = webEnc; val conn = if (we != null) WebEnc.newConn(we) else null
+            h.append("Content-Length: ").append(if (we != null) WebEnc.cipherLen(len) else len).append("\r\n")
+            if (we != null && conn != null) h.append("X-Sid: ").append(we.sid).append("\r\nX-CN: ").append(conn.first).append("\r\nX-PlainLen: ").append(len).append("\r\n")
             if (fileId.isNotEmpty()) h.append("X-FileId: ").append(fileId).append("\r\nX-FileSize: ").append(j.size).append("\r\nX-FileOffset: ").append(off).append("\r\n")
             h.append("X-Code: ").append(code).append("\r\nX-Batch: ").append(batch).append("\r\n")
             h.append("X-Name: ").append(URLEncoder.encode(j.name, "UTF-8").replace("+", "%20")).append("\r\n")
@@ -1196,8 +1573,9 @@ class MainActivity : Activity() {
             h.append("X-Offset: ").append(sent).append("\r\nX-BatchTotal: ").append(total).append("\r\nX-Cat: ").append(j.cat).append("\r\n")
             if (j.rel.isNotEmpty()) h.append("X-Rel: ").append(URLEncoder.encode(j.rel, "UTF-8").replace("+", "%20").replace("%2F", "/")).append("\r\n")
             h.append("Connection: close\r\n\r\n")
-            val out = s.getOutputStream()
-            out.write(h.toString().toByteArray(Charsets.US_ASCII))
+            val raw = s.getOutputStream()
+            raw.write(h.toString().toByteArray(Charsets.US_ASCII))
+            val out: java.io.OutputStream = if (conn != null) SecureOut(raw, conn.second) else raw   // from here on the body is encrypted (when the laptop supports it)
             var wrote = 0L
             if (j.bytes != null) { out.write(j.bytes); wrote = j.bytes.size.toLong(); onBytes(wrote) }
             else openAt(j.uri!!, off)?.use { ins ->
@@ -1270,10 +1648,13 @@ class MainActivity : Activity() {
             s.sendBufferSize = 1 shl 20
             s.connect(InetSocketAddress(host, port.toInt()), 6000)
             s.soTimeout = 60000
-            val h = "POST /pack HTTP/1.1\r\nHost: $host:$port\r\nUser-Agent: ${ua.filter { it.code in 32..126 }}\r\nContent-Length: $body\r\n" +
+            val we = webEnc; val conn = if (we != null) WebEnc.newConn(we) else null
+            val encHead = if (we != null && conn != null) "X-Sid: ${we.sid}\r\nX-CN: ${conn.first}\r\nX-PlainLen: $body\r\n" else ""
+            val h = "POST /pack HTTP/1.1\r\nHost: $host:$port\r\nUser-Agent: ${ua.filter { it.code in 32..126 }}\r\nContent-Length: ${if (we != null) WebEnc.cipherLen(body) else body}\r\n" + encHead +
                 "X-Code: $code\r\nX-Batch: $batch\r\nX-Cat: ${items[0].value.cat}\r\nX-Count: $count\r\nX-BatchTotal: $total\r\nConnection: close\r\n\r\n"
-            val out = java.io.BufferedOutputStream(s.getOutputStream(), 256 * 1024)
-            out.write(h.toByteArray(Charsets.US_ASCII))
+            val raw = java.io.BufferedOutputStream(s.getOutputStream(), 256 * 1024)
+            raw.write(h.toByteArray(Charsets.US_ASCII))
+            val out: java.io.OutputStream = if (conn != null) SecureOut(raw, conn.second) else raw
             val buf = ByteArray(256 * 1024); var cum = 0L
             for ((k, iv) in items.withIndex()) {
                 if (cancelled) return R_CANCEL
@@ -1304,7 +1685,7 @@ class MainActivity : Activity() {
     }
 
     // keeps the Wi-Fi chip out of power-saving while files are sent (phones slow Wi-Fi down on purpose otherwise)
-    private fun boostWifi(on: Boolean) {
+    internal fun boostWifi(on: Boolean) {
         try {
             if (on) {
                 if (wifiLock == null) {
@@ -1458,6 +1839,15 @@ class MainActivity : Activity() {
 
     private fun pickFiles() {
         say("Connected to $laptopName. Choose the files to send.", 0x5522C55E)
+        if (browsePick) {
+            p2p.browseForLaptop({ connected = false; showStage(0) }) { items ->
+                showStage(2)
+                val list = ArrayList<Job>()
+                for (i in items) { val f = i.file; if (f != null && i.size > 0) list.add(Job("", i.name, "", i.size, Uri.fromFile(f), null)) }
+                confirmPicked(list)
+            }
+            return
+        }
         try {
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }
             startActivityForResult(i, 21)
@@ -1467,6 +1857,7 @@ class MainActivity : Activity() {
     private fun onFilesPicked(data: Intent?) {
         if (data == null) { say("No files chosen."); pickMode = false; connected = false; showStage(0); return }
         val list = ArrayList<Job>()
+        var skipped = 0
         fun add(u: Uri) {
             var name = "file"; var size = 0L
             try {
@@ -1478,10 +1869,36 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) { }
-            if (size > 0) list.add(Job("", name, "", size, u, null))
+            if (size > 0) list.add(Job("", name, "", size, u, null)) else skipped++
         }
         val cd = data.clipData
         if (cd != null) { for (i in 0 until cd.itemCount) add(cd.getItemAt(i).uri) } else { data.data?.let { add(it) } }
+        if (skipped > 0) android.widget.Toast.makeText(this, "$skipped file(s) skipped: empty, still in the cloud (not downloaded to this phone), or not readable.", android.widget.Toast.LENGTH_LONG).show()
+        confirmPicked(list)
+    }
+
+    /** Phone to PC: before anything is sent the person sees the laptop, the number of files and the total size, and can untick single files */
+    private fun confirmPicked(list: List<Job>) {
+        if (list.isEmpty()) { startPicked(list); return }
+        val head = list.size.toString() + " file(s), " + fmtBytes(list.sumOf { it.size })
+        val on = BooleanArray(list.size) { true }
+        val b = AlertDialog.Builder(this).setTitle("Send to $laptopName").setCancelable(false)
+        if (list.size > 300) {
+            b.setMessage(head + "\n\nThis is a large selection, so the single files are not listed.")
+        } else {
+            val names = Array(list.size) { i -> list[i].name + "  (" + fmtBytes(list[i].size) + ")" }
+            b.setTitle("Send to $laptopName: $head")
+            b.setMultiChoiceItems(names, on) { _, i, c -> on[i] = c }
+        }
+        b.setPositiveButton("Start Transfer") { _, _ ->
+            val keep = if (list.size > 300) list else list.filterIndexed { i, _ -> on[i] }
+            if (keep.isEmpty()) { say("No file is ticked."); pickMode = false; connected = false; showStage(0) } else startPicked(keep)
+        }
+        b.setNegativeButton("Cancel") { _, _ -> pickMode = false; connected = false; showStage(0) }
+        b.show()
+    }
+
+    private fun startPicked(list: List<Job>) {
         if (list.isEmpty()) { say("Nothing to send."); pickMode = false; connected = false; showStage(0); return }
         pickedJobs = list
         io.execute {

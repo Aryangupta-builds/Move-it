@@ -174,6 +174,7 @@
                     <TextBlock Text="From another laptop, phone or tablet" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
                 </Button>
+                <HyperlinkButton Click="PhoneSend_Click" HorizontalAlignment="Center"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8EA;" FontSize="14"/><TextBlock Text="Send files to a phone"/></StackPanel></HyperlinkButton>
                 <HyperlinkButton Click="OpenHistory_Click" HorizontalAlignment="Center"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE81C;" FontSize="14"/><TextBlock Text="Transfer history"/></StackPanel></HyperlinkButton>
               </StackPanel>
             </Grid>
@@ -541,6 +542,9 @@
                   <Border CornerRadius="16" Padding="12,6" Background="#14FFFFFF" HorizontalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="8"><Ellipse Width="8" Height="8" Fill="{StaticResource WarnBrush}" VerticalAlignment="Center"/><TextBlock Text="Waiting for your phone" FontSize="12" Opacity="0.85"/></StackPanel>
                   </Border>
+                  <!-- no shared Wi-Fi? the laptop makes its own Wi-Fi Direct network (see LaptopDirect.cs) -->
+                  <Button x:Name="DirectBtn" Style="{StaticResource MiButton}" Padding="14,6" HorizontalAlignment="Center" Click="Direct_Click"><TextBlock x:Name="DirectText" Text="No shared Wi-Fi? Use Wi-Fi Direct" FontSize="12"/></Button>
+                  <TextBlock x:Name="DirectInfo" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320" Visibility="Collapsed"/>
                 </StackPanel>
               </Border>
               <TextBlock x:Name="RxStatus" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
@@ -720,6 +724,8 @@
                   <ComboBox Header="Connection for sending (this session)" SelectedIndex="0" SelectionChanged="Link_Changed" HorizontalAlignment="Stretch"><x:String>Automatic</x:String><x:String>Wi-Fi</x:String><x:String>Wired (USB network)</x:String><x:String>Ethernet</x:String></ComboBox>
                   <ToggleSwitch x:Name="ClipSwitch" Header="Clipboard sharing (this session only, off stops sharing)"/>
                   <Button Content="Account setup" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Accounts_Click"/>
+                  <Button Content="Back up to an external drive" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="DriveBackup_Click"/>
+                  <Button Content="Storage manager" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="StorageManager_Click"/>
                   <Button Content="Back up files" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="BackupCreate_Click"/>
                   <Button Content="Restore a backup" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="BackupRestore_Click"/>
                   <Button Content="Check connections" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Links_Click"/>
@@ -759,7 +765,7 @@
                   <ToggleSwitch x:Name="TraySwitch" Header="Keep MoveIt in the system tray when I close the window" Toggled="Tray_Toggled"/>
                   <TextBlock Text="Off: closing the window exits MoveIt. On: closing hides it to the tray; a running transfer keeps going. Use Exit in the tray menu to quit." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <ToggleSwitch x:Name="MobileSwitch" Header="Receive files from phone / tablet (QR code)" Toggled="Mobile_Toggled"/>
-                  <TextBlock Text="Phone and tablet uploads use plain HTTP on your Wi-Fi. They are NOT encrypted. Turn this off when you do not need it." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Uploads from the MOVE IT Android app (latest version) are encrypted. Uploads from a phone or tablet browser use plain HTTP on your Wi-Fi and are NOT encrypted. Turn this off when you do not need it." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <ToggleSwitch x:Name="PlainSwitch" Header="Allow unencrypted connection to older MoveIt versions" Toggled="Plain_Toggled"/>
                   <TextBlock Text="Laptop to laptop transfers are encrypted when both sides run this version. Turn this off to refuse an older MoveIt that cannot encrypt (it will then not connect until it is updated)." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <Button Content="Reset to defaults" Click="Reset_Click" Style="{StaticResource MiButton}"/>

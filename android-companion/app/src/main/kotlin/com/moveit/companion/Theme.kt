@@ -7,7 +7,10 @@ import android.content.res.Configuration
 object Theme {
     @Volatile var dark = false
     fun systemDark(c: Context) = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    fun init(c: Context) { dark = systemDark(c) }
+    /** 0 = follow the phone, 1 = light, 2 = dark (Settings > Appearance) */
+    fun pref(c: Context): Int = c.getSharedPreferences("moveit", Context.MODE_PRIVATE).getInt("theme", 0)
+    fun want(c: Context): Boolean = when (pref(c)) { 1 -> false; 2 -> true; else -> systemDark(c) }
+    fun init(c: Context) { dark = want(c) }
     val acc: Int get() = if (dark) 0xFF60A5FA.toInt() else 0xFF2563EB.toInt()
     val ink: Int get() = if (dark) 0xFFEAF0F9.toInt() else 0xFF0F1B2D.toInt()
     val grey: Int get() = if (dark) 0xFF9AA8BD.toInt() else 0xFF5F6F85.toInt()

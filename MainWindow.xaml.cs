@@ -220,6 +220,7 @@ public sealed partial class MainWindow : Window
         scanCts?.Cancel(); txCts?.Cancel();
         ScanRadar.Stop(); Particle.Stop(); SendParticle.Stop();
         rx?.Stop(); rx = null; web?.Stop(); web = null;
+        LaptopDirect.Stop();
         // files that finished but were never moved out of the staging folder go to the default save folder
         var st = stage; stage = "";
         if (st != "")
@@ -945,7 +946,7 @@ public sealed partial class MainWindow : Window
         phoneMode = phone; rxFatal = false; savedTo = "";
         try { stage = NewStage(); } catch { stage = ""; }
         string recvDir = stage != "" ? stage : dest;   // fallback: save straight into the default folder
-        var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
+        var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6"); phoneCode = code; DirectReset();
         CodeText.Text = code;
         CodeCard.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         PhoneCard.Visibility = Visibility.Collapsed;
@@ -965,7 +966,7 @@ public sealed partial class MainWindow : Window
             catch (Exception ex) { web = null; RxStatus.Text = "Could not start phone sharing: " + ex.Message; }
             return;
         }
-        rx = new Receiver(code, recvDir, raise, prog, DeviceName);
+        rx = new Receiver(code, recvDir, raise, prog, DeviceName) { Approve = AskReceiveAsync };
         rx.Start();
     }
 
@@ -1067,6 +1068,7 @@ public sealed partial class MainWindow : Window
             var exts = files.Select(f => AppInfo.FormatOf(f.Name)).Distinct().ToList();
             string fmt = files.Count == 1 ? AppInfo.FormatOf(files[0].Name) : exts.Count == 0 ? "—" : string.Join(", ", exts.Take(3)) + (exts.Count > 3 ? "…" : "");
             title = "Transfer Complete"; msg = ev.Message;
+            if (web != null && web.Companion) msg += web.Encrypted ? "\nThe phone sent the file contents encrypted (AES-256-GCM)." : "\nNOT encrypted: the phone app or this laptop is an older version. Use only on a network you trust.";
             if (ev.Problems is { Count: > 0 } bad) { hist = "Partial"; title = "Completed with problems"; msg += "\nNot saved:\n" + Some(bad); }
             if (ev.Files?.Any(x => x.Name.StartsWith("MoveIt-Clipboard")) == true) msg += $"\nClipboard text received from {peerName}. After saving, use Settings > Copy received text.";
             details = "Choose where to save the files…";
@@ -1168,14 +1170,40 @@ public sealed partial class MainWindow : Window
         if (rxReceiving) CancelRx();
     }
 
-    async void ShowQr(string url)
+    // ---------- Wi-Fi Direct (Phone to PC without a shared Wi-Fi) ----------
+    string phoneCode = "";
+    void DirectReset() { DirectText.Text = "No shared Wi-Fi? Use Wi-Fi Direct"; DirectInfo.Visibility = Visibility.Collapsed; DirectBtn.IsEnabled = true; }
+
+    async void Direct_Click(object s, RoutedEventArgs e)
+    {
+        if (web == null || phoneCode == "") return;
+        DirectBtn.IsEnabled = false;
+        if (LaptopDirect.On)
+        {
+            LaptopDirect.Stop(); DirectReset();
+            ShowQr($"http://{Net.LocalIp()}:{WebShare.Port}/?c={phoneCode}");
+            return;
+        }
+        DirectText.Text = "Starting Wi-Fi Direct…";
+        var r = await LaptopDirect.StartAsync();
+        if (!r.Ok)
+        {
+            DirectReset(); DirectInfo.Text = r.Error; DirectInfo.Visibility = Visibility.Visible; return;
+        }
+        string plain = $"http://{r.Ip}:{WebShare.Port}/?c={phoneCode}";
+        ShowQr(plain + "&ssid=" + Uri.EscapeDataString(r.Ssid) + "&pass=" + Uri.EscapeDataString(r.Pass), "Wi-Fi Direct: scan with the MOVE IT app");   // the password is only in the QR code, not shown as text
+        DirectText.Text = "Stop Wi-Fi Direct"; DirectBtn.IsEnabled = true;
+        DirectInfo.Text = "Open the MOVE IT app on the phone and scan this code. The phone joins this laptop's own network for the transfer (no router needed). Windows may ask once to allow it."; DirectInfo.Visibility = Visibility.Visible;
+    }
+
+    async void ShowQr(string url, string? shown = null)
     {
         var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(url, QRCodeGenerator.ECCLevel.Q)).GetGraphic(8);
         var ms = new InMemoryRandomAccessStream();
         await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
         var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
         QrImg.Source = bi; PhoneCard.Visibility = Visibility.Visible; StartQrSpin();
-        shareUrl = url; RxLink.Text = url.Replace("http://", "");
+        shareUrl = shown == null ? url : ""; RxLink.Text = shown ?? url.Replace("http://", "");
     }
 
     // slowly rotating gradient ring around the QR code

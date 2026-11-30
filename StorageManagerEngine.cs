@@ -87,14 +87,14 @@ public static class StorageManagerEngine
     }
 
     // ---- delete ----
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 2)]
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]   // natural packing: this app is x64 only
     struct SHFILEOPSTRUCT
     {
         public IntPtr hwnd; public uint wFunc; [MarshalAs(UnmanagedType.LPWStr)] public string pFrom; [MarshalAs(UnmanagedType.LPWStr)] public string? pTo;
         public ushort fFlags; [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted; public IntPtr hNameMappings; [MarshalAs(UnmanagedType.LPWStr)] public string? lpszProgressTitle;
     }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
-    const uint FO_DELETE = 3; const ushort FOF_SILENT = 4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400;
+    const uint FO_DELETE = 3; const ushort FOF_SILENT = 4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400, FOF_WANTNUKEWARNING = 0x4000;
 
     // Recycle Bin by default. permanent = true only after a clear confirm in the screen. Returns the paths that could NOT be deleted.
     public static List<string> Delete(IEnumerable<string> paths, bool permanent)
@@ -105,7 +105,7 @@ public static class StorageManagerEngine
             if (IsProtected(p) || (!File.Exists(p) && !Directory.Exists(p))) { failed.Add(p); continue; }
             try
             {
-                var op = new SHFILEOPSTRUCT { wFunc = FO_DELETE, pFrom = p + "\0\0", fFlags = (ushort)(FOF_SILENT | FOF_NOCONFIRMATION | FOF_NOERRORUI | (permanent ? 0 : FOF_ALLOWUNDO)) };
+                var op = new SHFILEOPSTRUCT { wFunc = FO_DELETE, pFrom = p + "\0\0", fFlags = (ushort)(FOF_SILENT | FOF_NOCONFIRMATION | FOF_NOERRORUI | (permanent ? 0 : FOF_ALLOWUNDO | FOF_WANTNUKEWARNING)) };
                 if (SHFileOperationW(ref op) != 0 || op.fAnyOperationsAborted) failed.Add(p);
             }
             catch { failed.Add(p); }

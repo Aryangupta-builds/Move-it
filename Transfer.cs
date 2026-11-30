@@ -157,6 +157,9 @@ public class Receiver
     readonly CancellationTokenSource cts = new();
     readonly object gate = new();
     TcpListener? l; TcpClient? active; Stream? activeStream; CancellationTokenSource? session; bool userCancelled;
+    /// <summary>Asks the person on this laptop (name of the sender, file count, total bytes) before a transfer starts. null = no question. Once allowed, the same sender address is not asked again until Stop().</summary>
+    public Func<string, int, long, Task<bool>>? Approve;
+    readonly HashSet<string> allowedPeers = new();
 
     public Receiver(string code, string dest, Action<RxEvent> raise, Action<Prog> prog, string? name = null)
     { this.code = code; this.dest = dest; this.raise = raise; this.prog = prog; deviceName = string.IsNullOrWhiteSpace(name) ? Environment.MachineName : name; }
@@ -306,6 +309,25 @@ public class Receiver
                 if (mode == "probe") { await Probe(s, h); return; }
                 if (mode == "have") { await Have(s); return; }
                 if (mode == "sync") { await SyncHost.Serve(s, deviceName, (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "Laptop", cts.Token); return; }
+                if (Approve != null)
+                {
+                    string ip0 = (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+                    bool known, busyNow; lock (gate) { known = allowedPeers.Contains(ip0); busyNow = active != null; }
+                    if (busyNow) { await Net.SendMsg(s, new { ok = false, reason = "busy" }, cts.Token); return; }
+                    if (!known)
+                    {
+                        string who0 = h.TryGetProperty("name", out var nm0) && !string.IsNullOrWhiteSpace(nm0.GetString()) ? nm0.GetString()! : (ip0.Length > 0 ? ip0 : "Another laptop");
+                        int cnt0 = h.TryGetProperty("count", out var cn0) && cn0.ValueKind == JsonValueKind.Number ? cn0.GetInt32() : 0;
+                        long tot0 = h.TryGetProperty("total", out var to0) && to0.ValueKind == JsonValueKind.Number ? to0.GetInt64() : 0;
+                        bool allowed = false;
+                        try { allowed = await Approve(who0, cnt0, tot0).WaitAsync(TimeSpan.FromSeconds(60), cts.Token); }
+                        catch (OperationCanceledException) { throw; }
+                        catch { allowed = false; }
+                        if (!allowed)
+                        { await Net.SendMsg(s, new { ok = false, reason = "denied" }, cts.Token); raise(new(RxState.Listening, "Not allowed: " + who0 + " wanted to send files")); return; }
+                        lock (gate) allowedPeers.Add(ip0);
+                    }
+                }
                 lock (gate)
                 {
                     if (active == null) { active = c; activeStream = s; mine = true; userCancelled = false; session = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); }
@@ -534,7 +556,10 @@ public static class Sender
         await Net.SendMsg(s, new { code, total, count = sized.Count, name = deviceName, v = 2 }, ct);
         var reply = await Net.RecvFirst(s, secure, ct);
         if (!reply.GetProperty("ok").GetBoolean())
-            throw new Exception(reply.TryGetProperty("reason", out var rs) && rs.GetString() == "busy" ? "The receiver is busy with another transfer" : "Wrong pairing code");
+        {
+            string why = reply.TryGetProperty("reason", out var rs) && rs.ValueKind == JsonValueKind.String ? rs.GetString() ?? "" : "";
+            throw new Exception(why == "busy" ? "The receiver is busy with another transfer" : why == "denied" ? "The other laptop did not allow this transfer" : "Wrong pairing code");
+        }
         bool v2 = reply.TryGetProperty("v", out var rv) && rv.ValueKind == JsonValueKind.Number && rv.GetInt32() >= 2;
         int peerBat = reply.TryGetProperty("bat", out var pb) && pb.ValueKind == JsonValueKind.Number ? pb.GetInt32() : -1;
         long peerFree = reply.TryGetProperty("free", out var pf) && pf.ValueKind == JsonValueKind.Number ? pf.GetInt64() : -1;
