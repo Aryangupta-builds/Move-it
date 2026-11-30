@@ -59,6 +59,19 @@ public sealed class TrayIcon : IDisposable
         if (!added) RemoveWindowSubclass(hwnd, proc, (UIntPtr)1);
     }
 
+    // shows live progress in the tooltip when the mouse is over the notification-area icon ("MOVE IT: receiving 42% ...")
+    public void SetTip(string text)
+    {
+        if (!added) return;
+        try
+        {
+            var d = Data(); d.uFlags = NIF_TIP; d.szTip = text.Length > 120 ? text.Substring(0, 120) : text;
+            Shell_NotifyIconW(NIM_MODIFY_TIP, ref d);
+        }
+        catch { }
+    }
+    const uint NIM_MODIFY_TIP = 1;   // NIM_MODIFY
+
     public void Hide()
     {
         if (!added) return;

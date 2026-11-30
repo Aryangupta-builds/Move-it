@@ -5,13 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 
-/** Runs while a migration is connected / sending: keeps the process and the CPU awake so the transfer goes on with the screen off. */
+/** Runs while a migration is connected / sending: keeps the process and the CPU awake so the transfer goes on with the screen off.
+ *  Its notification has a real progress bar (update() is called while files are sent) and a "finished" notification is posted at the end. */
 class TransferService : Service() {
     private var wl: PowerManager.WakeLock? = null
 
@@ -19,14 +21,7 @@ class TransferService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         try {
-            val ch = "moveit_transfer"
-            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(ch, "Transfer", NotificationManager.IMPORTANCE_LOW))
-            val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            @Suppress("DEPRECATION")
-            val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, ch) else Notification.Builder(this)
-            val n = b.setContentTitle("MOVE IT").setContentText("Connected to the laptop. Files keep moving with the screen off.")
-                .setSmallIcon(android.R.drawable.stat_sys_upload).setContentIntent(pi).setOngoing(true).build()
+            val n = build(this, "Connected to the laptop. Files keep moving with the screen off.", -1)
             if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(1, n)
             if (wl == null) {
                 val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -40,5 +35,43 @@ class TransferService : Service() {
         try { wl?.let { if (it.isHeld) it.release() } } catch (e: Exception) { }
         wl = null
         super.onDestroy()
+    }
+
+    companion object {
+        private const val CH = "moveit_transfer"
+
+        private fun channel(c: Context): NotificationManager {
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CH, "Transfer", NotificationManager.IMPORTANCE_LOW))
+            return nm
+        }
+
+        @Suppress("DEPRECATION")
+        private fun builder(c: Context): Notification.Builder {
+            val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CH) else Notification.Builder(c)
+            return b.setContentTitle("MOVE IT").setSmallIcon(android.R.drawable.stat_sys_upload).setContentIntent(pi)
+        }
+
+        /** pct 0..100 shows a progress bar, -1 shows none */
+        fun build(c: Context, text: String, pct: Int): Notification {
+            channel(c)
+            val b = builder(c).setContentText(text).setOngoing(true).setOnlyAlertOnce(true)
+            if (pct >= 0) b.setProgress(100, pct.coerceIn(0, 100), false).setContentTitle("MOVE IT  •  $pct%")
+            return b.build()
+        }
+
+        /** updates the running notification (same id as the foreground one) */
+        fun update(c: Context, text: String, pct: Int) {
+            try { channel(c).notify(1, build(c, text, pct)) } catch (e: Exception) { }
+        }
+
+        /** a normal notification when the transfer is over */
+        fun finished(c: Context, title: String, text: String) {
+            try {
+                val nm = channel(c)
+                nm.notify(2, builder(c).setContentTitle(title).setContentText(text).setSmallIcon(android.R.drawable.stat_sys_upload_done).setAutoCancel(true).build())
+            } catch (e: Exception) { }
+        }
     }
 }

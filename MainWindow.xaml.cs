@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
         BuildLinkPage();
         foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage }) Fx.Fade(el);
@@ -959,7 +960,7 @@ public sealed partial class MainWindow : Window
         Action<Prog> prog = p => OnRxProg(p, gen);
         if (phone)
         {
-            web = new WebShare(code, recvDir, DeviceName, raise, prog);
+            web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = AskPairAsync };
             try { web.Start(); ShowQr($"http://{Net.LocalIp()}:{WebShare.Port}/?c={code}"); }
             catch (Exception ex) { web = null; RxStatus.Text = "Could not start phone sharing: " + ex.Message; }
             return;
@@ -983,6 +984,7 @@ public sealed partial class MainWindow : Window
     void OnRxProg(Prog p, int gen)
     {
         if (gen != rxGen) return;
+        TrayProgress("receiving", p);
         if (Environment.TickCount64 - terminalAt < 400 && p.Total > 0 && p.Done >= p.Total && !rxReceiving) return; // late final report after Complete
         Volatile.Write(ref rxLatest, p);
         DispatcherQueue.TryEnqueue(() => { if (gen == rxGen && !rxTimer.IsRunning) rxTimer.Start(); });

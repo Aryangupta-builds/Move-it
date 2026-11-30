@@ -23,6 +23,8 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -119,6 +121,13 @@ class MainActivity : Activity() {
     private lateinit var c2v: View
     private lateinit var c3v: View            // the USB cable guide
     private lateinit var modeChip: TextView   // "Wireless" / "USB cable" + Change, on the pairing card
+    // NEARBY + SEND FILES: laptops that answer the broadcast; "pickMode" = the person wants to send chosen files instead of moving everything
+    private class Near(val name: String, val port: Int, val ready: Boolean, val seen: Long)
+    private val nearby = java.util.concurrent.ConcurrentHashMap<String, Near>()
+    private var nearList: LinearLayout? = null
+    @Volatile private var nearOn = false
+    private var pickMode = false
+    @Volatile private var pickedJobs: List<Job>? = null
     private var stage = 0                     // 0 = choose Wireless or USB cable, 1 = USB cable guide, 2 = pair with the laptop
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
@@ -171,7 +180,8 @@ class MainActivity : Activity() {
         const val R_OK = 0; const val R_NET = 1; const val R_FAIL = 2; const val R_CANCEL = 3   // result of sending one file
         const val K_OK = 1; const val K_PROBLEM = 2; const val K_CANCEL = 3                    // kind of finished screen
         const val BIG_FILE = 8L * 1024 * 1024; const val RANGES = 4   // a file this big is sent as RANGES parts at the same time (when only 1-2 files are sent)
-        const val PARALLEL = 4                                                                 // files sent at the same time
+        const val PACK_SMALL = 3L * 1024 * 1024; const val PACK_BYTES = 12L * 1024 * 1024; const val PACK_FILES = 48   // small files are sent in packs (one connection, many files)
+        const val PARALLEL = 6                                                                 // files sent at the same time
     }
 
     private val hostRaw get() = hostEdit.text.toString().trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
@@ -218,6 +228,11 @@ class MainActivity : Activity() {
         row.addView(wifiBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginEnd = dp(6) })
         row.addView(cableBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginStart = dp(6) })
         c1.addView(row)
+        c1.addView(primaryButton("Send files to a laptop") { pickMode = true; showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
+        c1.addView(TextView(this).apply { text = "Laptops nearby"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(26), 0, 0) })
+        nearList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c1.addView(nearList)
+        drawNearby()
         c1v = c1
 
         // 1b) USB cable guide (shown only after "USB Cable Transfer" is chosen)
@@ -273,7 +288,7 @@ class MainActivity : Activity() {
             textSize = ts(12f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = "Build WIP87  •  ${if (Theme.dark) "Dark" else "Light"} theme (follows the phone)"
+            text = "Build 96  •  ${if (Theme.dark) "Dark" else "Light"} theme (follows the phone)"
             textSize = ts(11f); setTextColor(Theme.hint); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         })
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
@@ -327,6 +342,7 @@ class MainActivity : Activity() {
     // the connect steps, one after the other: choose Wireless or USB cable -> (USB cable guide) -> pair with the laptop
     private fun showStage(n: Int) {
         stage = n
+        if (n == 0) pickMode = false
         c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
         c3v.visibility = if (n == 1) View.VISIBLE else View.GONE
         c2v.visibility = if (n == 2) View.VISIBLE else View.GONE
@@ -421,8 +437,8 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
-    override fun onResume() { super.onResume(); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false) }
-    override fun onPause() { try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
+    override fun onResume() { super.onResume(); startNearby(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false) }
+    override fun onPause() { nearOn = false; try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
     // Some phones refuse it (for example when tethering is blocked): then the manual guide below opens.
@@ -467,10 +483,43 @@ class MainActivity : Activity() {
             .setNegativeButton("Close", null).show()
     }
 
+    // SPEED IDEA 1: pin all sockets of this app to the Wi-Fi / cable network. Android may otherwise route local traffic badly
+    // when the Wi-Fi has "no internet" (it prefers mobile data). Undone when sending ends.
+    private fun pinToLan(on: Boolean) {
+        try {
+            val cm = applicationContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            if (!on) { cm.bindProcessToNetwork(null); return }
+            @Suppress("DEPRECATION")
+            val lan = cm.allNetworks.firstOrNull { n ->
+                val c = cm.getNetworkCapabilities(n)
+                c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                    (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            }
+            if (lan != null) cm.bindProcessToNetwork(lan)
+        } catch (e: Exception) { }
+    }
+
+    // SPEED IDEA 2: tell the user WHY it is slow (2.4 GHz band, weak signal, low negotiated link speed)
+    private fun wifiHint(): String {
+        try {
+            val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION")
+            val i = wm.connectionInfo ?: return ""
+            val f = if (Build.VERSION.SDK_INT >= 21) i.frequency else 0
+            val ls = i.linkSpeed
+            val parts = ArrayList<String>()
+            if (f in 2400..2500) parts.add("You are on 2.4 GHz Wi-Fi (slow). Connect both devices to the 5 GHz network.")
+            if (i.rssi in -127..-72) parts.add("Wi-Fi signal is weak. Move closer to the router.")
+            if (ls in 1..99) parts.add("Wi-Fi link is only $ls Mbps.")
+            return parts.joinToString(" ")
+        } catch (e: Exception) { return "" }
+    }
+
     // LINK TEST (about 6 seconds, in the background right after connecting): sends zeros to the laptop's /sink with 1, then 4, then 8 connections
     // and measures what each setup really delivers. The best count is used for big files. Nothing is written on the laptop.
     private fun linkTest() {
         try {
+            pinToLan(true)
             val counts = intArrayOf(1, 4, 8); val kbs = IntArray(3)
             val zeros = ByteArray(256 * 1024)
             val allow = 1L shl 20   // what each socket can swallow into its buffer before the network is really used: not counted
@@ -503,7 +552,7 @@ class MainActivity : Activity() {
             tunedParts = if (a <= 0 && b <= 0 && c <= 0) 4 else if (c > b * 1.15 && c > a) 8 else if (b > a * 1.15) 4 else 1
             fun mb(k: Int) = "%.1f MB/s".format(k / 1024.0)
             val best = maxOf(a, maxOf(b, c))
-            val advice = if (best in 1..3071) "Slow link (under 3 MB/s). Try the 5 GHz Wi-Fi, the USB cable, or the hotspot." else ""
+            val advice = (if (best in 1..10239) "Link is under 10 MB/s. For top speed use the 5 GHz Wi-Fi, the USB cable, or this phone's hotspot." else "") + wifiHint().let { if (it.isEmpty()) "" else (if (best in 1..10239) "\n" else "") + it }
             val live = if (best > 0) "Speed test: up to ${mb(best)} (${if (tunedParts <= 1) "1 connection" else "$tunedParts connections"} work best)." + (if (advice.isEmpty()) "" else "\n$advice") else ""
             if (live.isNotEmpty()) ui.post { if (connected && !uploading && status.text.startsWith("Connected")) status.text = status.text.toString().substringBefore("\n\u26A1") + "\n\u26A1 " + live }
             linkLine = if (best > 0) "Link test: up to ${mb(best)}  •  " + (if (tunedParts <= 1) "1 connection works best" else "$tunedParts connections work best") + (if (advice.isEmpty()) "" else "\n$advice") else "Link test: no result"
@@ -602,6 +651,7 @@ class MainActivity : Activity() {
 
     @Deprecated("ZXing legacy result callback")
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
+        if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }
         val text = IntentIntegrator.parseActivityResult(rq, rs, data)?.contents
         if (text == null) { super.onActivityResult(rq, rs, data); return }
         onQrText(text)
@@ -717,7 +767,7 @@ class MainActivity : Activity() {
                 val name = JSONObject(get("/hello")).optString("name", "your laptop"); laptopName = name; linkResult = ""; linkLine = ""
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
                 connected = true; say("Connected to $name$via", 0x5522C55E)
-                ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
+                if (pickMode) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
             } catch (e: Exception) { connected = false; say("Could not connect: ${e.message}.\n${connectHelp(onUsb)}", 0x55EF4444) }
         }
     }
@@ -1000,6 +1050,7 @@ class MainActivity : Activity() {
 
     // finished screen: tick (all good) or cross (problems / cancelled)
     private fun showDone(kind: Int, title: String, lines: List<String>) {
+        if (kind == K_OK || kind == K_PROBLEM) TransferService.finished(applicationContext, title, lines.firstOrNull() ?: "")
         ui.removeCallbacks(dimRun); setDim(false); doneKind = kind; phase = 3; openOverlay()
         fx(if (kind == K_OK) AuroraView.OK else if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
         panel.addView(ring(if (kind == K_OK) RingView.DONE else RingView.ERROR), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
@@ -1200,6 +1251,58 @@ class MainActivity : Activity() {
         } finally { try { sock?.close() } catch (ignored: Exception) { }; sock?.let { openSocks.remove(it) } }
     }
 
+    private fun packSize(j: Job): Long = j.bytes?.size?.toLong() ?: j.size
+
+    // PACK: sends MANY small files over ONE connection (one request, no handshake and no slow start per file). Laptop route: /pack.
+    // Returns R_OK (the reply was read; `failed` = file numbers the laptop could not write) or R_NET (broken line / refused: caller sends again or falls back to single files).
+    private fun sendPack(items: List<IndexedValue<Job>>, count: Int, total: Long, onBytes: (Long) -> Unit, failed: MutableSet<Int>): Int {
+        var sock: Socket? = null
+        try {
+            val metas = ArrayList<ByteArray>(); var body = 0L
+            for (iv in items) {
+                val j = iv.value
+                val rel = if (j.rel.isEmpty()) "" else URLEncoder.encode(j.rel, "UTF-8").replace("+", "%20").replace("%2F", "/")
+                val m = (iv.index + 1).toString() + "\n" + URLEncoder.encode(j.name, "UTF-8").replace("+", "%20") + "\n" + rel + "\n" + packSize(j)
+                val mb = m.toByteArray(Charsets.UTF_8); metas.add(mb); body += 4 + mb.size + packSize(j)
+            }
+            val s = Socket(); sock = s; openSocks.add(s)
+            s.tcpNoDelay = true
+            s.sendBufferSize = 1 shl 20
+            s.connect(InetSocketAddress(host, port.toInt()), 6000)
+            s.soTimeout = 60000
+            val h = "POST /pack HTTP/1.1\r\nHost: $host:$port\r\nUser-Agent: ${ua.filter { it.code in 32..126 }}\r\nContent-Length: $body\r\n" +
+                "X-Code: $code\r\nX-Batch: $batch\r\nX-Cat: ${items[0].value.cat}\r\nX-Count: $count\r\nX-BatchTotal: $total\r\nConnection: close\r\n\r\n"
+            val out = java.io.BufferedOutputStream(s.getOutputStream(), 256 * 1024)
+            out.write(h.toByteArray(Charsets.US_ASCII))
+            val buf = ByteArray(256 * 1024); var cum = 0L
+            for ((k, iv) in items.withIndex()) {
+                if (cancelled) return R_CANCEL
+                val j = iv.value
+                out.write(java.nio.ByteBuffer.allocate(4).putInt(metas[k].size).array()); out.write(metas[k])
+                var w = 0L
+                if (j.bytes != null) { out.write(j.bytes); w = j.bytes.size.toLong(); cum += w; onBytes(cum) }
+                else openAt(j.uri!!, 0L)?.use { ins ->
+                    while (w < j.size && !cancelled) {
+                        val r = ins.read(buf, 0, minOf(buf.size.toLong(), j.size - w).toInt())
+                        if (r < 0) break
+                        out.write(buf, 0, r); w += r; cum += r; onBytes(cum)
+                    }
+                }
+                if (w != j.size && j.bytes == null) return R_NET   // the file changed while sending: the single-file path decides what to do with it
+            }
+            out.flush()
+            if (cancelled) return R_CANCEL
+            val txt = s.getInputStream().bufferedReader().readText()
+            val status = txt.substringAfter("HTTP/1.1 ", "").take(3).toIntOrNull() ?: 0
+            if (status != 200) return R_NET
+            val fa = JSONObject(txt.substringAfter("\r\n\r\n")).optJSONArray("failed")
+            if (fa != null) for (i in 0 until fa.length()) failed.add(fa.getInt(i))
+            return R_OK
+        } catch (e: Exception) {
+            return if (cancelled) R_CANCEL else R_NET
+        } finally { try { sock?.close() } catch (ignored: Exception) { }; sock?.let { openSocks.remove(it) } }
+    }
+
     // keeps the Wi-Fi chip out of power-saving while files are sent (phones slow Wi-Fi down on purpose otherwise)
     private fun boostWifi(on: Boolean) {
         try {
@@ -1215,13 +1318,190 @@ class MainActivity : Activity() {
         } catch (e: Exception) { }
     }
 
+
+    // ---------------- nearby laptops + send chosen files ----------------
+    private fun lanBroadcast(): java.net.InetAddress? {
+        try {
+            val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION") val d = wm.dhcpInfo ?: return null
+            if (d.ipAddress == 0 || d.netmask == 0) return null
+            val b = (d.ipAddress and d.netmask) or d.netmask.inv()
+            return java.net.InetAddress.getByAddress(byteArrayOf((b and 0xff).toByte(), ((b shr 8) and 0xff).toByte(), ((b shr 16) and 0xff).toByte(), ((b shr 24) and 0xff).toByte()))
+        } catch (e: Exception) { return null }
+    }
+
+    // asks the network "who has MOVE IT open?" every few seconds while the first screen is visible
+    private fun startNearby() {
+        if (nearOn) return
+        nearOn = true
+        Thread {
+            var s: java.net.DatagramSocket? = null
+            try {
+                s = java.net.DatagramSocket(null); s.reuseAddress = true; s.bind(InetSocketAddress(0)); s.broadcast = true; s.soTimeout = 700
+                val q = "MOVEIT-NEARBY?".toByteArray(Charsets.US_ASCII); val buf = ByteArray(1024); var round = 0
+                while (nearOn) {
+                    if (round % 6 == 0) {
+                        val targets = ArrayList<java.net.InetAddress>()
+                        try { targets.add(java.net.InetAddress.getByName("255.255.255.255")) } catch (ignored: Exception) { }
+                        lanBroadcast()?.let { targets.add(it) }
+                        for (a in targets) try { s.send(java.net.DatagramPacket(q, q.size, a, 50509)) } catch (ignored: Exception) { }
+                    }
+                    round++
+                    try {
+                        val pk = java.net.DatagramPacket(buf, buf.size); s.receive(pk)
+                        val j = JSONObject(String(pk.data, 0, pk.length, Charsets.UTF_8))
+                        if (j.optString("app") == "moveit") nearby[pk.address.hostAddress ?: ""] = Near(j.optString("name", "Laptop"), j.optInt("port", 50507), j.optBoolean("ready"), SystemClock.elapsedRealtime())
+                    } catch (e: java.net.SocketTimeoutException) { } catch (e: org.json.JSONException) { }
+                    ui.post { drawNearby() }
+                }
+            } catch (e: Exception) { }
+            finally { try { s?.close() } catch (ignored: Exception) { }; nearOn = false }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    private fun drawNearby() {
+        val l = nearList ?: return
+        l.removeAllViews()
+        val now = SystemClock.elapsedRealtime()
+        val live = nearby.entries.filter { now - it.value.seen < 15000 }
+        if (live.isEmpty()) {
+            l.addView(TextView(this).apply { text = "Looking for laptops… Open MOVE IT on your laptop (same Wi-Fi)."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(10), dp(4), 0) })
+            return
+        }
+        for (e in live) {
+            val ip = e.key; val n = e.value
+            val t = TextView(this).apply {
+                text = n.name + "\n" + (if (n.ready) "Ready to receive  •  tap to send files" else "Open Receive on this laptop first")
+                textSize = ts(15f); setTextColor(WHITE); setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(CARD); setStroke(dp(1), if (n.ready) ACC else LINE) }
+                isClickable = true; setOnClickListener { nearbyTap(ip, n) }
+            }
+            l.addView(t, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
+        }
+    }
+
+    // Tap a laptop in the list: the laptop shows "Allow / Deny", no QR code and no typing. Only if that fails (other network, no answer) the code is asked.
+    private fun nearbyTap(ip: String, n: Near) {
+        if (running) { say("A transfer is running. Wait for it to finish."); return }
+        AlertDialog.Builder(this).setTitle(n.name).setMessage("What do you want to do?")
+            .setPositiveButton("Send files") { _, _ -> pickMode = true; autoPair(ip, n, "files") }
+            .setNeutralButton("Move everything") { _, _ -> pickMode = false; autoPair(ip, n, "all") }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    // 1) if the laptop is not on its Receive page yet, wake it up (it opens the right page by itself)  2) ask it to Allow this phone  3) connect with the code it hands over
+    private fun autoPair(ip: String, n: Near, kind: String) {
+        say(if (n.ready) "Waiting for ${n.name} to allow this phone…" else "Waking up ${n.name}…")
+        io.execute {
+            if (!n.ready) {
+                val ds = java.net.DatagramSocket()
+                try { val m = ("MOVEIT-WAKE:" + kind).toByteArray(Charsets.US_ASCII); ds.send(java.net.DatagramPacket(m, m.size, java.net.InetAddress.getByName(ip), 50509)) }
+                catch (ignored: Exception) { } finally { ds.close() }
+            }
+            var c: String? = null; var denied = false; var tries = 0
+            while (c == null && !denied && tries < (if (n.ready) 1 else 9)) {
+                tries++
+                try {
+                    val u = java.net.URL("http://$ip:${n.port}/pair?n=" + URLEncoder.encode(Build.MODEL ?: "Android phone", "UTF-8").replace("+", "%20"))
+                    val h = u.openConnection() as java.net.HttpURLConnection
+                    h.connectTimeout = 3000; h.readTimeout = 45000
+                    val rc = h.responseCode
+                    if (rc == 200) c = JSONObject(h.inputStream.bufferedReader().readText()).optString("code", "").ifEmpty { null }
+                    else if (rc == 403) denied = true
+                    h.disconnect()
+                } catch (e: Exception) { }
+                if (c == null && !denied && tries < 9 && !n.ready) { try { Thread.sleep(700) } catch (ignored: InterruptedException) { } }   // the laptop needs a moment to open its receive page
+            }
+            ui.post {
+                if (c != null) fill(ip, n.port.toString(), c, true)
+                else askCodeFallback(ip, n)
+            }
+        }
+    }
+
+    // not allowed / no answer / other network: the old way, type the code that the laptop shows
+    private fun askCodeFallback(ip: String, n: Near) {
+        val e = EditText(this).apply { hint = "Code shown on the laptop"; inputType = InputType.TYPE_CLASS_TEXT; setPadding(dp(24), dp(16), dp(24), dp(16)) }
+        AlertDialog.Builder(this).setTitle("Connect to " + n.name).setMessage("The laptop did not allow it automatically. Type the pairing code that the laptop shows.").setView(e)
+            .setPositiveButton("Connect") { _, _ -> fill(ip, n.port.toString(), e.text.toString().trim(), true) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    // Android 13+: notifications (the progress bar) need a permission. Asked once; the answer is not needed for anything else (request code 31 is ignored by the result handler).
+    private fun askNotifOnce() {
+        try {
+            if (Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS)) return
+            val sp = getSharedPreferences("moveit", MODE_PRIVATE)
+            if (sp.getBoolean("askedNotif", false)) return
+            sp.edit().putBoolean("askedNotif", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 31)
+        } catch (e: Exception) { }
+    }
+
+    // once: ask to run in the background (battery optimisation off) so a long transfer is not stopped when the screen turns off
+    private fun askBatteryOnce() {
+        try {
+            val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+            if (pm.isIgnoringBatteryOptimizations(packageName)) return
+            val sp = getSharedPreferences("moveit", MODE_PRIVATE)
+            if (sp.getBoolean("askedBattery", false)) return
+            sp.edit().putBoolean("askedBattery", true).apply()
+            AlertDialog.Builder(this).setTitle("Keep transfers running")
+                .setMessage("Allow MOVE IT to work in the background, so a long transfer does not stop when the screen turns off.")
+                .setPositiveButton("Allow") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                    catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (x: Exception) { } }
+                }
+                .setNegativeButton("Not now", null).show()
+        } catch (e: Exception) { }
+    }
+
+    private fun pickFiles() {
+        say("Connected to $laptopName. Choose the files to send.", 0x5522C55E)
+        try {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }
+            startActivityForResult(i, 21)
+        } catch (e: Exception) { say("No file picker found on this phone.", 0x55EF4444) }
+    }
+
+    private fun onFilesPicked(data: Intent?) {
+        if (data == null) { say("No files chosen."); pickMode = false; connected = false; showStage(0); return }
+        val list = ArrayList<Job>()
+        fun add(u: Uri) {
+            var name = "file"; var size = 0L
+            try {
+                contentResolver.query(u, null, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val ni = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME); val si = c.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                        if (ni >= 0) name = c.getString(ni) ?: name
+                        if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+                    }
+                }
+            } catch (e: Exception) { }
+            if (size > 0) list.add(Job("", name, "", size, u, null))
+        }
+        val cd = data.clipData
+        if (cd != null) { for (i in 0 until cd.itemCount) add(cd.getItemAt(i).uri) } else { data.data?.let { add(it) } }
+        if (list.isEmpty()) { say("Nothing to send."); pickMode = false; connected = false; showStage(0); return }
+        pickedJobs = list
+        io.execute {
+            if (running) return@execute
+            running = true; cancelled = false; choosing = false; keepRunning(true)
+            try { upload(JSONObject()) }
+            finally {
+                pickedJobs = null; pickMode = false; running = false; keepRunning(false)
+                ui.post { setDim(false); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            }
+        }
+    }
+
     private fun upload(plan: JSONObject) {
-        boostWifi(true)
-        try { uploadInner(plan) } finally { uploading = false; boostWifi(false) }
+        boostWifi(true); pinToLan(true)
+        try { uploadInner(plan) } finally { uploading = false; boostWifi(false); pinToLan(false) }
     }
 
     private fun uploadInner(plan: JSONObject) {
-        val jobs = ArrayList<Job>(); val cs = plan.optJSONArray("categories") ?: JSONArray()
+        val jobs = ArrayList<Job>(); pickedJobs?.let { jobs.addAll(it) }; val cs = plan.optJSONArray("categories") ?: JSONArray()
         for (i in 0 until cs.length()) {
             val c = cs.getJSONObject(i); val id = c.optString("id"); val excl = HashSet<String>()
             c.optJSONArray("excluded")?.let { for (k in 0 until it.length()) excl += it.getString(k) }
@@ -1244,7 +1524,7 @@ class MainActivity : Activity() {
         rdNs.set(0); wrNs.set(0); rdBytes.set(0); peakHeap.set(0)
         cpuStartMs = android.os.Process.getElapsedCpuTime(); wallStartMs = SystemClock.elapsedRealtime()
         val t0 = SystemClock.uptimeMillis()
-        var lastUi = 0L
+        var lastUi = 0L; var lastNote = 0L
         val sentAll = java.util.concurrent.atomic.AtomicLong(0)   // bytes counted so far: finished files + the part of files being sent right now
         val doneFiles = AtomicInteger(0)
         val okA = AtomicInteger(0); val failedA = AtomicInteger(0)
@@ -1260,6 +1540,10 @@ class MainActivity : Activity() {
             val left = if (speed > 1) ((total - done) / speed).toLong() else 0L
             val frac = if (total > 0) done.toFloat() / total else 1f
             lastFrac = frac
+            if (running && now - lastNote >= 1000) {   // the notification has a real progress bar
+                lastNote = now
+                TransferService.update(applicationContext, "${fmtBytes(done)} of ${fmtBytes(total)}  •  ${fmtBytes(speed.toLong())}/s  •  file $n of ${jobs.size}", (frac * 100).toInt())
+            }
             ui.post {
                 tRing?.setProgress(frac)
                 for ((id, tr) in catRows) { val d = minOf(catDone[id]?.get() ?: 0, tr.third); tr.second.progress = d; tr.first.text = if (d >= tr.third) "✓ ${tr.third}" else "$d / ${tr.third}"; if (d >= tr.third) tr.first.setTextColor(GREEN) }
@@ -1292,8 +1576,9 @@ class MainActivity : Activity() {
             return res
         }
         val queue = java.util.concurrent.ConcurrentLinkedQueue(jobs.withIndex().toList())
+        val noPack = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()   // files that must go the single-file way (pack failed, or it is alone)
         val workers = ArrayList<Thread>()
-        val par = if (tunedParts >= 8) 8 else if (tunedParts <= 1) 2 else PARALLEL   // the link test decides how many files go at the same time
+        val par = if (tunedParts >= 8) 10 else if (tunedParts <= 1) 2 else PARALLEL   // the link test decides how many files go at the same time
         // ADAPTIVE CONCURRENCY (many files): up to 8 worker threads exist, but only "allowed" of them work at a time. A controller looks at the
         // real speed every 3 seconds: if the last change (one more or one less file at a time) made it clearly faster it goes on in that direction,
         // if clearly slower it turns around, otherwise it holds. Never below 2 or above 8.
@@ -1308,16 +1593,56 @@ class MainActivity : Activity() {
                     else if (rate <= lastRate * 1.08) { lastRate = rate; continue }
                 }
                 lastRate = rate
-                allowed.set((allowed.get() + dir).coerceIn(2, 8))
+                allowed.set((allowed.get() + dir).coerceIn(2, 12))
             }
         }.also { it.isDaemon = true; it.start() }
-        for (w in 0 until minOf(8, jobs.size)) {
+        for (w in 0 until minOf(12, jobs.size)) {
             val t = Thread {
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) } catch (ignored: Exception) { }   // sender threads get CPU first
                 while (!cancelled && !lostA.get()) {
                     if (busy.get() >= allowed.get()) { try { Thread.sleep(150) } catch (ignored: InterruptedException) { }; continue }
                     val iv = queue.poll() ?: break
                     busy.incrementAndGet()
                     try {
+                    // PACK: many small files of one category go together over ONE connection
+                    if (jobs.size >= 8 && iv.index !in noPack && iv.value.uri != null && iv.value.bytes == null && iv.value.size < PACK_SMALL) {
+                        val first = iv.value
+                        val pack = arrayListOf(iv); var pbytes = first.size
+                        while (pack.size < PACK_FILES && pbytes < PACK_BYTES) {
+                            val nx = queue.peek() ?: break
+                            val v = nx.value
+                            if (nx.index in noPack || v.cat != first.cat || v.uri == null || v.bytes != null || v.size >= PACK_SMALL) break
+                            val got = queue.poll() ?: break
+                            if (got.value.cat != first.cat || got.index in noPack || got.value.uri == null || got.value.bytes != null || got.value.size >= PACK_SMALL) { queue.add(got); break }   // another worker took the one we saw
+                            pack.add(got); pbytes += got.value.size
+                        }
+                        if (pack.size >= 2) {
+                            var counted = 0L; var tries = 0; var res = R_NET; val failedNo = HashSet<Int>()
+                            while (true) {
+                                failedNo.clear()
+                                res = sendPack(pack, jobs.size, total, { c -> val d = c - counted; counted = c; sentAll.addAndGet(d); tick(first.name, false) }, failedNo)
+                                if (res != R_NET || cancelled) break
+                                if (++tries > 3) break
+                                sentAll.addAndGet(-counted); counted = 0L
+                                say("Connection interrupted. Trying again…")
+                                ui.post { tNote?.text = "Connection interrupted. Trying again…" }
+                                if (!waitForLaptop()) { lostA.set(true); break }
+                                ui.post { tNote?.text = "" }
+                            }
+                            if (res == R_CANCEL || cancelled || lostA.get()) break
+                            if (res != R_OK) {   // the pack did not work: every file goes the old way, one by one
+                                sentAll.addAndGet(-counted)
+                                for (x in pack) { noPack.add(x.index); queue.add(x) }
+                                continue
+                            }
+                            for (x in pack) {
+                                if ((x.index + 1) in failedNo) { sentAll.addAndGet(-x.value.size); noPack.add(x.index); queue.add(x); continue }   // laptop could not write it: try the old way
+                                okA.incrementAndGet(); doneFiles.incrementAndGet(); catDone[x.value.cat]?.incrementAndGet(); tick(x.value.name, true)
+                            }
+                            continue
+                        }
+                        queue.add(iv); noPack.add(iv.index); continue   // a pack of one is just a normal file
+                    }
                     val j = iv.value; val n = iv.index + 1
                     val nParts = if (j.uri != null && j.bytes == null && j.size >= BIG_FILE && jobs.size <= 2 && tunedParts >= 2) (if (jobs.size == 2) maxOf(2, tunedParts / 2) else tunedParts) else 1   // chosen by the link test
                     val res: Int

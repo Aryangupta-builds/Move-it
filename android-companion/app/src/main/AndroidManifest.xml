@@ -10,6 +10,7 @@
     <!-- Wi-Fi high-performance lock while files are being sent (faster transfer); nothing else is done with these -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- keeps the transfer running when the screen turns off (a small notification is shown meanwhile) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />

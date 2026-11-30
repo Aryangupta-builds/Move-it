@@ -50,7 +50,7 @@ public sealed partial class MainWindow
         Action<Prog> prog = p => OnAndroidProg(p);
         try
         {
-            web = new WebShare(aCode, dest, DeviceName, raise, prog) { Cable = aCable, ScanProgress = (pct, text, tablet, stage) => DispatcherQueue.TryEnqueue(() => OnAndroidScanProg(pct, text, tablet, stage)), ScanReceived = json => DispatcherQueue.TryEnqueue(() => OnAndroidScan(json)), PlanProvider = () => aPlanJson == "" ? "{\"ready\":false}" : aPlanJson };
+            web = new WebShare(aCode, dest, DeviceName, raise, prog) { AskPair = AskPairAsync, Cable = aCable, ScanProgress = (pct, text, tablet, stage) => DispatcherQueue.TryEnqueue(() => OnAndroidScanProg(pct, text, tablet, stage)), ScanReceived = json => DispatcherQueue.TryEnqueue(() => OnAndroidScan(json)), PlanProvider = () => aPlanJson == "" ? "{\"ready\":false}" : aPlanJson };
             web.Start();
         }
         catch (Exception ex) { web = null; aErr = "Could not start the connection: " + ex.Message; }
@@ -156,6 +156,7 @@ public sealed partial class MainWindow
 
     void OnAndroidProg(Prog p)
     {
+        TrayProgress("receiving from phone", p);
         aDone = p.Done; aTotal = p.Total; aFileName = p.File; aIdx = p.Index; aCount = p.Count; aCatKey = web?.CurCat ?? "";
     }
 

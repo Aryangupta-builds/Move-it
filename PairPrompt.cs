@@ -1,0 +1,68 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace MoveIt;
+
+// A phone on the same network tapped this laptop in its "Laptops nearby" list: ask the person here once (Allow / Deny)
+// instead of typing a code or scanning a QR code. Called by WebShare for the /pair request.
+public sealed partial class MainWindow
+{
+    bool pairDialogOpen;
+    long lastWake, trayTipAt;
+
+    // live progress in the notification-area (tray) icon tooltip, at most once per second
+    void TrayProgress(string what, Prog p)
+    {
+        try
+        {
+            long now = Environment.TickCount64; if (now - trayTipAt < 1000 && p.Done < p.Total) return; trayTipAt = now;
+            double pct = p.Total <= 0 ? 0 : 100.0 * p.Done / p.Total;
+            string t = $"MOVE IT: {what} {pct:0}%" + (p.Count > 0 ? $" - file {p.Index} of {p.Count}" : "") + $" - {Fmt(p.Done)} of {Fmt(p.Total)}";
+            DispatcherQueue.TryEnqueue(() => tray?.SetTip(t));
+            if (p.Total > 0 && p.Done >= p.Total) Toasts.Done("Transfer finished", $"{Fmt(p.Total)} received");
+            else if (p.Total > 0)
+                Toasts.Progress("MOVE IT: " + what, pct / 100.0, p.Count > 0 ? $"{p.Index} of {p.Count} files" : $"{Fmt(p.Done)} of {Fmt(p.Total)}",
+                    $"{Fmt(p.Done)} of {Fmt(p.Total)}" + (string.IsNullOrEmpty(p.File) ? "" : " - " + p.File));
+        }
+        catch { }
+    }
+
+    // a phone tapped this laptop in "Laptops nearby" while MOVE IT was open on another page: open the right receive page by itself.
+    // Never when something else is running, and at most once every 5 seconds.
+    void WakeFor(string kind)
+    {
+        try
+        {
+            long now = Environment.TickCount64; if (now - lastWake < 5000) return; lastWake = now;
+            // allowed from any normal page, but never during setup, while something is moving, or when a receive session is already open
+            if (current == SetupPage || current == MigrationPage) return;
+            if (rxReceiving || Sending || queueRunning || aTransfer || web != null) return;
+            if (kind == "all") { ShowPage(AndroidPage); StartAndroid(); } else StartReceiving(true);
+        }
+        catch { }
+    }
+
+    Task<bool> AskPairAsync(string who)
+    {
+        var tcs = new TaskCompletionSource<bool>();
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (pairDialogOpen) { tcs.TrySetResult(false); return; }
+            pairDialogOpen = true;
+            try
+            {
+                var d = new ContentDialog
+                {
+                    XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Connect a phone?",
+                    Content = new TextBlock { Text = who + " wants to connect to this laptop. Only allow it if it is your phone or tablet.", TextWrapping = TextWrapping.Wrap },
+                    PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close
+                };
+                var r = await d.ShowAsync();
+                tcs.TrySetResult(r == ContentDialogResult.Primary);
+            }
+            catch { tcs.TrySetResult(false); }
+            finally { pairDialogOpen = false; }
+        });
+        return tcs.Task;
+    }
+}

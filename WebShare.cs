@@ -13,7 +13,7 @@ public class WebShare
 {
     public const int Port = 50507;
 
-    sealed class Batch { public bool Cancelled, CancelRaised; public long Done; public List<ReceivedFile> Files = new(); }
+    sealed class Batch { public bool Cancelled, CancelRaised; public long Done; public List<ReceivedFile> Files = new(); public HashSet<long> PackDone = new(); }
     int uidSeq; readonly Dictionary<int, long> live = new();   // bytes received so far of every upload running right now (the phone may send several files at once)
     void Report(Batch b, int uid, long got, long batchTotal, string name, int idx, int count)
     {
@@ -57,8 +57,12 @@ public class WebShare
     public WebShare(string code, string dest, string devName, Action<RxEvent> raise, Action<Prog> prog)
     { this.code = code; this.dest = dest; this.devName = devName; this.raise = raise; this.prog = prog; }
 
-    public void Start() { l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } l.Start(); _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
-    public void Stop() { cts.Cancel(); CancelUploads(); DropParts(""); try { l?.Stop(); } catch { } }
+    // set by the main window: shows "Connect a phone? Allow / Deny" on the laptop (used by /pair, no code or QR needed on the same network)
+    public Func<string, Task<bool>>? AskPair { get; set; }
+    int pairBusy;
+    bool turboOn;
+    public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); Nearby.ReceiverOn(); } try { ThreadPool.GetMinThreads(out var mw, out var mi); if (mw < 64) ThreadPool.SetMinThreads(64, Math.Max(mi, 64)); } catch { } l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } l.Start(); _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
+    public void Stop() { if (turboOn) { turboOn = false; Turbo.Off(); Nearby.ReceiverOff(); } cts.Cancel(); CancelUploads(); DropParts(""); try { l?.Stop(); } catch { } }
 
     // PC-side cancel: marks the running batch cancelled; the phone learns about it from its next /status poll.
     public void CancelTransfer()
@@ -192,6 +196,22 @@ public class WebShare
                         if (File.Exists(lp)) { await Reply(s, 200, "image/png", File.ReadAllBytes(lp)); return; }
                         await Reply(s, 404, "text/plain", "no logo"); return;
                     }
+                    if (route == "/pair")
+                    {
+                        // "Laptops nearby": the phone asks to connect. The person on the laptop taps Allow; only then the pairing code is handed over.
+                        if (AskPair == null || Interlocked.Exchange(ref pairBusy, 1) == 1) { await Reply(s, 403, "application/json", "{\"ok\":false}"); return; }
+                        bool okPair = false;
+                        try
+                        {
+                            var who = Uri.UnescapeDataString(Q(first[1], "n")); if (who.Length == 0 || who.Length > 60) who = "A phone";
+                            okPair = await AskPair(who).WaitAsync(TimeSpan.FromSeconds(40));
+                        }
+                        catch { okPair = false; }
+                        finally { Interlocked.Exchange(ref pairBusy, 0); }
+                        if (okPair) await Reply(s, 200, "application/json", "{\"ok\":true,\"code\":" + System.Text.Json.JsonSerializer.Serialize(code) + "}");
+                        else await Reply(s, 403, "application/json", "{\"ok\":false}");
+                        return;
+                    }
                     if (route == "/hello")
                     {
                         if (!CodeOk(Q(first[1], "c"))) { await Reply(s, 403, "application/json", "{\"ok\":false}"); return; }
@@ -278,6 +298,7 @@ public class WebShare
                     try { await Reply(s, 200, "application/json", "{\"ok\":true}"); } catch { }
                     return;
                 }
+                if (route == "/pack") { await UploadPack(s, buf, len, end, h, batchId, ua); return; }
                 if (route == "/up" && h.TryGetValue("x-name", out var nm)) { if (h.ContainsKey("x-fileid")) await UploadRange(s, buf, len, end, h, batchId, nm, ua); else await Upload(s, buf, len, end, h, batchId, nm, ua); return; }
                 await Reply(s, 404, "text/plain", "Not found");
             }
@@ -350,6 +371,97 @@ public class WebShare
             if (!cancelled && !cts.IsCancellationRequested && !again)
                 raise(new(RxState.Failed, e is IOException ? "Connection to the phone was lost. The transfer was interrupted." : "Error: " + e.Message, peerName, peerType));
             try { await Reply(s, 409, "application/json", "{\"cancel\":true}"); } catch { }
+        }
+        finally { lock (gate) { uploads.Remove(up); live.Remove(uid); } }
+    }
+
+
+    // ---- PACK: many small files in ONE request (one connection, one TCP slow start, no per-file handshake) ----
+    // Body = repeated [int32 metaLength][meta UTF-8: index \n name \n rel \n size][size bytes of file data]. Content-Length = whole body. X-Cat is the same for the whole pack.
+    // Answer: {"ok":true,"saved":N,"failed":[file indexes that could not be written]}. A pack that is sent again after a broken line skips the files already saved (Batch.PackDone).
+    async Task UploadPack(NetworkStream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string ua)
+    {
+        var b = GetBatch(batchId);
+        bool already; lock (gate) already = b.Cancelled;
+        if (already) { await Reply(s, 409, "application/json", "{\"cancel\":true}"); return; }
+        if (!h.TryGetValue("content-length", out var cl) || !long.TryParse(cl, out var bodyTotal) || bodyTotal < 0) { await Reply(s, 411, "text/plain", "Length required"); return; }
+        var catKey = h.GetValueOrDefault("x-cat", "").ToLowerInvariant(); if (!CatDirs.ContainsKey(catKey)) catKey = "";
+        long batchTotal = Math.Max(Num(h, "x-batchtotal"), bodyTotal); int count = (int)Num(h, "x-count");
+        Touch(ua);
+        int uid = Interlocked.Increment(ref uidSeq);
+        lock (gate) { CurCat = catKey; if (catKey != "") androidBusy = true; }
+        using var up = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+        lock (gate) uploads.Add(up);
+        int pre = len - (end + 4), pp = end + 4;   // body bytes that already arrived together with the header
+        async Task Fill(byte[] dst, int off, int n)
+        {
+            while (n > 0)
+            {
+                int k;
+                if (pre > 0) { k = Math.Min(pre, n); Buffer.BlockCopy(buf, pp, dst, off, k); pp += k; pre -= k; }
+                else { k = await s.ReadAsync(dst.AsMemory(off, n), up.Token); if (k == 0) throw new IOException("Phone disconnected during upload"); }
+                off += k; n -= k;
+            }
+        }
+        var failedIdx = new List<long>(); int saved = 0; string curPart = ""; FileStream? fs = null;
+        try
+        {
+            long used = 0; var hd = new byte[4]; var tmp = new byte[1 << 18]; long lastRaise = 0;
+            while (used < bodyTotal)
+            {
+                await Fill(hd, 0, 4); int ml = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(hd); used += 4;
+                if (ml <= 0 || ml > 16384 || used + ml > bodyTotal) throw new IOException("Bad pack");
+                var mb = new byte[ml]; await Fill(mb, 0, ml); used += ml;
+                var mp = Encoding.UTF8.GetString(mb).Split('\n');
+                if (mp.Length < 4 || !long.TryParse(mp[0], out var fidx) || !long.TryParse(mp[3], out var size) || size < 0 || used + size > bodyTotal) throw new IOException("Bad pack");
+                bool skipDone; lock (gate) skipDone = b.PackDone.Contains(fidx);   // saved by an earlier try of this pack
+                string name = "", fin = ""; curPart = ""; fs = null;
+                if (!skipDone)
+                {
+                    try
+                    {
+                        name = Net.CleanSegment(Path.GetFileName(Uri.UnescapeDataString(mp[1])));
+                        var dir = catKey == "" ? Path.Combine(dest, "FromPhone") : Path.Combine(dest, "Android-Migration", CatDirs[catKey]);
+                        if (catKey != "" && mp[2].Length > 0)
+                            foreach (var seg in Uri.UnescapeDataString(mp[2]).Split('/', '\\')) { if (seg == "" || seg == "." || seg == "..") continue; dir = Path.Combine(dir, Net.CleanSegment(seg)); }
+                        Directory.CreateDirectory(dir);
+                        fin = Net.UniquePath(Path.Combine(dir, name)); curPart = fin + ".part";
+                        fs = new FileStream(curPart, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous);
+                    }
+                    catch { fs = null; if (curPart != "") Net.TryDelete(curPart); curPart = ""; }
+                }
+                Report(b, uid, 0, batchTotal, name, (int)fidx, count);
+                long left = size, got = 0;
+                while (left > 0)
+                {
+                    int k = (int)Math.Min(tmp.Length, left); await Fill(tmp, 0, k);   // always read the bytes, even when the file is skipped, so the stream stays in step
+                    if (fs != null)
+                    {
+                        try { await fs.WriteAsync(tmp.AsMemory(0, k), up.Token); }
+                        catch (OperationCanceledException) { throw; }
+                        catch { try { await fs.DisposeAsync(); } catch { } fs = null; Net.TryDelete(curPart); curPart = ""; }
+                    }
+                    left -= k; got += k; used += k; lastSeen = Environment.TickCount64;
+                    long now = Environment.TickCount64; if (now - lastRaise > 150) { lastRaise = now; Report(b, uid, got, batchTotal, name, (int)fidx, count); }
+                }
+                if (skipDone) { saved++; lock (gate) { b.Done += size; live[uid] = 0; } continue; }
+                if (fs == null) { failedIdx.Add(fidx); continue; }
+                await fs.DisposeAsync(); fs = null;
+                File.Move(curPart, fin); curPart = "";
+                lock (gate) { b.Files.Add(new(Path.GetFileName(fin), size)); b.Done += size; b.PackDone.Add(fidx); live[uid] = 0; }
+                AddStat(catKey, true, size); saved++;
+                Report(b, uid, 0, batchTotal, name, (int)fidx, count);
+            }
+            lock (gate) live.Remove(uid);
+            await Reply(s, 200, "application/json", "{\"ok\":true,\"saved\":" + saved + ",\"failed\":[" + string.Join(",", failedIdx) + "]}");
+        }
+        catch (Exception)
+        {
+            try { if (fs != null) await fs.DisposeAsync(); } catch { }
+            if (curPart != "") Net.TryDelete(curPart);
+            bool cancelled; lock (gate) cancelled = b.Cancelled;
+            try { await Reply(s, 409, "application/json", "{\"cancel\":true}"); } catch { }   // the phone sees the broken line / 409 and sends the unsaved files again
+            if (cancelled) return;
         }
         finally { lock (gate) { uploads.Remove(up); live.Remove(uid); } }
     }

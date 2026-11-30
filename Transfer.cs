@@ -22,7 +22,12 @@ public class RemoteCancelledException : Exception { public RemoteCancelledExcept
 public static class Net
 {
     public static string? BindIp;   // null = Windows chooses; otherwise outgoing transfers use this adapter address
-    public static TcpClient NewClient() => BindIp == null ? new TcpClient() : new TcpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Parse(BindIp), 0));
+    public static TcpClient NewClient()
+    {
+        var t = BindIp == null ? new TcpClient() : new TcpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Parse(BindIp), 0));
+        try { t.NoDelay = true; t.SendBufferSize = 1 << 21; t.ReceiveBufferSize = 1 << 21; } catch { }   // SPEED: a big TCP window keeps a fast Wi-Fi / cable link full
+        return t;
+    }
     public const int Port = 50505, DiscPort = 50506, Chunk = 1 << 20;
 
     // Spec 26: encrypted connection when the other laptop supports it. An older MoveIt cannot, so we fall back to plain TCP and the caller is told (secure = false).
@@ -156,8 +161,9 @@ public class Receiver
     public Receiver(string code, string dest, Action<RxEvent> raise, Action<Prog> prog, string? name = null)
     { this.code = code; this.dest = dest; this.raise = raise; this.prog = prog; deviceName = string.IsNullOrWhiteSpace(name) ? Environment.MachineName : name; }
 
-    public void Start() { _ = Task.Run(Discovery); _ = Task.Run(Serve); }
-    public void Stop() { cts.Cancel(); try { l?.Stop(); } catch { } }
+    bool turboOn;
+    public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); } _ = Task.Run(Discovery); _ = Task.Run(Serve); }
+    public void Stop() { if (turboOn) { turboOn = false; Turbo.Off(); } cts.Cancel(); try { l?.Stop(); } catch { } }
 
     // Receiver-side cancel: tells the sender first (so it shows "Cancelled by receiver"), then aborts and cleans up.
     public void CancelTransfer()
@@ -191,8 +197,8 @@ public class Receiver
     {
         try
         {
-            l = new TcpListener(IPAddress.Any, Net.Port); l.Start();
-            while (!cts.IsCancellationRequested) { var c = await l.AcceptTcpClientAsync(cts.Token); _ = Task.Run(() => Handle(c)); }
+            l = new TcpListener(IPAddress.Any, Net.Port); try { l.Server.ReceiveBufferSize = 1 << 21; } catch { } l.Start();
+            while (!cts.IsCancellationRequested) { var c = await l.AcceptTcpClientAsync(cts.Token); try { c.NoDelay = true; c.SendBufferSize = 1 << 21; c.ReceiveBufferSize = 1 << 21; } catch { } _ = Task.Run(() => Handle(c)); }
         }
         catch (Exception e) when (!cts.IsCancellationRequested) { raise(new(RxState.Failed, "Cannot listen: " + e.Message)); }
         catch { }
@@ -277,6 +283,7 @@ public class Receiver
     }
 
     // The .part file is still open when a transfer aborts: close it first, otherwise Windows refuses to delete it.
+    static async Task WriteBlock(FileStream fs, byte[] b, int n, IncrementalHash h, CancellationToken ct) { await fs.WriteAsync(b.AsMemory(0, n), ct); h.AppendData(b, 0, n); }
     static void CloseAndDelete(FileStream? f, string? part) { try { f?.Dispose(); } catch { } Net.TryDelete(part); }
 
     async Task Handle(TcpClient c)
@@ -312,7 +319,7 @@ public class Receiver
                 else peer = (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "Laptop";
                 long total = h.GetProperty("total").GetInt64(), done = 0, last = 0; int count = h.GetProperty("count").GetInt32(), idx = 0;
                 raise(new(RxState.Connected, $"Connected to {peer}", peer, "Laptop", count, total));
-                var sw = Stopwatch.StartNew(); var buf = new byte[Net.Chunk];
+                var sw = Stopwatch.StartNew(); var buf = new byte[Net.Chunk]; var buf2 = new byte[Net.Chunk];
                 while (true)
                 {
                     var m = await Net.RecvMsg(s, ct);
@@ -360,6 +367,8 @@ public class Receiver
                     left -= offset; done += offset;
                     var shown = Path.GetFileName(rel);
                     var fh = new byte[4];
+                    // SPEED: two receive buffers. The disk writes (and hashes) chunk N while chunk N+1 is still arriving from the network.
+                    Task? wt = null; var cur = buf; var oth = buf2;
                     while (left > 0)
                     {
                         // file data arrives as chunks: [4-byte length][bytes]. Length -1 means "sender cancelled".
@@ -368,16 +377,29 @@ public class Receiver
                         if (r == -1) throw new RemoteCancelledException();
                         if (r == -2) { abandoned = true; done += left; left = 0; break; }   // sender could not finish this file (changed or unreadable): drop it, keep going
                         if (r <= 0 || r > buf.Length || r > left) throw new IOException("Bad data from the other laptop");
-                        await s.ReadExactlyAsync(buf.AsMemory(0, r), ct);
+                        await s.ReadExactlyAsync(cur.AsMemory(0, r), ct);
+                        if (wt != null)   // the previous chunk must be on disk before the next write starts (keeps the file in order)
+                        {
+                            try { await wt; }
+                            catch (OperationCanceledException) { throw; }
+                            catch { skip = true; try { if (f != null) await f.DisposeAsync(); } catch { } f = null; Net.TryDelete(part); part = null; } // disk full etc: keep protocol in sync, skip file
+                            wt = null;
+                        }
                         if (!skip && f != null)
                         {
-                            try { await f.WriteAsync(buf.AsMemory(0, r), ct); hash.AppendData(buf, 0, r); }
-                            catch (OperationCanceledException) { throw; }
-                            catch { skip = true; await f.DisposeAsync(); f = null; Net.TryDelete(part); part = null; } // disk full etc: keep protocol in sync, skip file
+                            wt = WriteBlock(f, cur, r, hash, ct);
+                            (cur, oth) = (oth, cur);
                         }
                         left -= r; done += r;
                         if (sw.ElapsedMilliseconds - last > 200)
                         { last = sw.ElapsedMilliseconds; prog(new(done, total, done / Math.Max(sw.Elapsed.TotalSeconds, .1), shown, idx, count, size)); }
+                    }
+                    if (wt != null)   // last chunk: wait until it is on disk
+                    {
+                        try { await wt; }
+                        catch (OperationCanceledException) { throw; }
+                        catch { skip = true; try { if (f != null) await f.DisposeAsync(); } catch { } f = null; Net.TryDelete(part); part = null; }
+                        wt = null;
                     }
                     string? sum = null;
                     if (v2 && !abandoned) { var sm = await Net.RecvMsg(s, ct); if (sm.TryGetProperty("sha256", out var shv)) sum = shv.GetString(); }
@@ -497,6 +519,12 @@ public static class Sender
     // Returns an honest report: files that were unreadable, changed while sending, or rejected by the receiver are NOT counted as sent.
     public static async Task<SendReport> Send(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null)
     {
+        Turbo.On();
+        try { return await SendCore(host, code, deviceName, files, prog, ct, emptyDirs); }
+        finally { Turbo.Off(); }
+    }
+    static async Task<SendReport> SendCore(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null)
+    {
         var problems = new List<string>(); int unreadable = 0, changed = 0;
         var sized = new List<(string p, string rel, long len)>();
         foreach (var (p, rel) in files) { try { sized.Add((p, rel, new FileInfo(p).Length)); } catch { unreadable++; problems.Add("Cannot read: " + Path.GetFileName(p)); } }
@@ -541,7 +569,7 @@ public static class Sender
                 if (v2) foreach (var d in emptyDirs) { await Net.SendMsg(s, new { t = "dir", path = d }, linked.Token); dirs++; }
                 else problems.Add("The other laptop runs an older MoveIt: empty folders were not sent");
             }
-            var sw = Stopwatch.StartNew(); var buf = new byte[Net.Chunk]; var wbuf = new byte[Net.Chunk + 4]; int idx = 0;
+            var sw = Stopwatch.StartNew(); var buf = new byte[Net.Chunk]; var wbuf = new byte[Net.Chunk + 4]; var wbuf2 = new byte[Net.Chunk + 4]; int idx = 0;
             foreach (var (p, rel, len) in sized)
             {
                 linked.Token.ThrowIfCancellationRequested(); idx++;
@@ -580,11 +608,13 @@ public static class Sender
                         }
                         else { sent = off; done += off; }
                     }
+                    // SPEED: two send buffers. While chunk N is hashed, encrypted and sent, chunk N+1 is already being read from the disk.
+                    var cb = wbuf; var ob = wbuf2;
+                    Task<int> rd = (sent < len && !abandoned) ? f.ReadAsync(cb.AsMemory(4, (int)Math.Min(buf.Length, len - sent)), linked.Token).AsTask() : Task.FromResult(0);
                     while (sent < len && !abandoned)
                     {
                         linked.Token.ThrowIfCancellationRequested();   // cancel is only checked between chunks, so a chunk is never half-written
-                        int want = (int)Math.Min(buf.Length, len - sent);
-                        int r = await f.ReadAsync(wbuf.AsMemory(4, want), linked.Token);   // data goes after a 4-byte gap so header + data leave in ONE write
+                        int r = await rd;   // data goes after a 4-byte gap so header + data leave in ONE write
                         if (r == 0)   // file shrank while sending
                         {
                             if (!v2) throw new IOException("A file changed while it was being sent: " + Path.GetFileName(rel));
@@ -593,12 +623,16 @@ public static class Sender
                             done += len - sent; abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
                             break;
                         }
-                        hash.AppendData(wbuf, 4, r);
-                        BinaryPrimitives.WriteInt32BigEndian(wbuf, r);
-                        await s.WriteAsync(wbuf.AsMemory(0, 4 + r), CancellationToken.None);
+                        long after = sent + r;
+                        rd = after < len ? f.ReadAsync(ob.AsMemory(4, (int)Math.Min(buf.Length, len - after)), linked.Token).AsTask() : Task.FromResult(0);   // start reading the NEXT chunk now
+                        hash.AppendData(cb, 4, r);
+                        BinaryPrimitives.WriteInt32BigEndian(cb, r);
+                        await s.WriteAsync(cb.AsMemory(0, 4 + r), CancellationToken.None);
+                        (cb, ob) = (ob, cb);
                         sent += r; done += r;
                         if (sw.ElapsedMilliseconds - last > 200) { last = sw.ElapsedMilliseconds; prog.Report(new(done, total, done / Math.Max(sw.Elapsed.TotalSeconds, .1), Path.GetFileName(rel), idx, sized.Count, len)); }
                     }
+                    try { await rd; } catch { }   // a read that was started ahead must end before the file is closed
                     inBody = false;
                 }
                 if (v2 && !abandoned) await Net.SendMsg(s, new { t = "sum", sha256 = Convert.ToHexString(hash.GetHashAndReset()) }, CancellationToken.None);
