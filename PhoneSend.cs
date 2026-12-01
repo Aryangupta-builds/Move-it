@@ -342,11 +342,6 @@ public sealed partial class MainWindow
             var panel = new StackPanel { Spacing = 10, MinWidth = 380 };
             panel.Children.Add(new TextBlock { Text = "On the phone open MOVE IT and tap PC to Phone. Both must be on the same network.", TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
             foreach (var el in new UIElement[] { pick, folderBtn, chosen, find, list, address, direct, bar, status }) panel.Children.Add(el);
-            var dialog = new ContentDialog
-            {
-                Title = "Send files to a phone", Content = new ScrollViewer { Content = panel }, CloseButtonText = "Close",
-                XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
-            };
 
             async Task Send(PhoneFound phone)
             {
@@ -354,7 +349,6 @@ public sealed partial class MainWindow
                 if (toSend.Count == 0) { status.Text = "Choose files or a folder first."; return; }
                 var cts = new CancellationTokenSource(); sending = cts;
                 pick.IsEnabled = folderBtn.IsEnabled = find.IsEnabled = direct.IsEnabled = false; list.Visibility = Visibility.Collapsed;
-                dialog.CloseButtonText = "Cancel transfer";
                 bar.Value = 0; bar.Visibility = Visibility.Visible; status.Text = $"Connecting to {phone.Name}...";
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var progress = new Progress<PhoneProgress>(p =>
@@ -377,7 +371,6 @@ public sealed partial class MainWindow
                 sending = null; cts.Dispose();
                 status.Text = result; bar.Visibility = Visibility.Collapsed;
                 pick.IsEnabled = folderBtn.IsEnabled = find.IsEnabled = direct.IsEnabled = true; list.Visibility = Visibility.Visible;
-                dialog.CloseButtonText = "Close";
             }
 
             pick.Click += async (_, _) =>
@@ -431,9 +424,8 @@ public sealed partial class MainWindow
                 var ip = address.Text.Trim();
                 if (ip.Length > 0) await Send(new PhoneFound(ip, ip, PhoneSender.DefaultPort));
             };
-            // Esc or the button while sending cancels the transfer and keeps the window open
-            dialog.Closing += (_, args) => { if (sending != null) { sending.Cancel(); args.Cancel = true; } };
-            await dialog.ShowAsync();
+            // Close or Back while sending cancels the transfer and leaves the page
+            await ShowToolPage("Send files to a phone", panel, null, () => { sending?.Cancel(); });
         }
         finally { finding.Cancel(); sending?.Cancel(); dialogOpen = false; }
     }

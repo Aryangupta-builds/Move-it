@@ -82,11 +82,6 @@ public sealed partial class MainWindow
 
             var panel = new StackPanel { Spacing = 10, MinWidth = 440 };
             foreach (var el in new UIElement[] { whereText, choose, scan, view, status, new ScrollViewer { Content = rows, MaxHeight = 280 }, recycle }) panel.Children.Add(el);
-            var dialog = new ContentDialog
-            {
-                Title = "Storage manager", Content = new ScrollViewer { Content = panel }, CloseButtonText = "Close",
-                XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
-            };
             view.SelectionChanged += (_, _) => Show();
             scan.Click += async (_, _) => await Scan();
             choose.Click += async (_, _) =>
@@ -108,8 +103,7 @@ public sealed partial class MainWindow
                 await Scan();
                 status.Text = $"Moved: {paths.Count - failed.Count}. Not moved: {failed.Count}.\n" + status.Text;
             };
-            dialog.Closing += (_, args) => { if (scanning != null) { scanning.Cancel(); args.Cancel = true; } };
-            await dialog.ShowAsync();
+            await ShowToolPage("Storage manager", panel, null, () => scanning?.Cancel());
         }
         finally { scanning?.Cancel(); dialogOpen = false; }
     }

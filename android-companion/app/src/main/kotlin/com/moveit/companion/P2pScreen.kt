@@ -43,7 +43,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         private set
     private var start = 0L
     private var lastNote = 0L
-    private var dialog: AlertDialog? = null
+    private var dialog: android.app.Dialog? = null
     private var status: TextView? = null
     private var fileLine: TextView? = null
     private var bar: ProgressBar? = null
@@ -91,8 +91,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     fun back() {
         if (busy) {
-            AlertDialog.Builder(a).setTitle("Cancel the transfer?").setMessage("Files that already arrived stay on the receiving phone.")
-                .setPositiveButton("Cancel transfer") { _, _ -> cancelTransfer() }.setNegativeButton("Keep going", null).show()
+            a.showSheet("Cancel the transfer?", "Files that already arrived stay on the receiving phone.",
+                listOf(Triple("Cancel transfer", true, { cancelTransfer() }), Triple("Keep going", false, { })), danger = true)
         } else backTo()
     }
 
@@ -294,16 +294,15 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         msg.append(if (r.migrate) "\nFiles go into the same folders as on the old phone. Nothing is deleted or overwritten." else "\nFiles are saved in Downloads/MOVE IT.")
         var answered = false
         try { dialog?.dismiss() } catch (e: Exception) { }
-        dialog = AlertDialog.Builder(a).setTitle("Incoming Files").setMessage(msg.toString()).setCancelable(false)
-            .setPositiveButton("Accept Transfer") { _, _ ->
+        dialog = a.showSheet("Incoming Files", msg.toString(), listOf(
+            Triple("Accept Transfer", true, {
                 if (!answered) {
                     answered = true; start = SystemClock.elapsedRealtime(); setRunning(true)
                     status?.text = "Receiving from ${r.sender}…"; bar?.visibility = View.VISIBLE; bar?.progress = 0
                     decide(true)
                 }
-            }
-            .setNegativeButton("Reject") { _, _ -> if (!answered) { answered = true; decide(false) } }
-            .show()
+            }),
+            Triple("Reject", false, { if (!answered) { answered = true; decide(false) } })), cancelable = false)
     }
 
     private fun record(r: P2pRequest?, res: P2pResult, sending: Boolean, device: String, full: Boolean) {

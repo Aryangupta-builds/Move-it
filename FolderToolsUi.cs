@@ -87,7 +87,7 @@ public sealed partial class MainWindow
             undo.IsEnabled = FolderOrganizer.HasUndo; Refresh();
         };
 
-        foreach (var pr in FolderIcons.Presets)
+        foreach (var pr in FolderIcons.Presets.Where(p => p.Id != "sync"))   // the purple Sync icon is reserved for Folder Sync (set automatically on synced folders)
         {
             var preset = pr;
             var img = new Image { Width = 44, Height = 44, Source = await PngImage(FolderIcons.PresetPng(preset), 44) };
@@ -121,7 +121,7 @@ public sealed partial class MainWindow
             try { FolderIcons.Reset(folder!); status.Text = "The normal folder icon is back."; } catch (Exception ex) { status.Text = ex.Message; }
         };
 
-        var panel = new StackPanel { Spacing = 10, Width = 480 };
+        var panel = new StackPanel { Spacing = 10, MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left };
         panel.Children.Add(where); panel.Children.Add(choose); panel.Children.Add(synced);
         panel.Children.Add(new TextBlock { Text = "Sort the files", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
         panel.Children.Add(basis); panel.Children.Add(rules); panel.Children.Add(preview);
@@ -132,7 +132,7 @@ public sealed partial class MainWindow
         panel.Children.Add(reset); panel.Children.Add(status);
 
         dialogOpen = true;
-        try { await new ContentDialog { Title = "Organize a folder and its icon", Content = new ScrollViewer { Content = panel }, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); }
+        try { await ShowToolPage("Organize a folder and its icon", panel); }
         finally { dialogOpen = false; }
     });
 }

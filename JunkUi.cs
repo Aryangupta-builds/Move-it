@@ -86,13 +86,7 @@ public sealed partial class MainWindow
                 status.Text = $"Freed {Fmt(freed)} ({ok} file(s)). " + (bad > 0 ? $"{bad} file(s) are in use and were left. " : "") + status.Text;
             };
 
-            var dialog = new ContentDialog
-            {
-                Title = "Clean junk files", Content = new ScrollViewer { Content = panel, MaxHeight = 520 }, CloseButtonText = "Close",
-                XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
-            };
-            dialog.Opened += async (_, _) => await ScanAll();
-            await dialog.ShowAsync();
+            await ShowToolPage("Clean junk files", panel, () => { _ = ScanAll(); }, () => cts.Cancel());
         }
         finally { cts.Cancel(); dialogOpen = false; }
     }

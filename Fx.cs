@@ -22,6 +22,23 @@ static class Fx
         catch { }
     }
 
+    // page / card pop-in (from the Revolut shot): the shown page starts at 96% and springs to 100% with a small overshoot
+    static readonly Windows.UI.ViewManagement.UISettings? uis = MakeUis();
+    static Windows.UI.ViewManagement.UISettings? MakeUis() { try { return new Windows.UI.ViewManagement.UISettings(); } catch { return null; } }
+    public static void Pop(FrameworkElement e)
+    {
+        try
+        {
+            if (uis != null && !uis.AnimationsEnabled) return;
+            var v = ElementCompositionPreview.GetElementVisual(e); var c = v.Compositor;
+            v.CenterPoint = new Vector3((float)(e.ActualWidth / 2), (float)Math.Min(e.ActualHeight / 2, 220), 0);
+            var a = c.CreateSpringVector3Animation();
+            a.InitialValue = new Vector3(0.96f, 0.96f, 1f); a.FinalValue = Vector3.One; a.DampingRatio = 0.6f; a.Period = TimeSpan.FromMilliseconds(55);
+            v.StartAnimation("Scale", a);
+        }
+        catch { }
+    }
+
     // gaussian-like fall-off: centre -> transparent edge
     static readonly float[] BlobOff = { 0f, .25f, .5f, .75f, 1f };
     static readonly double[] BlobA = { 1, .62, .30, .09, 0 };

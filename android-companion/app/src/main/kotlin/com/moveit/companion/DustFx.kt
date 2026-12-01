@@ -26,14 +26,20 @@ object DustFx {
     const val RISE = 1
 
     /** Returns false when it could not start (view too small, no memory): the caller then just shows the next screen. */
-    fun dissolve(host: FrameLayout, target: View, mode: Int, onEnd: () -> Unit): Boolean {
+    fun dissolve(host: FrameLayout, target: View, mode: Int, startScale: Float = 1f, onEnd: () -> Unit): Boolean {
         val w = target.width; val h = target.height
         if (w < 8 || h < 8 || host.width < 8) return false
         val bmp = try { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) } catch (e: Throwable) { return false }
         try { target.draw(Canvas(bmp)) } catch (e: Throwable) { bmp.recycle(); return false }
         val a = IntArray(2); val b = IntArray(2)
         target.getLocationInWindow(a); host.getLocationInWindow(b)
-        val v = DustView(host.context, bmp, (a[0] - b[0]).toFloat(), (a[1] - b[1]).toFloat(), mode, host.width.toFloat(), onEnd)
+        var src = bmp; var ox = (a[0] - b[0]).toFloat(); var oy = (a[1] - b[1]).toFloat()
+        if (startScale < 0.99f) {   // the card was shrunk first (cancel): the dust starts from the smaller card, around its centre
+            val nw = (w * startScale).toInt().coerceAtLeast(8); val nh = (h * startScale).toInt().coerceAtLeast(8)
+            try { src = Bitmap.createScaledBitmap(bmp, nw, nh, true); ox += (w - nw) / 2f; oy += (h - nh) / 2f } catch (e: Throwable) { src = bmp }
+        }
+        val v = DustView(host.context, src, ox, oy, mode, host.width.toFloat(), onEnd)
+        if (src !== bmp) src.recycle()
         bmp.recycle()
         host.addView(v, FrameLayout.LayoutParams(-1, -1))
         return true

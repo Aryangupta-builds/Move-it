@@ -186,6 +186,8 @@ class MainActivity : Activity() {
     private val catRows = HashMap<String, Triple<TextView, android.widget.ProgressBar, Int>>()   // category rows on the sending screen
     private val dimRun = Runnable { if (phase == 2 && uploading) setDim(true) }
     private var tFile: TextView? = null
+    private var tPrevName: TextView? = null
+    private var tPrevSub: TextView? = null
     private var tCount: TextView? = null
     private var tBytes: TextView? = null
     private var tSpeed: TextView? = null
@@ -438,6 +440,7 @@ class MainActivity : Activity() {
         stage = 0; pickMode = false
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
+        cardsPop()
         mainView.scrollTo(0, 0)
     }
 
@@ -461,32 +464,66 @@ class MainActivity : Activity() {
         return card
     }
 
+    // Home = the same two choices as on the laptop: Send and Receive. Everything else lives behind them.
     private fun buildHome(): View {
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        v.addView(TextView(this).apply { text = "Move Everything. Effortlessly."; textSize = ts(24f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(4), 0, 0) })
-        v.addView(TextView(this).apply { text = "Your devices, your files, one seamless experience."; textSize = ts(14f); setTextColor(GREY); setPadding(dp(2), dp(6), 0, dp(18)) })
+        v.addView(TextView(this).apply { text = "What do you want to do?"; textSize = ts(24f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(4), 0, 0) })
+        v.addView(TextView(this).apply { text = "Move files between this phone and a laptop or another phone."; textSize = ts(14f); setTextColor(GREY); setPadding(dp(2), dp(6), 0, dp(18)) })
         val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cards.addView(homeCard(0, 1, "Phone to PC", "Send photos, videos, documents and other files to your Windows laptop.", "Send Files") { showStage(0) })
-        cards.addView(homeCard(1, 0, "PC to Phone", "Receive files directly from your Windows laptop.", "Receive Files") { p2p.showReceive(true) })
-        cards.addView(homeCard(0, 0, "Phone to Phone", "Move everything to a new phone, or share files between two Android phones.", "Transfer Files") { p2p.showMenu() })
+        cards.addView(homeCard(0, 1, "Send", "Send photos, videos and files from this phone.", "Send") { chooseSend() })
+        cards.addView(homeCard(1, 0, "Receive", "Receive files on this phone.", "Receive") { chooseReceive() })
         homeCards = cards
         v.addView(cards, LinearLayout.LayoutParams(-1, -2))
-        // laptops that have MOVE IT open right now: one tap to send (the same list as on the Phone to PC screen)
-        v.addView(TextView(this).apply { text = "Laptops nearby"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(10), 0, 0) })
-        homeNear = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        v.addView(homeNear)
-        drawNearby()
-        // laptops this phone connected to before (real list, never fake entries)
-        v.addView(TextView(this).apply { text = "Connected laptops"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(18), 0, dp(2)) })
-        homeDev = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        v.addView(homeDev)
-        drawHomeDevices()
-        // quick actions: every tile opens a feature that exists in this app
-        v.addView(TextView(this).apply { text = "Quick actions"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(18), 0, dp(2)) })
-        homeQuick = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        v.addView(homeQuick)
-        drawQuick(if (tablet) 3 else 2)
         return v
+    }
+
+    // "Send" -> where to? (bottom sheet, same as the confirm sheet in the Revolut shot)
+    internal fun chooseSend() = showSheet("Send", "Where do you want to send?", listOf(
+        Triple("To a laptop", true, { showStage(0) }),
+        Triple("To another phone", false, { p2p.showMenu() })))
+    internal fun chooseReceive() = showSheet("Receive", "Where are the files coming from?", listOf(
+        Triple("From a laptop", true, { p2p.showReceive(true) }),
+        Triple("From another phone", false, { p2p.showReceive(false) })))
+
+    /** Bottom sheet: slides up over a dimmed screen, title + text + pill buttons (first = filled, the others outlined). */
+    internal fun showSheet(title: String, msg: String, buttons: List<Triple<String, Boolean, () -> Unit>>, danger: Boolean = false, cancelable: Boolean = true): android.app.Dialog {
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val r = dp(26).toFloat()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(10), dp(22), dp(24))
+            background = GradientDrawable().apply { cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f); setColor(CARD); setStroke(dp(1), LINE) }
+        }
+        box.addView(View(this).apply { background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(LINE) } }, LinearLayout.LayoutParams(dp(40), dp(4)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.bottomMargin = dp(14) })
+        box.addView(TextView(this).apply { text = title; textSize = ts(20f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
+        if (msg.isNotEmpty()) box.addView(TextView(this).apply { text = msg; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(6)) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for ((label, filled, act) in buttons) {
+            val b = if (filled) (if (danger) dangerButton(label) { dlg.dismiss(); act() } else primaryButton(label) { dlg.dismiss(); act() }) else ghostButton(label) { dlg.dismiss(); act() }
+            row.addView(b, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
+        }
+        box.addView(row)
+        dlg.setContentView(box)
+        dlg.setCancelable(cancelable)
+        dlg.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setGravity(Gravity.BOTTOM); setLayout(-1, -2); setDimAmount(0.6f)
+            attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
+        }
+        dlg.show()
+        return dlg
+    }
+
+    // the home cards grow in one after the other with a small spring overshoot (card pop-in from the Revolut shot)
+    private fun cardsPop() {
+        val row = homeCards ?: return
+        val reduced = try { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (e: Exception) { false }
+        if (reduced) return
+        for (i in 0 until row.childCount) {
+            val c = row.getChildAt(i)
+            c.alpha = 0f; c.scaleX = 0.92f; c.scaleY = 0.92f; c.translationY = dp(18).toFloat()
+            c.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(90L * i).setDuration(520L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.1f)).start()
+        }
     }
 
     private var homeDev: LinearLayout? = null
@@ -563,9 +600,8 @@ class MainActivity : Activity() {
         val wide = resources.configuration.screenWidthDp >= 840
         val cards = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
         val list = listOf(
-            homeCard(0, 1, "Phone to PC", "Send photos, videos, documents and other files to your Windows laptop.", "Send Files") { showStage(0) },
-            homeCard(1, 0, "PC to Phone", "Receive files directly from your Windows laptop.", "Receive Files") { p2p.showReceive(true) },
-            homeCard(0, 0, "Phone to Phone", "Move everything to a new phone, or share files between two Android phones.", "Transfer Files") { p2p.showMenu() }
+            homeCard(0, 1, "Send", "Send photos, videos and files from this phone.", "Send") { chooseSend() },
+            homeCard(1, 0, "Receive", "Receive files on this phone.", "Receive") { chooseReceive() }
         )
         for (c in list) cards.addView(c, if (wide) LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(7); it.marginEnd = dp(7) } else LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
         t.addView(cards, LinearLayout.LayoutParams(-1, -2))
@@ -669,6 +705,7 @@ class MainActivity : Activity() {
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
         val t = section()
         t.addView(TextView(this).apply { text = "Transfers"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        t.addView(TextView(this).apply { text = "Notifications and background behaviour while sending."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
         t.addView(TextView(this).apply { text = "Background transfers: " + (if (bg) "allowed" else "not allowed") + "\nProgress notification: " + (if (notif) "on" else "off"); textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         val doneOn = TransferService.doneNoteOn(this)
         t.addView(ghostButton("Transfer finished notification: " + (if (doneOn) "On" else "Off") + "  (tap to change)") {
@@ -689,10 +726,12 @@ class MainActivity : Activity() {
         s.addView(t, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val f = section()
         f.addView(TextView(this).apply { text = "Where files are saved"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        f.addView(TextView(this).apply { text = "Folders used for sent and received files."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
         f.addView(TextView(this).apply { text = "Sent to a laptop: in the folder chosen in the MOVE IT laptop app.\nReceived files: Downloads/MOVE IT. If a file with the same name is already there, both are kept and the new one gets (1) in its name.\nPhone migration: the same folders as on the old phone."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         s.addView(f, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val st = section()
         st.addView(TextView(this).apply { text = "Storage on this phone"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        st.addView(TextView(this).apply { text = "Free space on this phone."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
         val space = try {
             val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
             fmtBytes(sf.availableBytes) + " free of " + fmtBytes(sf.totalBytes)
@@ -701,6 +740,7 @@ class MainActivity : Activity() {
         s.addView(st, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val ap = section()
         ap.addView(TextView(this).apply { text = "Appearance"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        ap.addView(TextView(this).apply { text = "Light, dark, or follow the phone."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
         val curTheme = Theme.pref(this)
         for ((i, label) in listOf("Follow the phone", "Light", "Dark").withIndex()) {
             ap.addView(ghostButton((if (i == curTheme) "\u2713  " else "") + label) {
@@ -711,6 +751,7 @@ class MainActivity : Activity() {
         s.addView(ap, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val pv = section()
         pv.addView(TextView(this).apply { text = "Privacy and security"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        pv.addView(TextView(this).apply { text = "Encryption, text messages and history."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
         pv.addView(TextView(this).apply {
             text = "Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest MOVE IT (the app tells you when it is not). File names and the pairing code are still visible on your local network, so use your own Wi-Fi.\nIncoming files always wait for your Accept or Reject.\nNo account, no cloud: files go straight between your own devices."
             textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0)
@@ -726,6 +767,7 @@ class MainActivity : Activity() {
         s.addView(pv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val a = section()
         a.addView(TextView(this).apply { text = "About MOVE IT"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        a.addView(TextView(this).apply { text = "Version and how MOVE IT works."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
         a.addView(TextView(this).apply { text = "Version 1.4.0  •  Build 106\nYour files go straight between your own devices over your local network. No cloud and no account."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         s.addView(a, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(8) })
         hideMainViews(); s.visibility = View.VISIBLE; updateNav(4); mainView.scrollTo(0, 0); fadeIn(s)
@@ -1455,7 +1497,7 @@ class MainActivity : Activity() {
 
     // ---------------- overlay screens (transparent: the aurora shows through, nothing is boxed) ----------------
     private fun openOverlay() {
-        wSub = null; tRing = null; tLink = null; tFile = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
+        wSub = null; tRing = null; tLink = null; tFile = null; tPrevName = null; tPrevSub = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
         panel.removeAllViews(); mainView.visibility = View.GONE; navBar?.visibility = View.GONE; overlayScreen.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
         val step = when (phase) { 1 -> 3; 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
@@ -1576,6 +1618,19 @@ class MainActivity : Activity() {
     private fun showTransfer(catTotal: Map<String, Int>) {
         phase = 2; openOverlay(); fx(AuroraView.IDLE, true)
         panel.addView(heading("Sending to the laptop"))
+        // preview of the file that is being sent (like the amount in shot 2): it is part of this screen, so it turns to dust together with it when the transfer ends
+        val pc = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+        }
+        pc.addView(TextView(this).apply { text = "FILE"; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; textSize = ts(11f); background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(ACC) } },
+            LinearLayout.LayoutParams(dp(46), dp(46)).also { it.marginEnd = dp(12) })
+        val pm = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tPrevName = TextView(this).apply { text = "Getting ready…"; textSize = ts(14f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }
+        tPrevSub = TextView(this).apply { text = "Starting"; textSize = ts(12f); setTextColor(GREY) }
+        pm.addView(tPrevName); pm.addView(tPrevSub)
+        pc.addView(pm, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(pc, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10); it.bottomMargin = dp(6) })
         tRing = ring(RingView.PROGRESS).also { panel.addView(it, LinearLayout.LayoutParams(ringSize(), ringSize()).also { lp -> lp.bottomMargin = dp(8) }) }
         tBytes = label("", 15f, WHITE).also { panel.addView(it) }
         tSpeed = label("", 14f, ACC).also { panel.addView(it) }
@@ -1660,8 +1715,21 @@ class MainActivity : Activity() {
                     if (kind == K_OK) sentChip(if (laptopName.isEmpty()) title else "$title · $laptopName")
                 }
             }
-            started = DustFx.dissolve(host, panel, if (kind == K_OK) DustFx.RISE else DustFx.SWEEP) { finish() }
-            if (started) { panel.visibility = View.INVISIBLE; ui.postDelayed({ finish() }, 3200L) } else dusting = false
+            if (kind == K_CANCEL) {   // shot 1: the card first shrinks to a smaller rounded card, then crumbles to dust from left to right
+                ui.postDelayed({ finish() }, 3600L)
+                try {
+                    panel.pivotX = panel.width / 2f; panel.pivotY = panel.height / 2f
+                    panel.animate().scaleX(0.86f).scaleY(0.86f).setDuration(260L).setInterpolator(android.view.animation.DecelerateInterpolator()).withEndAction {
+                        val ok = DustFx.dissolve(host, panel, DustFx.SWEEP, 0.86f) { finish() }
+                        panel.scaleX = 1f; panel.scaleY = 1f
+                        if (ok) panel.visibility = View.INVISIBLE else finish()
+                    }.start()
+                    started = true
+                } catch (e: Exception) { panel.scaleX = 1f; panel.scaleY = 1f; started = false; dusting = false }
+            } else {
+                started = DustFx.dissolve(host, panel, DustFx.RISE) { finish() }
+                if (started) { panel.visibility = View.INVISIBLE; ui.postDelayed({ finish() }, 3200L) } else dusting = false
+            }
         }
         if (!started) showDone(kind, title, lines, details)
     }
@@ -1693,10 +1761,8 @@ class MainActivity : Activity() {
     }
 
     private fun confirmCancel() {
-        AlertDialog.Builder(this).setTitle("Cancel the migration?")
-            .setMessage("Files that already arrived stay on the laptop. Nothing on this phone is changed.")
-            .setPositiveButton("Cancel migration") { _, _ -> cancelAll() }
-            .setNegativeButton("Keep going", null).show()
+        showSheet("Cancel the migration?", "Files that already arrived stay on the laptop. Nothing on this phone is changed.",
+            listOf(Triple("Cancel migration", true, { cancelAll() }), Triple("Keep going", false, { })), danger = true)
     }
 
     @Deprecated("legacy back handling")
@@ -2231,6 +2297,7 @@ class MainActivity : Activity() {
                 tRing?.setProgress(frac)
                 for ((id, tr) in catRows) { val d = minOf(catDone[id]?.get() ?: 0, tr.third); tr.second.progress = d; tr.first.text = if (d >= tr.third) "✓ ${tr.third}" else "$d / ${tr.third}"; if (d >= tr.third) tr.first.setTextColor(GREEN) }
                 tFile?.text = name
+                tPrevName?.text = name; tPrevSub?.text = (if (name.contains('.')) name.substringAfterLast('.').uppercase() + " file" else "File") + "  •  " + n + " of " + jobs.size
                 tCount?.text = "File $n of ${jobs.size}"
                 tBytes?.text = "${fmtBytes(done)} of ${fmtBytes(total)}"
                 tSpeed?.text = "${fmtBytes(speed.toLong())}/s  •  about ${fmtTime(left)} left"

@@ -33,7 +33,7 @@ public sealed partial class MainWindow : Window
         try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
         BuildLinkPage();
-        foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage }) Fx.Fade(el);
+        foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, ToolPage }) Fx.Fade(el);
         Fx.Fade(RxBottom, 0.35);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 800));
         (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();   // always open maximized
@@ -87,11 +87,11 @@ public sealed partial class MainWindow : Window
     void ShowPage(Grid page)
     {
         // Settings / History are side pages: remember the real page we came from, not each other
-        if (current != null && current != page && current != SettingsPage && current != HistoryPage && current != SoftwarePage) previous = current;
+        if (current != null && current != page && current != SettingsPage && current != HistoryPage && current != SoftwarePage && current != ToolPage) previous = current;
         current = page;
-        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage })
+        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage, ToolPage })
         {
-            if (g == page) { g.Opacity = 0; g.Visibility = Visibility.Visible; DispatcherQueue.TryEnqueue(() => g.Opacity = 1); }
+            if (g == page) { g.Opacity = 0; g.Visibility = Visibility.Visible; DispatcherQueue.TryEnqueue(() => { g.Opacity = 1; Fx.Pop(g); }); }
             else g.Visibility = Visibility.Collapsed;
         }
         BackBtn.Visibility = page == HomePage || page == SetupPage ? Visibility.Collapsed : Visibility.Visible;
@@ -179,6 +179,7 @@ public sealed partial class MainWindow : Window
         if (current == SetupPage) return;
         if (current == AndroidPage) { await AndroidBack(); return; }
         if (current == LinkPage) { LinkBack(); return; }
+        if (current == ToolPage) { CloseToolPage(); return; }
         if (current == SettingsPage || current == HistoryPage) { ShowPage(previous ?? HomePage); return; }
         if (current == SoftwarePage) { ShowPage(SettingsPage); return; }
         if (current == MigrationPage) { ShowPage(SendPage); return; }   // Migration Center opens from the Send page
@@ -985,7 +986,7 @@ public sealed partial class MainWindow : Window
     void ResetRxView(string status)
     {
         rxReceiving = false; rxConnected = false; rxTimer.Stop();
-        Particle.Stop(); ShowRxLive(false); rxPanelTimer.Stop(); rxPanelOk = false; ShowRxPanel(false);
+        Particle.Stop(); HideRxPill(); ShowRxLive(false); rxPanelTimer.Stop(); rxPanelOk = false; ShowRxPanel(false);
         ShowRxResult(false); RxProgCard.Visibility = Visibility.Collapsed; RxCancelBtn.Visibility = Visibility.Collapsed;
         InstallBtn.Visibility = Visibility.Collapsed; RxNote.Visibility = Visibility.Collapsed;
         RxDevice.Text = RxFile.Text = RxFormat.Text = RxSize.Text = RxFiles.Text = "—";
@@ -1022,7 +1023,7 @@ public sealed partial class MainWindow : Window
     void EnterReceiving()
     {
         if (!rxConnected) { rxConnected = true; ShowRxLive(true); Particle.Start(); Particle.SetDevice(peerType); Particle.Connect(); }   // e.g. 2nd phone batch without a new Connected event
-        rxReceiving = true; rxPanelOk = true; Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64;
+        rxReceiving = true; rxPanelOk = true; HideRxPill(); Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64;
         ShowRxResult(false); InstallBtn.Visibility = Visibility.Collapsed;
         RxProgCard.Visibility = Visibility.Visible; RxCancelBtn.Visibility = Visibility.Visible; RxCancelBtn.IsEnabled = true;
         RxStatus.Text = $"Receiving from {(peerName == "" ? "device" : peerName)}…"; SetRxState("Receiving");
@@ -1073,7 +1074,7 @@ public sealed partial class MainWindow : Window
         RxOpenBtn.Visibility = Visibility.Collapsed; InstallBtn.Visibility = Visibility.Collapsed;
         if (ev.State == RxState.Complete)
         {
-            Particle.Complete(); hist = "Completed"; glyph = "\uE73E"; dot = Res("OkBrush");
+            Particle.Complete(); ShowRxPill(ev.Files is { Count: 1 } one ? "Received " + one[0].Name : $"Received {(ev.Files?.Count ?? 0)} files"); hist = "Completed"; glyph = "\uE73E"; dot = Res("OkBrush");
             var files = ev.Files ?? new List<ReceivedFile>();
             long size = ev.Total > 0 ? ev.Total : files.Sum(f => f.Size);
             string name = files.Count == 1 ? files[0].Name : $"{files.Count} files";
