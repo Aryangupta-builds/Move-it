@@ -33,7 +33,7 @@ public sealed partial class MainWindow : Window
         try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
         BuildLinkPage();
-        foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage }) Fx.Fade(el);
+        foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage }) Fx.Fade(el);
         Fx.Fade(RxBottom, 0.35);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 800));
         (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();   // always open maximized
@@ -89,7 +89,7 @@ public sealed partial class MainWindow : Window
         // Settings / History are side pages: remember the real page we came from, not each other
         if (current != null && current != page && current != SettingsPage && current != HistoryPage && current != SoftwarePage) previous = current;
         current = page;
-        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage })
+        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage })
         {
             if (g == page) { g.Opacity = 0; g.Visibility = Visibility.Visible; DispatcherQueue.TryEnqueue(() => g.Opacity = 1); }
             else g.Visibility = Visibility.Collapsed;
@@ -400,7 +400,9 @@ public sealed partial class MainWindow : Window
     }
 
     // ---------- home ----------
-    void SendCard_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.Send, () => { ShowPage(ScanPage); StartScan(); });
+    void SendCard_Click(object s, RoutedEventArgs e) => ShowPage(TxChoosePage);   // laptop or Android phone / tablet
+    void TxToLaptop_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.Send, () => { ShowPage(ScanPage); StartScan(); });
+    void TxToPhone_Click(object s, RoutedEventArgs e) => PhoneSend_Click(s, e);   // PC to Phone (PhoneSend.cs)
     void RxCard_Click(object s, RoutedEventArgs e) { if (cfg.MobileShare) ShowPage(RxChoosePage); else ChooseLink(LinkUse.ReceiveLaptop, () => StartReceiving(false)); }
     void RxFromLaptop_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceiveLaptop, () => StartReceiving(false));
     void RxFromPhone_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceivePhone, () => ShowPage(RxAndroidPage));   // "Android phone or tablet": options page

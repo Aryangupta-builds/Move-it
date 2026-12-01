@@ -74,7 +74,7 @@ public sealed partial class MainWindow
     void LinkBack()
     {
         if (linkCableStep) RenderLinkPick();
-        else ShowPage(linkUse == LinkUse.ReceivePhone || (linkUse == LinkUse.ReceiveLaptop && cfg.MobileShare) ? RxChoosePage : HomePage);
+        else ShowPage(linkUse == LinkUse.Send ? TxChoosePage : linkUse == LinkUse.ReceivePhone || (linkUse == LinkUse.ReceiveLaptop && cfg.MobileShare) ? RxChoosePage : HomePage);
     }
 
     void FinishLink(NetCard? cable) { linkGen++; ApplyLink(linkUse, cable); linkNext?.Invoke(); }
