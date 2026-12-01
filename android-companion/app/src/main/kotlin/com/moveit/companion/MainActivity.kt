@@ -789,7 +789,6 @@ class MainActivity : Activity() {
         t.addView(sectionHead("Transfers", "Notifications and background behaviour while sending."))
         t.addView(TextView(this).apply { text = "Background transfers: " + (if (bg) "allowed" else "not allowed") + "\nProgress notification: " + (if (notif) "on" else "off"); textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         val doneOn = TransferService.doneNoteOn(this)
-        val doneOn = TransferService.doneNoteOn(this)
         t.addView(toggleRow("Transfer finished notification", "Show a notification when a transfer ends.", doneOn) { v ->
             getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_done", v).apply()
         })
