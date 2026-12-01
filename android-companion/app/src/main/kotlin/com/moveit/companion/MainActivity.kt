@@ -123,6 +123,7 @@ class MainActivity : Activity() {
     private lateinit var c3v: View            // the USB cable guide
     private var homeV: View? = null           // the home screen with the three transfer cards
     private var histV: LinearLayout? = null   // History screen
+    private var transV: LinearLayout? = null  // Transfers tab
     private var setV: LinearLayout? = null    // Settings screen
     private var p2pV: LinearLayout? = null           // Phone to Phone screens
     private lateinit var p2p: P2pScreen              // all Phone to Phone / receive screens
@@ -217,11 +218,20 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (Theme.dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0))
         aurora = AuroraView(this)
-        val col = MaxWidthLinear(this, dp(if (tablet) 980 else 520)).also { colView = it }.apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(36), dp(24), dp(32)) }
-        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        head.addView(logoMark(if (tablet) 96 else 80), LinearLayout.LayoutParams(dp(if (tablet) 96 else 80), dp(if (tablet) 96 else 80)).also { it.bottomMargin = dp(12) })
-        head.addView(TextView(this).apply { text = "MOVE IT"; textSize = ts(26f); letterSpacing = 0.14f; setTypeface(null, Typeface.BOLD); setTextColor(WHITE); gravity = Gravity.CENTER })
-        head.addView(TextView(this).apply { text = "Move your files between your devices"; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+        val col = MaxWidthLinear(this, dp(if (tablet) 980 else 520)).also { colView = it }.apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(24), dp(20), dp(28)) }
+        // compact header: small logo, name and tagline side by side (the screen space is for the content)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val lg = dp(if (tablet) 52 else 44)
+        head.addView(logoMark(if (tablet) 52 else 44), LinearLayout.LayoutParams(lg, lg).also { it.marginEnd = dp(14) })
+        val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ht.addView(TextView(this).apply { text = "MOVE IT"; textSize = ts(20f); letterSpacing = 0.12f; setTypeface(null, Typeface.BOLD); setTextColor(WHITE) })
+        ht.addView(TextView(this).apply { text = "Move files between your devices"; textSize = ts(12.5f); setTextColor(GREY) })
+        head.addView(ht, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(TextView(this).apply {
+            text = "Settings"; textSize = ts(13f); setTextColor(ACC); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = ripple(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
+            isClickable = true; setOnClickListener { showSettings() }
+        }, LinearLayout.LayoutParams(-2, -2))
         col.addView(head)
         val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         statusDot = View(this).apply { background = dot(AMBER) }
@@ -237,18 +247,19 @@ class MainActivity : Activity() {
 
         // 1) how the phone and the laptop are connected (no box: just a title and two outlined choices)
         val c1 = section()
-        c1.addView(stepTitle(1, "How do you want to connect?"))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        wifiBtn = modeButton("Wireless Transfer", false); cableBtn = modeButton("USB Cable Transfer", true)
-        row.addView(wifiBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginEnd = dp(6) })
-        row.addView(cableBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(14); it.marginStart = dp(6) })
-        c1.addView(row)
-        c1.addView(primaryButton("Send files to a laptop") { pickMode = true; browsePick = false; showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
-        c1.addView(ghostButton("Choose by category (photos, videos…)") { pickMode = true; browsePick = true; showStage(2) })
-        c1.addView(TextView(this).apply { text = "Laptops nearby"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(26), 0, 0) })
+        c1.addView(stepTitle(1, "Choose your laptop"))
+        c1.addView(TextView(this).apply { text = "Open MOVE IT on the laptop (same Wi-Fi). It appears here by itself. Tap it to send."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(6), 0, 0) })
         nearList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c1.addView(nearList)
         drawNearby()
+        c1.addView(ghostButton("Scan the laptop's QR code or type its code") { pickMode = true; browsePick = false; showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(16) })
+        c1.addView(ghostButton("Choose by category (photos, videos…)") { pickMode = true; browsePick = true; showStage(2) })
+        c1.addView(TextView(this).apply { text = "Connection"; textSize = ts(14f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(22), 0, 0) })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        wifiBtn = modeButton("Wireless Transfer", false); cableBtn = modeButton("USB Cable Transfer", true)
+        row.addView(wifiBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(10); it.marginEnd = dp(6) })
+        row.addView(cableBtn, LinearLayout.LayoutParams(0, -2, 1f).also { it.topMargin = dp(10); it.marginStart = dp(6) })
+        c1.addView(row)
         c1v = c1
 
         // 1b) USB cable guide (shown only after "USB Cable Transfer" is chosen)
@@ -284,20 +295,20 @@ class MainActivity : Activity() {
         // manual pairing: a clearly separated block, every value has its own label (what the laptop shows in its "No camera?" box)
         c2.addView(View(this).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, dp(1)).also { it.topMargin = dp(22) })
         c2.addView(TextView(this).apply { text = "Connect manually"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(18), 0, 0) })
-        c2.addView(TextView(this).apply { text = "QR not working or no camera? Type the three values that the laptop shows under \"No camera?\"."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(4), 0, 0) })
+        c2.addView(TextView(this).apply { text = "QR not working or no camera? Type only the 6-digit pairing code that the laptop shows. MOVE IT finds the laptop by itself on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(4), 0, 0) })
         fun lab(t: String) = c2.addView(TextView(this).apply { text = t; textSize = ts(12f); setTextColor(GREY); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(14), 0, 0) })
-        lab("1  LAPTOP IP ADDRESS")
-        hostEdit = field(c2, "e.g. 192.168.1.5", InputType.TYPE_CLASS_TEXT)
-        lab("2  PORT")
-        portEdit = field(c2, "50507", InputType.TYPE_CLASS_NUMBER); portEdit.setText("50507")
-        lab("3  6-DIGIT PAIRING CODE")
+        lab("6-DIGIT PAIRING CODE")
         codeEdit = field(c2, "6 digits", InputType.TYPE_CLASS_NUMBER)
+        lab("ONLY IF THE CODE ALONE DOES NOT WORK: LAPTOP IP ADDRESS")
+        hostEdit = field(c2, "e.g. 192.168.1.5 (leave empty)", InputType.TYPE_CLASS_TEXT)
+        lab("PORT (leave as it is)")
+        portEdit = field(c2, "50507", InputType.TYPE_CLASS_NUMBER); portEdit.setText("50507")
         c2.addView(ghostButton("Connect") { connect() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
         c2v = c2
         cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        homeV = buildHome(); histV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; setV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        homeV = buildHome(); histV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; setV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; devV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; transV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         p2pV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cardsHost.addView(homeV!!); cardsHost.addView(histV!!); cardsHost.addView(setV!!); cardsHost.addView(p2pV!!)
+        cardsHost.addView(homeV!!); cardsHost.addView(transV!!); cardsHost.addView(devV!!); cardsHost.addView(histV!!); cardsHost.addView(setV!!); cardsHost.addView(p2pV!!)
         cardsHost.addView(c1); cardsHost.addView(c3); cardsHost.addView(c2)
         p2p = P2pScreen(this, p2pV!!)
         col.addView(cardsHost, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
@@ -308,7 +319,7 @@ class MainActivity : Activity() {
             textSize = ts(12f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
         })
         col.addView(TextView(this).apply {
-            text = "Build 103  •  ${if (Theme.dark) "Dark" else "Light"} theme"
+            text = "Build 106  •  ${if (Theme.dark) "Dark" else "Light"} theme"
             textSize = ts(11f); setTextColor(Theme.hint); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         })
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
@@ -358,11 +369,12 @@ class MainActivity : Activity() {
     private fun applyWide() {
         val wide = resources.configuration.screenWidthDp >= 840
         cardsHost.orientation = LinearLayout.VERTICAL
-        val pad = if (tablet && !wide) 72 else 24
-        colView.setPadding(dp(pad), dp(36), dp(pad), dp(32))
+        val pad = if (tablet && !wide) 32 else 24
+        colView.setPadding(dp(pad), dp(24), dp(pad), dp(28))
         // only one card is on screen at a time: on a tablet it stays a comfortable width in the middle
-        val w = if (tablet) minOf(dp(560), resources.displayMetrics.widthPixels - dp(pad * 2)) else -1
-        for (v in listOfNotNull(c1v, c2v, c3v, homeV, histV, setV, p2pV)) v.layoutParams = LinearLayout.LayoutParams(if (wide && v === homeV) -1 else w, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }
+        val w = if (tablet) minOf(dp(640), resources.displayMetrics.widthPixels - dp(pad * 2)) else -1
+        for (v in listOfNotNull(c1v, c2v, c3v, homeV, transV, devV, histV, setV, p2pV)) v.layoutParams = LinearLayout.LayoutParams(if ((v === homeV || v === transV) && tablet) -1 else w, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }
+        drawQuick(if (tablet) 3 else 2)
         // tablet held sideways: the three home cards stand side by side
         homeCards?.let { row ->
             row.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -378,7 +390,7 @@ class MainActivity : Activity() {
     private fun showStage(n: Int) {
         stage = n
         if (n == 0) { try { P2pDirect.leave(this) } catch (e: Exception) { } }   // gives the Wi-Fi Direct network back (no-op when none was joined)
-        homeV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
+        homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
         pillV?.visibility = View.VISIBLE; stepsView.visibility = View.VISIBLE; showScan(connected); updateNav(-1)
         if (n == 0) { pickMode = false; browsePick = false }
         c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
@@ -408,9 +420,9 @@ class MainActivity : Activity() {
 
     private fun buildNav(): LinearLayout {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD); setPadding(dp(12), dp(8), dp(12), dp(8)); elevation = dp(8).toFloat() }
-        for ((i, t) in listOf("Home", "History", "Settings").withIndex()) bar.addView(TextView(this).apply {
+        for ((i, t) in listOf("Home", "Transfers", "Devices", "History", "Settings").withIndex()) bar.addView(TextView(this).apply {
             text = t; textSize = ts(14f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(12))
-            isClickable = true; setOnClickListener { if (i == 0) showHome() else if (i == 1) showHistory() else showSettings() }
+            isClickable = true; setOnClickListener { when (i) { 0 -> showHome(); 1 -> showTransfers(); 2 -> showDevices(); 3 -> showHistory(); else -> showSettings() } }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         return bar
     }
@@ -418,12 +430,13 @@ class MainActivity : Activity() {
     // ---------------- home, history, settings ----------------
     private fun hideMainViews() {
         for (v in listOf(c1v, c2v, c3v)) v.visibility = View.GONE
-        homeV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
+        homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
         pillV?.visibility = View.GONE; stepsView.visibility = View.GONE; showScan(false); updateNav(-1)
     }
 
     internal fun showHome() {
         stage = 0; pickMode = false
+        drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
         mainView.scrollTo(0, 0)
     }
@@ -434,27 +447,184 @@ class MainActivity : Activity() {
             background = ripple(GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
             isClickable = true; setOnClickListener { click() }
         }
-        card.addView(FlowIcon(this, from, to), LinearLayout.LayoutParams(-1, dp(64)))
-        card.addView(TextView(this).apply { text = title; textSize = ts(18f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(0, dp(10), 0, 0) })
-        card.addView(TextView(this).apply { text = desc; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(FlowIcon(this, from, to), LinearLayout.LayoutParams(dp(104), dp(60)).also { it.marginEnd = dp(14) })
+        val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tx.addView(TextView(this).apply { text = title; textSize = ts(18f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        tx.addView(TextView(this).apply { text = desc; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(3), 0, 0) })
+        top.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(top, LinearLayout.LayoutParams(-1, -2))
         card.addView(TextView(this).apply {
             text = action; textSize = ts(14f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(dp(16), dp(12), dp(16), dp(12))
             setTextColor(Color.WHITE); background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(VIOLET, ACC)).apply { cornerRadius = dp(26).toFloat() }
-        }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(14) })
+        }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         return card
     }
 
     private fun buildHome(): View {
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        v.addView(TextView(this).apply { text = "Welcome to MOVE IT"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
-        v.addView(TextView(this).apply { text = "Move your files seamlessly between your devices."; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(18)) })
+        v.addView(TextView(this).apply { text = "Move Everything. Effortlessly."; textSize = ts(24f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(4), 0, 0) })
+        v.addView(TextView(this).apply { text = "Your devices, your files, one seamless experience."; textSize = ts(14f); setTextColor(GREY); setPadding(dp(2), dp(6), 0, dp(18)) })
         val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cards.addView(homeCard(0, 1, "Phone to PC", "Send photos, videos, documents and other files from your Android phone to your Windows laptop.", "Send Files") { showStage(0) })
-        cards.addView(homeCard(1, 0, "PC to Phone", "Receive files directly from your Windows laptop to your Android phone.", "Receive Files") { p2p.showReceive(true) })
+        cards.addView(homeCard(0, 1, "Phone to PC", "Send photos, videos, documents and other files to your Windows laptop.", "Send Files") { showStage(0) })
+        cards.addView(homeCard(1, 0, "PC to Phone", "Receive files directly from your Windows laptop.", "Receive Files") { p2p.showReceive(true) })
         cards.addView(homeCard(0, 0, "Phone to Phone", "Move everything to a new phone, or share files between two Android phones.", "Transfer Files") { p2p.showMenu() })
         homeCards = cards
         v.addView(cards, LinearLayout.LayoutParams(-1, -2))
+        // laptops that have MOVE IT open right now: one tap to send (the same list as on the Phone to PC screen)
+        v.addView(TextView(this).apply { text = "Laptops nearby"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(10), 0, 0) })
+        homeNear = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        v.addView(homeNear)
+        drawNearby()
+        // laptops this phone connected to before (real list, never fake entries)
+        v.addView(TextView(this).apply { text = "Connected laptops"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(18), 0, dp(2)) })
+        homeDev = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        v.addView(homeDev)
+        drawHomeDevices()
+        // quick actions: every tile opens a feature that exists in this app
+        v.addView(TextView(this).apply { text = "Quick actions"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(18), 0, dp(2)) })
+        homeQuick = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        v.addView(homeQuick)
+        drawQuick(if (tablet) 3 else 2)
         return v
+    }
+
+    private var homeDev: LinearLayout? = null
+    private var homeQuick: LinearLayout? = null
+
+    // Home: the most recent laptops with a one-tap connect; an empty state when none was connected yet
+    private fun drawHomeDevices() {
+        val d = homeDev ?: return
+        d.removeAllViews()
+        val list = PairedLaptops.list(this).take(2)
+        if (list.isEmpty()) {
+            d.addView(section().apply {
+                addView(TextView(this@MainActivity).apply { text = "No laptop connected yet"; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+                addView(TextView(this@MainActivity).apply { text = "Open MOVE IT on your Windows laptop, then connect once. It is remembered here."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
+                addView(primaryButton("Connect a laptop") { showStage(0) })
+            })
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+        for (e in list) {
+            val near = nearby.entries.firstOrNull { now - it.value.seen < 15000 && (it.key == e.ip || it.value.name == e.name) }
+            d.addView(section().apply {
+                addView(TextView(this@MainActivity).apply { text = e.name; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+                addView(TextView(this@MainActivity).apply {
+                    text = "Windows laptop  \u2022  " + (if (near != null) "Online now" else "Not seen on this Wi-Fi") + "  \u2022  Last: " + df.format(java.util.Date(e.time))
+                    textSize = ts(12f); setTextColor(if (near != null) GREEN else GREY); setPadding(0, dp(3), 0, 0)
+                })
+                addView(ghostButton(if (near != null) "Quick connect" else "Connect with its code") {
+                    if (near != null) nearbyTap(near.key, near.value)
+                    else { hostEdit.setText(e.ip); portEdit.setText(e.port.toString()); pickMode = true; showStage(2); android.widget.Toast.makeText(this@MainActivity, "Type the 6-digit code shown on the laptop.", android.widget.Toast.LENGTH_LONG).show() }
+                })
+            }, LinearLayout.LayoutParams(-1, -2).also { p -> p.bottomMargin = dp(8) })
+        }
+        if (PairedLaptops.list(this).size > 2) d.addView(ghostButton("All devices") { showDevices() })
+    }
+
+    // Quick actions in [cols] columns: History, Phone to phone, USB cable, Save / restore texts, Settings. Each one is an existing feature.
+    private fun drawQuick(cols: Int) {
+        val q = homeQuick ?: return
+        q.removeAllViews()
+        val items = listOf<Pair<String, () -> Unit>>(
+            "Transfer history" to { showHistory() },
+            "Phone to phone" to { p2p.showMenu() },
+            "USB cable transfer" to { setMode(true); showStage(0) },
+            "Save text messages" to { saveSmsCopy() },
+            "Restore text messages" to { smsRestoreStart() },
+            "Settings" to { showSettings() }
+        )
+        var i = 0
+        while (i < items.size) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (c in 0 until cols) {
+                val item = items.getOrNull(i + c)
+                if (item == null) { row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)); continue }
+                row.addView(TextView(this).apply {
+                    text = item.first; textSize = ts(14f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL
+                    minHeight = dp(56); setPadding(dp(16), dp(12), dp(16), dp(12))
+                    background = ripple(GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
+                    isClickable = true; setOnClickListener { item.second() }
+                }, LinearLayout.LayoutParams(0, -2, 1f).also { lp -> lp.setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            q.addView(row, LinearLayout.LayoutParams(-1, -2))
+            i += cols
+        }
+    }
+
+    // Transfers tab: the three ways to move files, the connection type and the last transfers (real list from this phone)
+    private fun showTransfers() {
+        val t = transV ?: return
+        t.removeAllViews()
+        t.addView(TextView(this).apply { text = "Transfers"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(4)) })
+        t.addView(TextView(this).apply { text = "Choose what you want to move and where."; textSize = ts(14f); setTextColor(GREY); setPadding(dp(2), 0, 0, dp(14)) })
+        val wide = resources.configuration.screenWidthDp >= 840
+        val cards = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+        val list = listOf(
+            homeCard(0, 1, "Phone to PC", "Send photos, videos, documents and other files to your Windows laptop.", "Send Files") { showStage(0) },
+            homeCard(1, 0, "PC to Phone", "Receive files directly from your Windows laptop.", "Receive Files") { p2p.showReceive(true) },
+            homeCard(0, 0, "Phone to Phone", "Move everything to a new phone, or share files between two Android phones.", "Transfer Files") { p2p.showMenu() }
+        )
+        for (c in list) cards.addView(c, if (wide) LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(7); it.marginEnd = dp(7) } else LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
+        t.addView(cards, LinearLayout.LayoutParams(-1, -2))
+        val conn = section()
+        conn.addView(TextView(this).apply { text = "Connection to a laptop"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        conn.addView(TextView(this).apply { text = "Wireless works on the same Wi-Fi. A USB cable works without Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
+        conn.addView(ghostButton("Wireless transfer") { setMode(false); showStage(0) })
+        conn.addView(ghostButton("USB cable transfer") { setMode(true); showStage(0) })
+        conn.addView(ghostButton("Choose by category (photos, videos…)") { pickMode = true; browsePick = true; showStage(2) })
+        t.addView(conn, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(6); it.bottomMargin = dp(12) })
+        val recent = TransferHistory.list(this).take(3)
+        val rc = section()
+        rc.addView(TextView(this).apply { text = "Recent transfers"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        if (recent.isEmpty()) {
+            rc.addView(TextView(this).apply { text = "No transfers yet. Finished, failed and cancelled transfers appear here."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
+        } else {
+            val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            for (rec in recent) rc.addView(TextView(this).apply {
+                text = rec.dir + "  \u2022  " + rec.status + "\n" + rec.device + "  \u2022  " + df.format(java.util.Date(rec.time))
+                textSize = ts(13f); setTextColor(if (rec.status == "Completed") GREEN else if (rec.status == "Cancelled") AMBER else RED); setPadding(0, dp(10), 0, 0)
+            })
+            rc.addView(ghostButton("All transfers") { showHistory() })
+        }
+        t.addView(rc, LinearLayout.LayoutParams(-1, -2))
+        hideMainViews(); t.visibility = View.VISIBLE; updateNav(1); mainView.scrollTo(0, 0); fadeIn(t)
+    }
+
+    private var devV: LinearLayout? = null
+
+    // Devices tab: laptops this phone connected to before. "Online now" = that laptop answers the nearby search right now.
+    private fun showDevices() {
+        val d = devV ?: return
+        d.removeAllViews()
+        d.addView(TextView(this).apply { text = "Devices"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(12)) })
+        val list = PairedLaptops.list(this)
+        val now = SystemClock.elapsedRealtime()
+        if (list.isEmpty()) {
+            d.addView(section().apply {
+                addView(TextView(this@MainActivity).apply { text = "No laptops yet"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
+                addView(TextView(this@MainActivity).apply { text = "A laptop you connect to is remembered here, so you can find it again quickly."; textSize = ts(13f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(12)) })
+                addView(primaryButton("Find a laptop") { showStage(0) })
+            })
+        } else {
+            val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            for (e in list) {
+                val near = nearby.entries.firstOrNull { now - it.value.seen < 15000 && (it.key == e.ip || it.value.name == e.name) }
+                d.addView(section().apply {
+                    addView(TextView(this@MainActivity).apply { text = e.name; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+                    addView(TextView(this@MainActivity).apply { text = "Windows laptop  •  " + (if (near != null) "Online now" else "Not seen on this Wi-Fi"); textSize = ts(13f); setTextColor(if (near != null) GREEN else GREY); setPadding(0, dp(4), 0, 0) })
+                    addView(TextView(this@MainActivity).apply { text = "Last connected: " + df.format(java.util.Date(e.time)); textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(8)) })
+                    addView(primaryButton(if (near != null) "Quick connect" else "Connect with its code") {
+                        if (near != null) nearbyTap(near.key, near.value)
+                        else { hostEdit.setText(e.ip); portEdit.setText(e.port.toString()); pickMode = true; showStage(2); android.widget.Toast.makeText(this@MainActivity, "Type the 6-digit code shown on the laptop.", android.widget.Toast.LENGTH_LONG).show() }
+                    })
+                    addView(ghostButton("Forget this laptop") { PairedLaptops.remove(this@MainActivity, e.name); showDevices() })
+                }, LinearLayout.LayoutParams(-1, -2).also { p -> p.bottomMargin = dp(10) })
+            }
+        }
+        hideMainViews(); d.visibility = View.VISIBLE; updateNav(2); mainView.scrollTo(0, 0); fadeIn(d)
     }
 
     private fun showHistory() {
@@ -488,7 +658,7 @@ class MainActivity : Activity() {
                     .setPositiveButton("Clear") { _, _ -> TransferHistory.clear(this); showHistory() }.setNegativeButton("Keep", null).show()
             })
         }
-        hideMainViews(); h.visibility = View.VISIBLE; updateNav(1); mainView.scrollTo(0, 0); fadeIn(h)
+        hideMainViews(); h.visibility = View.VISIBLE; updateNav(3); mainView.scrollTo(0, 0); fadeIn(h)
     }
 
     private fun showSettings() {
@@ -503,6 +673,10 @@ class MainActivity : Activity() {
         val doneOn = TransferService.doneNoteOn(this)
         t.addView(ghostButton("Transfer finished notification: " + (if (doneOn) "On" else "Off") + "  (tap to change)") {
             getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_done", !doneOn).apply(); showSettings()
+        })
+        val showFile = TransferService.showFile(this)
+        t.addView(ghostButton("Progress notification shows: " + (if (showFile) "percentage and file name" else "percentage only") + "  (tap to change)") {
+            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_file", !showFile).apply(); showSettings()
         })
         t.addView(ghostButton("Background and battery") { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { } })
         t.addView(ghostButton("Notification settings") {
@@ -552,9 +726,9 @@ class MainActivity : Activity() {
         s.addView(pv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val a = section()
         a.addView(TextView(this).apply { text = "About MOVE IT"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        a.addView(TextView(this).apply { text = "Version 1.4.0  •  Build 103\nYour files go straight between your own devices over your local network. No cloud and no account."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
+        a.addView(TextView(this).apply { text = "Version 1.4.0  •  Build 106\nYour files go straight between your own devices over your local network. No cloud and no account."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         s.addView(a, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(8) })
-        hideMainViews(); s.visibility = View.VISIBLE; updateNav(2); mainView.scrollTo(0, 0); fadeIn(s)
+        hideMainViews(); s.visibility = View.VISIBLE; updateNav(4); mainView.scrollTo(0, 0); fadeIn(s)
     }
 
     /** Settings > "Save a copy of text messages": writes Downloads/MOVE IT/MOVE IT messages.xml (SMS Backup & Restore XML format). Nothing is sent. The file can then be sent like any file. */
@@ -680,6 +854,7 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(n: Configuration) {
         super.onConfigurationChanged(n); applyWide()
+        if (transV?.visibility == View.VISIBLE) showTransfers()   // card row: side by side when wide, stacked otherwise
         redrawIfThemeChanged()
     }
 
@@ -1106,9 +1281,39 @@ class MainActivity : Activity() {
         }
     }
 
+    // Only the pairing code was typed: look for laptops that have MOVE IT open (same broadcast as the nearby list) and connect to the one found.
+    private fun connectByCode() {
+        say("Looking for the laptop…")
+        startNearby()
+        io.execute {
+            var live: List<Map.Entry<String, Near>> = emptyList()
+            val end = SystemClock.elapsedRealtime() + 6000
+            while (SystemClock.elapsedRealtime() < end) {
+                val now = SystemClock.elapsedRealtime()
+                live = nearby.entries.filter { now - it.value.seen < 15000 }
+                if (live.isNotEmpty()) break
+                try { nap(300) } catch (e: InterruptedException) { break }
+            }
+            ui.post {
+                when {
+                    live.isEmpty() -> say("No laptop answered. Both must be on the same Wi-Fi with MOVE IT open on the laptop. You can also type the laptop's address below.", 0x55EF4444)
+                    live.size == 1 -> useFoundLaptop(live[0].key, live[0].value.port)
+                    else -> {
+                        val names = live.map { it.value.name + "  (" + it.key + ")" }.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("Which laptop?").setItems(names) { _, w -> useFoundLaptop(live[w].key, live[w].value.port) }.setNegativeButton("Cancel", null).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun useFoundLaptop(ip: String, port: Int) { hostEdit.setText(ip); portEdit.setText(port.toString()); connect() }
+
     private fun connect() {
-        if (host.isEmpty() || code.isEmpty()) { say("Enter the laptop address and code, or scan the QR code."); return }
+        if (host.isEmpty() && code.isNotEmpty()) { connectByCode(); return }   // only the code typed: the laptop is found on the network
+        if (host.isEmpty() || code.isEmpty()) { say("Enter the 6-digit pairing code, or scan the QR code."); return }
         val onUsb = overUsb(host)
+        val savedHost = host; val savedPort = portEdit.text.toString().toIntOrNull() ?: 50507
         if (onUsb) setMode(true)   // the QR code / address points at the cable
         say(if (cable) "Connecting over the cable…" else "Connecting…")
         io.execute {
@@ -1119,7 +1324,7 @@ class MainActivity : Activity() {
                 webEnc = try { if (hi.has("k") && hi.optString("sid").isNotEmpty()) WebEnc.finish(kp, hi.getString("k"), hi.getString("sid"), code) else null } catch (e: Exception) { null }
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
                 val lock = if (webEnc != null) "\n\uD83D\uDD12 File contents are encrypted." else "\nThis laptop has an older MOVE IT: files are sent WITHOUT encryption. Update MOVE IT on the laptop."
-                connected = true; say("Connected to $name$via$lock", 0x5522C55E)
+                connected = true; PairedLaptops.add(applicationContext, name, savedHost, savedPort); say("Connected to $name$via$lock", 0x5522C55E)
                 if (pickMode) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
             } catch (e: Exception) { connected = false; say("Could not connect: ${connectError(e)}\n${connectHelp(onUsb)}", 0x55EF4444) }
         }
@@ -1243,7 +1448,7 @@ class MainActivity : Activity() {
             scanOk = true
         } catch (e: Exception) { ui.post { closeOverlay() }; say("Scan failed: ${e.message}", 0x55EF4444) }
         if (!scanOk) { running = false; keepRunning(false); return }
-        Thread.sleep(600)
+        nap(600)
         ui.post { showConnectedScreen() }   // phone: only "Connected to <laptop>"; the laptop shows what to move
         sendScanToLaptop()
     }
@@ -1282,7 +1487,7 @@ class MainActivity : Activity() {
     private fun keepAlive() {
         if (choosing) return
         choosing = true; val gen = ++choiceGen
-        Thread { while (choosing && gen == choiceGen && !isDestroyed) { try { get("/status") } catch (ignored: Exception) { }; Thread.sleep(4000) } }.start()
+        Thread { while (choosing && gen == choiceGen && !isDestroyed) { try { get("/status") } catch (ignored: Exception) { }; nap(4000) } }.start()
     }
 
     // ---------------- the laptop asks what to move ----------------
@@ -1414,8 +1619,8 @@ class MainActivity : Activity() {
     }
 
     // finished screen: tick (all good) or cross (problems / cancelled)
-    private fun showDone(kind: Int, title: String, lines: List<String>) {
-        TransferHistory.add(applicationContext, if (kind == K_OK) "Completed" else if (kind == K_CANCEL) "Cancelled" else "Failed", title, laptopName, lines.take(4).joinToString("\n"))
+    private fun showDone(kind: Int, title: String, lines: List<String>, details: String = "") {
+        TransferHistory.add(applicationContext, if (kind == K_OK) "Completed" else if (kind == K_CANCEL) "Cancelled" else "Failed", title, laptopName, lines.take(4).joinToString("\n") + (if (details.isNotBlank()) "\n" + details else ""))
         if (kind == K_OK || kind == K_PROBLEM) TransferService.finished(applicationContext, title, lines.firstOrNull() ?: "")
         ui.removeCallbacks(dimRun); setDim(false); doneKind = kind; phase = 3; openOverlay()
         fx(if (kind == K_OK) AuroraView.OK else if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
@@ -1423,10 +1628,19 @@ class MainActivity : Activity() {
         panel.addView(heading(title, if (kind == K_OK) GREEN else if (kind == K_CANCEL) AMBER else RED))
         for (t in lines) panel.addView(label(t, 14f, if (t == lines.first()) WHITE else GREY))
         panel.addView(primaryButton("Done") { closeOverlay() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(24) })
+        // speed check, link test and phone load are for people who want them: hidden until the small "Details" button is tapped
+        if (details.isNotBlank()) {
+            val dv = label(details, 12f, GREY).apply { visibility = View.GONE }
+            panel.addView(TextView(this).apply {
+                text = "Details"; textSize = ts(13f); setTextColor(ACC); setTypeface(null, Typeface.BOLD); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true
+                setOnClickListener { val on = dv.visibility != View.VISIBLE; dv.visibility = if (on) View.VISIBLE else View.GONE; text = if (on) "Hide details" else "Details" }
+            }, LinearLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.END; it.topMargin = dp(10) })
+            panel.addView(dv)
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun end(kind: Int, title: String, lines: List<String>) { ui.post { showDone(kind, title, lines) } }
+    private fun end(kind: Int, title: String, lines: List<String>, details: String = "") { ui.post { showDone(kind, title, lines, details) } }
 
     private fun confirmCancel() {
         AlertDialog.Builder(this).setTitle("Cancel the migration?")
@@ -1441,7 +1655,7 @@ class MainActivity : Activity() {
         if (overlayScreen.visibility != View.VISIBLE) {
             if (p2pV?.visibility == View.VISIBLE) { p2p.back(); return }
             if (homeV != null && homeV?.visibility != View.VISIBLE && !running) {
-                if (histV?.visibility == View.VISIBLE || setV?.visibility == View.VISIBLE) showHome()
+                if (histV?.visibility == View.VISIBLE || setV?.visibility == View.VISIBLE || devV?.visibility == View.VISIBLE || transV?.visibility == View.VISIBLE) showHome()
                 else if (stage == 1 || stage == 2) showStage(0)
                 else showHome()
                 return
@@ -1507,7 +1721,7 @@ class MainActivity : Activity() {
                 say("Connection interrupted. Trying again…")
                 ui.post { wSub?.text = "Connection interrupted. Trying again…" }
             }
-            Thread.sleep(1500)
+            nap(1500)
         }
         say("Cancelled.")
         end(K_CANCEL, "Cancelled", listOf("The migration was cancelled.", "Nothing was sent."))
@@ -1520,7 +1734,7 @@ class MainActivity : Activity() {
         for (i in 0 until 20) {
             if (cancelled) return false
             try { get("/status", "&b=$batch"); return true } catch (ignored: Exception) { }
-            Thread.sleep(2000)
+            nap(2000)
         }
         return false
     }
@@ -1740,13 +1954,15 @@ class MainActivity : Activity() {
         }.also { it.isDaemon = true }.start()
     }
 
-    private fun drawNearby() {
-        val l = nearList ?: return
+    private var homeNear: LinearLayout? = null
+    private fun drawNearby() { for (l in listOfNotNull(nearList, homeNear)) drawNearbyInto(l) }
+
+    private fun drawNearbyInto(l: LinearLayout) {
         l.removeAllViews()
         val now = SystemClock.elapsedRealtime()
         val live = nearby.entries.filter { now - it.value.seen < 15000 }
         if (live.isEmpty()) {
-            l.addView(TextView(this).apply { text = "Looking for laptops… Open MOVE IT on your laptop (same Wi-Fi)."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(10), dp(4), 0) })
+            l.addView(TextView(this).apply { text = "Looking for laptops… Open MOVE IT on the laptop and keep both on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(10), dp(4), 0) })
             return
         }
         for (e in live) {
@@ -1791,7 +2007,7 @@ class MainActivity : Activity() {
                     else if (rc == 403) denied = true
                     h.disconnect()
                 } catch (e: Exception) { }
-                if (c == null && !denied && tries < 9 && !n.ready) { try { Thread.sleep(700) } catch (ignored: InterruptedException) { } }   // the laptop needs a moment to open its receive page
+                if (c == null && !denied && tries < 9 && !n.ready) { try { nap(700) } catch (ignored: InterruptedException) { } }   // the laptop needs a moment to open its receive page
             }
             ui.post {
                 if (c != null) fill(ip, n.port.toString(), c, true)
@@ -1959,7 +2175,7 @@ class MainActivity : Activity() {
             lastFrac = frac
             if (running && now - lastNote >= 1000) {   // the notification has a real progress bar
                 lastNote = now
-                TransferService.update(applicationContext, "${fmtBytes(done)} of ${fmtBytes(total)}  •  ${fmtBytes(speed.toLong())}/s  •  file $n of ${jobs.size}", (frac * 100).toInt())
+                TransferService.update(applicationContext, name, (frac * 100).toInt())
             }
             ui.post {
                 tRing?.setProgress(frac)
@@ -1972,7 +2188,7 @@ class MainActivity : Activity() {
                 dimText?.text = "File $n of ${jobs.size}\nTap the screen to wake it up"
             }
         }
-        val watcher = Thread { while (running && !cancelled) { try { if (JSONObject(get("/status", "&b=$batch")).optBoolean("cancel")) { cancelled = true; dropSockets() } } catch (ignored: Exception) { }; Thread.sleep(1500) } }.also { it.isDaemon = true; it.start() }
+        val watcher = Thread { while (running && !cancelled) { try { if (JSONObject(get("/status", "&b=$batch")).optBoolean("cancel")) { cancelled = true; dropSockets() } } catch (ignored: Exception) { }; nap(1500) } }.also { it.isDaemon = true; it.start() }
         say("Sending ${jobs.size} file(s)…")
         // several files at once (PARALLEL connections): much faster for many photos than one file after the other
         // sends one file (len = j.size, off = 0) or ONE PART of a big file; sends again after a broken connection
@@ -2003,7 +2219,7 @@ class MainActivity : Activity() {
         if (jobs.size >= 8) Thread {
             var lastBytes = sentAll.get(); var lastRate = -1.0; var dir = 1
             while (running && !cancelled && !lostA.get() && doneFiles.get() < jobs.size) {
-                try { Thread.sleep(3000) } catch (ignored: InterruptedException) { return@Thread }
+                try { nap(3000) } catch (ignored: InterruptedException) { return@Thread }
                 val nowBytes = sentAll.get(); val rate = (nowBytes - lastBytes) / 3.0; lastBytes = nowBytes
                 if (lastRate >= 0) {
                     if (rate < lastRate * 0.92) dir = -dir
@@ -2017,7 +2233,7 @@ class MainActivity : Activity() {
             val t = Thread {
                 try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) } catch (ignored: Exception) { }   // sender threads get CPU first
                 while (!cancelled && !lostA.get()) {
-                    if (busy.get() >= allowed.get()) { try { Thread.sleep(150) } catch (ignored: InterruptedException) { }; continue }
+                    if (busy.get() >= allowed.get()) { try { nap(150) } catch (ignored: InterruptedException) { }; continue }
                     val iv = queue.poll() ?: break
                     busy.incrementAndGet()
                     try {
@@ -2105,11 +2321,11 @@ class MainActivity : Activity() {
             }
             failed == 0 -> {
                 say("✓ Done. ${jobs.size} file(s) sent.", 0x5522C55E)
-                end(K_OK, "Transfer complete", listOf("${jobs.size} file(s) sent", "${fmtBytes(total)} in ${fmtTime(secs)}", speedTxt, "They are on the laptop in the Android-Migration folder."))
+                end(K_OK, "Transfer complete", listOf("${jobs.size} file(s) sent", "${fmtBytes(total)} in ${fmtTime(secs)}", "They are on the laptop in the Android-Migration folder."), speedTxt)
             }
             else -> {
                 say("Finished: ${jobs.size - failed} sent, $failed failed.", 0x55EF4444)
-                end(K_PROBLEM, "Finished with problems", listOf("${jobs.size - failed} of ${jobs.size} files arrived.", "$failed file(s) failed. Start again to send them.", speedTxt))
+                end(K_PROBLEM, "Finished with problems", listOf("${jobs.size - failed} of ${jobs.size} files arrived.", "$failed file(s) failed. Start again to send them."), speedTxt)
             }
         }
     }

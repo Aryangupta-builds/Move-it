@@ -9,6 +9,7 @@ public static class Toasts
 {
     const string Tag = "moveit-progress", Group = "moveit";
     static bool ok, shown;
+    public static bool ShowFile = true, DoneOn = true;   // Settings > Notifications
     static uint seq;
     static long lastAt;
     static readonly object gate = new();
@@ -57,6 +58,7 @@ public static class Toasts
         {
             if (!shown) return;
             shown = false;
+            if (!DoneOn) { try { _ = AppNotificationManager.Default.RemoveByTagAsync(Tag); } catch { } return; }
             try
             {
                 _ = AppNotificationManager.Default.RemoveByTagAsync(Tag);

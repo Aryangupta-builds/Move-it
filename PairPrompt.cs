@@ -21,8 +21,7 @@ public sealed partial class MainWindow
             DispatcherQueue.TryEnqueue(() => tray?.SetTip(t));
             if (p.Total > 0 && p.Done >= p.Total) Toasts.Done("Transfer finished", $"{Fmt(p.Total)} received");
             else if (p.Total > 0)
-                Toasts.Progress("MOVE IT: " + what, pct / 100.0, p.Count > 0 ? $"{p.Index} of {p.Count} files" : $"{Fmt(p.Done)} of {Fmt(p.Total)}",
-                    $"{Fmt(p.Done)} of {Fmt(p.Total)}" + (string.IsNullOrEmpty(p.File) ? "" : " - " + p.File));
+                Toasts.Progress("MOVE IT: " + what, pct / 100.0, $"{pct:0}%", Toasts.ShowFile ? (p.File ?? "") : "");
         }
         catch { }
     }

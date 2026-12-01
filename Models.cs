@@ -15,6 +15,9 @@ public class AppSettings
     public bool SetupDone { get; set; } = false;
     public bool MobileShare { get; set; } = true;
     public bool AllowPlain { get; set; } = true;     // spec 26: allow unencrypted TCP with an older MoveIt that cannot encrypt
+    public bool NoteShowFile { get; set; } = true;   // progress notification: also show the file name (false = percentage only)
+    public bool SkipJunk { get; set; } = true;       // a migration leaves out junk files (temporary files, thumbnail caches, unfinished downloads)
+    public bool NoteDone { get; set; } = true;       // notification when a transfer has finished
     public bool TrayEnabled { get; set; } = false;   // off by default: closing the window exits the app
     public string UpdateUrl { get; set; } = "https://api.github.com/repos/Aryangupta-builds/Move-it/releases/latest";   // only contacted when the user presses "Check for updates"; clear it to disable
 }

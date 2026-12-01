@@ -174,8 +174,6 @@
                     <TextBlock Text="From another laptop, phone or tablet" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
                 </Button>
-                <HyperlinkButton Click="PhoneSend_Click" HorizontalAlignment="Center"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8EA;" FontSize="14"/><TextBlock Text="Send files to a phone"/></StackPanel></HyperlinkButton>
-                <HyperlinkButton Click="OpenHistory_Click" HorizontalAlignment="Center"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE81C;" FontSize="14"/><TextBlock Text="Transfer history"/></StackPanel></HyperlinkButton>
               </StackPanel>
             </Grid>
           </ScrollViewer>
@@ -438,7 +436,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Button x:Name="RxLapCard" Style="{StaticResource CardButton}" Click="RxFromLaptop_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Receive from a Windows laptop with a pairing code">
                   <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
-                    <Viewbox Width="76" Height="76"><Canvas Width="88" Height="88">
+                    <Viewbox Width="76" Height="76"><Canvas Width="88" Height="88" Loaded="WinLogo_Loaded">
                         <Rectangle Canvas.Left="4" Canvas.Top="4" Width="38" Height="38" Fill="#0078D4"/><Rectangle Canvas.Left="46" Canvas.Top="4" Width="38" Height="38" Fill="#0078D4"/>
                         <Rectangle Canvas.Left="4" Canvas.Top="46" Width="38" Height="38" Fill="#0078D4"/><Rectangle Canvas.Left="46" Canvas.Top="46" Width="38" Height="38" Fill="#0078D4"/>
                       </Canvas></Viewbox>
@@ -448,7 +446,7 @@
                 </Button>
                 <Button x:Name="RxPhoneCard" Grid.Column="1" Style="{StaticResource CardButton}" Click="RxFromPhone_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Receive from an Android phone or tablet">
                   <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
-                    <Viewbox Width="76" Height="76"><Canvas Width="100" Height="100">
+                    <Viewbox Width="76" Height="76"><Canvas Width="100" Height="100" Loaded="DroidLogo_Loaded">
                         <Line X1="31" Y1="36" X2="22" Y2="20" Stroke="#3DDC84" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         <Line X1="69" Y1="36" X2="78" Y2="20" Stroke="#3DDC84" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         <Path Fill="#3DDC84" Data="M 12,70 A 38,38 0 0 1 88,70 Z"/>
@@ -456,6 +454,43 @@
                       </Canvas></Viewbox>
                     <TextBlock Text="Android phone or tablet" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
                     <TextBlock Text="Move all your data, or send only some photos and files. You choose first." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- SEND: choose target -->
+        <Grid x:Name="TxChoosePage" Visibility="Collapsed">
+          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="760" Spacing="24" Margin="0,8,0,28">
+              <StackPanel Spacing="4" HorizontalAlignment="Center">
+                <TextBlock Text="Send to which device?" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                <TextBlock Text="Choose the device that receives from this laptop" Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center"/>
+              </StackPanel>
+              <Grid ColumnSpacing="20" Margin="12,0" MaxWidth="720">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Button x:Name="TxLapCard" Style="{StaticResource CardButton}" Click="TxToLaptop_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Send to a Windows laptop">
+                  <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
+                    <Viewbox Width="76" Height="76"><Canvas Width="88" Height="88" Loaded="WinLogo_Loaded">
+                        <Rectangle Canvas.Left="4" Canvas.Top="4" Width="38" Height="38" Fill="#0078D4"/><Rectangle Canvas.Left="46" Canvas.Top="4" Width="38" Height="38" Fill="#0078D4"/>
+                        <Rectangle Canvas.Left="4" Canvas.Top="46" Width="38" Height="38" Fill="#0078D4"/><Rectangle Canvas.Left="46" Canvas.Top="46" Width="38" Height="38" Fill="#0078D4"/>
+                      </Canvas></Viewbox>
+                    <TextBlock Text="Windows laptop" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Another laptop that has MOVE IT. Files, folders or your whole setup." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="TxPhoneCard" Grid.Column="1" Style="{StaticResource CardButton}" Click="TxToPhone_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Send to an Android phone or tablet">
+                  <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
+                    <Viewbox Width="76" Height="76"><Canvas Width="100" Height="100" Loaded="DroidLogo_Loaded">
+                        <Line X1="31" Y1="36" X2="22" Y2="20" Stroke="#3DDC84" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Line X1="69" Y1="36" X2="78" Y2="20" Stroke="#3DDC84" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <Path Fill="#3DDC84" Data="M 12,70 A 38,38 0 0 1 88,70 Z"/>
+                        <Ellipse Canvas.Left="32" Canvas.Top="52" Width="9" Height="9" Fill="White"/><Ellipse Canvas.Left="59" Canvas.Top="52" Width="9" Height="9" Fill="White"/>
+                      </Canvas></Viewbox>
+                    <TextBlock Text="Android phone or tablet" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Send files or folders to a phone or tablet that has the MOVE IT app (PC to Phone)." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
               </Grid>
@@ -725,7 +760,9 @@
                   <ToggleSwitch x:Name="ClipSwitch" Header="Clipboard sharing (this session only, off stops sharing)"/>
                   <Button Content="Account setup" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Accounts_Click"/>
                   <Button Content="Back up to an external drive" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="DriveBackup_Click"/>
+                  <Button Content="Clean junk files" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="JunkClean_Click"/>
                   <Button Content="Storage manager" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="StorageManager_Click"/>
+                  <Button Content="Organize a folder and its icon" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="FolderTools_Click"/>
                   <Button Content="Back up files" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="BackupCreate_Click"/>
                   <Button Content="Restore a backup" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="BackupRestore_Click"/>
                   <Button Content="Check connections" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Links_Click"/>
@@ -766,6 +803,11 @@
                   <TextBlock Text="Off: closing the window exits MoveIt. On: closing hides it to the tray; a running transfer keeps going. Use Exit in the tray menu to quit." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <ToggleSwitch x:Name="MobileSwitch" Header="Receive files from phone / tablet (QR code)" Toggled="Mobile_Toggled"/>
                   <TextBlock Text="Uploads from the MOVE IT Android app (latest version) are encrypted. Uploads from a phone or tablet browser use plain HTTP on your Wi-Fi and are NOT encrypted. Turn this off when you do not need it." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="JunkSkipSwitch" Header="Leave junk files out of transfers" Toggled="Junk_Toggled"/>
+                  <TextBlock Text="Temporary files, picture-preview caches and unfinished downloads are not moved to the other laptop. Before a transfer starts you see how many were left out." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="NoteFileSwitch" Header="Show the file name in the progress notification" Toggled="Note_Toggled"/>
+                  <TextBlock Text="Off: the notification shows only the percentage. On: it also shows the name of the file that is moving." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="NoteDoneSwitch" Header="Notify me when a transfer finishes" Toggled="Note_Toggled"/>
                   <ToggleSwitch x:Name="PlainSwitch" Header="Allow unencrypted connection to older MoveIt versions" Toggled="Plain_Toggled"/>
                   <TextBlock Text="Laptop to laptop transfers are encrypted when both sides run this version. Turn this off to refuse an older MoveIt that cannot encrypt (it will then not connect until it is updated)." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <Button Content="Reset to defaults" Click="Reset_Click" Style="{StaticResource MiButton}"/>

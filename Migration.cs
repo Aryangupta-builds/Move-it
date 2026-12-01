@@ -15,7 +15,7 @@ public static class Sensitive
     public static bool IsBlockedFile(string path)
     {
         var n = Path.GetFileName(path);
-        return Names.Contains(n) || n.StartsWith(".env.", StringComparison.OrdinalIgnoreCase) || Exts.Any(e => n.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+        return n.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) || n.Equals(".moveit-folder.ico", StringComparison.OrdinalIgnoreCase) || Names.Contains(n) || n.StartsWith(".env.", StringComparison.OrdinalIgnoreCase) || Exts.Any(e => n.EndsWith(e, StringComparison.OrdinalIgnoreCase));
     }
 }
 
@@ -33,7 +33,7 @@ public sealed class ScanResult
     public bool Exists;
     public List<(string p, string rel)> Files = new();
     public List<string> EmptyDirs = new();         // relative paths of folders that contain nothing at all
-    public long Bytes; public int Blocked, Unreadable;
+    public long Bytes, JunkBytes; public int Blocked, Unreadable, Junk;   // Junk = temporary files etc. left out (see JunkRules)
 }
 
 public static class Scanner
@@ -62,8 +62,9 @@ public static class Scanner
                 {
                     n++; var e = fsi.FullName;
                     if ((fsi.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                    if (fsi is DirectoryInfo) { if (Sensitive.IsBlockedDir(e)) r.Blocked++; else stack.Push(e); continue; }
+                    if (fsi is DirectoryInfo) { if (Sensitive.IsBlockedDir(e)) r.Blocked++; else if (JunkRules.Skip && JunkRules.IsJunkDir(e)) r.Junk++; else stack.Push(e); continue; }
                     if (Sensitive.IsBlockedFile(e)) { r.Blocked++; continue; }
+                    if (JunkRules.Skip && JunkRules.IsJunkFile(e)) { try { r.JunkBytes += ((FileInfo)fsi).Length; } catch { } r.Junk++; continue; }
                     if (e.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                     long len; try { len = ((FileInfo)fsi).Length; } catch { r.Unreadable++; continue; }
                     r.Files.Add((e, Rel(root, e))); r.Bytes += len;

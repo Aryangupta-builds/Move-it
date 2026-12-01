@@ -147,6 +147,13 @@ public sealed partial class MainWindow : Window
     public bool StartHiddenOk => cfg.TrayEnabled && tray is { Visible: true };
     void ShowFromTray() { AppWindow.Show(); Activate(); }
 
+    void Note_Toggled(object s, RoutedEventArgs e)
+    {
+        if (loadingSettings) return;
+        cfg.NoteShowFile = NoteFileSwitch.IsOn; cfg.NoteDone = NoteDoneSwitch.IsOn;
+        Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone; SaveSettings();
+    }
+
     void Tray_Toggled(object s, RoutedEventArgs e)
     {
         if (loadingSettings) return;
@@ -267,6 +274,7 @@ public sealed partial class MainWindow : Window
         StartupSwitch.IsOn = StartupReg.IsEnabled(); TraySwitch.IsOn = cfg.TrayEnabled;
         UpdateUrlBox.Text = cfg.UpdateUrl;
         FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; Net.AllowPlainFallback = cfg.AllowPlain;
+        JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
         HomeInfo.Text = $"This laptop: {DeviceName}  •  {Net.LocalIp()}";
         loadingSettings = false;
     }
@@ -705,6 +713,8 @@ public sealed partial class MainWindow : Window
             if (deselected > 0) Line($"{deselected} file(s) deselected by you.");
             if (blocked > 0) Line($"{blocked} item(s) left out for safety (passwords, keys, tokens, cookies).");
             if (dupCount > 0) Line($"{dupCount} exact duplicate file(s) will be skipped.");
+            int junkN = scans.Sum(x => x.Junk); long junkB = scans.Sum(x => x.JunkBytes);
+            if (junkN > 0) Line($"{junkN} junk item(s) ({Fmt(junkB)}) were left out: temporary files, picture-preview caches and unfinished downloads are of no use on the new laptop. You can change this in Settings.");
             if (scans.Any(x => x.Unreadable > 0)) Line($"{scans.Sum(x => x.Unreadable)} item(s) could not be read and will be left out.");
             Line("");
             Line($"Total: {files.Count} file(s), {Fmt(bytes)}" + (apps ? " (plus app list)" : ""));

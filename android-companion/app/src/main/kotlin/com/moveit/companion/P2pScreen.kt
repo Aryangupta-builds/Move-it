@@ -341,11 +341,15 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen(title) { showMenu() }
         card(if (sending) "Sent to $device" else "Received from $device",
             (if (res.message.isNotEmpty()) res.message + "\n\n" else "") +
-                "Saved: ${res.saved}\nAlready there: ${res.skipped}\nFailed: ${res.failed}\nData: " + a.fmtBytes(res.bytes) + "\nTime: " + a.fmtTime(secs) +
+                "Saved: ${res.saved}" + (if (res.failed > 0) "\nFailed: ${res.failed}" else "") + "\n" + a.fmtBytes(res.bytes) + " in " + a.fmtTime(secs) +
                 (if (!sending) (if (full) "\nFiles are in the same folders as on the old phone." else "\nSaved in Downloads/MOVE IT.") else ""))
-        if (res.notes.isNotEmpty()) card("Details", res.notes.joinToString("\n"))
+        // the extra facts are behind a small button, so the normal user sees a calm screen
+        val more = StringBuilder()
+        if (res.skipped > 0) more.append("Already there: ${res.skipped}\n")
+        for (n in res.notes) more.append(n).append("\n")
+        if (full) more.append("Not moved: SMS, app data and logins (for example chats inside apps), Wi-Fi passwords and phone settings. Sign in to your accounts again on the new phone.\n")
+        val moreText = more.toString().trim()
         if (res.kind != 1 && full) card("To continue", "Start the same transfer again. Files that already arrived are skipped.")
-        if (full) card("Not moved by any such app", "SMS, app data and logins (for example chats inside apps), Wi-Fi passwords and phone settings. Sign in to your accounts again on the new phone.")
         if (!sending) {
             if (full && (P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.primaryButton("Install received apps") { showApps() })
             if (!full) host.addView(a.primaryButton("View received files") {
@@ -354,6 +358,14 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             host.addView(a.ghostButton("Receive more files") { showReceive(false) })
         } else host.addView(a.ghostButton("Send more files") { if (full) showOldPhone() else showSendFiles() })
         host.addView(a.ghostButton("Back to Home") { stopAll(); a.showHome() })
+        if (moreText.isNotEmpty()) {
+            val dv = text(moreText, 12f, Theme.grey).apply { visibility = View.GONE }
+            host.addView(TextView(a).apply {
+                this.text = "Details"; textSize = a.ts(13f); setTextColor(Theme.acc); setTypeface(null, Typeface.BOLD); setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10)); isClickable = true
+                setOnClickListener { val on = dv.visibility != View.VISIBLE; dv.visibility = if (on) View.VISIBLE else View.GONE; this.text = if (on) "Hide details" else "Details" }
+            }, LinearLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.END })
+            host.addView(dv)
+        }
     }
 
     // ---------------- received apps ----------------

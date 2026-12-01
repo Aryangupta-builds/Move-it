@@ -100,7 +100,7 @@ public sealed partial class MainWindow
     {
         if (SyncPairStore.Exists(a, b)) return;
         if (await Confirm("Add to the Folder Sync dashboard?", "The dashboard lets you run Sync now, pause, resume or stop this pair and see its history. A saved pair never syncs by itself. You can stop it any time.", "Save pair", "Don't save"))
-            SyncPairStore.Add(a, b, two);
+            { SyncPairStore.Add(a, b, two); FolderIcons.AutoSyncIcon(a); FolderIcons.AutoSyncIcon(b); }
     }
 
     static async Task<string> PairStatus(SyncPair p)

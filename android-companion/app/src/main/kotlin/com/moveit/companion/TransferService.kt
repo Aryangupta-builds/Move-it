@@ -62,9 +62,12 @@ class TransferService : Service() {
         }
 
         /** updates the running notification (same id as the foreground one) */
-        fun update(c: Context, text: String, pct: Int) {
-            try { channel(c).notify(1, build(c, text, pct)) } catch (e: Exception) { }
+        fun update(c: Context, file: String, pct: Int) {
+            try { channel(c).notify(1, build(c, if (showFile(c)) file else "", pct)) } catch (e: Exception) { }
         }
+
+        /** Settings: the progress notification shows the percentage only (false) or the percentage and the file name (true, default) */
+        fun showFile(c: Context): Boolean = try { c.getSharedPreferences("moveit", Context.MODE_PRIVATE).getBoolean("note_file", true) } catch (e: Exception) { true }
 
         /** a normal notification when the transfer is over */
         fun doneNoteOn(c: Context): Boolean = try { c.getSharedPreferences("moveit", Context.MODE_PRIVATE).getBoolean("note_done", true) } catch (e: Exception) { true }

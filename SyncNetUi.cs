@@ -18,7 +18,7 @@ public sealed partial class MainWindow
         if (!await Confirm("Allow Folder Sync on this laptop?", "You choose ONE folder. While MoveIt is open and on the Receive screen, a laptop that knows your pairing code can add or update files in that folder and read them. Files are only moved to .moveit-sync-trash, never erased, and only deletions you approve on the other laptop are applied. This switches off when MoveIt closes.", "Choose folder", "Cancel")) return;
         var f = await PickDir(); if (f == null) return;
         if (BadSyncFolder(f)) { await Msg("Folder not allowed", "Do not choose a drive, your whole profile, or system/app folders."); return; }
-        SyncHost.Root = f;
+        SyncHost.Root = f; FolderIcons.AutoSyncIcon(f);
         await Msg("Folder Sync allowed", $"Folder: {f}\nNow open the Receive screen and give the code to the other laptop.");
     });
 
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
             using var local = new LocalSide(a); using var rm = remote;
             string key = "moveit://" + remote.PeerName + "/" + remote.RootName;
             await RunSyncSides(local, rm, a, key, twoWay, remote.Encrypted);
-            if (!SyncPairStore.Exists(a, key) && await Confirm("Add to the Folder Sync dashboard?", "Saves the two folders and the other laptop's name (never the pairing code). You can run Sync now from the dashboard later; it never syncs by itself.", "Save pair", "Don't save")) SyncPairStore.Add(a, key, twoWay, remote.PeerName, remote.RootName);
+            if (!SyncPairStore.Exists(a, key) && await Confirm("Add to the Folder Sync dashboard?", "Saves the two folders and the other laptop's name (never the pairing code). You can run Sync now from the dashboard later; it never syncs by itself.", "Save pair", "Don't save")) { SyncPairStore.Add(a, key, twoWay, remote.PeerName, remote.RootName); FolderIcons.AutoSyncIcon(a); }
         }
         catch (Exception ex) { await Msg("Folder Sync stopped", ex.Message + "\n\nNothing was deleted. Finished files are kept; run Sync again to continue."); }
     });
