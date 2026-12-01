@@ -150,6 +150,14 @@ const MOCK = {
   "Pairing": () => <><h4>Connect</h4><div className="mk-qr" aria-hidden="true">{Array.from({ length: 25 }, (_, i) => <u key={i} className={[0, 2, 4, 6, 10, 12, 14, 18, 20, 22, 24, 8, 16].includes(i) ? "on" : ""} />)}</div><small>Scan the QR code or type the six-digit code</small></>,
   "Progress": () => <><h4>Sending</h4><div className="mk-prog"><i style={{ width: "64%" }} /></div><Bar w="70%" /><Bar w="44%" /><div className="mk-stats"><span>Speed</span><span>Average</span><span>Time left</span></div></>,
 };
+const SHOTS = [
+  ["Home", "Three ways to transfer"],
+  ["Phone to PC", "Choose files and send"],
+  ["PC to Phone", "Accept incoming files"],
+  ["Phone to Phone", "Send and receive"],
+  ["Pairing", "QR code or address"],
+  ["Progress", "Live speed and files"],
+];
 export function Showcase() {
   return (
     <section id="showcase" className="alt"><div className="wrap">
