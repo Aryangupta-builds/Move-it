@@ -325,6 +325,7 @@ public sealed partial class MainWindow
         var sum = AndroidPlanner.Summarize(aScan);
         AndroidBody.Children.Clear();
         AndroidBody.MaxWidth = aStep == AStep.HaveApp || aStep == AStep.GetApp ? 1240 : 1000;
+        FitBody(AndroidScroll, AndroidBody);
         var pageTitle = ATb(aStep switch
         {
             AStep.HaveApp => "MOVE IT app on your phone", AStep.GetApp => "Get the MOVE IT app", AStep.Connect => "Connect your Android phone", AStep.Select => "Custom", AStep.Mode => "Select data to transfer",

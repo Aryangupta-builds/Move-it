@@ -378,8 +378,8 @@ class MainActivity : Activity() {
             row.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             for (i in 0 until row.childCount) {
                 row.getChildAt(i).layoutParams =
-                    if (wide) LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(7); it.marginEnd = dp(7) }
-                    else LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) }
+                    if (wide) LinearLayout.LayoutParams(0, dp(if (homeCards === row && tablet) 260 else 220), 1f).also { it.marginStart = dp(10); it.marginEnd = dp(10) }
+                    else LinearLayout.LayoutParams(-1, dp(if (tablet) 220 else 190)).also { it.bottomMargin = dp(14) }
             }
         }
     }
@@ -401,7 +401,7 @@ class MainActivity : Activity() {
 
     // ---------------- phone to phone ----------------
     internal fun showP2pHost() {
-        hideMainViews(); p2pV?.visibility = View.VISIBLE; mainView.scrollTo(0, 0); p2pV?.let { fadeIn(it) }
+        hideMainViews(); p2pV?.visibility = View.VISIBLE; headView?.visibility = View.GONE; aurora.visibility = View.GONE; mainView.scrollTo(0, 0); p2pV?.let { fadeIn(it) }
     }
 
     internal fun scanQr(prompt: String, onText: (String) -> Unit) { qrPrompt = prompt; qrCallback = onText; startQrScan() }
@@ -469,14 +469,20 @@ class MainActivity : Activity() {
     }
 
     // Home = the same two choices as on the laptop: Send and Receive. Layout like the phone-switch apps: a centred title and two big, calm cards.
-    private fun bigHomeCard(out: Boolean, label: String, click: () -> Unit): View {
+    private fun bigHomeCard(out: Boolean, label: String, desc: String, click: () -> Unit): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(20), dp(24), dp(20), dp(24))
-            background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(CARD) })
+            background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
             isClickable = true; setOnClickListener { click() }
         }
-        card.addView(SwitchIcon(this, out), LinearLayout.LayoutParams(dp(52), dp(52)).also { it.bottomMargin = dp(18) })
+        // the icon sits on a soft round tile, so both cards read as one pair
+        val tile = FrameLayout(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((ACC and 0x00FFFFFF) or 0x24000000) } }
+        val ic = dp(if (tablet) 44 else 36)
+        tile.addView(SwitchIcon(this, out), FrameLayout.LayoutParams(ic, ic, Gravity.CENTER))
+        val t = dp(if (tablet) 92 else 76)
+        card.addView(tile, LinearLayout.LayoutParams(t, t).also { it.bottomMargin = dp(16) })
         card.addView(TextView(this).apply { text = label; textSize = ts(20f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
+        card.addView(TextView(this).apply { text = desc; textSize = ts(13f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
         return card
     }
 
@@ -492,11 +498,11 @@ class MainActivity : Activity() {
             background = ripple(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x00000000) })
             isClickable = true; setOnClickListener { homeMenu() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.gravity = Gravity.END })
-        v.addView(TextView(this).apply { text = "Transfer your data"; textSize = ts(30f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(56), 0, dp(56)) }, LinearLayout.LayoutParams(-1, -2))
+        v.addView(TextView(this).apply { text = "Transfer your data"; textSize = ts(30f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(if (tablet) 88 else 56), 0, dp(if (tablet) 48 else 56)) }, LinearLayout.LayoutParams(-1, -2))
         val who = if (tablet) "tablet" else "phone"
-        val cards = MaxWidthLinear(this, dp(520)).apply { orientation = LinearLayout.VERTICAL }
-        cards.addView(bigHomeCard(true, "Send from this $who") { chooseSend() }, LinearLayout.LayoutParams(-1, dp(190)).also { it.bottomMargin = dp(14) })
-        cards.addView(bigHomeCard(false, "Receive on this $who") { chooseReceive() }, LinearLayout.LayoutParams(-1, dp(190)))
+        val cards = MaxWidthLinear(this, dp(if (tablet) 860 else 520)).apply { orientation = LinearLayout.VERTICAL }
+        cards.addView(bigHomeCard(true, "Send from this $who", "Send data from this $who") { chooseSend() }, LinearLayout.LayoutParams(-1, dp(190)).also { it.bottomMargin = dp(14) })
+        cards.addView(bigHomeCard(false, "Receive on this $who", "Receive data on this $who") { chooseReceive() }, LinearLayout.LayoutParams(-1, dp(190)))
         homeCards = cards
         v.addView(cards, LinearLayout.LayoutParams(-1, -2).also { it.marginStart = dp(10); it.marginEnd = dp(10) })
         return v

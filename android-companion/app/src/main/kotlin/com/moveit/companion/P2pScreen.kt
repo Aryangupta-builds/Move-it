@@ -7,6 +7,7 @@ import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -353,38 +354,50 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val title = if (res.kind == 1) { if (res.failed > 0) "Finished with some problems" else "Transfer Completed!" } else if (res.kind == 3) "Transfer cancelled" else "Transfer failed"
         screen(title) { showMenu() }
         val arrivalTarget = host.childCount
-        card(if (sending) "Sent to $device" else "Received from $device",
-            (if (res.message.isNotEmpty()) res.message + "\n\n" else "") +
-                (if (!sending) (if (full) "Files are in the same folders as on the old phone." else "Saved in Downloads/MOVE IT.") else "")) {
-            // every number below is measured on this phone: counted items, bytes, wall-clock time
-            fun tile(value: String, label: String): LinearLayout = LinearLayout(a).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(0, a.dp(8), a.dp(6), a.dp(4))
-                addView(text(value, 17f, Theme.ink, true)); addView(text(label, 12f, Theme.grey))
-            }
-            val avgSpeed = if (res.bytes > 0 && secs >= 1) a.fmtBytes(res.bytes / secs) + "/s" else "—"
-            val peakSpeed = if (meterPeak > 0L) a.fmtBytes(meterPeak) + "/s" else "—"
-            val r1 = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-            val r2 = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-            val lp = { LinearLayout.LayoutParams(0, -2, 1f) }
-            r1.addView(tile(res.saved.toString(), if (sending) "Files sent" else "Files saved"), lp()); r1.addView(tile(a.fmtBytes(res.bytes), "Data"), lp()); r1.addView(tile(a.fmtTime(secs), "Duration"), lp())
-            r2.addView(tile(avgSpeed, "Average speed"), lp()); r2.addView(tile(peakSpeed, "Peak speed"), lp()); r2.addView(tile((res.failed + res.skipped).toString(), "Failed or skipped"), lp())
-            addView(r1); addView(r2)
+        // check mark + title centred, then the numbers with no box, like the other redesigned screens
+        (host.getChildAt(0) as? TextView)?.apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, a.dp(4)) }
+        val ok = res.kind == 1 && res.failed == 0
+        host.addView(TextView(a).apply {
+            text = if (ok) "\u2713" else "!"; textSize = a.ts(34f); gravity = Gravity.CENTER; setTypeface(null, Typeface.BOLD)
+            setTextColor(if (ok) Theme.acc else Theme.grey)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(((if (ok) Theme.acc else Theme.grey) and 0x00FFFFFF) or 0x26000000) }
+        }, 0, LinearLayout.LayoutParams(a.dp(84), a.dp(84)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(12); it.bottomMargin = a.dp(8) })
+        host.addView(text(if (sending) "Sent to $device" else "Received from $device", 16f, Theme.ink, true).apply { gravity = Gravity.CENTER })
+        val sub = (if (res.message.isNotEmpty()) res.message + "\n" else "") +
+            (if (!sending) (if (full) "Files are in the same folders as on the old phone." else "Saved in Downloads/MOVE IT.") else "")
+        if (sub.isNotBlank()) host.addView(text(sub.trim(), 13f, Theme.grey).apply { gravity = Gravity.CENTER })
+        // every number below is measured on this phone: counted items, bytes, wall-clock time
+        fun tile(value: String, label: String): LinearLayout = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(12))
+            addView(text(value, 18f, Theme.ink, true).apply { gravity = Gravity.CENTER }); addView(text(label, 12f, Theme.grey).apply { gravity = Gravity.CENTER })
         }
+        val avgSpeed = if (res.bytes > 0 && secs >= 1) a.fmtBytes(res.bytes / secs) + "/s" else "\u2014"
+        val peakSpeed = if (meterPeak > 0L) a.fmtBytes(meterPeak) + "/s" else "\u2014"
+        val grid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        fun line(vararg t: LinearLayout) { val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }; for (x in t) r.addView(x, LinearLayout.LayoutParams(0, -2, 1f)); grid.addView(r) }
+        line(tile(res.saved.toString(), if (sending) "Files sent" else "Files saved"), tile(a.fmtBytes(res.bytes), "Data"), tile(a.fmtTime(secs), "Duration"))
+        line(tile(avgSpeed, "Average speed"), tile(peakSpeed, "Peak speed"), tile((res.failed + res.skipped).toString(), "Failed or skipped"))
+        host.addView(grid, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(14); it.bottomMargin = a.dp(6) })
+        if (res.kind != 1 && full) card("To continue", "Start the same transfer again. Files that already arrived are skipped.")
         // the extra facts are behind a small button, so the normal user sees a calm screen
         val more = StringBuilder()
         if (res.skipped > 0) more.append("Already there: ${res.skipped}\n")
         for (n in res.notes) more.append(n).append("\n")
         if (full) more.append("Not moved: SMS, app data and logins (for example chats inside apps), Wi-Fi passwords and phone settings. Sign in to your accounts again on the new phone.\n")
         val moreText = more.toString().trim()
-        if (res.kind != 1 && full) card("To continue", "Start the same transfer again. Files that already arrived are skipped.")
         if (!sending) {
             if (full && (P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.primaryButton("Install received apps") { showApps() })
             if (!full) host.addView(a.primaryButton("View received files") {
                 try { a.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) { }
             })
-            host.addView(a.ghostButton("Receive more files") { showReceive(false) })
-        } else host.addView(a.ghostButton("Send more files") { if (full) showOldPhone() else showSendFiles() })
-        host.addView(a.ghostButton("Back to Home") { stopAll(); a.showHome() })
+        }
+        // the two follow-up actions share one row, so the screen has a single main button
+        val more2 = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        val again = a.ghostButton(if (sending) "Send more files" else "Receive more files") { if (sending) { if (full) showOldPhone() else showSendFiles() } else showReceive(false) }
+        val home = a.ghostButton("Back to Home") { stopAll(); a.showHome() }
+        more2.addView(again, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
+        more2.addView(home, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+        host.addView(more2)
         if (!sending && res.kind == 1 && res.saved > 0 && arrivalTarget < host.childCount) arrive(host.getChildAt(arrivalTarget))
         if (moreText.isNotEmpty()) {
             val dv = text(moreText, 12f, Theme.grey).apply { visibility = View.GONE }

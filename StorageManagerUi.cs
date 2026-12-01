@@ -30,13 +30,13 @@ public sealed partial class MainWindow
             StorageManagerEngine.ScanResult? result = null;
             bool sure = false;
             var whereText = new TextBlock { Text = root, TextWrapping = TextWrapping.Wrap };
-            var choose = new Button { Content = "Choose another folder", HorizontalAlignment = HorizontalAlignment.Stretch };
-            var scan = new Button { Content = "Scan", HorizontalAlignment = HorizontalAlignment.Stretch, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            var choose = new Button { Content = "Choose another folder", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(choose);
+            var scan = new Button { Content = "Scan", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scan, true);
             var view = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
             foreach (var t in new[] { "Biggest files", "Old files (not changed for a year)", "Biggest folders" }) view.Items.Add(t);
             view.SelectedIndex = 0;
             var rows = new StackPanel();
-            var recycle = new Button { Content = "Move ticked files to the Recycle Bin", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false };
+            var recycle = new Button { Content = "Move ticked files to the Recycle Bin", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false }; ToolStyle(recycle);
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
 
             List<string> Ticked() => rows.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (string)c.Tag).ToList();
@@ -80,8 +80,16 @@ public sealed partial class MainWindow
                 Show();
             }
 
-            var panel = new StackPanel { Spacing = 10, MinWidth = 440 };
-            foreach (var el in new UIElement[] { whereText, choose, scan, view, status, new ScrollViewer { Content = rows, MaxHeight = 280 }, recycle }) panel.Children.Add(el);
+            // LEFT = where to look. RIGHT = the result list and the one action on it.
+            var left = new StackPanel { Spacing = 10 };
+            left.Children.Add(ToolHead("1  Choose where to look"));
+            foreach (var el in new UIElement[] { whereText, choose, scan, view, status }) left.Children.Add(el);
+            var right = new StackPanel { Spacing = 10 };
+            right.Children.Add(ToolHead("2  Pick what to remove"));
+            right.Children.Add(new ScrollViewer { Content = rows, MinHeight = 220, MaxHeight = 380 });
+            right.Children.Add(recycle);
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(ToolCols(left, right));
             view.SelectionChanged += (_, _) => Show();
             scan.Click += async (_, _) => await Scan();
             choose.Click += async (_, _) =>

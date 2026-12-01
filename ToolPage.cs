@@ -31,4 +31,16 @@ public sealed partial class MainWindow
     }
 
     void ToolClose_Click(object s, RoutedEventArgs e) => CloseToolPage();
+
+    // shared building blocks for tool pages: a small heading and two columns (no box around the page)
+    static TextBlock ToolHead(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["MiHeading"], FontSize = 18, Margin = new Thickness(0, 4, 0, 0) };
+    static Grid ToolCols(UIElement left, UIElement right, double gap = 48, double minWidth = 640)
+    {
+        var g = new Grid { ColumnSpacing = gap, MinWidth = minWidth };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); g.Children.Add(left); g.Children.Add(right);
+        return g;
+    }
+    static void ToolStyle(Button b, bool accent = false) => b.Style = (Style)Application.Current.Resources[accent ? "MiPrimaryButton" : "MiButton"];
 }

@@ -216,7 +216,6 @@ public sealed partial class MainWindow
                 ? "•  Check that the cable is connected on both laptops.\n•  On the other laptop choose Receive, Windows laptop, Cable.\n•  Allow MoveIt on that laptop's firewall (link on its cable screen).\n•  Still nothing? Use the pairing code and IP address."
                 : "•  Both laptops must be on the same WiFi network.\n•  The other laptop must be on the Receive screen.\n•  If Windows asked about network access, choose Allow.\n•  Still nothing? Use the pairing code and IP address.";
         RxInstallHint.Text = "MOVE IT should be installed on your new laptop and on the other laptop." + (useCable ? " Keep the cable connected." : "");
-        if (PhoneCard.Child is StackPanel a && a.Children.Count > 1 && a.Children[1] is StackPanel b && b.Children.Count > 1 && b.Children[1] is TextBlock hint)
-            hint.Text = useCable && cableForPhone ? "Keep the USB cable connected and USB tethering on. No app needed." : "Both devices must be on the same WiFi. No app needed.";
+        RxPhoneHint.Text = useCable && cableForPhone ? "Keep the USB cable connected and USB tethering on. No app needed." : "Both devices must be on the same WiFi. No app needed.";
     }
 }

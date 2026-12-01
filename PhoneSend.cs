@@ -334,14 +334,39 @@ public sealed partial class MainWindow
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
             var bar = new ProgressBar { Maximum = 1000, Visibility = Visibility.Collapsed };
             var list = new StackPanel { Spacing = 6 };
-            var pick = new Button { Content = "Choose files", HorizontalAlignment = HorizontalAlignment.Stretch };
-            var folderBtn = new Button { Content = "Choose a folder", HorizontalAlignment = HorizontalAlignment.Stretch };
-            var find = new Button { Content = "Find phones", HorizontalAlignment = HorizontalAlignment.Stretch };
-            var address = new TextBox { PlaceholderText = "Or type the phone's address, e.g. 192.168.1.20" };
-            var direct = new Button { Content = "Send to this address", HorizontalAlignment = HorizontalAlignment.Stretch };
-            var panel = new StackPanel { Spacing = 10, MinWidth = 380 };
-            panel.Children.Add(new TextBlock { Text = "On the phone open MOVE IT and tap PC to Phone. Both must be on the same network.", TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
-            foreach (var el in new UIElement[] { pick, folderBtn, chosen, find, list, address, direct, bar, status }) panel.Children.Add(el);
+            var pick = new Button { Content = "Choose files", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            var folderBtn = new Button { Content = "Choose a folder", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            var find = new Button { Content = "Find phones", Style = Sty("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            var address = new TextBox { PlaceholderText = "Phone address, e.g. 192.168.1.20" };
+            var direct = new Button { Content = "Send to this address", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            chosen.Opacity = 0.75; status.Opacity = 0.9;
+            TextBlock Head(string n, string t) => new() { Text = n + "  " + t, Style = Sty("MiHeading"), FontSize = 18 };
+            TextBlock Hint(string t) => new() { Text = t, Style = Sty("MiCaption"), TextWrapping = TextWrapping.Wrap };
+
+            // LEFT = step 1 (what to send). RIGHT = step 2 (which phone). No boxes inside, the page uses the full width.
+            var left = new StackPanel { Spacing = 10 };
+            left.Children.Add(Head("1", "Choose what to send"));
+            left.Children.Add(Hint("Pick files or a whole folder."));
+            left.Children.Add(pick); left.Children.Add(folderBtn); left.Children.Add(chosen);
+            var right = new StackPanel { Spacing = 10 };
+            right.Children.Add(Head("2", "Choose the phone"));
+            right.Children.Add(Hint("On the phone open MOVE IT and tap PC to Phone. Both must be on the same network."));
+            var radar = new Radar();
+            try { radar.DeviceLabel = DeviceName; } catch { }
+            var radarBox = new Viewbox { Width = 190, Height = 190, Child = radar, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
+            right.Children.Add(find); right.Children.Add(radarBox); right.Children.Add(list);
+            right.Children.Add(new TextBlock { Text = "Or connect by address", Style = Sty("MiCaption"), Margin = new Thickness(0, 8, 0, 0) });
+            right.Children.Add(address); right.Children.Add(direct);
+            var cols = new Grid { ColumnSpacing = 48, MinWidth = 640 };
+            cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); cols.Children.Add(left); cols.Children.Add(right);
+            // while files go to the phone the same particle stage as laptop transfers is shown (real progress only)
+            var stage = new ParticleFlow { Outgoing = true, CenterFraction = 0.5 };
+            var stageBox = new Border { Height = 260, CornerRadius = new CornerRadius(18), RequestedTheme = ElementTheme.Dark, Visibility = Visibility.Collapsed,
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StageBrush"], Child = stage };
+            var panel = new StackPanel { Spacing = 14 };
+            panel.Children.Add(cols); panel.Children.Add(stageBox); panel.Children.Add(bar); panel.Children.Add(status);
 
             async Task Send(PhoneFound phone)
             {
@@ -349,12 +374,18 @@ public sealed partial class MainWindow
                 if (toSend.Count == 0) { status.Text = "Choose files or a folder first."; return; }
                 var cts = new CancellationTokenSource(); sending = cts;
                 pick.IsEnabled = folderBtn.IsEnabled = find.IsEnabled = direct.IsEnabled = false; list.Visibility = Visibility.Collapsed;
+                radar.Stop(); radarBox.Visibility = Visibility.Collapsed;
+                cols.Visibility = Visibility.Collapsed; stageBox.Visibility = Visibility.Visible;
+                bool began = false, okEnd = false;
+                try { stage.Start(); stage.SetDevice("Phone"); stage.Connect(); } catch { }
                 bar.Value = 0; bar.Visibility = Visibility.Visible; status.Text = $"Connecting to {phone.Name}...";
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var progress = new Progress<PhoneProgress>(p =>
                 {
                     if (sending != cts) return;
                     bar.Value = p.Total > 0 ? 1000.0 * p.Done / p.Total : 0;
+                    if (!began && p.Done > 0) { began = true; stage.BeginTransfer(); }
+                    stage.SetProgress(p.Total > 0 ? 100.0 * p.Done / p.Total : 0);
                     double speed = p.Done / Math.Max(0.001, watch.Elapsed.TotalSeconds);
                     status.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)}  -  {Fmt(speed)}/s" + (p.File.Length > 0 ? $"\n{p.Index} of {p.Count}: {p.File}" : "\nFinishing on the phone...");
                 });
@@ -368,9 +399,15 @@ public sealed partial class MainWindow
                 }
                 catch (OperationCanceledException) { result = cts.IsCancellationRequested ? "Transfer cancelled." : "The phone did not answer in time."; }
                 catch (Exception ex) { result = "Transfer failed: " + ex.Message + "\nCheck that the phone shows Ready to Receive."; }
+                okEnd = result.StartsWith("Transfer completed", StringComparison.Ordinal);
+                if (okEnd) stage.Complete(); else stage.Error();
                 sending = null; cts.Dispose();
                 status.Text = result; bar.Visibility = Visibility.Collapsed;
                 pick.IsEnabled = folderBtn.IsEnabled = find.IsEnabled = direct.IsEnabled = true; list.Visibility = Visibility.Visible;
+                // the finished (or failed) stage stays visible for a moment, then the choices come back
+                await Task.Delay(okEnd ? 2200 : 1500);
+                try { stage.Stop(); } catch { }
+                stageBox.Visibility = Visibility.Collapsed; cols.Visibility = Visibility.Visible;
             }
 
             pick.Click += async (_, _) =>
@@ -405,18 +442,21 @@ public sealed partial class MainWindow
             find.Click += async (_, _) =>
             {
                 find.IsEnabled = false; list.Children.Clear(); status.Text = "Searching...";
+                radarBox.Visibility = Visibility.Visible; try { radar.Start(); } catch { }
                 var queue = DispatcherQueue; var token = finding.Token;
                 try
                 {
                     await Task.Run(() => PhoneSender.FindAsync(phone => queue.TryEnqueue(() =>
                     {
-                        var b = new Button { Content = $"Send to {phone.Name}  ({phone.Ip})", HorizontalAlignment = HorizontalAlignment.Stretch };
+                        var b = new Button { Content = $"Send to {phone.Name}  ({phone.Ip})", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
                         b.Click += async (_, _) => await Send(phone);
                         list.Children.Add(b);
                     }), token));
                     if (sending == null) status.Text = list.Children.Count == 0 ? "No phone found. Type the address shown on the phone." : "Choose the phone.";
                 }
                 catch (Exception ex) { status.Text = "Search failed: " + ex.Message; }
+                try { radar.Stop(); } catch { }
+                radarBox.Visibility = Visibility.Collapsed;
                 if (sending == null) find.IsEnabled = true;
             };
             direct.Click += async (_, _) =>
@@ -425,7 +465,7 @@ public sealed partial class MainWindow
                 if (ip.Length > 0) await Send(new PhoneFound(ip, ip, PhoneSender.DefaultPort));
             };
             // Close or Back while sending cancels the transfer and leaves the page
-            await ShowToolPage("Send files to a phone", panel, null, () => { sending?.Cancel(); });
+            await ShowToolPage("Send files to a phone", panel, null, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } });
         }
         finally { finding.Cancel(); sending?.Cancel(); dialogOpen = false; }
     }

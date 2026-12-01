@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         if (dialogOpen) return;
         string? folder = null; List<OrgMove>? plan = null;
         var where = new TextBlock { Text = "No folder chosen yet.", TextWrapping = TextWrapping.Wrap };
-        var choose = new Button { Content = "Choose a folder", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var choose = new Button { Content = "Choose a folder", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(choose);
         var synced = new ComboBox { Header = "Or one of your synced folders", HorizontalAlignment = HorizontalAlignment.Stretch };
         var syncedPaths = SyncPairStore.Load().SelectMany(p => new[] { p.A, p.B }).Where(x => !x.StartsWith("moveit://") && Directory.Exists(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var x in syncedPaths) synced.Items.Add(x);
@@ -37,14 +37,14 @@ public sealed partial class MainWindow
         foreach (var t in new[] { "File type (Images, Videos, Documents...)", "Size (small, medium, large, huge)", "Date changed (year-month)", "My own rules" }) basis.Items.Add(t);
         basis.SelectedIndex = 0;
         var rules = new TextBox { Header = "One rule per line:  Folder name = .ext name:word >100MB <10KB", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 110, Text = FolderOrganizer.SampleRules, Visibility = Visibility.Collapsed };
-        var preview = new Button { Content = "Preview", HorizontalAlignment = HorizontalAlignment.Stretch };
-        var apply = new Button { Content = "Sort the files now", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        var undo = new Button { Content = "Undo the last sorting", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = FolderOrganizer.HasUndo };
+        var preview = new Button { Content = "Preview", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(preview);
+        var apply = new Button { Content = "Sort the files now", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false }; ToolStyle(apply, true);
+        var undo = new Button { Content = "Undo the last sorting", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = FolderOrganizer.HasUndo }; ToolStyle(undo);
         var previewText = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
 
         var tiles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        var reset = new Button { Content = "Use the normal folder icon", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var reset = new Button { Content = "Use the normal folder icon", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(reset);
 
         string Mode() => basis.SelectedIndex switch { 1 => "size", 2 => "date", 3 => "custom", _ => "type" };
         void Refresh() { plan = null; apply.IsEnabled = false; previewText.Text = ""; }
@@ -121,15 +121,20 @@ public sealed partial class MainWindow
             try { FolderIcons.Reset(folder!); status.Text = "The normal folder icon is back."; } catch (Exception ex) { status.Text = ex.Message; }
         };
 
-        var panel = new StackPanel { Spacing = 10, MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Left };
-        panel.Children.Add(where); panel.Children.Add(choose); panel.Children.Add(synced);
-        panel.Children.Add(new TextBlock { Text = "Sort the files", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
-        panel.Children.Add(basis); panel.Children.Add(rules); panel.Children.Add(preview);
-        panel.Children.Add(new ScrollViewer { MaxHeight = 150, Content = previewText });
-        panel.Children.Add(apply); panel.Children.Add(undo);
-        panel.Children.Add(new TextBlock { Text = "Folder icon", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
-        panel.Children.Add(new ScrollViewer { HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, Content = tiles });
-        panel.Children.Add(reset); panel.Children.Add(status);
+        // LEFT = 1 pick the folder and sort its files. RIGHT = 2 the folder icon. The page uses the full width, no box.
+        var left = new StackPanel { Spacing = 10 };
+        left.Children.Add(ToolHead("1  Sort the files"));
+        left.Children.Add(where); left.Children.Add(choose); left.Children.Add(synced);
+        left.Children.Add(basis); left.Children.Add(rules); left.Children.Add(preview);
+        left.Children.Add(new ScrollViewer { MaxHeight = 150, Content = previewText });
+        left.Children.Add(apply); left.Children.Add(undo);
+        var right = new StackPanel { Spacing = 10 };
+        right.Children.Add(ToolHead("2  Folder icon"));
+        right.Children.Add(new TextBlock { Text = "Pick a colour or your own picture for the chosen folder.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap });
+        right.Children.Add(new ScrollViewer { HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, Content = tiles });
+        right.Children.Add(reset); right.Children.Add(status);
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(ToolCols(left, right));
 
         dialogOpen = true;
         try { await ShowToolPage("Organize a folder and its icon", panel); }

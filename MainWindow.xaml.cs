@@ -30,6 +30,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AndroidScroll.SizeChanged += (_, _) => FitBody(AndroidScroll, AndroidBody);
+        ToolScroll.SizeChanged += (_, _) => FitBody(ToolScroll, ToolBody);
         try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
         BuildLinkPage();
@@ -1237,6 +1239,13 @@ public sealed partial class MainWindow : Window
 
     // ---------- Wi-Fi Direct (Phone to PC without a shared Wi-Fi) ----------
     string phoneCode = "";
+    // The page body gets an explicit width (never wider than the window), so two-column steps can never run off the right edge.
+    static void FitBody(ScrollViewer sv, StackPanel body)
+    {
+        double w = sv.ActualWidth; if (w < 120) return;
+        body.Width = Math.Max(320, Math.Min(body.MaxWidth, w - 48));
+    }
+
     void DirectReset() { DirectText.Text = "No shared Wi-Fi? Use Wi-Fi Direct"; DirectInfo.Visibility = Visibility.Collapsed; DirectBtn.IsEnabled = true; }
 
     async void Direct_Click(object s, RoutedEventArgs e)
