@@ -14,3 +14,4 @@ export const Gauge = (p) => <svg {...base} {...p}><path d="M4 18a9 9 0 1 1 16 0M
 export const Lock = (p) => <svg {...base} {...p}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>;
 export const Select = (p) => <svg {...base} {...p}><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l3 3 5-6" /></svg>;
 export const Play = (p) => <svg {...base} {...p}><circle cx="12" cy="12" r="9" /><path d="M10 8.5l5 3.5-5 3.5z" /></svg>;
+export const Cross = (p) => <svg {...base} {...p}><path d="M6 6l12 12M18 6L6 18" /></svg>;

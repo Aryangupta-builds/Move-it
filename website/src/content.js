@@ -1,4 +1,4 @@
-// Content taken word for word from the existing docs/index.html (FAQ, privacy note, Samsung note). Edit here.
+// Page copy for the 11 sections (edit here) + FAQ text kept from the old site.
 export const FAQ = [
  {
   "q": "What is MOVE IT?",
@@ -63,3 +63,118 @@ export const FAQ = [
 ];
 export const PRIVACY_NOTE = "Phone to Phone, PC to Phone and laptop to laptop transfers are encrypted, and Phone to Phone and PC to Phone show a 4-digit code on both screens to compare. Phone to PC is encrypted too when the phone and the laptop both run the latest MOVE IT: the file contents and the list of what you send are protected. File names, the pairing code and progress texts still travel unprotected on your local network, so use your own home or hotspot network. If the laptop has an older MOVE IT, the app tells you that files go without encryption.";
 export const SAMSUNG_NOTE = "If Auto Blocker stops the install, open Settings &rarr; Security and privacy &rarr; Auto Blocker and switch it off for now. The app is not on the Play Store, so Android asks these extra questions. That is normal.";
+
+export const GH = "https://github.com/Aryangupta-builds/Move-it";
+export const ISSUES = GH + "/issues";
+
+export const HERO = {
+  label: "A little idea. A big migration.",
+  title: "One Click. New Laptop. Done.",
+  lead: "Getting a new laptop should feel exciting. Moving all your data to it? Not so much.",
+  body: "MOVE IT makes moving your files between devices simpler, faster, and hassle-free.",
+  small: "No cloud. No complicated setup. Just your data, moving where it belongs."
+};
+
+export const STORY = {
+  label: "How it all started",
+  title: "We Just Wanted a New Laptop.",
+  punch: "That's literally it.",
+  intro: "We were getting a new laptop and wanted to move everything from the old one.",
+  things: ["Files", "Folders", "Photos", "Videos", "Documents", "Everything"],
+  think: "We thought it would be simple.",
+  plan: ["Find an app.", "Connect two laptops.", "Click Transfer.", "Done."],
+  but: "Except finding the right solution wasn't as easy as we expected.",
+  end: "Apparently, moving to a new laptop was going to be an adventure."
+};
+
+export const PROBLEM = {
+  label: "A very simple problem",
+  title: "Why Is Moving Data Such a Big Deal?",
+  nots: ["We didn't want complicated migration tools.", "We didn't want unnecessary cloud uploads.", "We didn't want to spend hours figuring out what goes where."],
+  want: "We just wanted one simple thing:",
+  quote: "Select what we need. Transfer it. Get on with life.",
+  how: "How hard could that be?",
+  end: "Well... that question started everything."
+};
+
+export const PLANB = {
+  label: "Plan B",
+  title: "So We Decided to Build It Ourselves.",
+  lead: "Because apparently, building an application sounded easier than finding one.",
+  a: "We had the idea. We had the motivation.",
+  b: "There was just one tiny problem.",
+  c: "We weren't exactly professional software developers."
+};
+
+export const VIBE = {
+  label: "A moment of honesty",
+  title: "We Used to Make Fun of Vibe Coders.",
+  yes: "Yes. Seriously.",
+  we: "We were the people saying:",
+  said: ["\u201cReal developers write code.\u201d", "\u201cYou can't just ask AI to build an application.\u201d", "\u201cVibe coding? Come on!\u201d"],
+  then: "And then we decided to build an entire application.",
+  flex: "Suddenly, our opinions became... flexible.",
+  before: "\u201cAI can't build real software.\u201d",
+  after: "\u201cClaude, ChatGPT... we have a small problem.\u201d",
+  end: "Actually, it wasn't small."
+};
+
+export const JOURNEY = {
+  label: "Building in public (sort of)",
+  title: "From a Simple Idea to a Lot of Debugging.",
+  steps: [
+    { n: "01", t: "The Idea", p: ["\u201cLet's build a one-click data migration application.\u201d", "Seemed simple enough."] },
+    { n: "02", t: "The Learning Curve", p: ["We knew some C, some C++, and a little HTML.", "Apparently, we were about to learn a lot more."] },
+    { n: "03", t: "Meet Our AI Assistants", p: ["Claude and ChatGPT became important parts of our development journey.", "We brought the ideas. They helped us explore solutions, understand code, and work through problems."], logos: true },
+    { n: "04", t: "The Debugging Era", p: ["It worked.", "Then it didn't.", "Then we changed something.", "Then something else stopped working.", "Classic development experience."] },
+    { n: "05", t: "MOVE IT Takes Shape", p: ["One feature became another. Another became ten.", "And eventually, our little idea started looking like a real application."] }
+  ]
+};
+
+export const INTRO = {
+  label: "Okay, enough about us",
+  title: "Meet MOVE IT.",
+  lead: "A simpler way to move your data between devices.",
+  body: "Whether you're upgrading your laptop, moving files between computers, or transferring data between supported phones and PCs, MOVE IT is built to make the process easier.",
+  keyLabel: "Key features",
+  features: [
+    ["Link", "Move Between Devices", "Transfer data between supported Windows computers, Android phones, and tablets."],
+    ["Select", "Choose What Matters", "Select individual files, multiple files, or folders instead of transferring everything blindly."],
+    ["Wifi", "Local Transfers", "Move data over supported local network connections without relying on cloud storage."],
+    ["Usb", "Wireless or Wired", "Use supported wireless connections or USB tethering where available."],
+    ["Gauge", "Know What's Happening", "See transfer progress and useful information while your data moves."],
+    ["Lock", "Your Data Stays Yours", "MOVE IT is designed around direct device-to-device transfers rather than requiring a cloud account."]
+  ]
+};
+
+export const HOW = {
+  label: "No rocket science required",
+  title: "Three Steps. That's the Idea.",
+  steps: [
+    ["Link", "Connect Your Devices", "Open MOVE IT on your devices and establish a connection."],
+    ["Select", "Select Your Data", "Choose the files, folders, and supported data you actually want to move."],
+    ["Play", "Transfer and Enjoy", "Start the transfer and follow its progress."]
+  ],
+  end: "That's it. No unnecessary drama."
+};
+
+export const REALITY = {
+  label: "A little reality check",
+  title: "No, We Didn't Build It With Magic.",
+  body: "Just curiosity, late-night ideas, AI-assisted coding, debugging, learning, and a questionable number of \u201cWhy isn't this working?\u201d moments.",
+  a: "We are still learning. We are still improving.",
+  b: "And MOVE IT is growing with us."
+};
+
+export const CTA = {
+  label: "Your next device is waiting",
+  title: "New Laptop. Fresh Start. No Transfer Drama.",
+  body: "Don't let moving your data ruin the excitement of getting a new device.",
+  try: "Give MOVE IT a try.",
+  small: "Built with curiosity. Improved with every update."
+};
+
+export const FOOT = {
+  tag: "Your Data. Your Devices. Your Control.",
+  last: "Started with a new laptop. Turned into something much bigger."
+};

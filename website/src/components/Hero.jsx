@@ -1,47 +1,44 @@
+import { Suspense, lazy } from "react";
 import { Download } from "./Icons.jsx";
-import { RELEASES_URL } from "../hooks.js";
+import { prefersReducedMotion, useVisible, webglOk, RELEASES_URL } from "../hooks.js";
+import { HERO } from "../content.js";
 
-const FILES = [["IMG_2041.jpg", "4.2 MB", 100], ["Holiday-video.mp4", "312 MB", 64], ["Resume.pdf", "880 KB", 8]];
+const Scene3D = lazy(() => import("./Scene3D.jsx"));
 
-// A drawing of the app (not a screenshot): a phone sending files to a Windows PC.
-function Panel() {
+// shown when WebGL is not available (or while the 3D code loads)
+function Flat() {
   return (
-    <div className="panel" role="img" aria-label="Drawing of MOVE IT sending three files from an Android phone to a Windows PC">
-      <div className="p-top"><i /><i /><i /><span>MOVE IT</span></div>
-      <div className="p-route">
-        <div><b>Android phone</b><small>Sending</small></div>
-        <span className="p-arrow" aria-hidden="true">&rarr;</span>
-        <div><b>Windows PC</b><small>Receiving</small></div>
-      </div>
-      <ul className="p-files">
-        {FILES.map(([n, s, p], i) => (
-          <li key={n}>
-            <div><span>{n}</span><small>{p === 100 ? "Done" : s}</small></div>
-            <em><u className={i === 1 ? "live" : ""} style={{ width: p + "%" }} /></em>
-          </li>
-        ))}
-      </ul>
-      <div className="p-foot"><span>Direct over Wi-Fi</span><span>2 of 3 files</span></div>
-    </div>
+    <svg viewBox="0 0 640 400" className="flat" role="img" aria-label="Phone, laptop and phone connected">
+      <rect x="40" y="170" width="90" height="170" rx="16" fill="#202329" stroke="#343840" strokeWidth="2" />
+      <rect x="220" y="110" width="200" height="130" rx="10" fill="#202329" stroke="#343840" strokeWidth="2" />
+      <path d="M196 250h248l-14 18H210z" fill="#181A1F" stroke="#343840" strokeWidth="2" />
+      <rect x="510" y="60" width="90" height="170" rx="16" fill="#202329" stroke="#343840" strokeWidth="2" />
+      <path d="M134 250C175 250 175 190 216 190M424 180C470 180 470 120 506 120" fill="none" stroke="#4388FF" strokeWidth="3" strokeLinecap="round" strokeDasharray="6 8" className="dash" />
+    </svg>
   );
 }
 
 export default function Hero({ apk }) {
+  const [ref, visible] = useVisible();
+  const gl = typeof document !== "undefined" && webglOk();
+  const animate = visible && !prefersReducedMotion();
   return (
     <header className="hero" id="home">
       <div className="wrap hero-grid">
         <div className="hero-copy">
-          <span className="eyebrow">Free &middot; Windows and Android</span>
-          <h1>Move files between your phone and your PC.</h1>
-          <p className="lead">Direct over your Wi-Fi or a USB cable. No account, no cloud, no cable drivers.</p>
+          <span className="eyebrow">{HERO.label}</span>
+          <h1>{HERO.title}</h1>
+          <p className="lead">{HERO.lead}</p>
+          <p className="body-md">{HERO.body}</p>
           <div className="btns">
             <a className="btn primary" href={RELEASES_URL}><Download />Download for Windows</a>
-            <a className="btn ghost dl-link" href={apk.url} download>Get the Android app</a>
+            <a className="btn outline" href="#story">Discover Our Story</a>
           </div>
-          <ul className="facts"><li>No account needed</li><li>Your source files stay untouched</li></ul>
-          <p className="aside">Built with a lot of help from ChatGPT and Claude. <a href="#story">Here&rsquo;s the story.</a></p>
+          <p className="aside">{HERO.small}</p>
         </div>
-        <div className="hero-stage"><Panel /></div>
+        <div className="hero-stage" ref={ref}>
+          {gl ? <Suspense fallback={<Flat />}><Scene3D animate={animate} /></Suspense> : <Flat />}
+        </div>
       </div>
     </header>
   );
