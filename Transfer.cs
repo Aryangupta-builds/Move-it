@@ -32,6 +32,9 @@ public static class Net
 
     // Spec 26: encrypted connection when the other laptop supports it. An older MoveIt cannot, so we fall back to plain TCP and the caller is told (secure = false).
     public static bool AllowPlainFallback = true;
+    public static Func<string, Task<bool>>? PlainWarning;   // set by the UI: asks the user before an unencrypted connection is used
+    static readonly HashSet<string> plainAccepted = new(StringComparer.OrdinalIgnoreCase);
+    static bool PlainKnown(string host) { lock (plainAccepted) return plainAccepted.Contains(host); }
 
     // Spec 22: mid-file resume for big files. Only used when BOTH sides announce it ("rs" in the first reply); older MoveIt versions never see it.
     public const long ResumeMin = 64L << 20;
@@ -65,6 +68,12 @@ public static class Net
         {
             c.Dispose();
             if (!AllowPlainFallback) throw new Exception("The other laptop does not support encrypted transfers. Update MoveIt on both laptops.");
+            // Never downgrade silently: ask once per laptop and session. No hook (tests, background jobs) keeps the old behaviour.
+            if (PlainWarning != null && !PlainKnown(host))
+            {
+                if (!await PlainWarning(host)) throw new Exception("Cancelled: the other laptop cannot encrypt, so nothing was sent.");
+                lock (plainAccepted) plainAccepted.Add(host);
+            }
             var p = NewClient(); await p.ConnectAsync(host, Port, ct); KeepAlive(p.Client);
             return (p, p.GetStream(), false);
         }

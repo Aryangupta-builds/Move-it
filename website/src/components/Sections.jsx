@@ -1,4 +1,4 @@
-import { useReveal, fmtMB } from "../hooks.js";
+import { RELEASES_URL, useReveal, fmtMB } from "../hooks.js";
 import { FAQ, PRIVACY_NOTE, SAMSUNG_NOTE } from "../content.js";
 import * as I from "./Icons.jsx";
 
@@ -39,6 +39,7 @@ const Arrow = ({ x1, x2, y, back }) => (
 );
 
 const DIRS = [
+  { id: "pc-pc", title: "PC to PC Migration", text: "Move files, folders and supported data from your old Windows laptop to your new one over your own Wi-Fi. MOVE IT scans first, you choose what to move, and nothing on the old laptop is deleted.", art: <><Laptop x={8} y={36} /><Arrow x1={176} x2={224} y={80} /><Laptop x={232} y={36} /></> },
   { id: "phone-pc", title: "Phone to PC", text: "Send photos, videos, documents and other files from your Android phone to your Windows laptop. Pair with a QR code, pick your files and watch the progress.", art: <><Phone x={30} y={26} /><Arrow x1={118} x2={226} y={80} /><Laptop x={250} y={36} /></> },
   { id: "pc-phone", title: "PC to Phone", text: "Receive files and whole folders from your Windows laptop on your Android phone. The phone always asks you to accept before anything arrives.", art: <><Laptop x={20} y={36} /><Arrow x1={190} x2={298} y={80} /><Phone x={322} y={26} /></> },
   { id: "phone-phone", title: "Phone to Phone", text: "Share files between two Android phones, or move photos, contacts, call history, calendar and apps to a new phone. Both phones show a 4-digit code to compare.", art: <><Phone x={70} y={26} /><Arrow x1={152} x2={256} y={80} /><Phone x={280} y={26} /></> },
@@ -47,7 +48,7 @@ const DIRS = [
 export function Transfer() {
   return (
     <section id="transfer"><div className="wrap">
-      <Head eyebrow="Transfer" title="Every direction, one app." sub="Three ways to move your files, the same simple steps on each." />
+      <Head eyebrow="Transfer" title="Every direction, one app." sub="Four ways to move your data, the same simple steps on each." />
       <div className="dirs">
         {DIRS.map((d, i) => (
           <Rv key={d.id} className={"dir" + (i % 2 ? " flip" : "")}>
@@ -65,15 +66,14 @@ export function Transfer() {
 
 // ---------- how it works ----------
 const STEPS = [
-  [I.Link, "Connect Devices", "Connect with a QR code, a nearby search or a typed address, over Wi-Fi or a USB cable."],
-  [I.Select, "Select Files", "Choose the photos, videos, documents or other files you want to move."],
-  [I.Play, "Start Transfer", "Start the transfer and follow its progress. The receiving device asks you to accept first."],
-  [I.Check, "Transfer Complete", "Your files arrive on the other device and the transfer is saved in History."],
+  [I.Link, "Connect your devices", "Scan a QR code or type the 6-digit pairing code, over Wi-Fi or a USB cable. No address to type."],
+  [I.Select, "Select what you want to move", "Choose files, folders or supported data. You see the size before anything starts."],
+  [I.Play, "Transfer your data", "Follow the live progress. The receiving device keeps what arrives and never overwrites existing files."],
 ];
 export function How() {
   return (
     <section id="how" className="alt"><div className="wrap">
-      <Head eyebrow="How it works" title="Four steps. The same on every route." />
+      <Head eyebrow="How it works" title="Three steps. The same on every route." />
       <ol className="steps">
         {STEPS.map(([Ic, t, p], i) => (
           <Rv as="li" key={t} className="step" delay={i * 90}>
@@ -87,14 +87,12 @@ export function How() {
 
 // ---------- features (only what the app really does) ----------
 const FEATS = [
-  [I.Wifi, "Wireless transfers", "Over the same Wi-Fi, or one phone joins the other's hotspot. On Android 10 or newer there is also Wi-Fi Direct."],
-  [I.Usb, "USB transfer support", "Use a USB cable with USB tethering. The app shows the steps."],
-  [I.Qr, "QR code pairing", "Scan a code to connect. No camera? Type the 6-digit code instead."],
-  [I.Folder, "Folder transfers", "Send chosen files, or whole folders from the laptop, with their structure kept."],
-  [I.History, "Transfer history", "Every transfer is saved with its result, so you can look back."],
-  [I.Gauge, "Live progress", "Size, speed and time left are shown while a transfer runs."],
-  [I.Bolt, "Speed and remaining time", "See how fast it goes and how long it will take."],
-  [I.Lock, "Privacy-focused, local", "Files go directly between your devices. No account, no cloud, no ads."],
+  [I.Bolt, "Large file transfer", "Big files are sent in parts at the same time, and what arrives is checked, so a large video does not have to be one fragile transfer."],
+  [I.Folder, "Folder transfer", "Send whole folders and keep their structure. A file that already exists gets a new name instead of being replaced."],
+  [I.Lock, "Secure local transfers", "Files go directly between your devices on your own network, with no cloud. Between MOVE IT apps they are encrypted where both sides support it."],
+  [I.Select, "Smart migration", "Scan the old laptop or phone first, see which apps have a Windows version, and choose what to move before anything starts."],
+  [I.History, "Backup and restore", "Back up chosen files, check the backup, and restore later with every file verified."],
+  [I.Link, "Folder synchronization", "Optional and off by default. Keep two folders in step; deletions go to a review list first and are never erased straight away."],
 ];
 export function Features() {
   return (
@@ -109,19 +107,31 @@ export function Features() {
   );
 }
 
-// ---------- showcase: the real screenshots are not ready yet, so these stay as "Coming soon" frames ----------
-const SHOTS = [["Home", "Three ways to transfer"], ["Phone to PC", "Choose files and send"], ["PC to Phone", "Accept incoming files"], ["Phone to Phone", "Send and receive"], ["Pairing", "QR code or address"], ["Progress", "Live speed and files"]];
+// ---------- showcase: drawn illustrations of the app screens (not photographs of the app, and labelled as such) ----------
+const Bar = ({ w = "100%", on }) => <i className={"mk-bar" + (on ? " on" : "")} style={{ width: w }} />;
+const Row = ({ on, a = "62%", b = "36%" }) => <div className="mk-row"><span className={"mk-dot" + (on ? " on" : "")} /><div><Bar w={a} /><Bar w={b} /></div></div>;
+const MOCK = {
+  "Home": () => <><h4>Transfer your data</h4><div className="mk-card"><b>Send</b><small>Send data from this phone</small></div><div className="mk-card"><b>Receive</b><small>Receive data on this phone</small></div></>,
+  "Phone to PC": () => <><h4>Choose what to send</h4><Row on /><Row on a="54%" /><Row a="70%" /><Row a="48%" /><div className="mk-btn">Send</div></>,
+  "PC to Phone": () => <><h4>Incoming files</h4><div className="mk-card"><b>Windows laptop</b><small>wants to send you files</small></div><div className="mk-prog"><i style={{ width: "100%" }} /></div><div className="mk-btn">Accept</div></>,
+  "Phone to Phone": () => <><h4>Send or receive</h4><div className="mk-card"><b>To another phone</b><small>Same Wi-Fi or hotspot</small></div><div className="mk-card"><b>From another phone</b><small>Show a code to scan</small></div></>,
+  "Pairing": () => <><h4>Connect</h4><div className="mk-qr" aria-hidden="true">{Array.from({ length: 25 }, (_, i) => <u key={i} className={[0, 2, 4, 6, 10, 12, 14, 18, 20, 22, 24, 8, 16].includes(i) ? "on" : ""} />)}</div><small>Scan the QR code or type the six-digit code</small></>,
+  "Progress": () => <><h4>Sending</h4><div className="mk-prog"><i style={{ width: "64%" }} /></div><Bar w="70%" /><Bar w="44%" /><div className="mk-stats"><span>Speed</span><span>Average</span><span>Time left</span></div></>,
+};
 export function Showcase() {
   return (
     <section id="showcase" className="alt"><div className="wrap">
-      <Head eyebrow="The app" title="See MOVE IT in action." sub="Screenshots of the real app are coming soon. We only show screens that exist, so these frames stay empty until then." />
-      <Rv className="shots" role="list" aria-label="App screenshots, coming soon">
-        {SHOTS.map(([t, s]) => (
-          <div className="shot" role="listitem" key={t}>
-            <div className="frame"><div className="scr"><i /><i /><i /><em>Coming soon</em></div></div>
-            <p>{t}<span>{s}</span></p>
-          </div>
-        ))}
+      <Head eyebrow="The app" title="See how MOVE IT works." sub="These are drawings of the main screens, not photographs of the app. Real screenshots will replace them." />
+      <Rv className="shots" role="list" aria-label="Drawings of the app screens">
+        {SHOTS.map(([t, s]) => {
+          const M = MOCK[t];
+          return (
+            <div className="shot" role="listitem" key={t}>
+              <div className="frame" aria-hidden="true"><div className="scr mk">{M && <M />}</div></div>
+              <p>{t}<span>{s}</span></p>
+            </div>
+          );
+        })}
       </Rv>
     </div></section>
   );
@@ -143,10 +153,14 @@ export function DownloadSection({ apk }) {
           <img src="logo.png" alt="MOVE IT" width="84" height="84" />
           <div>
             <h2>Ready to move everything?</h2>
-            <p className="sub">Get MOVE IT on your Android device. Free, no account.</p>
+            <p className="sub">Get MOVE IT for Windows and the Android Companion. Free, no account.</p>
             <ul className="meta">{meta.map((m) => <li key={m}>{m}</li>)}</ul>
           </div>
           <a className="btn primary dl-link" href={apk.url} download><I.Download />Download for Android</a>
+        </div>
+        <div className="dl-win">
+          <div><h3>MOVE IT for Windows</h3><p>Windows 10 (version 1809) or newer, 64-bit. The installer and the release notes are on the latest release page.</p></div>
+          <div className="btns"><a className="btn primary sm" href={RELEASES_URL}><I.Download />Download for Windows</a><a className="btn ghost sm" href={RELEASES_URL}>Release notes</a></div>
         </div>
         <ol className="guide">
           {GUIDE.map(([t, p], i) => <li key={t}><b><span>{i + 1}</span>{t}</b><p>{p}</p></li>)}
@@ -158,7 +172,7 @@ export function DownloadSection({ apk }) {
 }
 
 // ---------- privacy ----------
-const PRIV = [["No account", "Nothing to sign up for. No ads."], ["Direct between your devices", "Files do not go through a server or the cloud."], ["You approve incoming files", "A receiving phone asks you to accept or reject first."], ["Optional permissions", "Each permission can be refused on its own."]];
+const PRIV = [["Local network transfer", "Files go directly between your devices. They do not pass through a MOVE IT server."], ["No mandatory cloud account", "Nothing to sign up for. No ads."], ["Encryption where supported", "Transfers between MOVE IT apps are encrypted. The app tells you when an older version cannot do it."], ["Source files remain untouched", "MOVE IT copies. It never deletes or changes what is on the sending device."], ["No automatic overwriting", "A file that already exists is kept; the new one gets another name."], ["Credentials and sessions are excluded", "Passwords, sign-ins and browser sessions are never copied."]];
 export function Privacy() {
   return (
     <section className="alt"><div className="wrap">
@@ -193,7 +207,7 @@ export function Footer() {
   return (
     <footer><div className="wrap">
       <div className="foot">
-        <div><a className="brand" href="#home"><img src="logo.png" alt="" width="30" height="30" />MOVE IT</a><p>Move files between Android and Windows, and between two Android phones. Direct, with no account.</p></div>
+        <div><a className="brand" href="#home"><img src="logo.png" alt="" width="30" height="30" />MOVE IT</a><p>Move files and supported data between Windows PCs, Android phones and tablets. Direct, with no account.</p></div>
         <ul>
           <li><a href="#home">Home</a></li><li><a href="#features">Features</a></li><li><a href="#download">Download</a></li><li><a href="#faq">FAQ</a></li>
           <li><a href="privacy.html">Privacy Policy</a></li>

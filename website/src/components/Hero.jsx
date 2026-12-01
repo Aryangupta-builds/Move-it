@@ -1,6 +1,6 @@
 import { Suspense, lazy } from "react";
 import { Download } from "./Icons.jsx";
-import { prefersReducedMotion, useVisible, webglOk } from "../hooks.js";
+import { prefersReducedMotion, useVisible, webglOk, RELEASES_URL } from "../hooks.js";
 
 const Scene3D = lazy(() => import("./Scene3D.jsx"));
 
@@ -26,13 +26,13 @@ export default function Hero({ apk }) {
       <div className="wrap hero-grid">
         <div className="hero-copy">
           <span className="eyebrow">MOVE IT</span>
-          <h1>Everything Moves. Simply.</h1>
-          <p className="lead">Move files between your Android phone and your Windows laptop, or from one Android phone to another. Direct over your Wi-Fi or a USB cable, with no account and no cloud in between.</p>
+          <h1>Your data. Your devices. One seamless move.</h1>
+          <p className="lead">Move files and supported data between Windows PCs, Android phones, and tablets — privately and directly.</p>
           <div className="btns">
-            <a className="btn primary dl-link" href={apk.url} download><Download />Download for Android</a>
-            <a className="btn ghost" href="#transfer">Explore MOVE IT</a>
+            <a className="btn primary" href={RELEASES_URL}><Download />Download for Windows</a>
+            <a className="btn ghost dl-link" href={apk.url} download>Get Android Companion</a>
           </div>
-          <ul className="facts"><li>No sign-up</li><li>Device to device</li><li>Wi-Fi or USB cable</li></ul>
+          <ul className="facts"><li>No account needed</li><li>Direct, over your own Wi-Fi or USB</li><li>Your source files stay untouched</li></ul>
         </div>
         <div className="hero-stage" ref={ref}>
           {gl ? <Suspense fallback={<Flat />}><Scene3D animate={animate} /></Suspense> : <Flat />}

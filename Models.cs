@@ -4,7 +4,11 @@ using Microsoft.UI.Xaml.Media;
 
 namespace MoveIt;
 
-public record DeviceItem(string Ip, string Name);
+public record DeviceItem(string Ip, string Name, string Method = "")
+{
+    public string Kind => "Windows laptop";
+    public string Link => string.IsNullOrEmpty(Method) || Method == "Not available" ? "Connection: checking" : Method;   // adapter kind + name only, no IP address shown
+}
 
 public class AppSettings
 {

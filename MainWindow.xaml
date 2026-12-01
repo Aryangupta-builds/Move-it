@@ -151,7 +151,7 @@
               <StackPanel VerticalAlignment="Center" Spacing="14">
                 <Image Source="ms-appx:///Assets/logo.png" Width="72" Height="72" HorizontalAlignment="Left"/>
                 <TextBlock Text="Transfer your data" FontSize="40" FontWeight="Bold" TextWrapping="Wrap"/>
-                <TextBlock Text="Move files, folders and settings from your old laptop to your new one over your own WiFi. No cables, no cloud, no account." Style="{StaticResource MiBody}" Opacity="0.7"/>
+                <TextBlock Text="Move everything that matters between your devices, directly over your own network. No cloud, no account." Style="{StaticResource MiBody}" Opacity="0.7"/>
                 <Border CornerRadius="16" Padding="12,6" HorizontalAlignment="Left" Background="{ThemeResource GlassBrush}" BorderBrush="{ThemeResource GlassStroke}" BorderThickness="1">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Ellipse Width="8" Height="8" Fill="{StaticResource OkBrush}" VerticalAlignment="Center"/>
@@ -164,14 +164,14 @@
                   <StackPanel Spacing="12" HorizontalAlignment="Center">
                     <Border Width="56" Height="56" CornerRadius="16" Background="{StaticResource TileBlue}" HorizontalAlignment="Center"><FontIcon Glyph="&#xE898;" FontSize="26" Foreground="White"/></Border>
                     <TextBlock Text="Send from this laptop" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="Files, folders or your whole setup" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Files, folders, or your whole setup to another device" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
                 </Button>
                 <Button x:Name="RxCard" Style="{StaticResource CardButton}" Click="RxCard_Click" MinHeight="150" HorizontalContentAlignment="Center" AutomationProperties.Name="Receive files on this laptop">
                   <StackPanel Spacing="12" HorizontalAlignment="Center">
                     <Border Width="56" Height="56" CornerRadius="16" Background="{StaticResource TileGreen}" HorizontalAlignment="Center"><FontIcon Glyph="&#xE896;" FontSize="26" Foreground="White"/></Border>
                     <TextBlock Text="Receive on this laptop" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="From another laptop, phone or tablet" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Receive data from another laptop, phone or tablet" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
                 </Button>
               </StackPanel>
@@ -221,7 +221,9 @@
                           <FontIcon Glyph="&#xE7F8;" FontSize="24" Foreground="White"/>
                         </Grid>
                         <TextBlock Text="{x:Bind Name}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-                        <TextBlock Text="{x:Bind Ip}" HorizontalAlignment="Center" Opacity="0.6" FontSize="12"/>
+                        <TextBlock Text="{x:Bind Kind}" HorizontalAlignment="Center" Opacity="0.75" FontSize="12"/>
+                        <TextBlock Text="{x:Bind Link}" HorizontalAlignment="Center" TextAlignment="Center" Opacity="0.6" FontSize="12" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2"/>
+                        <TextBlock Text="Tap to connect with a code" HorizontalAlignment="Center" Opacity="0.5" FontSize="11"/>
                       </StackPanel>
                     </Border>
                   </DataTemplate>
@@ -279,6 +281,7 @@
                       </ListView.ItemTemplate>
                     </ListView>
                     <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Content="Browse files and folders" Click="Browse_Click" Style="{StaticResource MiPrimaryButton}"/>
                       <Button Content="Add files" Click="AddFiles_Click" Style="{StaticResource MiButton}"/>
                       <Button x:Name="AddFolderBtn" Content="Add folder" Click="AddFolder_Click" Style="{StaticResource MiButton}"/>
                       <Button Content="Clear" Click="Clear_Click" Style="{StaticResource MiButton}"/>
@@ -411,8 +414,11 @@
                       <Grid Width="44" Height="44"><Ellipse x:Name="TxResDot" Fill="{StaticResource OkBrush}"/><FontIcon x:Name="TxResIcon" Glyph="&#xE73E;" FontSize="20" Foreground="White"/></Grid>
                       <StackPanel VerticalAlignment="Center"><TextBlock x:Name="TxResTitle" Style="{StaticResource MiHeading}"/><TextBlock x:Name="TxResMsg" Style="{StaticResource MiCaption}"/></StackPanel>
                     </StackPanel>
+                    <Grid x:Name="TxSummary" Visibility="Collapsed" ColumnSpacing="10" RowSpacing="10"/>
                     <TextBlock x:Name="TxResDetails" Style="{StaticResource MiBody}" IsTextSelectionEnabled="True"/>
                     <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button x:Name="TxMoreBtn" Content="Transfer more files" Style="{StaticResource MiPrimaryButton}" Click="TxMore_Click" Visibility="Collapsed"/>
+                      <Button x:Name="TxReportBtn" Content="View transfer report" Style="{StaticResource MiButton}" Click="TxReport_Click" Visibility="Collapsed"/>
                       <Button x:Name="TxAgainBtn" Content="Try again" Style="{StaticResource MiPrimaryButton}" Click="TxAgain_Click"/>
                       <Button x:Name="TxDeviceBtn" Content="Change device" Style="{StaticResource MiButton}" Click="TxChangeDevice_Click"/>
                       <Button x:Name="DoneBtn" Content="Back to home" Style="{StaticResource MiButton}" Click="Done_Click"/>
@@ -738,7 +744,10 @@
                   <DataTemplate x:DataType="local:HistoryRow">
                     <Grid ColumnSpacing="14" Padding="0,6">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="{x:Bind Glyph}" FontSize="20" VerticalAlignment="Center"/>
+                      <Grid Width="40" Height="40" VerticalAlignment="Center">
+                        <Ellipse Fill="{x:Bind StatusBrush}" Opacity="0.18"/>
+                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Grid>
                       <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                         <TextBlock Text="{x:Bind Sub}" Style="{StaticResource MiCaption}"/>
@@ -763,138 +772,53 @@
                   <TextBlock Text="How this laptop talks to your other devices." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <ComboBox Header="Connection for sending (this session)" SelectedIndex="0" SelectionChanged="Link_Changed" HorizontalAlignment="Stretch"><x:String>Automatic</x:String><x:String>Wi-Fi</x:String><x:String>Wired (USB network)</x:String><x:String>Ethernet</x:String></ComboBox>
                   <ToggleSwitch x:Name="ClipSwitch" Header="Clipboard sharing (this session only, off stops sharing)"/>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Links_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE968;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Check connections" FontWeight="SemiBold"/><TextBlock Text="See which network links this laptop can use" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="ClipReceive_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE77F;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Copy received text" FontWeight="SemiBold"/><TextBlock Text="Copy text that arrived from the other device" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
+                  <local:ActionRow Glyph="&#xE968;" Title="Check connections" Caption="See which network links this laptop can use" Click="Links_Click"/>
+                  <local:ActionRow Glyph="&#xE77F;" Title="Copy received text" Caption="Copy text that arrived from the other device" Click="ClipReceive_Click"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="8">
                   <TextBlock Text="Clean up this laptop" Style="{StaticResource MiSubhead}"/>
                   <TextBlock Text="Free space and keep folders tidy." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="JunkClean_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE74D;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Clean junk files" FontWeight="SemiBold"/><TextBlock Text="Free space from temporary files and caches" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="StorageManager_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE8B7;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Storage manager" FontWeight="SemiBold"/><TextBlock Text="Find big and old files, move them to the Recycle Bin" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="FolderTools_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE8B7;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Organize a folder and its icon" FontWeight="SemiBold"/><TextBlock Text="Sort files into folders, give a folder an icon" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
+                  <local:ActionRow Glyph="&#xE74D;" Title="Clean junk files" Caption="Free space from temporary files and caches" Click="JunkClean_Click"/>
+                  <local:ActionRow Glyph="&#xE8B7;" Title="Storage manager" Caption="Find big and old files, move them to the Recycle Bin" Click="StorageManager_Click"/>
+                  <local:ActionRow Glyph="&#xE8B7;" Title="Organize a folder and its icon" Caption="Sort files into folders, give a folder an icon" Click="FolderTools_Click"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="8">
                   <TextBlock Text="Backup" Style="{StaticResource MiSubhead}"/>
                   <TextBlock Text="Copy your files somewhere safe, or bring them back." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="DriveBackup_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE78C;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Back up to an external drive" FontWeight="SemiBold"/><TextBlock Text="Copy your important folders to a USB drive" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BackupCreate_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE78C;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Back up files" FontWeight="SemiBold"/><TextBlock Text="Make a backup of chosen files on this laptop" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BackupRestore_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE777;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Restore a backup" FontWeight="SemiBold"/><TextBlock Text="Bring files back from an earlier backup" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
+                  <local:ActionRow Glyph="&#xE78C;" Title="Back up to an external drive" Caption="Copy your important folders to a USB drive" Click="DriveBackup_Click"/>
+                  <local:ActionRow Glyph="&#xE78C;" Title="Back up files" Caption="Make a backup of chosen files on this laptop" Click="BackupCreate_Click"/>
+                  <local:ActionRow Glyph="&#xE777;" Title="Restore a backup" Caption="Bring files back from an earlier backup" Click="BackupRestore_Click"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="8">
                   <TextBlock Text="Apps and accounts" Style="{StaticResource MiSubhead}"/>
                   <TextBlock Text="Move your software list and check for updates." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Software_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE71D;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Software migration" FontWeight="SemiBold"/><TextBlock Text="Compare installed apps with the other laptop" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="AppSource_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE721;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Check apps in official source" FontWeight="SemiBold"/><TextBlock Text="Look up apps in the official store" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="AppUpdates_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE895;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Check app updates" FontWeight="SemiBold"/><TextBlock Text="See which installed apps have a newer version" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Accounts_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE77B;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Account setup" FontWeight="SemiBold"/><TextBlock Text="Sign-in list for the new laptop (no passwords are copied)" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
+                  <local:ActionRow Glyph="&#xE71D;" Title="Software migration" Caption="Compare installed apps with the other laptop" Click="Software_Click"/>
+                  <local:ActionRow Glyph="&#xE721;" Title="Check apps in official source" Caption="Look up apps in the official store" Click="AppSource_Click"/>
+                  <local:ActionRow Glyph="&#xE895;" Title="Check app updates" Caption="See which installed apps have a newer version" Click="AppUpdates_Click"/>
+                  <local:ActionRow Glyph="&#xE77B;" Title="Account setup" Caption="Sign-in list for the new laptop (no passwords are copied)" Click="Accounts_Click"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="8">
                   <TextBlock Text="Folder Sync (optional)" Style="{StaticResource MiSubhead}"/>
                   <TextBlock Text="Never runs by itself. You start every sync." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="Sync_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE895;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Folder Sync (optional)" FontWeight="SemiBold"/><TextBlock Text="Keep two folders the same, only when you run it" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="SyncDash_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE9D9;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Folder Sync dashboard" FontWeight="SemiBold"/><TextBlock Text="Run, pause or stop your saved pairs and see history" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="SyncRemote_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE968;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Folder Sync with the other laptop" FontWeight="SemiBold"/><TextBlock Text="Sync a folder over the MoveIt connection" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="AllowSync_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE73E;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Allow Folder Sync on this laptop" FontWeight="SemiBold"/><TextBlock Text="Let the other laptop sync with one folder here" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
+                  <local:ActionRow Glyph="&#xE895;" Title="Folder Sync (optional)" Caption="Keep two folders the same, only when you run it" Click="Sync_Click"/>
+                  <local:ActionRow Glyph="&#xE9D9;" Title="Folder Sync dashboard" Caption="Run, pause or stop your saved pairs and see history" Click="SyncDash_Click"/>
+                  <local:ActionRow Glyph="&#xE968;" Title="Folder Sync with the other laptop" Caption="Sync a folder over the MoveIt connection" Click="SyncRemote_Click"/>
+                  <local:ActionRow Glyph="&#xE73E;" Title="Allow Folder Sync on this laptop" Caption="Let the other laptop sync with one folder here" Click="AllowSync_Click"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="8">
                   <TextBlock Text="Maintenance" Style="{StaticResource MiSubhead}"/>
                   <TextBlock Text="" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
-                  <Button Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="SelfTest_Click">
-                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                      <FontIcon Glyph="&#xE9D9;" FontSize="18" VerticalAlignment="Center"/>
-                      <StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="Run self-check (this PC only)" FontWeight="SemiBold"/><TextBlock Text="Quick test of MoveIt on this laptop" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-                    </Grid>
-                  </Button>
+                  <local:ActionRow Glyph="&#xE9D9;" Title="Run self-check (this PC only)" Caption="Quick test of MoveIt on this laptop" Click="SelfTest_Click"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource GlassCard}">

@@ -52,6 +52,16 @@ public sealed partial class MainWindow : Window
         AppWindow.Closing += AppWindow_Closing;
         Activated += (_, a) => Aurora.SetPaused(a.WindowActivationState == WindowActivationState.Deactivated);
         LoadSettings();
+        Net.PlainWarning = host =>
+        {
+            var tcs = new TaskCompletionSource<bool>();
+            if (!DispatcherQueue.TryEnqueue(async () =>
+            {
+                try { tcs.TrySetResult(await Confirm("This connection is not encrypted", "The other laptop runs an older MoveIt that cannot encrypt. Your files and the pairing code would travel as plain data on this network. Continue only on a network you trust, or update MoveIt on the other laptop.", "Send anyway", "Cancel")); }
+                catch { tcs.TrySetResult(false); }
+            })) tcs.TrySetResult(false);
+            return tcs.Task;
+        };
         tray = new TrayIcon(WindowNative.GetWindowHandle(this), Path.Combine(AppContext.BaseDirectory, "Assets", "logo.ico"),
             TrayStatus, ShowFromTray, () => { ShowFromTray(); RefreshSettingsUi(); ShowPage(SettingsPage); }, () => { ShowFromTray(); exitRequested = true; Close(); });
         if (cfg.TrayEnabled) tray.Show();
@@ -426,7 +436,7 @@ public sealed partial class MainWindow : Window
                 foreach (var (ip, name) in found)
                 {
                     misses[ip] = 0;
-                    if (!devices.Any(d => d.Ip == ip)) devices.Add(new DeviceItem(ip, name));
+                    if (!devices.Any(d => d.Ip == ip)) devices.Add(new DeviceItem(ip, name, ActiveLink(ip)));
                 }
                 foreach (var d in devices.ToList())   // drop devices that were not seen 3 searches in a row
                     if (!found.Any(f => f.Ip == d.Ip)) { misses[d.Ip] = misses.GetValueOrDefault(d.Ip) + 1; if (misses[d.Ip] >= 3) devices.Remove(d); }
@@ -566,10 +576,12 @@ public sealed partial class MainWindow : Window
     {
         PickPanel.Visibility = Visibility.Visible; SendingPanel.Visibility = Visibility.Collapsed;
         TxResult.Visibility = Visibility.Collapsed; TxLive.Visibility = Visibility.Visible;
+        TxSummary.Visibility = Visibility.Collapsed; TxMoreBtn.Visibility = Visibility.Collapsed; TxReportBtn.Visibility = Visibility.Collapsed;
         SendParticle.Stop(); txAnimating = false;
     }
 
     readonly RateMeter txRate = new(); long txTotal; int txFiles;
+    long txStartMs, txEndMs; double txPeak; string txReportPath = "";   // real measurements only: start/end tick of the byte transfer, highest smoothed speed seen
 
     bool txAnimating;   // particles start only when bytes really flow
     string lastTx = "";   // kept so details stay visible after cancel or failure
@@ -580,10 +592,14 @@ public sealed partial class MainWindow : Window
         double pct = p.Total == 0 ? 100 : 100.0 * p.Done / p.Total;
         txTotal = p.Total;
         double speed = txRate.Update(p.Done, Environment.TickCount64);
+        if (speed > txPeak) txPeak = speed;
+        double secs = (Environment.TickCount64 - txStartMs) / 1000.0;
+        double avg = secs >= 2 && p.Done > 0 ? p.Done / secs : 0;
         TxBar.Value = pct; TxPercent.Text = $"{pct:0}%";
         if (!string.IsNullOrEmpty(p.File)) TxFile.Text = $"{p.File}  ({Fmt(p.FileSize)}, file {p.Index} of {p.Count}, {Math.Max(0, p.Count - p.Index)} more after this)";
         SendParticle.SetProgress(pct);
-        TxStat.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)} ({Fmt(Math.Max(0, p.Total - p.Done))} left)  •  {(speed > 0 ? Fmt(speed) + "/s" : "—")}  •  Estimated time: {AppInfo.Eta(p.Total - p.Done, speed)}";
+        TxStat.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)} ({Fmt(Math.Max(0, p.Total - p.Done))} left)  •  Speed {(speed > 0 ? Fmt(speed) + "/s" : "—")}  •  Average {(avg > 0 ? Fmt(avg) + "/s" : "—")}  •  Estimated time: {AppInfo.Eta(p.Total - p.Done, speed)}"
+            + (p.Count > 0 ? $"\nFiles: {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left" : "");
         lastTx = TxFile.Text + "\n" + TxStat.Text;
     }
 
@@ -606,6 +622,31 @@ public sealed partial class MainWindow : Window
     }
 
     Brush Res(string key) => (Brush)Application.Current.Resources[key];
+
+    // Completion summary tiles. Every number is measured: files confirmed by the receiver, bytes sent, wall-clock time of the byte transfer.
+    void FillTxSummary(int files, long bytes, int notSent)
+    {
+        double secs = Math.Max(0.001, (txEndMs - txStartMs) / 1000.0);
+        string dur = UiKit.Duration(secs);
+        var tiles = new List<(string label, string value)>
+        {
+            ("Files transferred", files.ToString("N0")), ("Data transferred", Fmt(bytes)), ("Duration", dur),
+            ("Average speed", bytes > 0 && secs >= 1 ? Fmt(bytes / secs) + "/s" : "—"), ("Peak speed", txPeak > 0 ? Fmt(txPeak) + "/s" : "—"),
+            ("Failed or skipped", notSent.ToString("N0"))
+        };
+        UiKit.StatGrid(TxSummary, tiles);
+        TxSummary.Visibility = Visibility.Visible;
+        TxMoreBtn.Visibility = notSent == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TxReportBtn.Visibility = txReportPath.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void TxMore_Click(object s, RoutedEventArgs e) { items.Clear(); ResetSendView(); }   // same laptop stays connected, pick the next files
+
+    void TxReport_Click(object s, RoutedEventArgs e)
+    {
+        try { if (File.Exists(txReportPath)) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(txReportPath) { UseShellExecute = true }); }
+        catch { }
+    }
 
     void TxAgain_Click(object s, RoutedEventArgs e) => ResetSendView();   // back to the file picker, selection is kept
     void TxChangeDevice_Click(object s, RoutedEventArgs e) { ResetSendView(); ShowPage(ScanPage); StartScan(); }
@@ -769,7 +810,7 @@ public sealed partial class MainWindow : Window
         PickPanel.Visibility = Visibility.Collapsed; SendingPanel.Visibility = Visibility.Visible;
         TxResult.Visibility = Visibility.Collapsed; TxLive.Visibility = Visibility.Visible;
         CancelBtn.IsEnabled = true;
-        TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); txTotal = 0; txFiles = 0;
+        TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); txTotal = 0; txFiles = 0; txStartMs = Environment.TickCount64; txEndMs = 0; txPeak = 0; txReportPath = "";
         txAnimating = false; SendParticle.Start(); SendParticle.SetDevice("Laptop"); SendParticle.Connect();
         TxDevices.Text = $"From {DeviceName}  →  To {targetName}  •  {ActiveLink(targetIp)}";
         SetWiredWatch(targetIp);
@@ -803,7 +844,7 @@ public sealed partial class MainWindow : Window
             catch { TxStat.Text = "Establishing Connection… (no answer yet, trying to send anyway)"; }
             PendingStore.Save(targetName, files, resuming ? resumeDirSnap : plan?.EmptyDirs);
             var rep = await Sender.Send(targetIp, targetCode, DeviceName, files, prog, token, resuming ? resumeDirSnap : plan?.EmptyDirs);
-            txFiles = rep.Sent;
+            txFiles = rep.Sent; txEndMs = Environment.TickCount64;
             // Final check (full migration / resume): compare EVERY file with the other laptop by SHA-256 and send again whatever is missing or different
             int finalOk = -1, repaired = 0; var stillMissing = new List<string>();
             if ((full || resuming) && rep.Checked)
@@ -829,6 +870,8 @@ public sealed partial class MainWindow : Window
                 + (saved != null ? "\n\nReport saved: " + saved : "");
             ShowTxResult(clean ? "\uE73E" : "\uE7BA", clean ? Res("OkBrush") : Res("WarnBrush"), clean ? "Transfer Complete" : "Completed with problems",
                 clean ? $"Sent to {targetName}" : $"{Math.Max(rep.NotSent, stillMissing.Count)} item(s) were not sent", details, !clean);
+            txReportPath = saved ?? "";
+            FillTxSummary(rep.Sent, txTotal, rep.NotSent);
             if (clean && full && plan != null && finalOk == files.Count) await OfferFreeUpOldLaptop(files);   // only after EVERY file was verified on the new laptop
         }
         catch (RemoteCancelledException)
@@ -859,7 +902,7 @@ public sealed partial class MainWindow : Window
     // ---------- receive ----------
     int rxGen; bool phoneMode, rxConnected, rxReceiving, rxFatal;
     string peerName = "", peerType = ""; int rxCount; long rxTotal; Prog? rxLatest; long rxStartMs, terminalAt;
-    readonly RateMeter rxRate = new();
+    readonly RateMeter rxRate = new(); double rxPeak;   // highest smoothed speed seen in this transfer (measured)
     string stage = "";    // staging folder of the current receive session (files land here first, then move to the folder the user picks)
     string savedTo = "";  // folder where the finished files really ended up
 
@@ -1011,10 +1054,13 @@ public sealed partial class MainWindow : Window
         if (!rxReceiving) EnterReceiving();
         double pct = p.Total == 0 ? 100 : 100.0 * p.Done / p.Total;
         double speed = rxRate.Update(p.Done, Environment.TickCount64);
+        if (speed > rxPeak) rxPeak = speed;
+        double rxSecs = (Environment.TickCount64 - rxStartMs) / 1000.0;
+        double rxAvg = rxSecs >= 2 && p.Done > 0 ? p.Done / rxSecs : 0;
         RxBar.Value = pct; RxPercent.Text = $"{pct:0}%"; Particle.SetProgress(pct);
         RxStat.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)} ({Fmt(Math.Max(0, p.Total - p.Done))} left)";
-        RxSpeed.Text = speed > 0 ? Fmt(speed) + "/s" : "—";
-        RxEta.Text = "Estimated time: " + AppInfo.Eta(p.Total - p.Done, speed) + (p.Count > 0 ? $"  •  {Fmt(p.FileSize)}  •  File {p.Index} of {p.Count} ({Math.Max(0, p.Count - p.Index)} more after this)" : "");
+        RxSpeed.Text = (speed > 0 ? Fmt(speed) + "/s" : "—") + (rxAvg > 0 ? "  •  avg " + Fmt(rxAvg) + "/s" : "");
+        RxEta.Text = "Estimated time: " + AppInfo.Eta(p.Total - p.Done, speed) + (p.Count > 0 ? $"  •  {Fmt(p.FileSize)}  •  File {p.Index} of {p.Count}, {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left" : "");
         RxSize.Text = Fmt(p.Total);
         if (!string.IsNullOrEmpty(p.File)) { RxFile.Text = p.File; RxFormat.Text = AppInfo.FormatOf(p.File); }
         if (p.Count > 0) RxFiles.Text = $"{p.Index} of {p.Count}";
@@ -1023,7 +1069,7 @@ public sealed partial class MainWindow : Window
     void EnterReceiving()
     {
         if (!rxConnected) { rxConnected = true; ShowRxLive(true); Particle.Start(); Particle.SetDevice(peerType); Particle.Connect(); }   // e.g. 2nd phone batch without a new Connected event
-        rxReceiving = true; rxPanelOk = true; HideRxPill(); Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64;
+        rxReceiving = true; rxPanelOk = true; HideRxPill(); Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64; rxPeak = 0;
         ShowRxResult(false); InstallBtn.Visibility = Visibility.Collapsed;
         RxProgCard.Visibility = Visibility.Visible; RxCancelBtn.Visibility = Visibility.Visible; RxCancelBtn.IsEnabled = true;
         RxStatus.Text = $"Receiving from {(peerName == "" ? "device" : peerName)}…"; SetRxState("Receiving");
@@ -1081,6 +1127,12 @@ public sealed partial class MainWindow : Window
             var exts = files.Select(f => AppInfo.FormatOf(f.Name)).Distinct().ToList();
             string fmt = files.Count == 1 ? AppInfo.FormatOf(files[0].Name) : exts.Count == 0 ? "—" : string.Join(", ", exts.Take(3)) + (exts.Count > 3 ? "…" : "");
             title = "Transfer Complete"; msg = ev.Message;
+            if (was && size > 0)   // measured values only: wall-clock time since the first bytes arrived
+            {
+                double secs = Math.Max(0.001, (Environment.TickCount64 - rxStartMs) / 1000.0);
+                string dur = UiKit.Duration(secs);
+                msg += $"\nDuration {dur}" + (secs >= 1 ? $"  •  Average {Fmt(size / secs)}/s" : "") + (rxPeak > 0 ? $"  •  Peak {Fmt(rxPeak)}/s" : "");
+            }
             if (web != null && web.Companion) msg += web.Encrypted ? "\nThe phone sent the file contents encrypted (AES-256-GCM)." : "\nNOT encrypted: the phone app or this laptop is an older version. Use only on a network you trust.";
             if (ev.Problems is { Count: > 0 } bad) { hist = "Partial"; title = "Completed with problems"; msg += "\nNot saved:\n" + Some(bad); }
             if (ev.Files?.Any(x => x.Name.StartsWith("MoveIt-Clipboard")) == true) msg += $"\nClipboard text received from {peerName}. After saving, use Settings > Copy received text.";

@@ -107,6 +107,7 @@ class MainActivity : Activity() {
     private lateinit var mainView: ScrollView
     private lateinit var hostEdit: EditText
     private lateinit var portEdit: EditText
+    private var advBtn: View? = null
     private lateinit var codeEdit: EditText
     private lateinit var scanBtn: Button
     private lateinit var wifiBtn: TextView
@@ -128,6 +129,7 @@ class MainActivity : Activity() {
     private var p2pV: LinearLayout? = null           // Phone to Phone screens
     private lateinit var p2p: P2pScreen              // all Phone to Phone / receive screens
     private var pillV: View? = null           // the connection status pill (hidden on home / history / settings)
+    private var headView: LinearLayout? = null
     private var navBar: LinearLayout? = null  // bottom bar: Home / History / Settings
     private var navSel = -1                   // selected bottom tab, -1 = bar hidden
     private var homeCards: LinearLayout? = null
@@ -204,7 +206,7 @@ class MainActivity : Activity() {
     private val hostRaw get() = hostEdit.text.toString().trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
     private val host get() = hostRaw.substringBefore(':')   // "192.168.1.13:50507" typed in the address box works too
     private val port get() = portEdit.text.toString().trim().ifEmpty { hostRaw.substringAfter(':', "").ifEmpty { "50507" } }
-    private val code get() = codeEdit.text.toString().trim()
+    private val code get() = codeEdit.text.toString().filter { it.isDigit() }   // "482 913" and "482913" both work
     private val ua get() = "MoveItAndroid/1.4.0 (${Build.MANUFACTURER} ${Build.MODEL})"
     internal fun ts(v: Float) = if (tablet) v * 1.15f else v
 
@@ -230,11 +232,11 @@ class MainActivity : Activity() {
         ht.addView(TextView(this).apply { text = "Move files between your devices"; textSize = ts(12.5f); setTextColor(GREY) })
         head.addView(ht, LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(TextView(this).apply {
-            text = "Settings"; textSize = ts(13f); setTextColor(ACC); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8))
+            text = "Home"; textSize = ts(13f); setTextColor(ACC); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8))
             background = ripple(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
-            isClickable = true; setOnClickListener { showSettings() }
+            isClickable = true; setOnClickListener { showHome() }
         }, LinearLayout.LayoutParams(-2, -2))
-        col.addView(head)
+        headView = head; col.addView(head)
         val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         statusDot = View(this).apply { background = dot(AMBER) }
         st.addView(statusDot, LinearLayout.LayoutParams(dp(8), dp(8)).also { it.marginEnd = dp(10) })
@@ -297,14 +299,18 @@ class MainActivity : Activity() {
         // manual pairing: a clearly separated block, every value has its own label (what the laptop shows in its "No camera?" box)
         c2.addView(View(this).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, dp(1)).also { it.topMargin = dp(22) })
         c2.addView(TextView(this).apply { text = "Connect manually"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(18), 0, 0) })
-        c2.addView(TextView(this).apply { text = "QR not working or no camera? Type only the 6-digit pairing code that the laptop shows. MOVE IT finds the laptop by itself on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(4), 0, 0) })
-        fun lab(t: String) = c2.addView(TextView(this).apply { text = t; textSize = ts(12f); setTextColor(GREY); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(14), 0, 0) })
+        c2.addView(TextView(this).apply { text = "QR not working or no camera? Just type the 6-digit code that the laptop shows. MOVE IT finds the laptop by itself on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(4), 0, 0) })
+        fun lab(t: String): TextView = TextView(this).apply { text = t; textSize = ts(12f); setTextColor(GREY); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(14), 0, 0) }.also { c2.addView(it) }
         lab("6-DIGIT PAIRING CODE")
         codeEdit = field(c2, "6 digits", InputType.TYPE_CLASS_NUMBER)
-        lab("ONLY IF THE CODE ALONE DOES NOT WORK: LAPTOP IP ADDRESS")
+        val advLab1 = lab("LAPTOP IP ADDRESS")
         hostEdit = field(c2, "e.g. 192.168.1.5 (leave empty)", InputType.TYPE_CLASS_TEXT)
-        lab("PORT (leave as it is)")
+        val advLab2 = lab("PORT (leave as it is)")
         portEdit = field(c2, "50507", InputType.TYPE_CLASS_NUMBER); portEdit.setText("50507")
+        val advanced = listOf<View>(advLab1, hostEdit, advLab2, portEdit)
+        advanced.forEach { it.visibility = View.GONE }   // address and port stay hidden: the code alone is enough
+        advBtn = ghostButton("Code does not work? Enter the laptop address") { advanced.forEach { it.visibility = View.VISIBLE }; advBtn?.visibility = View.GONE }
+        c2.addView(advBtn)
         c2.addView(ghostButton("Connect") { connect() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
         c2v = c2
         cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -316,22 +322,12 @@ class MainActivity : Activity() {
         col.addView(cardsHost, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
 
         scanBtn = primaryButton("Scan this phone again") { beginScan() }.also { it.visibility = View.GONE }; col.addView(scanBtn, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
-        col.addView(TextView(this).apply {
-            text = "Your data stays on your devices. Nothing is transferred until you authorize the migration."
-            textSize = ts(12f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
-        })
-        col.addView(TextView(this).apply {
-            text = "Build 106  •  ${if (Theme.dark) "Dark" else "Light"} theme"
-            textSize = ts(11f); setTextColor(Theme.hint); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
-        })
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(28), dp(36), dp(28), dp(36)) }
         overlayScreen = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
-        val nav = buildNav(); navBar = nav
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(mainView, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(nav, LinearLayout.LayoutParams(-1, -2))
         }
         setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(body, FrameLayout.LayoutParams(-1, -1)); addView(overlayScreen) })
         setMode(false)
@@ -414,16 +410,22 @@ class MainActivity : Activity() {
         navSel = sel
         val bar = navBar ?: return
         bar.visibility = if (sel < 0) View.GONE else View.VISIBLE
-        for (i in 0 until bar.childCount) (bar.getChildAt(i) as? TextView)?.let {
-            it.setTextColor(if (i == sel) ACC else GREY)
-            it.background = ripple(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (i == sel) 0x1F2563EB else 0x00000000) })
+        for (i in 0 until bar.childCount) (bar.getChildAt(i) as? LinearLayout)?.let { item ->
+            val on = i == sel
+            (item.getChildAt(0) as? GlyphIcon)?.tint = if (on) ACC else GREY
+            (item.getChildAt(1) as? TextView)?.setTextColor(if (on) ACC else GREY)
+            item.background = ripple(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (on) 0x1F2563EB else 0x00000000) })
         }
     }
 
     private fun buildNav(): LinearLayout {
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD); setPadding(dp(12), dp(8), dp(12), dp(8)); elevation = dp(8).toFloat() }
-        for ((i, t) in listOf("Home", "Transfers", "Devices", "History", "Settings").withIndex()) bar.addView(TextView(this).apply {
-            text = t; textSize = ts(14f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(12))
+        val kinds = listOf("home", "transfers", "devices", "history", "settings")
+        for ((i, t) in listOf("Home", "Transfers", "Devices", "History", "Settings").withIndex()) bar.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8))
+            contentDescription = t
+            addView(GlyphIcon(this@MainActivity, kinds[i]), LinearLayout.LayoutParams(dp(24), dp(24)))
+            addView(TextView(this@MainActivity).apply { text = t; textSize = ts(11f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0); maxLines = 1 })
             isClickable = true; setOnClickListener { when (i) { 0 -> showHome(); 1 -> showTransfers(); 2 -> showDevices(); 3 -> showHistory(); else -> showSettings() } }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         return bar
@@ -434,12 +436,14 @@ class MainActivity : Activity() {
         for (v in listOf(c1v, c2v, c3v)) v.visibility = View.GONE
         homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
         pillV?.visibility = View.GONE; stepsView.visibility = View.GONE; showScan(false); updateNav(-1)
+        headView?.visibility = View.VISIBLE; aurora.visibility = View.VISIBLE
     }
 
     internal fun showHome() {
         stage = 0; pickMode = false
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
+        headView?.visibility = View.GONE; aurora.visibility = View.GONE
         cardsPop()
         mainView.scrollTo(0, 0)
     }
@@ -465,23 +469,34 @@ class MainActivity : Activity() {
     }
 
     // Home = the same two choices as on the laptop: Send and Receive. Layout like the phone-switch apps: a centred title and two big, calm cards.
-    private fun bigHomeCard(from: Int, to: Int, label: String, click: () -> Unit): View {
+    private fun bigHomeCard(out: Boolean, label: String, click: () -> Unit): View {
         val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(20), dp(28), dp(20), dp(28)); elevation = dp(2).toFloat()
-            background = ripple(GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(20), dp(24), dp(20), dp(24))
+            background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(CARD) })
             isClickable = true; setOnClickListener { click() }
         }
-        card.addView(FlowIcon(this, from, to), LinearLayout.LayoutParams(dp(132), dp(72)).also { it.bottomMargin = dp(18) })
+        card.addView(SwitchIcon(this, out), LinearLayout.LayoutParams(dp(52), dp(52)).also { it.bottomMargin = dp(18) })
         card.addView(TextView(this).apply { text = label; textSize = ts(20f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
         return card
     }
 
+    // the other screens are behind the three-dot menu (top right), like in the phone-switch apps; there is no bottom bar
+    private fun homeMenu() = showSheet("More", "", listOf(
+        Triple("Transfers", false, { showTransfers() }), Triple("Devices", false, { showDevices() }),
+        Triple("History", false, { showHistory() }), Triple("Settings", false, { showSettings() })))
+
     private fun buildHome(): View {
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        v.addView(TextView(this).apply { text = "Transfer your data"; textSize = ts(30f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(40), 0, dp(40)) }, LinearLayout.LayoutParams(-1, -2))
-        val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cards.addView(bigHomeCard(0, 1, "Send from this phone") { chooseSend() }, LinearLayout.LayoutParams(-1, dp(190)).also { it.bottomMargin = dp(14) })
-        cards.addView(bigHomeCard(1, 0, "Receive on this phone") { chooseReceive() }, LinearLayout.LayoutParams(-1, dp(190)))
+        v.addView(TextView(this).apply {
+            text = "\u22EE"; textSize = ts(26f); setTextColor(WHITE); gravity = Gravity.CENTER; contentDescription = "More"
+            background = ripple(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x00000000) })
+            isClickable = true; setOnClickListener { homeMenu() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.gravity = Gravity.END })
+        v.addView(TextView(this).apply { text = "Transfer your data"; textSize = ts(30f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(56), 0, dp(56)) }, LinearLayout.LayoutParams(-1, -2))
+        val who = if (tablet) "tablet" else "phone"
+        val cards = MaxWidthLinear(this, dp(520)).apply { orientation = LinearLayout.VERTICAL }
+        cards.addView(bigHomeCard(true, "Send from this $who") { chooseSend() }, LinearLayout.LayoutParams(-1, dp(190)).also { it.bottomMargin = dp(14) })
+        cards.addView(bigHomeCard(false, "Receive on this $who") { chooseReceive() }, LinearLayout.LayoutParams(-1, dp(190)))
         homeCards = cards
         v.addView(cards, LinearLayout.LayoutParams(-1, -2).also { it.marginStart = dp(10); it.marginEnd = dp(10) })
         return v
@@ -602,6 +617,12 @@ class MainActivity : Activity() {
     }
 
     // Transfers tab: the three ways to move files, the connection type and the last transfers (real list from this phone)
+    /** Round badge with an up (sent) or down (received) arrow, tinted with the status colour. Used by the Transfers tab. */
+    private fun directionBadge(sent: Boolean, col: Int, size: Int): View = FrameLayout(this).apply {
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((col and 0x00FFFFFF) or 0x26000000) }
+        addView(GlyphIcon(this@MainActivity, if (sent) "up" else "down").apply { tint = col }, FrameLayout.LayoutParams(dp(size / 2), dp(size / 2), Gravity.CENTER))
+    }
+
     private fun showTransfers() {
         val t = transV ?: return
         t.removeAllViews()
@@ -616,8 +637,7 @@ class MainActivity : Activity() {
         for (c in list) cards.addView(c, if (wide) LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(7); it.marginEnd = dp(7) } else LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
         t.addView(cards, LinearLayout.LayoutParams(-1, -2))
         val conn = section()
-        conn.addView(TextView(this).apply { text = "Connection to a laptop"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        conn.addView(TextView(this).apply { text = "Wireless works on the same Wi-Fi. A USB cable works without Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
+        conn.addView(sectionHead("Connection to a laptop", "Wireless works on the same Wi-Fi. A USB cable works without Wi-Fi."))
         conn.addView(ghostButton("Wireless transfer") { setMode(false); showStage(0) })
         conn.addView(ghostButton("USB cable transfer") { setMode(true); showStage(0) })
         conn.addView(ghostButton("Choose by category (photos, videos…)") { pickMode = true; browsePick = true; showStage(2) })
@@ -629,10 +649,18 @@ class MainActivity : Activity() {
             rc.addView(TextView(this).apply { text = "No transfers yet. Finished, failed and cancelled transfers appear here."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
         } else {
             val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
-            for (rec in recent) rc.addView(TextView(this).apply {
-                text = rec.dir + "  \u2022  " + rec.status + "\n" + rec.device + "  \u2022  " + df.format(java.util.Date(rec.time))
-                textSize = ts(13f); setTextColor(if (rec.status == "Completed") GREEN else if (rec.status == "Cancelled") AMBER else RED); setPadding(0, dp(10), 0, 0)
-            })
+            for (rec in recent) {
+                val col = if (rec.status == "Completed") GREEN else if (rec.status == "Cancelled") AMBER else RED
+                rc.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, 0)
+                    addView(directionBadge(rec.dir.startsWith("Sent"), col, 36), LinearLayout.LayoutParams(dp(36), dp(36)))
+                    val mid = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
+                    mid.addView(TextView(this@MainActivity).apply { text = rec.dir; textSize = ts(14f); setTextColor(WHITE) })
+                    mid.addView(TextView(this@MainActivity).apply { text = rec.device + "  \u2022  " + df.format(java.util.Date(rec.time)); textSize = ts(12f); setTextColor(GREY) })
+                    addView(mid, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(TextView(this@MainActivity).apply { text = rec.status; textSize = ts(12f); setTextColor(col); setTypeface(null, Typeface.BOLD) })
+                })
+            }
             rc.addView(ghostButton("All transfers") { showHistory() })
         }
         t.addView(rc, LinearLayout.LayoutParams(-1, -2))
@@ -659,8 +687,21 @@ class MainActivity : Activity() {
             for (e in list) {
                 val near = nearby.entries.firstOrNull { now - it.value.seen < 15000 && (it.key == e.ip || it.value.name == e.name) }
                 d.addView(section().apply {
-                    addView(TextView(this@MainActivity).apply { text = e.name; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-                    addView(TextView(this@MainActivity).apply { text = "Windows laptop  •  " + (if (near != null) "Online now" else "Not seen on this Wi-Fi"); textSize = ts(13f); setTextColor(if (near != null) GREEN else GREY); setPadding(0, dp(4), 0, 0) })
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        addView(FrameLayout(this@MainActivity).apply {
+                            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0xFF2F80ED.toInt()) }
+                            addView(GlyphIcon(this@MainActivity, "devices").apply { tint = 0xFFFFFFFF.toInt() }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+                        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                            addView(TextView(this@MainActivity).apply { text = e.name; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+                            addView(TextView(this@MainActivity).apply {
+                                text = "Windows laptop  \u2022  " + (if (near != null) "Online now" else "Not seen on this Wi-Fi") + "  \u2022  Pairing code"
+                                textSize = ts(13f); setTextColor(if (near != null) GREEN else GREY); setPadding(0, dp(4), 0, 0)
+                            })
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                    })
                     addView(TextView(this@MainActivity).apply { text = "Last connected: " + df.format(java.util.Date(e.time)); textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(8)) })
                     addView(primaryButton(if (near != null) "Quick connect" else "Connect with its code") {
                         if (near != null) nearbyTap(near.key, near.value)
@@ -686,14 +727,25 @@ class MainActivity : Activity() {
         } else {
             val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
             for (rec in items) {
+                val col = if (rec.status == "Completed") GREEN else if (rec.status == "Cancelled") AMBER else RED
+                val sent = rec.dir.startsWith("Sent")
                 h.addView(section().apply {
-                    addView(TextView(this@MainActivity).apply { text = rec.dir + "  •  " + rec.status; textSize = ts(15f); setTextColor(if (rec.status == "Completed") GREEN else if (rec.status == "Cancelled") AMBER else RED); setTypeface(null, Typeface.BOLD) })
-                    addView(TextView(this@MainActivity).apply { text = rec.device + "  •  " + df.format(java.util.Date(rec.time)); textSize = ts(13f); setTextColor(WHITE); setPadding(0, dp(4), 0, 0) })
-                    if (rec.details.isNotEmpty()) addView(TextView(this@MainActivity).apply { text = rec.details.lines().take(2).joinToString("\n"); textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
-                    addView(TextView(this@MainActivity).apply { text = "Tap for details"; textSize = ts(11f); setTextColor(ACC); setPadding(0, dp(6), 0, 0) })
+                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                    val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    row.addView(FrameLayout(this@MainActivity).apply {
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((col and 0x00FFFFFF) or 0x26000000) }
+                        addView(GlyphIcon(this@MainActivity, if (sent) "up" else "down").apply { tint = col }, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+                    }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    val mid = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
+                    mid.addView(TextView(this@MainActivity).apply { text = rec.dir; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+                    mid.addView(TextView(this@MainActivity).apply { text = rec.device + "  \u2022  " + df.format(java.util.Date(rec.time)); textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(3), 0, 0) })
+                    if (rec.details.isNotEmpty()) mid.addView(TextView(this@MainActivity).apply { text = rec.details.lines().first(); textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(3), 0, 0); maxLines = 2 })
+                    row.addView(mid, LinearLayout.LayoutParams(0, -2, 1f))
+                    row.addView(TextView(this@MainActivity).apply { text = rec.status; textSize = ts(12f); setTextColor(col); setTypeface(null, Typeface.BOLD) })
+                    addView(row)
                     isClickable = true
                     setOnClickListener {
-                        AlertDialog.Builder(this@MainActivity).setTitle(rec.dir + "  •  " + rec.status)
+                        AlertDialog.Builder(this@MainActivity).setTitle(rec.dir + "  \u2022  " + rec.status)
                             .setMessage("Type: " + rec.title + "\nDevice: " + rec.device + "\nDate: " + df.format(java.util.Date(rec.time)) + "\n\n" + rec.details)
                             .setPositiveButton("Close", null).show()
                     }
@@ -707,6 +759,26 @@ class MainActivity : Activity() {
         hideMainViews(); h.visibility = View.VISIBLE; updateNav(3); mainView.scrollTo(0, 0); fadeIn(h)
     }
 
+    private fun sectionHead(title: String, sub: String): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(TextView(this@MainActivity).apply { text = title; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+        addView(TextView(this@MainActivity).apply { text = sub; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+    }
+
+    /** One settings row: title + short explanation on the left, a switch on the right. The whole row is tappable. */
+    private fun toggleRow(title: String, sub: String, on: Boolean, change: (Boolean) -> Unit): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8))
+        val col = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply { text = title; textSize = ts(14f); setTextColor(WHITE) })
+            addView(TextView(this@MainActivity).apply { text = sub; textSize = ts(12f); setTextColor(GREY) })
+        }
+        val sw = android.widget.Switch(this@MainActivity).apply { isChecked = on; contentDescription = title; setOnCheckedChangeListener { _, v -> change(v) } }
+        addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(sw)
+        isClickable = true; setOnClickListener { sw.toggle() }
+    }
+
     private fun showSettings() {
         val s = setV ?: return
         s.removeAllViews()
@@ -714,16 +786,16 @@ class MainActivity : Activity() {
         val bg = try { (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { false }
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
         val t = section()
-        t.addView(TextView(this).apply { text = "Transfers"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        t.addView(TextView(this).apply { text = "Notifications and background behaviour while sending."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+        t.addView(sectionHead("Transfers", "Notifications and background behaviour while sending."))
         t.addView(TextView(this).apply { text = "Background transfers: " + (if (bg) "allowed" else "not allowed") + "\nProgress notification: " + (if (notif) "on" else "off"); textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         val doneOn = TransferService.doneNoteOn(this)
-        t.addView(ghostButton("Transfer finished notification: " + (if (doneOn) "On" else "Off") + "  (tap to change)") {
-            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_done", !doneOn).apply(); showSettings()
+        val doneOn = TransferService.doneNoteOn(this)
+        t.addView(toggleRow("Transfer finished notification", "Show a notification when a transfer ends.", doneOn) { v ->
+            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_done", v).apply()
         })
         val showFile = TransferService.showFile(this)
-        t.addView(ghostButton("Progress notification shows: " + (if (showFile) "percentage and file name" else "percentage only") + "  (tap to change)") {
-            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_file", !showFile).apply(); showSettings()
+        t.addView(toggleRow("File name in the progress notification", "Off shows the percentage only.", showFile) { v ->
+            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_file", v).apply()
         })
         t.addView(ghostButton("Background and battery") { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { } })
         t.addView(ghostButton("Notification settings") {
@@ -735,13 +807,11 @@ class MainActivity : Activity() {
         t.addView(ghostButton("App permissions") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } })
         s.addView(t, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val f = section()
-        f.addView(TextView(this).apply { text = "Where files are saved"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        f.addView(TextView(this).apply { text = "Folders used for sent and received files."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+        f.addView(sectionHead("Where files are saved", "Folders used for sent and received files."))
         f.addView(TextView(this).apply { text = "Sent to a laptop: in the folder chosen in the MOVE IT laptop app.\nReceived files: Downloads/MOVE IT. If a file with the same name is already there, both are kept and the new one gets (1) in its name.\nPhone migration: the same folders as on the old phone."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         s.addView(f, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val st = section()
-        st.addView(TextView(this).apply { text = "Storage on this phone"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        st.addView(TextView(this).apply { text = "Free space on this phone."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+        st.addView(sectionHead("Storage on this phone", "Free space on this phone."))
         val space = try {
             val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
             fmtBytes(sf.availableBytes) + " free of " + fmtBytes(sf.totalBytes)
@@ -749,8 +819,7 @@ class MainActivity : Activity() {
         st.addView(TextView(this).apply { text = space + "\nPhone to Phone checks the free space before it accepts files."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         s.addView(st, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val ap = section()
-        ap.addView(TextView(this).apply { text = "Appearance"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        ap.addView(TextView(this).apply { text = "Light, dark, or follow the phone."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+        ap.addView(sectionHead("Appearance", "Light, dark, or follow the phone."))
         val curTheme = Theme.pref(this)
         for ((i, label) in listOf("Follow the phone", "Light", "Dark").withIndex()) {
             ap.addView(ghostButton((if (i == curTheme) "\u2713  " else "") + label) {
@@ -760,8 +829,7 @@ class MainActivity : Activity() {
         }
         s.addView(ap, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val pv = section()
-        pv.addView(TextView(this).apply { text = "Privacy and security"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        pv.addView(TextView(this).apply { text = "Encryption, text messages and history."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+        pv.addView(sectionHead("Privacy and security", "Encryption, text messages and history."))
         pv.addView(TextView(this).apply {
             text = "Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest MOVE IT (the app tells you when it is not). File names and the pairing code are still visible on your local network, so use your own Wi-Fi.\nIncoming files always wait for your Accept or Reject.\nNo account, no cloud: files go straight between your own devices."
             textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0)
@@ -776,8 +844,7 @@ class MainActivity : Activity() {
         })
         s.addView(pv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val a = section()
-        a.addView(TextView(this).apply { text = "About MOVE IT"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        a.addView(TextView(this).apply { text = "Version and how MOVE IT works."; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+        a.addView(sectionHead("About MOVE IT", "Version and how MOVE IT works."))
         a.addView(TextView(this).apply { text = "Version 1.4.0  •  Build 106\nYour files go straight between your own devices over your local network. No cloud and no account."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         s.addView(a, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(8) })
         hideMainViews(); s.visibility = View.VISIBLE; updateNav(4); mainView.scrollTo(0, 0); fadeIn(s)
@@ -1508,7 +1575,7 @@ class MainActivity : Activity() {
     // ---------------- overlay screens (transparent: the aurora shows through, nothing is boxed) ----------------
     private fun openOverlay() {
         wSub = null; tRing = null; tLink = null; tFile = null; tPrevName = null; tPrevSub = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
-        panel.removeAllViews(); mainView.visibility = View.GONE; navBar?.visibility = View.GONE; overlayScreen.visibility = View.VISIBLE
+        panel.removeAllViews(); mainView.visibility = View.GONE; navBar?.visibility = View.GONE; aurora.visibility = View.VISIBLE; overlayScreen.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
         val step = when (phase) { 1 -> 3; 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
         panel.addView(StepsView(this).also { it.step = step }, LinearLayout.LayoutParams(-1, dp(76)).also { it.bottomMargin = dp(14) })
@@ -1624,10 +1691,26 @@ class MainActivity : Activity() {
         panel.addView(ghostButton("Cancel") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
     }
 
+    /** Source device, arrow, destination device, drawn as line icons on small tiles. Static on purpose: the real progress is the ring below. */
+    internal fun routeRow(from: String, to: String, desc: String): View {
+        fun tile(kind: String) = FrameLayout(this).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+            addView(GlyphIcon(this@MainActivity, kind).apply { tint = ACC }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            contentDescription = desc
+            addView(tile(from), LinearLayout.LayoutParams(dp(54), dp(54)))
+            addView(GlyphIcon(this@MainActivity, "right").apply { tint = GREY }, LinearLayout.LayoutParams(dp(24), dp(24)).also { it.marginStart = dp(14); it.marginEnd = dp(14) })
+            addView(tile(to), LinearLayout.LayoutParams(dp(54), dp(54)))
+        }
+    }
+
     // sending screen (like a phone-switch app): big ring, numbers, link test, one row per category with its own bar
     private fun showTransfer(catTotal: Map<String, Int>) {
         phase = 2; openOverlay(); fx(AuroraView.IDLE, true)
         panel.addView(heading("Sending to the laptop"))
+        panel.addView(routeRow("phone", "devices", "From this phone to the laptop"), LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(6) })
         // preview of the file that is being sent (like the amount in shot 2): it is part of this screen, so it turns to dust together with it when the transfer ends
         val pc = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -2288,6 +2371,7 @@ class MainActivity : Activity() {
         val doneFiles = AtomicInteger(0)
         val okA = AtomicInteger(0); val failedA = AtomicInteger(0)
         val lostA = java.util.concurrent.atomic.AtomicBoolean(false)
+        val meterLock = Any(); var cAt = 0L; var cDone = 0L; var cEma = 0.0   // "now" speed: measured over windows of at least one second, lightly smoothed
         fun tick(name: String, force: Boolean) {
             val now = SystemClock.uptimeMillis()
             if (!force && now - lastUi < 200) return
@@ -2297,6 +2381,13 @@ class MainActivity : Activity() {
             val n = minOf(doneFiles.get() + 1, jobs.size)
             val secs = maxOf((now - t0) / 1000.0, 0.5); val speed = done / secs
             val left = if (speed > 1) ((total - done) / speed).toLong() else 0L
+            val curSpeed = synchronized(meterLock) {
+                if (now - cAt >= 1000) {
+                    if (cAt > 0L) { val inst = (done - cDone) * 1000.0 / (now - cAt); cEma = if (cEma <= 0.0) inst else cEma * 0.6 + inst * 0.4 }
+                    cAt = now; cDone = done
+                }
+                if (cEma > 0.0) cEma else speed
+            }
             val frac = if (total > 0) done.toFloat() / total else 1f
             lastFrac = frac
             if (running && now - lastNote >= 1000) {   // the notification has a real progress bar
@@ -2310,7 +2401,7 @@ class MainActivity : Activity() {
                 tPrevName?.text = name; tPrevSub?.text = (if (name.contains('.')) name.substringAfterLast('.').uppercase() + " file" else "File") + "  •  " + n + " of " + jobs.size
                 tCount?.text = "File $n of ${jobs.size}"
                 tBytes?.text = "${fmtBytes(done)} of ${fmtBytes(total)}"
-                tSpeed?.text = "${fmtBytes(speed.toLong())}/s  •  about ${fmtTime(left)} left"
+                tSpeed?.text = "Now ${fmtBytes(curSpeed.toLong())}/s  •  Average ${fmtBytes(speed.toLong())}/s\nabout ${fmtTime(left)} left"
                 dimRing?.setProgress(frac)
                 dimText?.text = "File $n of ${jobs.size}\nTap the screen to wake it up"
             }

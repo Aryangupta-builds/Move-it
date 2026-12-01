@@ -348,7 +348,7 @@ public class WebShare
         {
             name = Net.CleanSegment(Path.GetFileName(Uri.UnescapeDataString(nm)));
             var dir = catKey == "" ? Path.Combine(dest, "FromPhone") : Path.Combine(dest, "Android-Migration", CatDirs[catKey]);
-            if (catKey != "" && h.TryGetValue("x-rel", out var rel))
+            if (h.TryGetValue("x-rel", out var rel))
                 foreach (var seg in Uri.UnescapeDataString(rel).Split('/', '\\')) { if (seg == "" || seg == "." || seg == "..") continue; dir = Path.Combine(dir, Net.CleanSegment(seg)); }
             lock (gate) { CurCat = catKey; if (catKey != "") androidBusy = true; }
             Directory.CreateDirectory(dir);
@@ -356,6 +356,14 @@ public class WebShare
         }
         catch (Exception e) { await Reply(s, 500, "text/plain", "Cannot save: " + e.Message); raise(new(RxState.Failed, "Cannot save the file: " + e.Message, peerName, peerType)); return; }
 
+        {   // low storage: say so clearly instead of failing half way through the file (64 MB is left free for Windows)
+            long free = Net.FreeSpace(fin);
+            if (free >= 0 && total > 0 && free < total + (64L << 20))
+            {
+                await Reply(s, 507, "text/plain", "Not enough free space on the laptop");
+                raise(new(RxState.Failed, "Not enough free space on this laptop for " + name, peerName, peerType)); return;
+            }
+        }
         using var up = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
         lock (gate) uploads.Add(up);
         bool ok = false, netFail = false;   // netFail: the phone side broke (not a disk problem)
@@ -551,7 +559,7 @@ public class WebShare
                 {
                     var nm2 = Net.CleanSegment(Path.GetFileName(Uri.UnescapeDataString(nm)));
                     var dir = catKey == "" ? Path.Combine(dest, "FromPhone") : Path.Combine(dest, "Android-Migration", CatDirs[catKey]);
-                    if (catKey != "" && h.TryGetValue("x-rel", out var rel))
+                    if (h.TryGetValue("x-rel", out var rel))
                         foreach (var seg in Uri.UnescapeDataString(rel).Split('/', '\\')) { if (seg == "" || seg == "." || seg == "..") continue; dir = Path.Combine(dir, Net.CleanSegment(seg)); }
                     Directory.CreateDirectory(dir);
                     var fin2 = Net.UniquePath(Path.Combine(dir, nm2));
@@ -644,184 +652,232 @@ public class WebShare
 
     const string Page = """
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b0f2e"><title>MoveIt</title><style>
+<meta name="color-scheme" content="dark light"><meta name="theme-color" content="#101114"><title>MOVE IT</title><style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-:root{--bg:#0b0f2e;--card:rgba(255,255,255,.07);--line:rgba(167,139,250,.28);--txt:#f5f7ff;--dim:rgba(226,232,255,.72);--acc:#22d3ee;--acc2:#8b5cf6;--pink:#f472b6;--ok:#34d399;--bad:#f87171}
+:root{--bg:#101114;--card:#1c1e23;--line:#2a2d34;--field:#23262c;--txt:#f2f4f8;--dim:#9a9ca3;--acc:#3e91ff;--onacc:#0b1220;--ok:#4ade80;--bad:#f87171;--warn:#fbbf24}
+@media(prefers-color-scheme:light){:root{--bg:#f3f5f9;--card:#fff;--line:#e4e8ef;--field:#f0f2f6;--txt:#1b1b1b;--dim:#626466;--acc:#1a73e8;--onacc:#fff;--ok:#16a34a;--bad:#dc2626;--warn:#b45309}}
 html,body{margin:0;min-height:100%}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--txt);background:radial-gradient(120% 80% at 10% 0%,#2a1670 0%,transparent 55%),radial-gradient(110% 70% at 100% 100%,#06485e 0%,transparent 55%),var(--bg);min-height:100dvh;display:flex;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
-.bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
-.bg i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.5;transition:background 1s}
-.bg .glow{left:50%;top:-34vh;width:150vw;height:70vh;transform:translateX(-50%);background:radial-gradient(closest-side,var(--g1),var(--g2) 55%,transparent 100%);filter:blur(24px);opacity:.55;transition:opacity .6s}
-body{--g1:rgba(139,92,246,.75);--g2:rgba(34,211,238,.4)}
-body.st-ok{--g1:rgba(52,211,153,.62);--g2:rgba(45,212,191,.3)}
-.chip.on{background:rgba(52,211,153,.16);border-color:rgba(52,211,153,.55);color:#a7f3d0}
-.card{background:linear-gradient(160deg,rgba(139,92,246,.22),rgba(34,211,238,.08) 60%,rgba(255,255,255,.04));box-shadow:0 12px 40px rgba(10,6,50,.55),inset 0 1px 0 rgba(255,255,255,.14)}
-@keyframes breathe{50%{opacity:.95;transform:translateX(-50%) scale(1.07)}}
-body.st-busy .glow{animation:breathe 2.4s ease-in-out infinite}
-body.st-done{--g1:rgba(52,211,153,.7);--g2:rgba(16,185,129,.28)}
-body.st-done .b1{background:#059669}body.st-done .b2{background:#14b8a6}
-body.st-bad{--g1:rgba(248,113,113,.8);--g2:rgba(220,38,38,.38)}
-body.st-bad .b1{background:#dc2626}body.st-bad .b2{background:#f97316}
-body.st-bad .card{border-color:rgba(248,113,113,.45);box-shadow:0 0 70px rgba(220,38,38,.2)}
-.card{transition:border-color .5s,box-shadow .5s}
-.b1{width:340px;height:340px;background:#8b5cf6;top:-120px;left:-100px}.b2{width:300px;height:300px;background:#06b6d4;bottom:-100px;right:-100px}
-main{position:relative;z-index:1;width:100%;max-width:520px;display:flex;flex-direction:column;gap:14px}
-header{display:flex;align-items:center;gap:12px;padding:4px 2px}
-.logo{width:40px;height:40px;border-radius:12px}
-header h1{margin:0;font-size:20px;font-weight:650;letter-spacing:.2px;flex:1}
-.chip{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:13px;color:var(--dim);white-space:nowrap}
-.chip i{width:8px;height:8px;border-radius:50%;background:#94a3b8}
-.chip.on{color:#d1fae5}.chip.on i{background:var(--ok);box-shadow:0 0 0 0 rgba(52,211,153,.7);animation:ring 1.8s infinite}@keyframes ring{70%{box-shadow:0 0 0 8px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
-.conn{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:linear-gradient(135deg,rgba(16,185,129,.28),rgba(34,211,238,.16));border:1px solid rgba(52,211,153,.5);margin-bottom:6px}
-.conn .ck{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#10b981,#34d399);display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(52,211,153,.6);flex:none}
-.conn .ck svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.conn b{display:block;font-size:15px}.conn span{font-size:12px;color:#a7f3d0}
-body.st-ok .dial:before{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid rgba(52,211,153,.45);animation:halo 2.2s ease-out infinite}@keyframes halo{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.12);opacity:0}}
-.chip.err i{background:var(--bad)}.chip.wait i{background:#fbbf24;animation:pulse 1.2s infinite}.chip.wait{color:#fde68a;border-color:rgba(251,191,36,.45)}.chip.err{color:#fecaca;border-color:rgba(248,113,113,.5)}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--txt);background:var(--bg);min-height:100dvh;display:flex;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));line-height:1.4}
+main{width:100%;max-width:640px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:center;gap:12px;padding:6px 2px}
+.logo{width:36px;height:36px;border-radius:10px}
+header h1{margin:0;font-size:19px;font-weight:650;letter-spacing:.3px;flex:1}
+.chip{display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:13px;color:var(--dim);white-space:nowrap}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.chip.on{color:var(--txt)}.chip.on i{background:var(--ok)}
+.chip.wait i{background:var(--warn);animation:pulse 1.2s infinite}.chip.err{color:var(--bad)}.chip.err i{background:var(--bad)}
 @keyframes pulse{50%{opacity:.35}}
-a.btn{display:block;text-align:center;text-decoration:none}
-#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}header,.card,.list{position:relative;z-index:1}
-.card{border-radius:24px;background:var(--card);border:1px solid var(--line);padding:20px;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
-.to{font-size:14px;color:var(--dim);text-align:center}.to b{color:#c4b5fd}
-.dial{position:relative;width:176px;height:176px;margin:14px auto 10px;display:flex;align-items:center;justify-content:center}
-.dial svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
-.trk{fill:none;stroke:rgba(167,139,250,.22);stroke-width:7}.arc{fill:none;stroke:url(#g);stroke-width:7;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:326.7;transition:stroke-dashoffset .3s linear}
-.core{width:124px;height:124px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(135deg,var(--pink),var(--acc2) 50%,var(--acc));box-shadow:0 10px 34px rgba(139,92,246,.55);transition:background .3s}
-.core svg{position:static;width:44px;height:44px;transform:none;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.core .pct{font-size:30px;font-weight:700;display:none}
-.busy .core{background:rgba(6,10,24,.7);box-shadow:none}.busy .core svg{display:none}.busy .core .pct{display:block}
-.done .core{background:linear-gradient(135deg,#059669,var(--ok))}.bad .core{background:linear-gradient(135deg,#b91c1c,var(--bad))}
-.file{text-align:center;min-height:50px}.file .n{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.file .m{font-size:13px;color:var(--dim);margin-top:3px}
-.badge{display:inline-block;padding:1px 7px;border-radius:6px;background:rgba(244,114,182,.2);color:#fbcfe8;font-size:11px;font-weight:700;margin-right:6px;vertical-align:1px}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
-.stats div{background:rgba(139,92,246,.16);border:1px solid rgba(167,139,250,.2);border-radius:14px;padding:9px 6px;text-align:center}
-.stats b{display:block;font-size:15px}.stats span{font-size:11px;color:var(--dim)}
-.msg{text-align:center;font-size:14px;color:var(--dim);margin-top:12px;min-height:20px;line-height:1.4}.msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
-.btn{display:block;width:100%;padding:16px;border:0;border-radius:18px;font-size:16px;font-weight:650;color:#fff;background:linear-gradient(135deg,#a855f7,#6366f1 50%,#06b6d4);box-shadow:0 8px 26px rgba(99,102,241,.5);cursor:pointer;text-align:center;transition:transform .12s,opacity .2s;margin-top:14px}
-.btn:active{transform:scale(.98)}.btn[disabled],.btn.off{opacity:.4;pointer-events:none}
-.btn.ghost{background:transparent;border:1px solid rgba(248,113,113,.55);color:var(--bad);box-shadow:none}
+.lead{margin:6px 2px 0;font-size:26px;font-weight:700;letter-spacing:-.2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px}
+.dev{display:flex;align-items:center;gap:14px}
+.dev .ic{width:46px;height:46px;border-radius:14px;background:var(--field);display:flex;align-items:center;justify-content:center;flex:none}
+.dev svg,.ico svg,.drop svg{stroke:var(--acc);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dev .ic svg{width:24px;height:24px}
+.dev b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev small{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
+.dev .lock{color:var(--ok)}
+h2{margin:0 0 4px;font-size:20px}.sub{margin:0;color:var(--dim);font-size:14px}
+.drop{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:30px 18px;border:1.5px dashed var(--line);background:transparent;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--acc);background:var(--field)}
+.drop svg{width:38px;height:38px;margin-bottom:4px}
+.drop b{font-size:17px}.drop span{color:var(--dim);font-size:13.5px}
+.acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 20px;border:1px solid var(--line);border-radius:14px;font:inherit;font-size:15px;font-weight:600;color:var(--txt);background:var(--field);cursor:pointer;transition:opacity .15s,transform .1s}
+.btn:active{transform:scale(.985)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--onacc);width:100%;padding:16px;font-size:16px}
+.btn.ghost{background:transparent;border-color:var(--bad);color:var(--bad);width:100%;margin-top:14px}
+.btn[disabled]{opacity:.4;pointer-events:none}
+.btn:focus-visible,.link:focus-visible,.drop:focus-visible,input:focus-visible,.rm:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.link{background:none;border:0;color:var(--acc);font:inherit;font-size:13.5px;cursor:pointer;padding:4px}
 input[type=file]{display:none}
-input[type=text]{width:100%;padding:14px;border-radius:16px;border:1px solid rgba(167,139,250,.5);background:rgba(139,92,246,.14);color:#fff;font-size:22px;text-align:center;letter-spacing:8px;margin-top:12px}
-.list{max-height:220px;overflow:auto}.f{padding:10px 12px;border-radius:14px;background:rgba(139,92,246,.14);border:1px solid rgba(167,139,250,.16);margin-top:8px;font-size:14px}
-.f span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.f small{color:var(--dim)}
-.bar{height:4px;border-radius:2px;background:rgba(255,255,255,.12);margin-top:7px}.bar i{display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--pink),var(--acc2),var(--acc));transition:width .2s}
+input[type=text]{width:100%;padding:15px;border-radius:14px;border:1px solid var(--line);background:var(--field);color:var(--txt);font-size:26px;text-align:center;letter-spacing:6px;margin-top:14px}
+.selhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.list{max-height:300px;overflow:auto;margin:0 -4px;padding:0 4px}
+.f{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.f:first-child{border-top:0}
+.th{width:40px;height:40px;border-radius:10px;background:var(--field);flex:none;object-fit:cover;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--dim)}
+.f .t{flex:1;min-width:0}.f .nm{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f small{color:var(--dim);font-size:12px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rm{flex:none;width:32px;height:32px;border-radius:50%;border:0;background:transparent;color:var(--dim);font-size:20px;cursor:pointer}
+.rm:hover{background:var(--field);color:var(--txt)}
+.more{color:var(--dim);font-size:13px;padding:10px 0 2px;text-align:center}
+.note{margin:2px 4px 0;color:var(--dim);font-size:12.5px;text-align:center}
+.pr{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.pr b{font-size:44px;font-weight:700;letter-spacing:-1px;font-variant-numeric:tabular-nums}.pr span{color:var(--dim);font-size:14px}
+.track{height:8px;border-radius:4px;background:var(--field);margin:10px 0 16px;overflow:hidden}
+.track i{display:block;height:100%;width:0;border-radius:4px;background:var(--acc);transition:width .25s linear}
+.cur .n{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cur .m{font-size:13px;color:var(--dim);margin-top:2px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}
+.stats div{background:var(--field);border-radius:14px;padding:12px}
+.stats b{display:block;font-size:17px;font-variant-numeric:tabular-nums}.stats span{font-size:12px;color:var(--dim)}
+.ico{width:56px;height:56px;border-radius:50%;background:var(--field);display:flex;align-items:center;justify-content:center;margin-bottom:12px}
+.ico svg{width:28px;height:28px}.ico.ok svg{stroke:var(--ok)}.ico.bad svg{stroke:var(--bad)}.ico.warn svg{stroke:var(--warn)}
+.fails{margin:14px 0 0;padding:0;list-style:none;color:var(--bad);font-size:13px}.fails li{padding:2px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vDone .btn.pri{margin-top:18px}
+.msg{min-height:20px;margin-top:10px;color:var(--dim);font-size:14px}.msg.bad{color:var(--bad)}
 .hide{display:none!important}
 .sheet{position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:16px}
-.sheet>div{width:100%;max-width:520px;background:#151a45;border:1px solid var(--line);border-radius:24px;padding:22px}
-.sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:0;color:var(--dim);font-size:14px;line-height:1.45}
-.row{display:flex;gap:10px}.row .btn{margin-top:16px;padding:14px}.btn.dim{background:rgba(255,255,255,.1);box-shadow:none}.btn.red{background:#dc2626;box-shadow:none}
-@media(min-width:700px){body{align-items:center;padding:32px}main{max-width:720px;gap:20px}.logo{width:56px;height:56px;border-radius:16px}header h1{font-size:28px}.chip{font-size:15px;padding:9px 16px}.card{padding:32px;border-radius:30px}.to{font-size:17px}.dial{width:240px;height:240px;margin:22px auto 16px}.core{width:168px;height:168px}.core svg{width:60px;height:60px}.core .pct{font-size:42px}.file .n{font-size:20px}.file .m{font-size:15px}.stats{gap:14px;margin-top:20px}.stats div{padding:16px 8px;border-radius:18px}.stats b{font-size:20px}.stats span{font-size:13px}.msg{font-size:16px}.btn{padding:20px;font-size:19px;border-radius:22px;margin-top:6px}input[type=text]{font-size:28px;padding:18px}.f{font-size:16px;padding:14px 16px}.list{max-height:40vh}.sheet>div{max-width:620px;padding:30px}.sheet h3{font-size:22px}.sheet p{font-size:16px}}
-@media(min-width:1000px){main{max-width:820px}.dial{width:270px;height:270px}.core{width:190px;height:190px}}
+.sheet>div{width:100%;max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px}
+.sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:0;color:var(--dim);font-size:14px}
+.row{display:flex;gap:10px;margin-top:16px}.row .btn{flex:1}.btn.red{background:var(--bad);border-color:var(--bad);color:#fff}
+@media(min-width:700px){body{align-items:center;padding:32px}main{max-width:720px;gap:18px}.lead{font-size:32px}.card{padding:26px;border-radius:24px}.stats{grid-template-columns:repeat(4,1fr)}.pr b{font-size:56px}.list{max-height:40vh}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
-<div class="bg"><i class="glow"></i><i class="b1"></i><i class="b2"></i></div>
 <main>
-<canvas id="fx" aria-hidden="true"></canvas>
-<header><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>MoveIt</h1><div class="chip wait" id="chip"><i></i><span id="chipT">Connecting…</span></div></header>
-<section class="card" id="card">
-<div class="conn hide" id="conn"><div class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><div><b>Connected</b><span id="connT">Ready to send to this PC</span></div></div>
-<div class="to">Send to <b id="pcn">%%NAME%%</b></div>
-<div class="dial" id="dial">
-<svg viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset=".5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><circle class="trk" cx="60" cy="60" r="52"/><circle id="arc" class="arc" cx="60" cy="60" r="52"/></svg>
-<div class="core"><svg id="ic" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span class="pct" id="pct">0%</span></div>
-</div>
-<div class="file"><div class="n" id="fn">Ready to send</div><div class="m" id="fm">Choose one or many files</div></div>
-<div class="stats hide" id="stats"><div><b id="sSp">–</b><span>Speed</span></div><div><b id="sEta">–</b><span>Time left</span></div><div><b id="sCnt">–</b><span>Files</span></div></div>
-<div class="msg" id="msg"></div>
-<input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="Pairing code" class="hide">
-<label class="btn off" for="pick" id="btn">Choose files</label><input id="pick" type="file" multiple>
-<button class="btn ghost hide" id="cancel">Cancel transfer</button>
+<header><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>MOVE IT</h1><div class="chip wait" id="chip" role="status" aria-live="polite"><i></i><span id="chipT">Connecting…</span></div></header>
+<p class="lead">Transfer files between your devices</p>
+<section class="card dev" aria-label="Connected device">
+<div class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg></div>
+<div><small>Sending to</small><b id="pcn">%%NAME%%</b><small class="lock" id="via"></small></div>
 </section>
-<section class="list" id="list"></section>
+<section class="card view hide" id="vPair"><h2>Enter the pairing code</h2><p class="sub">Type the 6-digit code shown on the PC.</p>
+<input id="code" type="text" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="6-digit pairing code" placeholder="000 000"><div class="msg" id="pmsg" role="alert"></div></section>
+<section class="view hide" id="vSel" style="display:flex;flex-direction:column;gap:14px">
+<div class="card drop" id="drop" tabindex="0" role="group" aria-label="Choose files to send">
+<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+<b>Drop files or folders here</b><span>or choose them from this device</span>
+<div class="acts"><button class="btn" id="bPick" type="button">Choose files</button><button class="btn" id="bDir" type="button">Choose folder</button></div>
+</div>
+<input id="pick" type="file" multiple><input id="pickDir" type="file" webkitdirectory multiple>
+<div class="card hide" id="selCard"><div class="selhead"><b id="selSum"></b><button class="link" id="clear" type="button">Clear all</button></div><div class="list" id="list"></div></div>
+<button class="btn pri" id="send" type="button" disabled>Send</button>
+<p class="note">A browser sends the files and folders you choose. Apps, contacts, accounts and messages need the MOVE IT Android app, which can scan the phone itself.</p>
+</section>
+<section class="card view hide" id="vTx">
+<div class="pr"><b id="pct">0%</b><span id="sub">Sending…</span></div>
+<div class="track" id="barw" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bar"></i></div>
+<div class="cur"><div class="n" id="fn">Preparing…</div><div class="m" id="fm"></div></div>
+<div class="stats"><div><b id="sSp">–</b><span>Speed</span></div><div><b id="sEta">–</b><span>Time left</span></div><div><b id="sSent">–</b><span>Sent</span></div><div><b id="sLeft">–</b><span>Files left</span></div></div>
+<button class="btn ghost" id="cancel" type="button">Cancel transfer</button>
+</section>
+<section class="card view hide" id="vDone"><div class="ico" id="dIco"></div><h2 id="dT"></h2><p class="sub" id="dS"></p><div class="stats" id="dStats"></div><ul class="fails" id="dFail"></ul><button class="btn pri" id="more" type="button">Send more files</button></section>
 </main>
-<div class="sheet hide" id="sheet"><div><h3>Cancel transfer?</h3><p>The file being sent right now will be discarded. Files that already arrived stay on the PC.</p><div class="row"><button class="btn dim" id="keep">Keep sending</button><button class="btn red" id="yes">Cancel transfer</button></div></div></div>
+<div class="sheet hide" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT"><div><h3 id="shT">Cancel transfer?</h3><p>The file being sent right now will be discarded. Files that already arrived stay on the PC.</p><div class="row"><button class="btn" id="keep" type="button">Keep sending</button><button class="btn red" id="yes" type="button">Cancel transfer</button></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
-const q=new URLSearchParams(location.search);let code=q.get('c')||'';
-const C=326.7;let batch='',xhrs=[],busy=false,connected=false,cancelled=false,remoteCancel=false,lost=false,fails=0,poll=null,pcName=document.getElementById('pcn').textContent;
+const CABLE=%%CABLE%%;
+let code='';
+try{const q=new URLSearchParams(location.search);code=q.get('c')||sessionStorage.getItem('mi')||'';if(q.get('c'))history.replaceState(null,'',location.pathname)}catch(e){}   // the pairing code is not kept in the address bar
+let batch='',xhrs=[],busy=false,connected=false,cancelled=false,remoteCancel=false,lost=false,fails=0,poll=null,sel=[];
+const pcName=$('pcn').textContent;
 const fmt=n=>{const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]};
 const fmtT=s=>!isFinite(s)||s<0?'–':s<60?Math.ceil(s)+'s':s<3600?Math.floor(s/60)+'m '+Math.ceil(s%60)+'s':Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';
-const ext=n=>{const i=n.lastIndexOf('.');return i>0&&i<n.length-1?n.slice(i+1,i+6).toUpperCase():'FILE'};
-// Particles: leave the dial only while bytes really move (spawn needs a progress event in the last 1.5 s). Cancel = burst that falls away. Off if the device asks for reduced motion.
-const FX=(()=>{const c=$('fx'),g=c.getContext('2d'),red=matchMedia('(prefers-reduced-motion: reduce)').matches;let P=[],raf=0,lastB=0,last=0,acc=0;
-function size(){const d=devicePixelRatio||1;c.width=innerWidth*d;c.height=innerHeight*d;g.setTransform(d,0,0,d,0,0)}addEventListener('resize',size);size();
-function org(){const r=$('dial').getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]}
-function add(a,sp,life,fall){if(P.length>90)return;const[x,y]=org();P.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,age:0,life,sz:2+Math.random()*3.5,h:150+Math.random()*150,fall})}
-function loop(t){const dt=Math.min((t-last)/1000||0,.05);last=t;g.clearRect(0,0,innerWidth,innerHeight);
- if(busy&&!cancelled&&Date.now()-lastB<1500){acc+=dt;while(acc>.045){acc-=.045;add(-Math.PI/2+(Math.random()-.5)*2.4,110+Math.random()*150,1.4+Math.random(),false)}}
- P=P.filter(p=>(p.age+=dt)<p.life);
- for(const p of P){if(p.fall)p.vy+=520*dt;else{p.vx*=1-.8*dt;p.vy*=1-.8*dt}p.x+=p.vx*dt;p.y+=p.vy*dt;const k=1-p.age/p.life;g.globalAlpha=Math.max(0,k)*.85;g.fillStyle='hsl('+(p.fall?0:p.h)+',85%,'+(p.fall?62:68)+'%)';g.beginPath();g.arc(p.x,p.y,p.sz*(p.fall?1:.5+.5*k),0,6.283);g.fill()}
- g.globalAlpha=1;
- if(P.length||(busy&&!cancelled))raf=requestAnimationFrame(loop);else{raf=0;g.clearRect(0,0,innerWidth,innerHeight)}}
-function run(){if(!raf&&!red){last=performance.now();raf=requestAnimationFrame(loop)}}
-return{feed(){if(red)return;lastB=Date.now();run()},
- cancel(){if(red)return;for(let i=0;i<46;i++)add(Math.random()*6.283,90+Math.random()*230,1+Math.random()*.9,true);run()},
- stop(){lastB=0}}})();
-const CABLE=%%CABLE%%;
-function chip(t,cls){$('conn').classList.toggle('hide',cls!='on');if(cls=='on')$('connT').textContent=(CABLE?'USB cable':'Same WiFi')+' · ready to send to '+pcName;if(cls=='on'&&!busy)document.body.classList.add('st-ok');else if(cls!='on')document.body.classList.remove('st-ok');$('chip').className='chip '+cls;$('chipT').textContent=t}
-function msg(t,cls){$('msg').textContent=t;$('msg').className='msg '+(cls||'')}
-function dial(cls){if(cls=='bad')FX.cancel();else if(cls!='busy')FX.stop();$('dial').className='dial '+(cls||'');document.body.className=cls?'st-'+cls:'';
- $('ic').innerHTML=cls=='bad'?'<path d="M6 6l12 12M18 6L6 18"/>':cls=='done'?'<path d="M5 12.5l4.5 4.5L19 7.5"/>':'<path d="M12 19V5M5 12l7-7 7 7"/>'}
-function ring(p){$('arc').style.strokeDashoffset=C*(1-Math.min(100,p)/100);$('pct').textContent=Math.round(p)+'%'}
-function idle(){busy=false;$('cancel').classList.add('hide');$('btn').classList.toggle('off',!connected);$('btn').classList.remove('hide')}
+const ext=n=>{const i=n.lastIndexOf('.');return i>0&&i<n.length-1?n.slice(i+1,i+5).toUpperCase():'FILE'};
+const VIEWS=['vPair','vSel','vTx','vDone'];
+function show(v){VIEWS.forEach(x=>$(x).classList.toggle('hide',x!=v))}
+function chip(t,cls){$('chip').className='chip '+cls;$('chipT').textContent=t}
+$('via').textContent=(CABLE?'USB cable':'Same Wi-Fi')+' · direct to your PC, never through the internet';
+// ---------- connect ----------
 async function hello(){
  try{const r=await fetch('/hello?c='+encodeURIComponent(code),{cache:'no-store'});
-  if(r.ok){connected=true;fails=0;chip('Connected to '+pcName,'on');msg('');idle();$('code').classList.add('hide');start();return}
-  connected=false;chip('Wrong code','err');msg('That pairing code does not match. Check the code shown on the PC.','bad');$('code').classList.remove('hide');
- }catch(e){connected=false;chip('Not reachable','err');msg(CABLE?'Cannot reach the PC over the cable. Check the cable and that USB tethering is on.':'Cannot reach the PC. Make sure both devices are on the same WiFi.','bad');setTimeout(hello,3000)}}
+  if(r.ok){connected=true;fails=0;chip('Connected','on');try{sessionStorage.setItem('mi',code)}catch(e){}if(!busy&&$('vDone').classList.contains('hide'))show('vSel');upd();start();return}
+  connected=false;chip('Wrong code','err');$('pmsg').textContent='That pairing code does not match. Check the code shown on the PC.';$('pmsg').className='msg bad';show('vPair');$('code').focus();try{sessionStorage.removeItem('mi')}catch(e){}
+ }catch(e){connected=false;chip('Not reachable','err');$('pmsg').textContent=CABLE?'Cannot reach the PC over the cable. Check the cable and that USB tethering is on.':'Cannot reach the PC. Make sure both devices are on the same Wi-Fi.';$('pmsg').className='msg bad';if(!busy)show('vPair');setTimeout(hello,3000)}}
 function start(){clearInterval(poll);poll=setInterval(async()=>{
  try{const r=await fetch('/status?c='+encodeURIComponent(code)+'&b='+batch,{cache:'no-store'});const j=await r.json();
-  if(!r.ok){throw 0}
-  if(fails>=3){chip('Connected to '+pcName,'on');connected=true;if(!busy)idle()}fails=0;
+  if(!r.ok)throw 0;
+  if(fails>=3){chip('Connected','on');connected=true;upd()}fails=0;
   if(typeof j.got=='number'&&j.got>=0&&busy&&window.realHook)window.realHook(j.got);
   if(j.cancel&&busy&&!cancelled){remoteCancel=true;doCancel(true)}
- }catch(e){if(++fails>=3){connected=false;chip('Connection lost','err');if(busy){lost=true;xhrs.forEach(q=>q.abort());msg('Connection lost. The transfer was interrupted.','bad')}else{$('btn').classList.add('off')}}}},1500)}
-if(!code){$('code').classList.remove('hide');chip('Enter code','wait');msg('Enter the 6-digit pairing code shown on the PC.');$('code').oninput=e=>{code=e.target.value.trim();if(code.length==6)hello()}}else hello();
-function up(f,i,n,off,tot,onp,part){return new Promise(r=>{const x=new XMLHttpRequest();xhrs.push(x);x.open('POST','/up');
+ }catch(e){if(++fails>=3){connected=false;chip('Connection lost','err');upd();if(busy){lost=true;xhrs.forEach(q=>q.abort())}}}},1500)}
+$('code').oninput=e=>{const d=e.target.value.replace(/\D/g,'').slice(0,6);e.target.value=d.length>3?d.slice(0,3)+' '+d.slice(3):d;if(d.length==6){code=d;$('pmsg').textContent='';chip('Connecting…','wait');hello()}};
+if(code)hello();else{chip('Enter code','wait');show('vPair')}
+addEventListener('offline',()=>{chip('Offline','err')});
+addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=''}});
+// ---------- choosing files ----------
+function key(x){return x.rel+'/'+x.f.name+'/'+x.f.size+'/'+x.f.lastModified}
+function add(list){const have=new Set(sel.map(key));for(const x of list){if(!have.has(key(x))){have.add(key(x));sel.push(x)}}render()}
+function freeUrl(x){if(x.u){URL.revokeObjectURL(x.u);x.u=''}}
+function render(){
+ const n=sel.length,tot=sel.reduce((a,x)=>a+x.f.size,0);
+ $('selCard').classList.toggle('hide',!n);$('selSum').textContent=n+(n==1?' file':' files')+' · '+fmt(tot);
+ const L=$('list');L.textContent='';
+ sel.slice(0,200).forEach(x=>{
+  const d=document.createElement('div');d.className='f';
+  let th;if(x.f.type.startsWith('image/')&&x.f.size<25e6){if(!x.u)x.u=URL.createObjectURL(x.f);th=document.createElement('img');th.src=x.u;th.alt='';th.loading='lazy'}else{th=document.createElement('div');th.textContent=ext(x.f.name)}
+  th.className='th';d.appendChild(th);
+  const t=document.createElement('div');t.className='t';const a=document.createElement('span');a.className='nm';a.textContent=x.f.name;const s=document.createElement('small');s.textContent=(x.rel?x.rel+' · ':'')+fmt(x.f.size);t.append(a,s);d.appendChild(t);
+  const b=document.createElement('button');b.className='rm';b.type='button';b.textContent='×';b.setAttribute('aria-label','Remove '+x.f.name);b.onclick=()=>{freeUrl(x);sel.splice(sel.indexOf(x),1);render()};d.appendChild(b);L.appendChild(d)});
+ if(n>200){const m=document.createElement('div');m.className='more';m.textContent='and '+(n-200)+' more files';L.appendChild(m)}
+ $('send').textContent=n?'Send '+n+(n==1?' file':' files'):'Send';upd()}
+function upd(){$('send').disabled=!sel.length||!connected||busy}
+$('bPick').onclick=()=>$('pick').click();
+if(!('webkitdirectory' in $('pickDir')))$('bDir').classList.add('hide');else $('bDir').onclick=()=>$('pickDir').click();
+$('pick').onchange=e=>{add([...e.target.files].map(f=>({f,rel:''})));e.target.value=''};
+$('pickDir').onchange=e=>{add([...e.target.files].map(f=>{const p=f.webkitRelativePath||'';const i=p.lastIndexOf('/');return{f,rel:i>0?p.slice(0,i):''}}));e.target.value=''};
+$('clear').onclick=()=>{sel.forEach(freeUrl);sel=[];render()};
+async function walk(en,base,out){
+ if(en.isFile){await new Promise(r=>en.file(f=>{out.push({f,rel:base});r()},()=>r()))}
+ else if(en.isDirectory){const rd=en.createReader(),dir=base?base+'/'+en.name:en.name;let b;do{b=await new Promise(r=>rd.readEntries(r,()=>r([])));for(const e of b)await walk(e,dir,out)}while(b.length)}}
+const dz=$('drop');
+['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('over')}));
+['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('over')}));
+dz.addEventListener('drop',async e=>{const out=[],its=[...(e.dataTransfer.items||[])];
+ if(its.length&&its[0].webkitGetAsEntry){const ens=its.map(i=>i.webkitGetAsEntry()).filter(Boolean);for(const en of ens)await walk(en,'',out)}
+ else[...e.dataTransfer.files].forEach(f=>out.push({f,rel:''}));
+ add(out)});
+dz.addEventListener('keydown',e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();$('pick').click()}});
+// ---------- sending (same routes and headers as before; X-Rel keeps folder structure) ----------
+function up(x,i,n,off,tot,onp,part){return new Promise(r=>{const f=x.f,q=new XMLHttpRequest();xhrs.push(q);q.open('POST','/up');
  const hd=[['X-Code',code],['X-Name',encodeURIComponent(f.name)],['X-Batch',batch],['X-Index',i+1],['X-Count',n],['X-Offset',off],['X-BatchTotal',tot]];
+ if(x.rel)hd.push(['X-Rel',encodeURIComponent(x.rel)]);
  if(part)hd.push(['X-FileId','f'+(i+1)],['X-FileSize',f.size],['X-FileOffset',part.o]);
- hd.forEach(([k,v])=>x.setRequestHeader(k,v));
- x.upload.onprogress=p=>onp(p.loaded);
- x.onload=()=>r(x.status==200?'ok':x.status==409?'cancel':'fail');x.onerror=()=>r('fail');x.onabort=()=>r('cancel');x.send(part?f.slice(part.o,part.o+part.l):f)})}
+ hd.forEach(([k,v])=>q.setRequestHeader(k,v));
+ q.upload.onprogress=p=>onp(p.loaded);
+ q.onload=()=>r(q.status==200?'ok':q.status==409?'cancel':'fail');q.onerror=()=>r('fail');q.onabort=()=>r('cancel');q.send(part?f.slice(part.o,part.o+part.l):f)})}
 // one big file (when only 1-2 files are sent) goes as 4 parts at the same time: much faster than one single connection
-async function upFile(f,i,n,off,tot,row,onp){
- const P=(f.size>=8388608&&n<=2)?4:1,bar=l=>{row.querySelector('i').style.width=(100*l/Math.max(f.size,1))+'%';onp(l)};
- if(P==1)return up(f,i,n,off,tot,bar);
+async function upFile(x,i,n,off,tot,onp){
+ const f=x.f,P=(f.size>=8388608&&n<=2)?4:1;
+ if(P==1)return up(x,i,n,off,tot,onp);
  const ch=Math.ceil(f.size/P),got=new Array(P).fill(0);
- const rs=await Promise.all(got.map((_,k)=>up(f,i,n,off,tot,l=>{got[k]=l;bar(got.reduce((a,b)=>a+b,0))},{o:k*ch,l:Math.min(ch,f.size-k*ch)})));
- return rs.includes('cancel')?'cancel':rs.every(x=>x=='ok')?'ok':'fail'}
+ const rs=await Promise.all(got.map((_,k)=>up(x,i,n,off,tot,l=>{got[k]=l;onp(got.reduce((a,b)=>a+b,0))},{o:k*ch,l:Math.min(ch,f.size-k*ch)})));
+ return rs.includes('cancel')?'cancel':rs.every(v=>v=='ok')?'ok':'fail'}
 async function doCancel(fromPc){
  cancelled=true;xhrs.forEach(q=>q.abort());   // stop the upload FIRST (this also frees the browser's connections), then tell the PC
  if(!fromPc){try{await fetch('/cancel',{method:'POST',headers:{'X-Code':code,'X-Batch':batch}})}catch(e){}}}
-$('cancel').onclick=()=>$('sheet').classList.remove('hide');
+$('cancel').onclick=()=>{$('sheet').classList.remove('hide');$('keep').focus()};
 $('keep').onclick=()=>$('sheet').classList.add('hide');
 $('yes').onclick=()=>{$('sheet').classList.add('hide');if(busy)doCancel(false)};
-$('pick').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length||!connected||busy)return;
- busy=true;cancelled=false;remoteCancel=false;lost=false;batch=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
- $('btn').classList.add('hide');$('cancel').classList.remove('hide');$('stats').classList.remove('hide');$('list').innerHTML='';dial('busy');ring(0);msg('Sending…');
- const total=fs.reduce((a,f)=>a+f.size,0)||1;let sent=0,okc=0,bad=0,consec=0,sp=0,lt=Date.now(),ld=0;const t0=Date.now();
- const rows=fs.map(f=>{const d=document.createElement('div');d.className='f';d.innerHTML='<span></span><small></small><div class="bar"><i></i></div>';d.firstChild.textContent=f.name;d.querySelector('small').textContent=ext(f.name)+' • '+fmt(f.size);$('list').appendChild(d);return d});
- let rl=0,rt=0,rsp=0,real=false;window.realHook=g=>{real=true;const n=Date.now();if(rt){const inst=(g-rl)/((n-rt)/1000);rsp=rsp?rsp*.6+inst*.4:inst}rt=n;rl=g;ring(100*g/total);$('sSp').textContent=rsp>1?fmt(rsp)+'/s':'—';$('sEta').textContent=rsp>1?fmtT((total-g)/rsp):'—'};
- const set=(done,i)=>{const p=100*done/total;if(!real)ring(p);if(done>0)FX.feed();const now=Date.now();if(now-lt>400){const inst=(done-ld)/((now-lt)/1000);sp=sp?sp*.7+inst*.3:inst;lt=now;ld=done}
-  const f=fs[Math.min(i,fs.length-1)];$('fn').textContent=f.name;$('fm').innerHTML='<span class="badge">'+ext(f.name)+'</span>'+fmt(f.size);
-  if(!real){$('sSp').textContent=fmt(sp||done/Math.max((now-t0)/1000,.3))+'/s';$('sEta').textContent=fmtT((total-done)/(sp||done/Math.max((now-t0)/1000,.3)))}$('sCnt').textContent=(i+1)+' / '+fs.length};
+function setP(p){p=Math.min(100,Math.max(0,p));$('pct').textContent=Math.round(p)+'%';$('bar').style.width=p+'%';$('barw').setAttribute('aria-valuenow',Math.round(p))}
+function finish(kind,title,sub,stats,failed){
+ const I={ok:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',bad:'<path d="M6 6l12 12M18 6L6 18"/>',warn:'<path d="M12 8v5M12 16.5v.5"/>'};
+ $('dIco').className='ico '+kind;$('dIco').innerHTML='<svg viewBox="0 0 24 24">'+I[kind]+'</svg>';$('dT').textContent=title;$('dS').textContent=sub;
+ $('dStats').innerHTML='';stats.forEach(([v,l])=>{const d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('span');b.textContent=v;s.textContent=l;d.append(b,s);$('dStats').appendChild(d)});
+ $('dFail').innerHTML='';failed.slice(0,8).forEach(n=>{const li=document.createElement('li');li.textContent='✗ '+n;$('dFail').appendChild(li)});
+ if(failed.length>8){const li=document.createElement('li');li.textContent='and '+(failed.length-8)+' more';$('dFail').appendChild(li)}
+ show('vDone')}
+async function send(){
+ if(!sel.length||!connected||busy)return;
+ const fs=sel.slice();busy=true;cancelled=false;remoteCancel=false;lost=false;
+ batch=Date.now().toString(36)+Math.random().toString(36).slice(2,6);upd();
+ show('vTx');setP(0);$('sub').textContent='Sending to '+pcName;
+ const total=fs.reduce((a,x)=>a+x.f.size,0)||1;let sent=0,okBytes=0,okc=0,bad=0,consec=0,sp=0,lt=Date.now(),ld=0;const t0=Date.now(),failed=[];
+ let rl=0,rt=0,rsp=0,real=false,ci=0;
+ const stat=(done,v)=>{$('sSp').textContent=v>1?fmt(v)+'/s':'—';$('sEta').textContent=v>1?fmtT((total-done)/v):'—';$('sSent').textContent=fmt(Math.min(done,total))+' of '+fmt(total);$('sLeft').textContent=Math.max(fs.length-ci-1,0)+''};
+ // the PC reports the bytes it really received (/status); until that arrives the browser's own upload progress is used
+ window.realHook=g=>{real=true;const n=Date.now();if(rt){const inst=(g-rl)/((n-rt)/1000);rsp=rsp?rsp*.6+inst*.4:inst}rt=n;rl=g;setP(100*g/total);stat(g,rsp)};
+ const set=(done,i)=>{ci=i;if(!real)setP(100*done/total);const now=Date.now();if(now-lt>400){const inst=(done-ld)/((now-lt)/1000);sp=sp?sp*.7+inst*.3:inst;lt=now;ld=done}
+  const x=fs[Math.min(i,fs.length-1)];$('fn').textContent=(x.rel?x.rel+'/':'')+x.f.name;$('fm').textContent='File '+(i+1)+' of '+fs.length+' · '+fmt(x.f.size);
+  if(!real)stat(done,sp||done/Math.max((now-t0)/1000,.3))};
  set(0,0);
  for(let i=0;i<fs.length;i++){
-  const res=await upFile(fs[i],i,fs.length,sent,total,rows[i],l=>set(sent+l,i));
+  const res=await upFile(fs[i],i,fs.length,sent,total,l=>set(sent+l,i));
   if(res=='cancel'&&!cancelled&&!lost){cancelled=true;remoteCancel=true}
-  if(res=='cancel'||cancelled){rows[i].querySelector('span').textContent='✗ '+fs[i].name;break}
-  if(res=='ok'){okc++;consec=0;rows[i].querySelector('span').textContent='✓ '+fs[i].name;rows[i].querySelector('i').style.width='100%'}
-  else{bad++;consec++;rows[i].querySelector('span').textContent='✗ '+fs[i].name;if(consec>=2&&!connected)break}
-  sent+=fs[i].size;set(sent,i)}
- xhrs=[];$('stats').classList.add('hide');
+  if(res=='cancel'||cancelled)break;
+  if(res=='ok'){okc++;consec=0;okBytes+=fs[i].f.size}
+  else{bad++;consec++;failed.push(fs[i].f.name);if(consec>=2&&!connected)break}
+  sent+=fs[i].f.size;set(sent,i)}
+ xhrs=[];window.realHook=null;
  if(!cancelled&&connected&&!lost){try{const rr=await fetch('/done',{method:'POST',headers:{'X-Code':code,'X-Batch':batch,'X-Failed':bad}});const jj=await rr.json();if(jj.cancel){cancelled=true;remoteCancel=true}}catch(e){}}
- if(cancelled){try{navigator.vibrate&&navigator.vibrate([70,50,70])}catch(e){}dial('bad');ring(0);$('fn').textContent='Cancelled';$('fm').textContent=okc?okc+' file(s) arrived before cancelling':'Nothing was transferred';msg(remoteCancel?'Cancelled by the PC':'Transfer cancelled','bad')}
- else if(!connected){dial('bad');$('fn').textContent='Interrupted';$('fm').textContent=okc+' of '+fs.length+' files arrived';msg('Connection lost. Reconnect and send again.','bad')}
- else{
-  if(bad==0){dial('done');ring(100);$('fn').textContent='Transfer complete';$('fm').textContent=fs.length+(fs.length>1?' files':' file')+' • '+fmt(total);msg('Sent to '+pcName,'ok')}
-  else{dial('bad');$('fn').textContent='Finished with errors';$('fm').textContent=okc+' of '+fs.length+' sent';msg(bad+' file(s) failed. Please try those again.','bad')}}
- $('btn').textContent='Send more files';idle()};
+ const dur=(Date.now()-t0)/1000;busy=false;
+ const S=[[okc+'',okc==1?'File sent':'Files sent'],[fmt(okBytes),'Data sent'],[fmtT(dur),'Duration'],[okBytes>0&&dur>0.5?fmt(okBytes/dur)+'/s':'–','Average speed']];
+ if(cancelled){try{navigator.vibrate&&navigator.vibrate([70,50,70])}catch(e){}finish('warn','Transfer cancelled',remoteCancel?'Cancelled by the PC.':(okc?okc+' file(s) arrived before you cancelled.':'Nothing was transferred.'),S,[])}
+ else if(!connected||lost){finish('bad','Connection interrupted',okc+' of '+fs.length+' files arrived. Reconnect and send the rest again.',S,failed)}
+ else if(bad==0){finish('ok','Transfer complete',fs.length+(fs.length>1?' files':' file')+' sent to '+pcName+'.',S,[]);sel.forEach(freeUrl);sel=[];render()}
+ else{finish('bad','Finished with errors',okc+' of '+fs.length+' sent. Try the failed files again.',S,failed)}
+ upd()}
+$('send').onclick=send;
+$('more').onclick=()=>{if(connected)show('vSel');else show('vPair')};
 </script>
 </body></html>
 """;

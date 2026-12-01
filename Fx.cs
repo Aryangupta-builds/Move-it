@@ -10,7 +10,7 @@ namespace MoveIt;
 static class Fx
 {
     // smooth fade whenever the element's Opacity changes (Composition implicit animation; replaces the XAML OpacityTransition that failed to load)
-    public static void Fade(UIElement e, double secs = 0.25)
+    public static void Fade(UIElement e, double secs = 0.2)
     {
         try
         {
@@ -22,19 +22,23 @@ static class Fx
         catch { }
     }
 
-    // page / card pop-in (from the Revolut shot): the shown page starts at 96% and springs to 100% with a small overshoot
+    // page transition: the shown page rises 10 px while it fades in (fade = Fade above). Short, no bounce, no scale.
     static readonly Windows.UI.ViewManagement.UISettings? uis = MakeUis();
     static Windows.UI.ViewManagement.UISettings? MakeUis() { try { return new Windows.UI.ViewManagement.UISettings(); } catch { return null; } }
-    public static void Pop(FrameworkElement e)
+    public static void Pop(FrameworkElement e) => Rise(e, 10, 260, 0);
+
+    public static void Rise(FrameworkElement e, float dy, int ms, int delayMs)
     {
         try
         {
             if (uis != null && !uis.AnimationsEnabled) return;
+            ElementCompositionPreview.SetIsTranslationEnabled(e, true);
             var v = ElementCompositionPreview.GetElementVisual(e); var c = v.Compositor;
-            v.CenterPoint = new Vector3((float)(e.ActualWidth / 2), (float)Math.Min(e.ActualHeight / 2, 220), 0);
-            var a = c.CreateSpringVector3Animation();
-            a.InitialValue = new Vector3(0.96f, 0.96f, 1f); a.FinalValue = Vector3.One; a.DampingRatio = 0.6f; a.Period = TimeSpan.FromMilliseconds(55);
-            v.StartAnimation("Scale", a);
+            var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.8f), new Vector2(0.2f, 1f));
+            var a = c.CreateVector3KeyFrameAnimation();
+            a.InsertKeyFrame(0f, new Vector3(0, dy, 0)); a.InsertKeyFrame(1f, Vector3.Zero, ease);
+            a.Duration = TimeSpan.FromMilliseconds(ms); a.DelayTime = TimeSpan.FromMilliseconds(delayMs);
+            v.StartAnimation("Translation", a);
         }
         catch { }
     }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+export const RELEASES_URL = "https://github.com/Aryangupta-builds/Move-it/releases/latest";
 export const APK_FALLBACK = "https://github.com/Aryangupta-builds/Move-it/raw/main/Companion/MoveIt-Companion.apk";
 
 // apk.json is written by the android-companion workflow next to the site: version, size, build date, SHA-256 and the download url.

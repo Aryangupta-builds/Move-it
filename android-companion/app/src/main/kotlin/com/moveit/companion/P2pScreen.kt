@@ -44,6 +44,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         private set
     private var start = 0L
     private var lastNote = 0L
+    // measured speed: smoothed current speed, highest smoothed speed seen, last sample (reset automatically when a new transfer starts)
+    private var meterAt = 0L; private var meterDone = 0L; private var meterNow = 0L; private var meterPeak = 0L
     private var dialog: android.app.Dialog? = null
     private var status: TextView? = null
     private var fileLine: TextView? = null
@@ -125,7 +127,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun progressCard() {
+    private fun progressCard(from: String? = null, to: String? = null, desc: String = "") {
+        if (from != null && to != null) host.addView(a.routeRow(from, to, desc), LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
         card("", "") {
             val s = text("", 14f, Theme.ink)
             val b = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; visibility = View.GONE }
@@ -136,13 +139,23 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     private fun progress(p: P2pProgress) {
-        val el = maxOf(1L, SystemClock.elapsedRealtime() - start)
-        val speed = p.done * 1000 / el
+        val now = SystemClock.elapsedRealtime()
+        val el = maxOf(1L, now - start)
+        val avg = p.done * 1000 / el
+        if (meterAt < start) { meterAt = start; meterDone = 0L; meterNow = 0L; meterPeak = 0L }
+        if (now - meterAt >= 400) {
+            val inst = maxOf(0L, p.done - meterDone) * 1000 / (now - meterAt)
+            meterNow = if (meterNow <= 0L) inst else (meterNow * 7 + inst * 3) / 10
+            if (meterNow > meterPeak) meterPeak = meterNow
+            meterAt = now; meterDone = p.done
+        }
+        val speed = if (meterNow > 0L) meterNow else avg
         val pct = if (p.total > 0) (p.done * 1000 / p.total).toInt().coerceIn(0, 1000) else 0
         bar?.visibility = View.VISIBLE; bar?.progress = pct
         val left = if (speed > 0 && p.total > p.done) "  •  about " + a.fmtTime((p.total - p.done) / speed) + " left" else ""
-        status?.text = "${pct / 10}%  •  " + a.fmtBytes(p.done) + " of " + a.fmtBytes(p.total) + "  •  " + a.fmtBytes(speed) + "/s" + left
-        fileLine?.text = if (p.file.isEmpty()) "" else "${p.index} of ${p.count}: ${p.file}"
+        status?.text = "${pct / 10}%  •  " + a.fmtBytes(p.done) + " of " + a.fmtBytes(p.total) + "  •  " + a.fmtBytes(speed) + "/s" + left +
+            (if (el >= 2000L && avg > 0L) "\nAverage " + a.fmtBytes(avg) + "/s" else "")
+        fileLine?.text = if (p.file.isEmpty()) "" else "File ${p.index} of ${p.count}  •  ${maxOf(0, p.index - 1)} finished, ${maxOf(0, p.count - p.index + 1)} left\n${p.file}"
         if (SystemClock.elapsedRealtime() - lastNote > 1000) {
             lastNote = SystemClock.elapsedRealtime()
             TransferService.update(a.applicationContext, p.file.ifEmpty { "Finishing…" }, pct / 10)
@@ -214,7 +227,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     fun showReceive(fromPc: Boolean) {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showMenu() }
-        progressCard()
+        progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this phone" else "From another phone to this phone")
         val ips = P2p.localIps()
         card(if (fromPc) "On the laptop" else "On the other phone",
             if (fromPc) "Open MOVE IT, click \"Send files to a phone\", then choose \"" + deviceName + "\" or type the address below."
@@ -342,8 +355,21 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val arrivalTarget = host.childCount
         card(if (sending) "Sent to $device" else "Received from $device",
             (if (res.message.isNotEmpty()) res.message + "\n\n" else "") +
-                "Saved: ${res.saved}" + (if (res.failed > 0) "\nFailed: ${res.failed}" else "") + "\n" + a.fmtBytes(res.bytes) + " in " + a.fmtTime(secs) +
-                (if (!sending) (if (full) "\nFiles are in the same folders as on the old phone." else "\nSaved in Downloads/MOVE IT.") else ""))
+                (if (!sending) (if (full) "Files are in the same folders as on the old phone." else "Saved in Downloads/MOVE IT.") else "")) {
+            // every number below is measured on this phone: counted items, bytes, wall-clock time
+            fun tile(value: String, label: String): LinearLayout = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(0, a.dp(8), a.dp(6), a.dp(4))
+                addView(text(value, 17f, Theme.ink, true)); addView(text(label, 12f, Theme.grey))
+            }
+            val avgSpeed = if (res.bytes > 0 && secs >= 1) a.fmtBytes(res.bytes / secs) + "/s" else "—"
+            val peakSpeed = if (meterPeak > 0L) a.fmtBytes(meterPeak) + "/s" else "—"
+            val r1 = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            val r2 = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            val lp = { LinearLayout.LayoutParams(0, -2, 1f) }
+            r1.addView(tile(res.saved.toString(), if (sending) "Files sent" else "Files saved"), lp()); r1.addView(tile(a.fmtBytes(res.bytes), "Data"), lp()); r1.addView(tile(a.fmtTime(secs), "Duration"), lp())
+            r2.addView(tile(avgSpeed, "Average speed"), lp()); r2.addView(tile(peakSpeed, "Peak speed"), lp()); r2.addView(tile((res.failed + res.skipped).toString(), "Failed or skipped"), lp())
+            addView(r1); addView(r2)
+        }
         // the extra facts are behind a small button, so the normal user sees a calm screen
         val more = StringBuilder()
         if (res.skipped > 0) more.append("Already there: ${res.skipped}\n")
@@ -571,19 +597,52 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val full = migrate
         screen(if (full) "What to move" else "Choose files") { leaveSelect(full) }
         val total = text("", 15f, Theme.ink, true)
-        fun refresh() { total.text = "Selected: " + a.fmtBytes(chosen.sumOf { it.size }) }
+        fun refresh() {
+            val cats = library.count { (_, l) -> l.any { it in chosen } }
+            total.text = "Selected: " + cats + " of " + library.size + " categories  \u2022  " + a.fmtBytes(chosen.sumOf { it.size })
+        }
         if (library.isEmpty()) card("Nothing found", "Allow access on the previous screen and scan again.")
+        // Everything / Essential / Custom. Essential = the personal data that cannot be downloaded again.
+        val essential = setOf("photos", "documents", "contacts", "calls", "calendar")
+        fun pickOnly(keys: Set<String>?) {
+            chosen.clear()
+            for ((cat, l) in library) if (keys == null || cat in keys) chosen.addAll(l)
+            showSelect(problems)
+        }
+        if (library.isNotEmpty()) {
+            val everything = library.values.all { l -> l.all { it in chosen } }
+            val ess = library.all { (cat, l) -> if (cat in essential) l.all { it in chosen } else l.none { it in chosen } } && library.keys.any { it in essential }
+            val mode = if (everything) 0 else if (ess) 1 else 2
+            val bar = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            fun seg(label: String, idx: Int, click: () -> Unit) {
+                val b = if (mode == idx) a.primaryButton(label, click) else a.ghostButton(label, click)
+                bar.addView(b, LinearLayout.LayoutParams(0, -2, 1f).also { it.rightMargin = a.dp(6) })
+            }
+            seg("Everything", 0) { pickOnly(null) }
+            seg("Essential", 1) { pickOnly(essential) }
+            seg("Custom", 2) { chosen.clear(); showSelect(problems) }
+            host.addView(bar, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(4) })
+            host.addView(text("Essential: photos, documents, contacts, call history and calendar. Custom: tick the categories you want.", 12f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(10)) })
+        }
         for ((cat, list) in library) {
             val isData = cat == "contacts" || cat == "calls" || cat == "calendar"
             val count = if (isData) list.sumOf { it.entries } else if (cat == "apps") list.map { it.rel }.distinct().size else list.size
             val on = list.count { it in chosen }
             card("", "") {
-                addView(CheckBox(a).apply {
-                    this.text = P2pData.title(cat) + "  •  " + count + "  •  " + a.fmtBytes(list.sumOf { it.size })
-                    textSize = a.ts(15f); setTextColor(Theme.ink); isChecked = on > 0
+                val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                row.addView(CatIcon(a, cat), LinearLayout.LayoutParams(a.dp(44), a.dp(44)))
+                val mid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(12), 0, a.dp(8), 0) }
+                mid.addView(text(P2pData.title(cat), 16f, Theme.ink, true))
+                mid.addView(text(count.toString() + (if (count == 1) " item" else " items") + "  \u2022  " + a.fmtBytes(list.sumOf { it.size }), 13f, Theme.grey))
+                if (on > 0 && on < list.size) mid.addView(text("Only part of this category is selected.", 12f, Theme.grey))
+                row.addView(mid, LinearLayout.LayoutParams(0, -2, 1f))
+                val cb = CheckBox(a).apply {
+                    isChecked = on > 0; contentDescription = "Select " + P2pData.title(cat)
                     setOnCheckedChangeListener { _, v -> if (v) chosen.addAll(list) else chosen.removeAll(list.toSet()); refresh() }
-                })
-                if (on > 0 && on < list.size) addView(text("Only part of this category is selected.", 12f, Theme.grey))
+                }
+                row.addView(cb)
+                row.setOnClickListener { cb.toggle() }
+                addView(row)
                 if (!isData) addView(a.ghostButton("Choose one by one") { showItems(cat, 0) })
             }
         }
@@ -631,7 +690,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen("Connect") { if (full || library.isNotEmpty() && picked.isEmpty()) showSelect() else showSendFiles() }
         val code = (1000 + java.security.SecureRandom().nextInt(9000)).toString()
         card("Ready to send", "${items.size} item(s), " + a.fmtBytes(items.sumOf { it.size }) + "\nA 4-digit code appears on both phones while connecting. It must be the same.")
-        progressCard()
+        progressCard("phone", "phone", "From this phone to another phone")
         card("Choose the receiving phone", "") {
             val h = text("On the other phone open Phone to Phone and choose NEW phone or Receive files.", 13f, Theme.grey); hint = h; addView(h)
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; found = box; addView(box)

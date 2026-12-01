@@ -14,10 +14,10 @@ public sealed partial class MainWindow
         {
             RxPillText.Text = text; RxPill.Visibility = Visibility.Visible;
             var v = ElementCompositionPreview.GetElementVisual(RxPill); var c = v.Compositor;
-            v.Opacity = 0; v.Offset = new Vector3(0, -70, 0);
-            var slide = c.CreateSpringVector3Animation(); slide.FinalValue = Vector3.Zero; slide.DampingRatio = 0.6f; slide.Period = TimeSpan.FromMilliseconds(55); slide.DelayTime = TimeSpan.FromMilliseconds(450);
-            var fade = c.CreateScalarKeyFrameAnimation(); fade.InsertKeyFrame(1f, 1f); fade.Duration = TimeSpan.FromMilliseconds(260); fade.DelayTime = TimeSpan.FromMilliseconds(450);
-            v.StartAnimation("Offset", slide); v.StartAnimation("Opacity", fade);
+            v.Opacity = 0;
+            var fade = c.CreateScalarKeyFrameAnimation(); fade.InsertKeyFrame(1f, 1f); fade.Duration = TimeSpan.FromMilliseconds(300); fade.DelayTime = TimeSpan.FromMilliseconds(350);
+            v.StartAnimation("Opacity", fade);
+            Fx.Rise(RxPill, -16, 320, 350);
             RxPill.Opacity = 1;
         }
         catch { RxPill.Opacity = 1; }
@@ -25,7 +25,7 @@ public sealed partial class MainWindow
 
     void HideRxPill()
     {
-        try { var v = ElementCompositionPreview.GetElementVisual(RxPill); v.StopAnimation("Offset"); v.StopAnimation("Opacity"); v.Offset = Vector3.Zero; v.Opacity = 1; } catch { }
+        try { var v = ElementCompositionPreview.GetElementVisual(RxPill); v.StopAnimation("Translation"); v.StopAnimation("Opacity"); v.Opacity = 1; } catch { }
         RxPill.Opacity = 0; RxPill.Visibility = Visibility.Collapsed;
     }
 }

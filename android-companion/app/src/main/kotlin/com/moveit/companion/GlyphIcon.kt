@@ -1,0 +1,58 @@
+package com.moveit.companion
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.View
+
+/** Simple line icons for the bottom tabs and list rows (home, transfers, devices = laptop, phone, history, settings, up = sent, down = received, right). Drawn in code, colour set with [tint]. */
+class GlyphIcon(c: Context, private val kind: String) : View(c) {
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    var tint: Int = 0xFF888888.toInt()
+        set(v) { field = v; invalidate() }
+
+    override fun onDraw(g: Canvas) {
+        super.onDraw(g)
+        val s = minOf(width, height).toFloat()
+        if (s <= 0f) return
+        val u = s / 24f
+        line.color = tint; fill.color = tint; line.strokeWidth = 1.8f * u
+        fun ln(x1: Float, y1: Float, x2: Float, y2: Float) = g.drawLine(x1 * u, y1 * u, x2 * u, y2 * u, line)
+        when (kind) {
+            "home" -> {
+                val p = Path().apply { moveTo(4f * u, 11f * u); lineTo(12f * u, 4.5f * u); lineTo(20f * u, 11f * u) }
+                g.drawPath(p, line)
+                val w = Path().apply { moveTo(6.5f * u, 9.5f * u); lineTo(6.5f * u, 19f * u); lineTo(17.5f * u, 19f * u); lineTo(17.5f * u, 9.5f * u) }
+                g.drawPath(w, line)
+            }
+            "transfers" -> {
+                ln(8f, 18f, 8f, 6f); ln(8f, 6f, 5f, 9f); ln(8f, 6f, 11f, 9f)
+                ln(16f, 6f, 16f, 18f); ln(16f, 18f, 13f, 15f); ln(16f, 18f, 19f, 15f)
+            }
+            "devices" -> {
+                g.drawRoundRect(RectF(5f * u, 6f * u, 19f * u, 15.5f * u), 2f * u, 2f * u, line)
+                ln(3f, 18.5f, 21f, 18.5f)
+            }
+            "history" -> {
+                g.drawCircle(12f * u, 12f * u, 8f * u, line)
+                ln(12f, 7.5f, 12f, 12f); ln(12f, 12f, 15.5f, 14f)
+            }
+            "settings" -> {
+                ln(5f, 7f, 19f, 7f); ln(5f, 12f, 19f, 12f); ln(5f, 17f, 19f, 17f)
+                g.drawCircle(9f * u, 7f * u, 2f * u, fill); g.drawCircle(15f * u, 12f * u, 2f * u, fill); g.drawCircle(11f * u, 17f * u, 2f * u, fill)
+            }
+            "phone" -> {
+                g.drawRoundRect(RectF(7f * u, 3.5f * u, 17f * u, 20.5f * u), 2.5f * u, 2.5f * u, line)
+                ln(10.5f, 17.5f, 13.5f, 17.5f)
+            }
+            "right" -> { ln(5f, 12f, 18.5f, 12f); ln(19f, 12f, 14f, 7f); ln(19f, 12f, 14f, 17f) }
+            "up" -> { ln(12f, 19f, 12f, 6f); ln(12f, 5.5f, 7f, 10.5f); ln(12f, 5.5f, 17f, 10.5f) }
+            "down" -> { ln(12f, 5f, 12f, 18f); ln(12f, 18.5f, 7f, 13.5f); ln(12f, 18.5f, 17f, 13.5f) }
+            else -> g.drawCircle(12f * u, 12f * u, 3f * u, fill)
+        }
+    }
+}
