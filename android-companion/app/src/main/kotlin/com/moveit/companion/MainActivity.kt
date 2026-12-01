@@ -1638,9 +1638,59 @@ class MainActivity : Activity() {
             panel.addView(dv)
         }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        popIn(panel)
     }
 
-    private fun end(kind: Int, title: String, lines: List<String>, details: String = "") { ui.post { showDone(kind, title, lines, details) } }
+    private fun end(kind: Int, title: String, lines: List<String>, details: String = "") { ui.post { dissolveThenDone(kind, title, lines, details) } }
+
+    // motion from the 60fps shots: the sending screen turns to dust (completed: floats up like a sent amount, cancelled: sweeps away left to right),
+    // then the result screen pops in. If anything is not possible (animations off, no memory) the result screen simply shows at once.
+    private var dusting = false
+    private fun dissolveThenDone(kind: Int, title: String, lines: List<String>, details: String) {
+        val host = overlayScreen.parent as? FrameLayout
+        val reduced = try { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (e: Exception) { false }
+        var started = false
+        if (!dusting && phase == 2 && (kind == K_OK || kind == K_CANCEL) && host != null && overlayScreen.visibility == View.VISIBLE && !reduced) {
+            dusting = true
+            var fired = false
+            val finish: () -> Unit = {
+                if (!fired) {
+                    fired = true; dusting = false; panel.visibility = View.VISIBLE
+                    showDone(kind, title, lines, details)
+                    if (kind == K_OK) sentChip(if (laptopName.isEmpty()) title else "$title · $laptopName")
+                }
+            }
+            started = DustFx.dissolve(host, panel, if (kind == K_OK) DustFx.RISE else DustFx.SWEEP) { finish() }
+            if (started) { panel.visibility = View.INVISIBLE; ui.postDelayed({ finish() }, 3200L) } else dusting = false
+        }
+        if (!started) showDone(kind, title, lines, details)
+    }
+
+    // small pill at the top (like "Sent $23.00 · Platinum" in the shot): slides in, stays, fades out
+    private fun sentChip(text: String) {
+        val host = overlayScreen.parent as? FrameLayout ?: return
+        val chip = TextView(this).apply {
+            this.text = "✓  $text"; textSize = ts(13f); setTextColor(WHITE); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(16), dp(10), dp(16), dp(10)); alpha = 0f
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+        }
+        host.addView(chip, FrameLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; it.topMargin = dp(56) })
+        chip.translationY = -dp(14).toFloat()
+        chip.animate().alpha(1f).translationY(0f).setDuration(380L).setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withEndAction { chip.animate().alpha(0f).setStartDelay(2200L).setDuration(300L).withEndAction { host.removeView(chip) }.start() }.start()
+    }
+
+    // the result screen grows in with a small spring overshoot (the card pop-in from the shot)
+    private fun popIn(v: View) {
+        try {
+            v.pivotX = v.width / 2f; v.pivotY = dp(160).toFloat()
+            v.alpha = 0f; v.scaleX = 0.92f; v.scaleY = 0.92f
+            v.animate().alpha(1f).setDuration(260L).start()
+            val ov = android.view.animation.OvershootInterpolator(1.15f)
+            android.animation.ObjectAnimator.ofFloat(v, "scaleX", 0.92f, 1f).apply { duration = 520L; interpolator = ov; start() }
+            android.animation.ObjectAnimator.ofFloat(v, "scaleY", 0.92f, 1f).apply { duration = 520L; interpolator = ov; start() }
+        } catch (e: Exception) { v.alpha = 1f; v.scaleX = 1f; v.scaleY = 1f }
+    }
 
     private fun confirmCancel() {
         AlertDialog.Builder(this).setTitle("Cancel the migration?")

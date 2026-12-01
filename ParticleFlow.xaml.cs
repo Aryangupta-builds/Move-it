@@ -54,7 +54,7 @@ public sealed partial class ParticleFlow : UserControl
     readonly ContainerVisual root;
     readonly CompositionRoundedRectangleGeometry clipGeo;
     readonly SpriteVisual wash, badgeGlow;
-    const int PoolSize = 110;
+    static readonly int PoolSize = Environment.ProcessorCount <= 4 ? 90 : 160;   // fine dust needs more (smaller) particles; weak PCs get fewer
     readonly List<Dot> pool = new();
     AuraSet? cur, prev;
     Pal pal = Pal.Blue;
@@ -110,7 +110,7 @@ public sealed partial class ParticleFlow : UserControl
     }
 
     // the icon moves with a render transform (no layout pass per frame)
-    void ApplyIconY() { double dy = cy - cyT; DevT.TranslateY = dy; BadgeT.TranslateY = dy; }
+    void ApplyIconY() { double dy = cy - cyT; DevT.TranslateY = dy; BadgeT.TranslateY = dy; double sc = 1 + kick * 0.18; DevT.ScaleX = sc; DevT.ScaleY = sc; }   // icon swells a little every time dust lands in it
 
     // ---- device icon ----
     public event Action<bool>? IconHover;   // true = pointer over the icon
@@ -197,11 +197,11 @@ public sealed partial class ParticleFlow : UserControl
     {
         if (mode == Mode.Active) return;
         ShowIcon(); SetPal(Pal.Blue, false); SetMode(Mode.Active);
-        interval = Reduced ? 0.6 : 0.14; spawnIn = 0.6; burst = Reduced ? 0 : 14; burstIn = 0.3; flash = 0.5; glowTarget = 0.6; dimTarget = 1; washTarget = 0; Hook();
+        interval = Reduced ? 0.6 : (LowEnd ? 0.1 : 0.06); spawnIn = 0.6; burst = Reduced ? 0 : 24; burstIn = 0.3; flash = 0.5; glowTarget = 0.6; dimTarget = 1; washTarget = 0; Hook();
     }
     public void Complete()
     {
-        ShowIcon(); DevRing.Value = 100; SetPal(Pal.Green, false); SetMode(Mode.Complete);
+        ShowIcon(); DevRing.Value = 100; SetPal(Pal.Green, false); SetMode(Mode.Complete); Rise();
         burst = 0; burstIn = 0; flash = 1; glowTarget = 0.9; dimTarget = 1; washTarget = 0; PlayBadge(1); Hook();
     }
     public void Error()
@@ -249,8 +249,8 @@ public sealed partial class ParticleFlow : UserControl
         d.X0 = fx * w; d.Y0 = -6 + rnd.NextDouble() * 22;
         double ang = rnd.NextDouble() * Math.PI * 2, rad = rnd.NextDouble() * 22;
         d.Tx = Math.Cos(ang) * rad; d.Ty = Math.Sin(ang) * rad;   // offset from the icon centre (the icon can move)
-        d.Size = 14 + rnd.NextDouble() * 18; d.Wob = 8 + rnd.NextDouble() * 20; d.Ph = rnd.NextDouble() * 6.28;
-        d.Age = 0; d.Life = 2.0 + rnd.NextDouble() * 1.2; d.Strength = strength; d.Alive = true; d.Out = false; d.Rev = Outgoing;
+        d.Size = 6 + rnd.NextDouble() * 12; d.Wob = 14 + rnd.NextDouble() * 34;   // fine dust, loose curling paths d.Ph = rnd.NextDouble() * 6.28;
+        d.Age = 0; d.Life = 1.7 + rnd.NextDouble() * 1.1; d.Strength = strength; d.Alive = true; d.Out = false; d.Rev = Outgoing;
         var c = Mix(DotCols[(int)pal], hue + rnd.NextDouble() * 0.12);
         Fx.Recolor(d.V, WColor.FromArgb(255, c.R, c.G, c.B), 0.95);
         d.V.Opacity = 0; d.V.IsVisible = true;
@@ -276,11 +276,25 @@ public sealed partial class ParticleFlow : UserControl
         }
     }
 
-    void LaunchOut(Dot d, double sx, double sy, double vx, double vy, double dist, double op, double sz)
+    // transfer finished: a soft dust lifts off the icon and floats up and away (the "amount turns to dust and rises" motion)
+    void Rise()
+    {
+        if (Reduced) return;
+        double far = h * 0.55;
+        for (int i = 0; i < 36; i++)
+        {
+            Dot? d = null; foreach (var x in pool) if (!x.Alive) { d = x; break; }
+            if (d == null) break;
+            double a = -Math.PI / 2 + (rnd.NextDouble() - 0.5) * 1.6, vx = Math.Cos(a), vy = Math.Sin(a);
+            LaunchOut(d, cx + (rnd.NextDouble() - 0.5) * 70, cy + rnd.NextDouble() * 12, vx, vy, far * (0.3 + rnd.NextDouble() * 0.8), 0.85, 5 + rnd.NextDouble() * 8, Pal.Green);
+        }
+    }
+
+    void LaunchOut(Dot d, double sx, double sy, double vx, double vy, double dist, double op, double sz, Pal p = Pal.Red)
     {
         d.Out = true; d.Alive = true; d.OAge = 0; d.OLife = 0.9 + rnd.NextDouble() * 0.8;
         d.Sx = sx; d.Sy = sy; d.Ex = sx + vx * dist; d.Ey = sy + vy * dist; d.Op0 = op; d.Sz0 = sz;
-        var c = Mix(DotCols[(int)Pal.Red], rnd.NextDouble());
+        var c = Mix(DotCols[(int)p], rnd.NextDouble());
         Fx.Recolor(d.V, WColor.FromArgb(255, c.R, c.G, c.B), 0.95);
         d.V.IsVisible = true;
     }
@@ -330,7 +344,7 @@ public sealed partial class ParticleFlow : UserControl
             anyAlive = true;
             // incoming: accelerates towards the icon. outgoing: leaves the icon fast and slows down towards the top edge.
             double ease = d.Rev ? 1 - Math.Pow(t, 0.7) : Math.Pow(t, 1.7), tx = cx + d.Tx, ty = cy + d.Ty, dx = tx - d.X0, dy = ty - d.Y0, len = Math.Max(1, Math.Sqrt(dx * dx + dy * dy));
-            double wob = Math.Sin(d.Ph + t * 5) * d.Wob * (1 - t);
+            double wob = Math.Sin(d.Ph + t * 7) * d.Wob * (1 - t);
             double px = d.X0 + dx * ease - dy / len * wob, py = d.Y0 + dy * ease + dx / len * wob;
             double sz = d.Rev ? d.Size * (0.4 + 0.6 * t) : d.Size * (1 - 0.6 * t);
             double fade = Math.Min(1, t / 0.12) * (t > 0.82 ? (1 - t) / 0.18 : 1), op = Math.Clamp(fade * d.Strength * dim, 0, 1);
