@@ -12,6 +12,11 @@
 </head>
 <body>
 <div id="root"></div>
+<script>
+window.addEventListener("error",function(e){var d=document.getElementById("root");if(d&&!d.children.length){d.innerHTML='<pre style="color:#fff;padding:20px;white-space:pre-wrap;font:14px monospace">Page error:\n'+(e.message||"")+"\n"+(e.filename||"")+":"+(e.lineno||"")+"</pre>";}});
+window.addEventListener("unhandledrejection",function(e){var d=document.getElementById("root");if(d&&!d.children.length){d.innerHTML='<pre style="color:#fff;padding:20px;white-space:pre-wrap;font:14px monospace">Page error:\n'+String(e.reason)+"</pre>";}});
+</script>
+
 <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>
