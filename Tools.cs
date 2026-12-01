@@ -19,10 +19,10 @@ public sealed partial class MainWindow
     async Task RunTool(Func<Task> work)
     {
         if (toolBusy) return;
-        toolBusy = true; ToolsCard.Opacity = 0.6;
+        toolBusy = true; SettingsPage.Opacity = 0.6;
         try { await work(); }
         catch (Exception ex) { await Msg("Could not finish", ex.Message); }
-        finally { toolBusy = false; ToolsCard.Opacity = 1; }
+        finally { toolBusy = false; SettingsPage.Opacity = 1; }
     }
 
     static string Some(IEnumerable<string> l) => string.Join("\n", l.Take(8)) + (l.Count() > 8 ? $"\n…and {l.Count() - 8} more" : "");
