@@ -24,6 +24,10 @@ import kotlin.math.sqrt
 object DustFx {
     const val SWEEP = 0
     const val RISE = 1
+    const val GATHER = 2   // reverse: loose dust flies in from above and forms the card (files arrived)
+
+    /** Files arrived: the dust gathers into [target] (the opposite of [dissolve]). The caller keeps the target invisible (alpha 0) until onEnd. */
+    fun gather(host: FrameLayout, target: View, onEnd: () -> Unit): Boolean = dissolve(host, target, GATHER, 1f, onEnd)
 
     /** Returns false when it could not start (view too small, no memory): the caller then just shows the next screen. */
     fun dissolve(host: FrameLayout, target: View, mode: Int, startScale: Float = 1f, onEnd: () -> Unit): Boolean {
@@ -79,6 +83,9 @@ private class DustView(c: Context, bmp: Bitmap, private val ox: Float, private v
             if (mode == DustFx.SWEEP) {
                 dl[k] = (sx.toFloat() / w) * 0.5f + r.nextFloat() * 0.12f           // the front moves from left to right
                 tx[k] = (50f + r.nextFloat() * 190f) * d; ty[k] = (r.nextFloat() - 0.75f) * 150f * d
+            } else if (mode == DustFx.GATHER) {
+                dl[k] = r.nextFloat() * 0.35f + (1f - sy.toFloat() / h) * 0.1f
+                tx[k] = (r.nextFloat() - 0.5f) * 150f * d; ty[k] = -(140f + r.nextFloat() * 380f) * d   // start offset: above the card
             } else {
                 dl[k] = r.nextFloat() * 0.4f + (sy.toFloat() / h) * 0.12f            // loose, a little earlier at the top
                 val toMid = (hostW / 2f - (ox + sx)) * 0.35f                        // drifts slightly towards the middle, like the shot
@@ -94,6 +101,19 @@ private class DustView(c: Context, bmp: Bitmap, private val ox: Float, private v
         val el = (SystemClock.uptimeMillis() - t0) / 1000f
         var alive = false
         for (i in 0 until n) {
+            if (mode == DustFx.GATHER) {
+                val gp = el - delay[i]
+                if (gp < 0f) { alive = true; continue }
+                val gu = gp / life[i]
+                if (gu >= 1f) { paint.color = col[i]; g.drawRect(ox + px[i], oy + py[i], ox + px[i] + cell, oy + py[i] + cell, paint); continue }
+                alive = true
+                val ge = 1f - (1f - gu) * (1f - gu) * (1f - gu)
+                val gs = cell * (0.55f + 0.45f * gu)
+                paint.color = (col[i] and 0x00FFFFFF) or ((Color.alpha(col[i]) * minOf(1f, gu * 2f)).toInt().coerceIn(0, 255) shl 24)
+                val gx = ox + px[i] + dx[i] * (1f - ge); val gy = oy + py[i] + dy[i] * (1f - ge)
+                g.drawRect(gx, gy, gx + gs, gy + gs, paint)
+                continue
+            }
             val p = el - delay[i]
             if (p < 0f) {   // not moving yet: still part of the picture
                 paint.color = col[i]

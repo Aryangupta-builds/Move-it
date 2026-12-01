@@ -20,6 +20,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -338,6 +339,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val secs = maxOf(1L, (SystemClock.elapsedRealtime() - start) / 1000)
         val title = if (res.kind == 1) { if (res.failed > 0) "Finished with some problems" else "Transfer Completed!" } else if (res.kind == 3) "Transfer cancelled" else "Transfer failed"
         screen(title) { showMenu() }
+        val arrivalTarget = host.childCount
         card(if (sending) "Sent to $device" else "Received from $device",
             (if (res.message.isNotEmpty()) res.message + "\n\n" else "") +
                 "Saved: ${res.saved}" + (if (res.failed > 0) "\nFailed: ${res.failed}" else "") + "\n" + a.fmtBytes(res.bytes) + " in " + a.fmtTime(secs) +
@@ -357,6 +359,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             host.addView(a.ghostButton("Receive more files") { showReceive(false) })
         } else host.addView(a.ghostButton("Send more files") { if (full) showOldPhone() else showSendFiles() })
         host.addView(a.ghostButton("Back to Home") { stopAll(); a.showHome() })
+        if (!sending && res.kind == 1 && res.saved > 0 && arrivalTarget < host.childCount) arrive(host.getChildAt(arrivalTarget))
         if (moreText.isNotEmpty()) {
             val dv = text(moreText, 12f, Theme.grey).apply { visibility = View.GONE }
             host.addView(TextView(a).apply {
@@ -365,6 +368,29 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             }, LinearLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.END })
             host.addView(dv)
         }
+    }
+
+    // files arrived on this phone: loose dust flies in from the top and forms the result card, which then pops with a small spring
+    private fun arrive(t: View) {
+        val reduced = try { android.provider.Settings.Global.getFloat(a.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (e: Exception) { false }
+        if (reduced) return
+        val root = a.window.decorView.findViewById<FrameLayout>(android.R.id.content) ?: return
+        t.alpha = 0f
+        var shown = false
+        val show: () -> Unit = {
+            if (!shown) {
+                shown = true; t.alpha = 1f
+                try {
+                    t.pivotX = t.width / 2f; t.pivotY = t.height / 2f; t.scaleX = 1.05f; t.scaleY = 1.05f
+                    t.animate().scaleX(1f).scaleY(1f).setDuration(420L).setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
+                } catch (e: Exception) { }
+            }
+        }
+        t.postDelayed({
+            val ok = try { DustFx.gather(root, t) { show() } } catch (e: Throwable) { false }
+            if (!ok) show()
+        }, 80L)
+        t.postDelayed({ show() }, 3000L)   // safety: never leave the card hidden
     }
 
     // ---------------- received apps ----------------

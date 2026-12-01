@@ -324,12 +324,14 @@ public sealed partial class MainWindow
         aBar = null; aT1 = aT2 = aT3 = null; aSpT = aSpS = null; aSpBar = null;
         var sum = AndroidPlanner.Summarize(aScan);
         AndroidBody.Children.Clear();
-        AndroidBody.Children.Add(ATb(aStep switch
+        var pageTitle = ATb(aStep switch
         {
             AStep.HaveApp => "MOVE IT app on your phone", AStep.GetApp => "Get the MOVE IT app", AStep.Connect => "Connect your Android phone", AStep.Select => "Custom", AStep.Mode => "Select data to transfer",
             AStep.Apps => "Windows versions of your apps", AStep.Accounts => "Set up your accounts", AStep.Review => "Review before you start",
             AStep.Progress => "Moving your data…", _ => aCancelled ? "Migration cancelled" : "Migration finished"
-        }, "MiTitle"));
+        }, "MiTitle");
+        if (aStep == AStep.HaveApp || aStep == AStep.GetApp) { pageTitle.HorizontalAlignment = HorizontalAlignment.Center; pageTitle.TextAlignment = TextAlignment.Center; }
+        AndroidBody.Children.Add(pageTitle);
         if (aStep != AStep.HaveApp && aStep != AStep.GetApp && aStep != AStep.Connect && aStep != AStep.Progress && aStep != AStep.Summary)
         {
             AndroidBody.Children.Add(ATb(aScan.DeviceName == "" ? "Android device" : aScan.DeviceName, "MiSubhead"));
@@ -366,17 +368,39 @@ public sealed partial class MainWindow
         AndroidBody.Children.Add(row);
     }
 
+    static StackPanel StepHead(string n, string title)
+    {
+        var h = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        h.Children.Add(new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Background = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"], Child = new TextBlock { Text = n, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+        h.Children.Add(ATb(title, "MiSubhead", 1, false));
+        return h;
+    }
+
+    // one big choice tile: icon, title, one line (used on the "is the app installed" screen)
+    Button ChoiceTile(string glyph, string title, string line, Action click, bool accent)
+    {
+        var s = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 380 };
+        s.Children.Add(ATile(glyph, accent ? "TileGreen" : "TileBlue", 64));
+        s.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
+        s.Children.Add(new TextBlock { Text = line, FontSize = 12.5, Opacity = 0.75, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
+        var b = new Button { Content = s, Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(24, 28, 24, 28), CornerRadius = new CornerRadius(20), MinHeight = 210 };
+        b.Click += (_, _) => click(); return b;
+    }
+
     // 0) first question: is the MOVE IT Android Companion app already on the phone?
     void RenderHaveApp()
     {
-        var p = new StackPanel { Spacing = 12 };
-        p.Children.Add(ATb("Is the MOVE IT Android Companion app already installed on your phone or tablet?", "MiHeading"));
-        p.Children.Add(ATb("The app scans the phone and sends your data to this laptop. A phone browser alone cannot do a complete migration.", "MiBody", 0.9));
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        row.Children.Add(ABtn("Yes, it is installed – Continue", () => { aStep = AStep.Connect; RenderAndroid(); }, true));
-        row.Children.Add(ABtn("No – I need the app", () => { aStep = AStep.GetApp; RenderAndroid(); }));
-        p.Children.Add(row);
-        AndroidBody.Children.Add(ACard(p, 22));
+        var q = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 700 };
+        q.Children.Add(new TextBlock { Text = "Is the MOVE IT Android Companion app already installed on your phone or tablet?", Style = Sty("MiHeading"), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
+        q.Children.Add(new TextBlock { Text = "The app scans the phone and sends your data to this laptop. A phone browser alone cannot do a complete migration.", Style = Sty("MiBody"), Opacity = 0.8, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
+        AndroidBody.Children.Add(q);
+        var g = new Grid { ColumnSpacing = 16, Margin = new Thickness(0, 8, 0, 0) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var yes = ChoiceTile("\uE73E", "Yes, it is installed", "Continue and connect this laptop to the app.", () => { aStep = AStep.Connect; RenderAndroid(); }, true);
+        var no = ChoiceTile("\uE896", "No, I need the app", "Show a code to download and install it.", () => { aStep = AStep.GetApp; RenderAndroid(); }, false);
+        Grid.SetColumn(yes, 0); Grid.SetColumn(no, 1); g.Children.Add(yes); g.Children.Add(no);
+        AndroidBody.Children.Add(g);
     }
 
     // 0b) get the app: LEFT = the app download code (laptop or website). RIGHT = the connection code, hidden behind a frosted veil until the person taps "Generate connection QR"
@@ -385,34 +409,34 @@ public sealed partial class MainWindow
     {
         bool both = aQrApk != null && aQrApp != null;
         bool useSite = aQrApk == null || (aApkViaSite && aQrApp != null);
-        var left = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
-        left.Children.Add(ATb("1  Install the app", "MiSubhead"));
+        var left = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
+        left.Children.Add(StepHead("1", "Install the app"));
         left.Children.Add(ATb("Scan this code with the phone's camera, download the app and open the downloaded file to install it. Android may ask you to allow installs from this source; the download page explains every step.", "MiCaption"));
         var img = useSite ? aQrApp : aQrApk;
         if (img != null)
         {
-            left.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = img, Width = 200, Height = 200 } });
+            left.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = img, Width = 230, Height = 230 } });
             left.Children.Add(ATb(useSite ? "Download page (the phone needs internet)" : "Download from this laptop (same Wi-Fi, no internet needed)", "MiCaption", 0.8));
             if (useSite) left.Children.Add(ATb(AppSiteUrl.Replace("https://", ""), "MiCaption", 0.7));
         }
         else left.Children.Add(ATb("Preparing the code…", "MiCaption", 0.7));
         if (both) left.Children.Add(ABtn(useSite ? "Use the laptop download instead" : "Use the website instead", () => { aApkViaSite = !aApkViaSite; RenderAndroid(); }));
 
-        var right = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
-        right.Children.Add(ATb("2  Connect the app", "MiSubhead"));
+        var right = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
+        right.Children.Add(StepHead("2", "Connect the app"));
         if (aGenerated)
         {
             right.Children.Add(ATb("Open the MOVE IT app, tap Scan QR Code and scan this code.", "MiCaption"));
-            if (aQr != null) right.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 200, Height = 200 } });
+            if (aQr != null) right.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 230, Height = 230 } });
             right.Children.Add(ManualPairingCard());
             right.Children.Add(ATb(aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same Wi-Fi needed)", "MiCaption", 0.8));
         }
         else
         {
             right.Children.Add(ATb("When the app is installed, tap below to show the connection code.", "MiCaption"));
-            var box = new Grid { Width = 224, Height = 224, HorizontalAlignment = HorizontalAlignment.Center };
+            var box = new Grid { Width = 254, Height = 254, HorizontalAlignment = HorizontalAlignment.Center };
             // the real code only shines through very faintly under the veil (cannot be scanned), so it looks blurred
-            box.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Child = aQr != null ? new Image { Source = aQr, Width = 200, Height = 200, Opacity = 0.22 } : null });
+            box.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(18), Child = aQr != null ? new Image { Source = aQr, Width = 230, Height = 230, Opacity = 0.22 } : null });
             box.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White) { Opacity = 0.7 }, CornerRadius = new CornerRadius(18) });
             var spin = new RotateTransform();
             var icon = new FontIcon { Glyph = "\uE72C", FontSize = 34, RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5), RenderTransform = spin, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Black) };
@@ -434,11 +458,12 @@ public sealed partial class MainWindow
             right.Children.Add(box);
         }
 
-        var g = new Grid { ColumnSpacing = 36, HorizontalAlignment = HorizontalAlignment.Center };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 300 });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 300 });
-        Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); g.Children.Add(left); g.Children.Add(right);
-        AndroidBody.Children.Add(ACard(g, 22));
+        var g = new Grid { ColumnSpacing = 16 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var lc = ACard(left, 24); var rc = ACard(right, 24); lc.HorizontalAlignment = rc.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Grid.SetColumn(lc, 0); Grid.SetColumn(rc, 1); g.Children.Add(lc); g.Children.Add(rc);
+        AndroidBody.Children.Add(g);
     }
 
     // manual pairing: three clearly labelled values (what the phone asks for)

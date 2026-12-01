@@ -464,16 +464,26 @@ class MainActivity : Activity() {
         return card
     }
 
-    // Home = the same two choices as on the laptop: Send and Receive. Everything else lives behind them.
+    // Home = the same two choices as on the laptop: Send and Receive. Layout like the phone-switch apps: a centred title and two big, calm cards.
+    private fun bigHomeCard(from: Int, to: Int, label: String, click: () -> Unit): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(20), dp(28), dp(20), dp(28)); elevation = dp(2).toFloat()
+            background = ripple(GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
+            isClickable = true; setOnClickListener { click() }
+        }
+        card.addView(FlowIcon(this, from, to), LinearLayout.LayoutParams(dp(132), dp(72)).also { it.bottomMargin = dp(18) })
+        card.addView(TextView(this).apply { text = label; textSize = ts(20f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
+        return card
+    }
+
     private fun buildHome(): View {
-        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        v.addView(TextView(this).apply { text = "What do you want to do?"; textSize = ts(24f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(4), 0, 0) })
-        v.addView(TextView(this).apply { text = "Move files between this phone and a laptop or another phone."; textSize = ts(14f); setTextColor(GREY); setPadding(dp(2), dp(6), 0, dp(18)) })
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        v.addView(TextView(this).apply { text = "Transfer your data"; textSize = ts(30f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(40), 0, dp(40)) }, LinearLayout.LayoutParams(-1, -2))
         val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cards.addView(homeCard(0, 1, "Send", "Send photos, videos and files from this phone.", "Send") { chooseSend() })
-        cards.addView(homeCard(1, 0, "Receive", "Receive files on this phone.", "Receive") { chooseReceive() })
+        cards.addView(bigHomeCard(0, 1, "Send from this phone") { chooseSend() }, LinearLayout.LayoutParams(-1, dp(190)).also { it.bottomMargin = dp(14) })
+        cards.addView(bigHomeCard(1, 0, "Receive on this phone") { chooseReceive() }, LinearLayout.LayoutParams(-1, dp(190)))
         homeCards = cards
-        v.addView(cards, LinearLayout.LayoutParams(-1, -2))
+        v.addView(cards, LinearLayout.LayoutParams(-1, -2).also { it.marginStart = dp(10); it.marginEnd = dp(10) })
         return v
     }
 

@@ -182,7 +182,7 @@
         <!-- ANDROID to PC migration: all content is built in AndroidUi.cs, one step at a time -->
         <Grid x:Name="AndroidPage" Visibility="Collapsed">
           <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="AndroidBody" MaxWidth="760" HorizontalAlignment="Center" Spacing="12" Margin="12,8,12,16"/>
+            <StackPanel x:Name="AndroidBody" MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="14" Margin="12,8,12,16"/>
           </ScrollViewer>
         </Grid>
 
@@ -963,10 +963,10 @@
         <!-- TOOL PAGE: Clean junk / Storage manager / Organize a folder / Send files to a phone open here, inside the app -->
         <Grid x:Name="ToolPage" Visibility="Collapsed">
           <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="14" Margin="0,0,0,24" MaxWidth="760" HorizontalAlignment="Left">
-              <TextBlock x:Name="ToolTitle" Style="{StaticResource MiTitle}"/>
+            <StackPanel Spacing="14" Margin="12,8,12,24" MaxWidth="900" HorizontalAlignment="Stretch">
+              <TextBlock x:Name="ToolTitle" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
               <Border Style="{StaticResource GlassCard}"><ContentPresenter x:Name="ToolHost"/></Border>
-              <Button Content="Close" Style="{StaticResource MiButton}" HorizontalAlignment="Right" Click="ToolClose_Click"/>
+              <Button Content="Close" Style="{StaticResource MiButton}" HorizontalAlignment="Center" MinWidth="160" Click="ToolClose_Click"/>
             </StackPanel>
           </ScrollViewer>
         </Grid>
