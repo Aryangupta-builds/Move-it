@@ -34,7 +34,7 @@ public sealed partial class MainWindow
 
     // shared building blocks for tool pages: a small heading and two columns (no box around the page)
     static TextBlock ToolHead(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["MiHeading"], FontSize = 18, Margin = new Thickness(0, 4, 0, 0) };
-    static Grid ToolCols(UIElement left, UIElement right, double gap = 48, double minWidth = 640)
+    static Grid ToolCols(FrameworkElement left, FrameworkElement right, double gap = 48, double minWidth = 640)
     {
         var g = new Grid { ColumnSpacing = gap, MinWidth = minWidth };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

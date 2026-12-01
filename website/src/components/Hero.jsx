@@ -25,13 +25,14 @@ export default function Hero({ apk }) {
     <header className="hero" id="home">
       <div className="wrap hero-grid">
         <div className="hero-copy">
-          <span className="eyebrow">MOVE IT</span>
+          <span className="eyebrow">MOVE IT &middot; made by a beginner and two chatbots</span>
           <h1>Your data. Your devices. One seamless move.</h1>
           <p className="lead">Move files and supported data between Windows PCs, Android phones, and tablets — privately and directly.</p>
           <div className="btns">
             <a className="btn primary" href={RELEASES_URL}><Download />Download for Windows</a>
             <a className="btn ghost dl-link" href={apk.url} download>Get Android Companion</a>
           </div>
+          <p className="aside">Yes, ChatGPT and Claude helped. A lot. <a href="#story">Read the confession.</a></p>
           <ul className="facts"><li>No account needed</li><li>Direct, over your own Wi-Fi or USB</li><li>Your source files stay untouched</li></ul>
         </div>
         <div className="hero-stage" ref={ref}>

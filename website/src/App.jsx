@@ -1,7 +1,7 @@
 import { useApk } from "./hooks.js";
 import Header from "./components/Header.jsx";
 import Hero from "./components/Hero.jsx";
-import { Transfer, How, Features, Showcase, DownloadSection, Privacy, Faq, Footer } from "./components/Sections.jsx";
+import { Story, Transfer, How, Features, Showcase, DownloadSection, Privacy, Faq, Footer } from "./components/Sections.jsx";
 
 export default function App() {
   const apk = useApk();
@@ -10,6 +10,7 @@ export default function App() {
       <Header apk={apk} />
       <main>
         <Hero apk={apk} />
+        <Story />
         <Transfer />
         <How />
         <Features />

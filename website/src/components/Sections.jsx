@@ -45,10 +45,42 @@ const DIRS = [
   { id: "phone-phone", title: "Phone to Phone", text: "Share files between two Android phones, or move photos, contacts, call history, calendar and apps to a new phone. Both phones show a 4-digit code to compare.", art: <><Phone x={70} y={26} /><Arrow x1={152} x2={256} y={80} /><Phone x={280} y={26} /></> },
 ];
 
+// ---------- the origin story: why this app exists ----------
+const STORY = [
+  { t: "The situation", p: "We were getting a new laptop. The old one held years of files, photos and half-finished projects. The plan was simple: move all of it to the new one, in one click." },
+  { t: "The search", p: "We looked for an app that does exactly that. We found apps that do part of it, apps that want an account first, and apps that want you to read a long manual. We did not find one that did the whole job." },
+  { t: "The questionable decision", p: "Our programming background: C, C++ and a little HTML. Not exactly \u201cbuild a Windows and Android migration app\u201d. So we did what any reasonable beginner would do: we asked ChatGPT and Claude." },
+  { t: "The result", p: "A long list of red error lines later, MOVE IT exists. It moves your data directly between your own devices, with no cloud in between." },
+];
+
+export function Story() {
+  return (
+    <section id="story"><div className="wrap">
+      <Head eyebrow="Why this exists" title="Built because nothing else did. By a beginner. With two chatbots." sub="A short, honest and slightly embarrassing origin story." />
+      <ol className="story">
+        {STORY.map((x, i) => (
+          <Rv as="li" key={x.t} className="story-i" delay={i * 70}><span className="story-n">{i + 1}</span><div><h3>{x.t}</h3><p>{x.p}</p></div></Rv>
+        ))}
+      </ol>
+      <Rv className="built">
+        <h3>Who built this?</h3>
+        <div className="built-row">
+          <div className="who"><img src="claude-logo.svg" alt="Claude logo" width="44" height="44" /><div><b>Claude</b><span>Turned &ldquo;we want this&rdquo; into code, and explained the parts we did not get.</span></div></div>
+          <div className="who"><img src="chatgpt-logo.svg" alt="ChatGPT logo" width="44" height="44" /><div><b>ChatGPT</b><span>Got us started and survived a lot of beginner questions.</span></div></div>
+          <div className="who"><span className="human" aria-hidden="true">&lt;/&gt;</span><div><b>One human</b><span>Knows C, C++ and a little HTML. Has strong opinions about moving to a new laptop.</span></div></div>
+        </div>
+        <p className="vibe"><b>Vibe coding</b> means telling an AI what you want and then checking whether it worked. We did a lot of the second part.</p>
+        <p className="vibe">Is it perfect? No. A lot of the code was written with AI help, so bugs are possible. Found one? <a href="https://github.com/Aryangupta-builds/Move-it/issues">Tell us on GitHub</a> and we will ask the chatbots to fix it.</p>
+        <p className="tm">Claude is a trademark of Anthropic. ChatGPT and OpenAI are trademarks of OpenAI. MOVE IT is an independent project, not affiliated with or endorsed by either company. The logos are shown only to say which tools were used.</p>
+      </Rv>
+    </div></section>
+  );
+}
+
 export function Transfer() {
   return (
     <section id="transfer"><div className="wrap">
-      <Head eyebrow="Transfer" title="Every direction, one app." sub="Four ways to move your data, the same simple steps on each." />
+      <Head eyebrow="Transfer" title="Every direction. Zero WhatsApp-to-self." sub="Four ways to move your data, with the same simple steps on each. Yes, we checked." />
       <div className="dirs">
         {DIRS.map((d, i) => (
           <Rv key={d.id} className={"dir" + (i % 2 ? " flip" : "")}>
@@ -73,7 +105,7 @@ const STEPS = [
 export function How() {
   return (
     <section id="how" className="alt"><div className="wrap">
-      <Head eyebrow="How it works" title="Three steps. The same on every route." />
+      <Head eyebrow="How it works" title="Three steps. Even we managed it." />
       <ol className="steps">
         {STEPS.map(([Ic, t, p], i) => (
           <Rv as="li" key={t} className="step" delay={i * 90}>
@@ -97,7 +129,7 @@ const FEATS = [
 export function Features() {
   return (
     <section id="features"><div className="wrap">
-      <Head eyebrow="Features" title="What matters, and nothing you do not need." />
+      <Head eyebrow="Features" title="What matters, minus the fluff." />
       <div className="feats">
         {FEATS.map(([Ic, t, p], i) => (
           <Rv key={t} className="feat" delay={(i % 4) * 70}><Ic className="ico" /><div><h3>{t}</h3><p>{p}</p></div></Rv>
@@ -176,7 +208,7 @@ const PRIV = [["Local network transfer", "Files go directly between your devices
 export function Privacy() {
   return (
     <section className="alt"><div className="wrap">
-      <Head eyebrow="Privacy" title="Your files. Your devices. Your control." sub="How MOVE IT handles your data." />
+      <Head eyebrow="Privacy" title="Your files. Your devices. Nobody else invited." sub="Boring on purpose: your data goes from one of your devices to another, and nowhere else." />
       <div className="priv">
         {PRIV.map(([t, p], i) => <Rv key={t} className="p" delay={i * 70}><I.Check className="ok" /><div><b>{t}</b><span>{p}</span></div></Rv>)}
       </div>
@@ -190,7 +222,7 @@ export function Faq({ apk }) {
   const sha = apk.sha256 || (apk.failed ? "not available yet" : "loading…");
   return (
     <section id="faq"><div className="wrap">
-      <Head eyebrow="FAQ" title="Frequently asked questions" />
+      <Head eyebrow="FAQ" title="Questions people actually ask" />
       <div className="faq">
         {FAQ.map((f) => (
           <details key={f.q}>
@@ -215,7 +247,7 @@ export function Footer() {
           <li><a href="https://github.com/Aryangupta-builds/Move-it">GitHub</a></li>
         </ul>
       </div>
-      <div className="copy">&copy; 2026 MOVE IT. All rights reserved. Made by Aryan Gupta.</div>
+      <div className="copy">&copy; 2026 MOVE IT. Made by Aryan Gupta, with enthusiastic help from ChatGPT and Claude. Claude is a trademark of Anthropic; ChatGPT is a trademark of OpenAI. Not affiliated.</div>
     </div></footer>
   );
 }

@@ -5,6 +5,18 @@ export const FAQ = [
   "a": "<p>A file transfer app for Android and Windows. It moves files between an Android phone and a Windows laptop, and between two Android phones.</p>"
  },
  {
+  "q": "Who made this?",
+  "a": "<p>Aryan Gupta: a beginner who knows C, C++ and a little HTML, with a lot of help from ChatGPT and Claude. The full story is <a href=\"#story\">here</a>.</p>"
+ },
+ {
+  "q": "Is it really built with AI?",
+  "a": "<p>Yes. Most of the code came from asking ChatGPT and Claude for it, then fixing what broke. That is called vibe coding. Because of that, bugs are possible. If you find one, please report it on GitHub.</p>"
+ },
+ {
+  "q": "Will it mess up my files?",
+  "a": "<p>MOVE IT copies files. It does not delete or change the originals, and it does not overwrite files that already exist on the destination. Still, keep a backup of anything you cannot lose. That is good advice for every app, including this one.</p>"
+ },
+ {
   "q": "Can I send files from Android to Windows, and the other way?",
   "a": "<p>Yes. Phone to PC and PC to Phone are both in the app. Install MOVE IT on the laptop as well, and pair with the QR code.</p>"
  },

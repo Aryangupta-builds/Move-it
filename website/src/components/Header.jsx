@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useScrolled } from "../hooks.js";
 
-const NAV = [["#transfer", "Transfer"], ["#how", "How it works"], ["#features", "Features"], ["#showcase", "The app"], ["#download", "Download"], ["#faq", "FAQ"]];
+const NAV = [["#story", "Why this exists"], ["#transfer", "Transfer"], ["#features", "Features"], ["#showcase", "The app"], ["#download", "Download"], ["#faq", "FAQ"]];
 
 export default function Header({ apk }) {
   const [open, setOpen] = useState(false);

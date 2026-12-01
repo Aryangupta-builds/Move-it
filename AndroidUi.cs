@@ -26,7 +26,7 @@ public sealed partial class MainWindow
     readonly HashSet<AndroidCat> aOpen = new();
     CancellationTokenSource? aCts;
     DispatcherTimer? aTimer;
-    long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; bool aApkViaSite; DateTime aStart, aLastT; long aLastDone; double aSpeedAvg; string aEndMsg = ""; int aFailedReported;
+    long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; bool aApkViaSite; DateTime aStart, aLastT; long aLastDone; double aSpeedAvg; string aEndMsg = "";
     BitmapImage? aQr, aQrApp, aQrApk;
     const string AppSiteUrl = "https://aryangupta-builds.github.io/Move-it/";   // the download page of the Android app (docs/ folder on GitHub Pages)
     ProgressRing? aBar; TextBlock? aT1, aT2, aT3;
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
     {
         StopAll();
         aScan = new AndroidScan(); aPreset = Preset.None; aStep = AStep.HaveApp; aConnected = aScanned = aChecking = aTransfer = aFinished = aCancelled = false;
-        aGenerated = aSpinning = false; aPlanJson = ""; aErr = ""; aPhoneChose = aScanning = aScanTablet = false; aScanPct = 0; aScanText = aScanStage = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aFailedReported = 0; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
+        aGenerated = false; aPlanJson = ""; aErr = ""; aPhoneChose = aScanning = aScanTablet = false; aScanPct = 0; aScanText = aScanStage = ""; aOpen.Clear(); aDone = aTotal = 0; aEndMsg = ""; aCode = RandomNumberGenerator.GetInt32(1000000).ToString("D6");
         aUrl = $"http://{Net.LocalIp()}:{WebShare.Port}/?c={aCode}";
         Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => OnAndroidEvent(ev));
         Action<Prog> prog = p => OnAndroidProg(p);
@@ -413,7 +413,7 @@ public sealed partial class MainWindow
     }
 
     // 0b) get the app: LEFT = the app download code. RIGHT = the connection code (QR + ONE short code). No box, the whole width is used.
-    bool aGenerated, aSpinning;
+    bool aGenerated;
     static Border QrBox(ImageSource src, double size, double opacity = 1) => new() { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(16), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = src, Width = size, Height = size, Opacity = opacity } };
     static TextBlock Cap(string t, double op = 0.75) => new() { Text = t, FontSize = 13, Opacity = op, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 420 };
 
