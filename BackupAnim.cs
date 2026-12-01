@@ -41,7 +41,7 @@ static class BackupAnim
         stage.Children.Add(new Border
         {
             Width = 84, Height = 54, CornerRadius = new CornerRadius(8), Background = Blue, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, RenderTransform = move,
-            Child = new FontIcon { Glyph = "\uE88E", FontSize = 28, Foreground = new SolidColorBrush(Colors.White) }
+            Child = new FontIcon { Glyph = "\uE88E", FontSize = 28, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) }
         });
         var kf = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
         kf.KeyFrames.Add(new EasingDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = -70 });

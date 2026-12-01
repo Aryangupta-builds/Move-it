@@ -19,10 +19,6 @@ export function useApk() {
 
 export const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function webglOk() {
-  try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; }
-}
-
 // adds the class "in" once the element scrolls into view (scroll animation); plain visible when motion is reduced
 export function useReveal() {
   const ref = useRef(null);
@@ -44,17 +40,6 @@ export function useScrolled(px = 24) {
     return () => window.removeEventListener("scroll", f);
   }, [px]);
   return s;
-}
-
-// true while the element is on screen (the 3D scene stops drawing when nobody can see it)
-export function useVisible() {
-  const ref = useRef(null); const [v, setV] = useState(true);
-  useEffect(() => {
-    const el = ref.current; if (!el || !("IntersectionObserver" in window)) return;
-    const io = new IntersectionObserver(([e]) => setV(e.isIntersecting), { threshold: 0.01 });
-    io.observe(el); return () => io.disconnect();
-  }, []);
-  return [ref, v];
 }
 
 export const fmtMB = (b) => (b ? (b / 1048576).toFixed(1) + " MB" : null);
