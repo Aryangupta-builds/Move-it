@@ -49,7 +49,8 @@ public partial class App : Application
             if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }   // 9 = SW_RESTORE
             Environment.Exit(0);
         }
-        Toasts.Init();   // Windows notifications with a progress bar
+        Toasts.Init();
+        try { FolderAuto.StartAll(); } catch { }   // folders set to "sort in the background" start watching again   // Windows notifications with a progress bar
         try { w = new MainWindow(); if (!(Environment.GetCommandLineArgs().Contains("--startup") && w.StartHiddenOk)) w.Activate(); }   // Windows startup with the tray on: stay in the tray, no window
         catch (Exception ex) { Fail("Main window failed to open", ex); Environment.Exit(1); }
     }

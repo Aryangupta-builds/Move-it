@@ -324,6 +324,15 @@ public static class FolderOrganizer
         return (done.Count, errors);
     }
 
+    // for the background sorter: same moves, but it does not replace the "Undo the last sorting" record
+    public static int ApplyQuiet(List<OrgMove> plan)
+    {
+        int n = 0;
+        foreach (var m in plan)
+        { try { Directory.CreateDirectory(Path.GetDirectoryName(m.To)!); File.Move(m.From, Unique(m.To)); n++; } catch { } }
+        return n;
+    }
+
     public static bool HasUndo => File.Exists(UndoFile);
 
     public static (int back, List<string> errors) Undo()

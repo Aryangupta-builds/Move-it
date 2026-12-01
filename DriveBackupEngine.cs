@@ -30,6 +30,26 @@ public static class DriveBackupEngine
         return (b, n);
     }
 
+    // like Measure, for one folder, with live numbers for the scan animation: progress(bytesSoFar, filesSoFar, currentFolder)
+    public static (long bytes, int files) MeasureLive(string folder, CancellationToken ct, Action<long, int, string>? progress)
+    {
+        long b = 0; int n = 0; long last = 0;
+        var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        try
+        {
+            foreach (var x in new DirectoryInfo(folder).EnumerateFiles("*", opt))
+            {
+                ct.ThrowIfCancellationRequested(); b += x.Length; n++;
+                long now = Environment.TickCount64;
+                if (progress != null && now - last > 120) { last = now; progress(b, n, x.DirectoryName ?? folder); }
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { }
+        progress?.Invoke(b, n, folder);
+        return (b, n);
+    }
+
     // progress(filesDone, bytesDone, currentFile)
     public static Result Run(IEnumerable<string> folders, string driveRoot, bool resumeToday, Action<int, long, string>? progress, CancellationToken ct)
     {
