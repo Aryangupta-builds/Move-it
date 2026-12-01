@@ -158,7 +158,7 @@ public static class FolderIcons
         double s = 256.0 / Math.Min(dec.PixelWidth, dec.PixelHeight);
         uint sw = (uint)Math.Max(256, Math.Round(dec.PixelWidth * s)), sh = (uint)Math.Max(256, Math.Round(dec.PixelHeight * s));
         var tr = new BitmapTransform { ScaledWidth = sw, ScaledHeight = sh, InterpolationMode = BitmapInterpolationMode.Fant, Bounds = new BitmapBounds { X = (sw - 256) / 2, Y = (sh - 256) / 2, Width = 256, Height = 256 } };
-        var pix = await dec.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, tr, ExifOrientationMode.IgnoreExif, ColorManagementMode.DoNotColorManage);
+        var pix = await dec.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, tr, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
         var d = pix.DetachPixelData();
         for (int i = 0; i + 3 < d.Length; i += 4) (d[i], d[i + 2]) = (d[i + 2], d[i]);   // BGRA -> RGBA
         return Ico(Png(d, 256, 256));
