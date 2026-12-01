@@ -1,8 +1,16 @@
-import { Suspense, lazy } from "react";
+import { Component, Suspense, lazy } from "react";
 import { Download } from "./Icons.jsx";
 import { prefersReducedMotion, useVisible, webglOk, RELEASES_URL } from "../hooks.js";
 
 const Scene3D = lazy(() => import("./Scene3D.jsx"));
+
+// if the 3D scene crashes (no WebGL, blocked canvas, low-power browser) show the flat picture instead of a blank page
+class SafeScene extends Component {
+  constructor(p) { super(p); this.state = { bad: false }; }
+  static getDerivedStateFromError() { return { bad: true }; }
+  componentDidCatch(e) { console.error("3D scene failed:", e); }
+  render() { return this.state.bad ? this.props.fallback : this.props.children; }
+}
 
 // shown when WebGL is not available (or while the 3D code loads)
 function Flat() {
@@ -36,7 +44,7 @@ export default function Hero({ apk }) {
           <ul className="facts"><li>No account needed</li><li>Direct, over your own Wi-Fi or USB</li><li>Your source files stay untouched</li></ul>
         </div>
         <div className="hero-stage" ref={ref}>
-          {gl ? <Suspense fallback={<Flat />}><Scene3D animate={animate} /></Suspense> : <Flat />}
+          {gl ? <SafeScene fallback={<Flat />}><Suspense fallback={<Flat />}><Scene3D animate={animate} /></Suspense></SafeScene> : <Flat />}
         </div>
       </div>
     </header>
