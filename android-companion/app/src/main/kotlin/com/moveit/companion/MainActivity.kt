@@ -475,11 +475,11 @@ class MainActivity : Activity() {
             background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
             isClickable = true; setOnClickListener { click() }
         }
-        // the icon sits on a soft round tile, so both cards read as one pair
-        val tile = FrameLayout(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((ACC and 0x00FFFFFF) or 0x24000000) } }
-        val ic = dp(if (tablet) 44 else 36)
-        tile.addView(SwitchIcon(this, out), FrameLayout.LayoutParams(ic, ic, Gravity.CENTER))
-        val t = dp(if (tablet) 92 else 76)
+        // same icon as the laptop app: a rounded square (blue = Send, green = Receive) with a white arrow
+        val t = dp(if (tablet) 76 else 64)
+        val tile = FrameLayout(this).apply { background = GradientDrawable().apply { cornerRadius = t * 0.29f; setColor(if (out) 0xFF2F7BF5.toInt() else 0xFF16A34A.toInt()) } }
+        val ic = (t * 0.5f).toInt()
+        tile.addView(GlyphIcon(this, if (out) "upload" else "download").apply { tint = Color.WHITE }, FrameLayout.LayoutParams(ic, ic, Gravity.CENTER))
         card.addView(tile, LinearLayout.LayoutParams(t, t).also { it.bottomMargin = dp(16) })
         card.addView(TextView(this).apply { text = label; textSize = ts(20f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
         card.addView(TextView(this).apply { text = desc; textSize = ts(13f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })

@@ -50,6 +50,9 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
                 ln(10.5f, 17.5f, 13.5f, 17.5f)
             }
             "right" -> { ln(5f, 12f, 18.5f, 12f); ln(19f, 12f, 14f, 7f); ln(19f, 12f, 14f, 17f) }
+            // same arrows as the laptop app's Send (up) and Receive (down) cards: arrow + a base line
+            "upload" -> { ln(12f, 16f, 12f, 4.5f); ln(12f, 4.5f, 7f, 9.5f); ln(12f, 4.5f, 17f, 9.5f); ln(5f, 20f, 19f, 20f) }
+            "download" -> { ln(12f, 3.5f, 12f, 15f); ln(12f, 15f, 7f, 10f); ln(12f, 15f, 17f, 10f); ln(5f, 20f, 19f, 20f) }
             "up" -> { ln(12f, 19f, 12f, 6f); ln(12f, 5.5f, 7f, 10.5f); ln(12f, 5.5f, 17f, 10.5f) }
             "down" -> { ln(12f, 5f, 12f, 18f); ln(12f, 18.5f, 7f, 13.5f); ln(12f, 18.5f, 17f, 13.5f) }
             else -> g.drawCircle(12f * u, 12f * u, 3f * u, fill)
