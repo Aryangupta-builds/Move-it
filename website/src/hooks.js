@@ -49,8 +49,15 @@ export function detectOs() {
   if (typeof navigator === "undefined") return "other";
   const ua = navigator.userAgent || "";
   const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  const touch = (navigator.maxTouchPoints || 0) > 1;
   if (/android/i.test(ua) || /android/i.test(plat)) return "android";
-  if (/win/i.test(plat) || /windows/i.test(ua)) return "windows";
+  if (/win/i.test(plat) || /windows/i.test(ua)) {
+    // a touch tablet in "desktop site" mode can pretend to be Windows: real Windows PCs rarely say mobile or Linux ARM
+    if (navigator.userAgentData && navigator.userAgentData.mobile) return "android";
+    return "windows";
+  }
+  // Android tablet or phone with "Desktop site" switched on: the browser says Linux (x86_64 or arm) but the screen has touch
+  if (/linux|x11|armv|aarch/i.test(plat + " " + ua) && touch && !/cros/i.test(ua)) return "android";
   return "other";
 }
 export function useOs() {

@@ -61,14 +61,6 @@ public sealed partial class MainWindow
         string Nice(string f) { var n = Path.GetFileName(f.TrimEnd('\\', '/')); return n.Length > 0 ? n : f; }
         TextBlock Title(string t) => new() { Text = t, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
 
-        UIElement Step(string n, string head, string text)
-        {
-            var g = new Grid { ColumnSpacing = 14 }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.Children.Add(new TextBlock { Text = n, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Top });
-            var t = new StackPanel { Spacing = 2 }; t.Children.Add(new TextBlock { Text = head, FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }); t.Children.Add(Caption(text));
-            Grid.SetColumn(t, 1); g.Children.Add(t); return g;
-        }
-
         // first page: what MOVE IT will do, in plain words, with the logo. The scan is optional.
         void ShowWelcome()
         {

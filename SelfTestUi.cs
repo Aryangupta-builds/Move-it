@@ -52,8 +52,8 @@ public sealed partial class MainWindow
                 try { res = await Task.Run(() => SelfTest.RunAll(CancellationToken.None)); }
                 catch (Exception ex) { stage.Content = new TextBlock { Text = "The self-check could not run: " + ex.Message, TextWrapping = TextWrapping.Wrap }; return; }
                 if (closed) return;
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "Reports");
-                try { Directory.CreateDirectory(dir); await File.WriteAllTextAsync(Path.Combine(dir, $"self-check-{DateTime.Now:yyyyMMdd-HHmmss}.txt"), SelfTest.Format(res)); } catch { }
+                string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "Reports");
+                try { Directory.CreateDirectory(dir); await File.WriteAllTextAsync(System.IO.Path.Combine(dir, $"self-check-{DateTime.Now:yyyyMMdd-HHmmss}.txt"), SelfTest.Format(res)); } catch { }
 
                 int pass = res.Count(x => x.Ok); bool all = pass == res.Count;
                 var col = all ? Good : Bad;

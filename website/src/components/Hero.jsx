@@ -44,7 +44,6 @@ export default function Hero({ os, apk }) {
         <p className="lead">{HERO.lead}</p>
         <div className="btns center">
           <DownloadButtons os={os} apk={apk} />
-          <a className="btn outline" href="#features">See all features</a>
         </div>
         <p className="req">{req}</p>
         <ul className="routes" aria-label="What it moves">
