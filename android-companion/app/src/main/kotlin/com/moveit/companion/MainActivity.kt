@@ -125,6 +125,7 @@ class MainActivity : Activity() {
     private var homeV: View? = null           // the home screen with the three transfer cards
     private var histV: LinearLayout? = null   // History screen
     private var transV: LinearLayout? = null  // Transfers tab
+    private val usb by lazy { UsbBackup(this) }
     private var setV: LinearLayout? = null    // Settings screen
     private var p2pV: LinearLayout? = null           // Phone to Phone screens
     private lateinit var p2p: P2pScreen              // all Phone to Phone / receive screens
@@ -446,6 +447,12 @@ class MainActivity : Activity() {
         headView?.visibility = View.GONE; aurora.visibility = View.GONE
         cardsPop()
         mainView.scrollTo(0, 0)
+        // Auto updater (Settings): ask at most once a week whether to open the official download page
+        val sp = getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
+        if (sp.getBoolean("auto_update", false) && System.currentTimeMillis() - sp.getLong("update_ask", 0L) > 7L * 86400000L) {
+            sp.edit().putLong("update_ask", System.currentTimeMillis()).apply()
+            showSheet("Check for a new version", "Open the official download page to see if a newer MOVE IT is out?", listOf(Triple("Open download page", true, { openReleases() }), Triple("Not now", false, { })))
+        }
     }
 
     private fun homeCard(from: Int, to: Int, title: String, desc: String, action: String, click: () -> Unit): View {
@@ -510,11 +517,12 @@ class MainActivity : Activity() {
 
     // "Send" -> where to? (bottom sheet, same as the confirm sheet in the Revolut shot)
     internal fun chooseSend() = showSheet("Send", "Where do you want to send?", listOf(
-        Triple("To a laptop", true, { showStage(0) }),
-        Triple("To another phone", false, { p2p.showMenu() })))
+        Triple("To a Windows laptop (Wi-Fi)", true, { setMode(false); showStage(0) }),
+        Triple("To a laptop with a USB-C cable", false, { setMode(true); showStage(1) }),
+        Triple("To another Android phone or tablet", false, { p2p.showMenu() })))
     internal fun chooseReceive() = showSheet("Receive", "Where are the files coming from?", listOf(
-        Triple("From a laptop", true, { p2p.showReceive(true) }),
-        Triple("From another phone", false, { p2p.showReceive(false) })))
+        Triple("From a Windows laptop", true, { p2p.showReceive(true) }),
+        Triple("From another Android phone or tablet", false, { p2p.showReceive(false) })))
 
     /** Bottom sheet: slides up over a dimmed screen, title + text + pill buttons (first = filled, the others outlined). */
     internal fun showSheet(title: String, msg: String, buttons: List<Triple<String, Boolean, () -> Unit>>, danger: Boolean = false, cancelable: Boolean = true): android.app.Dialog {
@@ -765,10 +773,31 @@ class MainActivity : Activity() {
         hideMainViews(); h.visibility = View.VISIBLE; updateNav(3); mainView.scrollTo(0, 0); fadeIn(h)
     }
 
-    private fun sectionHead(title: String, sub: String): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(TextView(this@MainActivity).apply { text = title; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-        addView(TextView(this@MainActivity).apply { text = sub; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+    // a settings heading with the same kind of icon as the laptop app: white glyph on a coloured rounded square
+    private fun sectionHead(title: String, sub: String): View {
+        val (kind, colour) = when (title) {
+            "This phone" -> "phone" to 0xFF2F7BF5.toInt()
+            "Appearance" -> "settings" to 0xFF8B5CF6.toInt()
+            "Where files are saved" -> "download" to 0xFF16A34A.toInt()
+            "Notifications", "Transfers" -> "transfers" to 0xFFF59E0B.toInt()
+            "Storage on this phone" -> "devices" to 0xFF0EA5E9.toInt()
+            "Tools" -> "upload" to 0xFFEC4899.toInt()
+            "Auto updater" -> "up" to 0xFF14B8A6.toInt()
+            "Privacy and security" -> "history" to 0xFF64748B.toInt()
+            else -> "home" to 0xFF2F7BF5.toInt()
+        }
+        val tile = FrameLayout(this).apply { background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(colour) } }
+        tile.addView(GlyphIcon(this, kind).apply { tint = Color.WHITE }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply { text = title; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
+            addView(TextView(this@MainActivity).apply { text = sub; textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(2)) })
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(tile, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
+            addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        }
     }
 
     /** One settings row: title + short explanation on the left, a switch on the right. The whole row is tappable. */
@@ -791,8 +820,35 @@ class MainActivity : Activity() {
         s.addView(TextView(this).apply { text = "Settings"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(12)) })
         val bg = try { (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { false }
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
+        // same first setting as on the laptop: the name other devices see
+        val me = section()
+        me.addView(sectionHead("This phone", "The name other devices see."))
+        val nameBox = android.widget.EditText(this).apply {
+            hint = Build.MANUFACTURER + " " + Build.MODEL; setText(getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: ""); setSingleLine(true)
+            setTextColor(WHITE); setHintTextColor(GREY)
+        }
+        me.addView(nameBox, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(8) })
+        me.addView(ghostButton("Save name") {
+            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putString("device_name", nameBox.text.toString().trim().take(40)).apply()
+            showSettings()
+        })
+        s.addView(me, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+        // tools that the laptop app also has, in phone size
+        val tools = section()
+        tools.addView(sectionHead("Tools", "Free up space and back up your files."))
+        val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
+        tools.addView(TextView(this).apply { text = "MOVE IT temporary files: " + fmtBytes(cacheBytes); textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
+        tools.addView(ghostButton("Clear MOVE IT temporary files") {
+            try { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } } catch (e: Exception) { }
+            showSettings()
+        })
+        tools.addView(ghostButton("Open Android storage cleaner") {
+            try { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
+        })
+        tools.addView(ghostButton("Back up files to a USB drive") { usb.start() })
+        s.addView(tools, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val t = section()
-        t.addView(sectionHead("Transfers", "Notifications and background behaviour while sending."))
+        t.addView(sectionHead("Notifications", "Notifications and background behaviour while sending."))
         t.addView(TextView(this).apply { text = "Background transfers: " + (if (bg) "allowed" else "not allowed") + "\nProgress notification: " + (if (notif) "on" else "off"); textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
         val doneOn = TransferService.doneNoteOn(this)
         t.addView(toggleRow("Transfer finished notification", "Show a notification when a transfer ends.", doneOn) { v ->
@@ -848,11 +904,26 @@ class MainActivity : Activity() {
                 .setPositiveButton("Clear") { _, _ -> TransferHistory.clear(this); showSettings() }.setNegativeButton("Keep", null).show()
         })
         s.addView(pv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+        val up = section()
+        up.addView(sectionHead("Auto updater", "Tell MOVE IT to remind you when a new version is out."))
+        up.addView(toggleRow("Auto updater", "When on, MOVE IT asks you once a week if you want to open the official download page.", getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getBoolean("auto_update", false)) { v ->
+            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("auto_update", v).apply()
+        })
+        s.addView(up, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         val a = section()
         a.addView(sectionHead("About MOVE IT", "Version and how MOVE IT works."))
         a.addView(TextView(this).apply { text = "Version 1.4.0  •  Build 106\nYour files go straight between your own devices over your local network. No cloud and no account."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
+        a.addView(ghostButton("Check for a new version") { openReleases() })
         s.addView(a, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(8) })
+        // same order as the laptop Settings: name, theme, folders, notifications, storage and tools, updater, privacy, about
+        val settingsTitle = s.getChildAt(0)
+        s.removeAllViews(); s.addView(settingsTitle)
+        for (box in listOf(me, ap, f, t, st, tools, up, pv, a)) s.addView(box, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
         hideMainViews(); s.visibility = View.VISIBLE; updateNav(4); mainView.scrollTo(0, 0); fadeIn(s)
+    }
+
+    private fun openReleases() {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Aryangupta-builds/Move-it/releases"))) } catch (e: Exception) { }
     }
 
     /** Settings > "Save a copy of text messages": writes Downloads/MOVE IT/MOVE IT messages.xml (SMS Backup & Restore XML format). Nothing is sent. The file can then be sent like any file. */
@@ -1283,6 +1354,7 @@ class MainActivity : Activity() {
         if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
         if (rq == 32) { smsAfterRole(); return }
         if (rq == P2pScreen.REQ_PICK) { p2p.onPicked(rs, data); return }
+        if (usb.onResult(rq, rs, data)) return
         val text = IntentIntegrator.parseActivityResult(rq, rs, data)?.contents
         if (text == null) { super.onActivityResult(rq, rs, data); return }
         onQrText(text)

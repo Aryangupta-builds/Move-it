@@ -171,7 +171,7 @@
                   <StackPanel Spacing="12" HorizontalAlignment="Center">
                     <Border Width="56" Height="56" CornerRadius="16" Background="{StaticResource TileGreen}" HorizontalAlignment="Center"><FontIcon Glyph="&#xE896;" FontSize="26" Foreground="White"/></Border>
                     <TextBlock Text="Receive on this laptop" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="Receive data from another laptop, phone or tablet" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Receive data from another laptop or an Android phone or tablet" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
                 </Button>
               </StackPanel>
@@ -487,7 +487,7 @@
                     <TextBlock Text="Another laptop that has MOVE IT. Files, folders or your whole setup." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
-                <Button x:Name="TxPhoneCard" Grid.Column="1" Style="{StaticResource CardButton}" Click="TxToPhone_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Send to an Android phone or tablet">
+                <Button x:Name="TxPhoneCard" Grid.Column="1" Style="{StaticResource CardButton}" Click="TxToPhone_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Send file to Android">
                   <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
                     <Viewbox Width="76" Height="76"><Canvas Width="100" Height="100" Loaded="DroidLogo_Loaded">
                         <Line X1="31" Y1="36" X2="22" Y2="20" Stroke="#3DDC84" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
@@ -495,7 +495,7 @@
                         <Path Fill="#3DDC84" Data="M 12,70 A 38,38 0 0 1 88,70 Z"/>
                         <Ellipse Canvas.Left="32" Canvas.Top="52" Width="9" Height="9" Fill="White"/><Ellipse Canvas.Left="59" Canvas.Top="52" Width="9" Height="9" Fill="White"/>
                       </Canvas></Viewbox>
-                    <TextBlock Text="Android phone or tablet" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Send file to Android" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
                     <TextBlock Text="Send files or folders to a phone or tablet that has the MOVE IT app (PC to Phone)." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
@@ -569,6 +569,7 @@
                   </Border>
                   <StackPanel Grid.Column="1" Spacing="18" VerticalAlignment="Center" MaxWidth="400">
                     <StackPanel Spacing="6">
+                      <Image Source="ms-appx:///Assets/android-logo.png" Width="44" Height="44" HorizontalAlignment="Left"/>
                       <TextBlock Text="Scan with a phone or tablet camera" Style="{StaticResource MiHeading}" FontSize="24" TextWrapping="Wrap"/>
                       <TextBlock x:Name="RxPhoneHint" Text="Both devices must be on the same WiFi. No app needed." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                     </StackPanel>
@@ -796,7 +797,7 @@
                   <TextBlock Text="Move your software list and check for updates." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <local:ActionRow Glyph="&#xE71D;" Title="Software migration" Caption="Compare installed apps with the other laptop" Click="Software_Click"/>
                   <local:ActionRow Glyph="&#xE721;" Title="Check apps in official source" Caption="Look up apps in the official store" Click="AppSource_Click"/>
-                  <local:ActionRow Glyph="&#xE895;" Title="Check app updates" Caption="See which installed apps have a newer version" Click="AppUpdates_Click"/>
+                  <local:ActionRow Glyph="&#xE895;" Title="Auto updater for apps" Caption="Scan this laptop for outdated apps and update them" Click="AppUpdates_Click"/>
                   <local:ActionRow Glyph="&#xE77B;" Title="Account setup" Caption="Sign-in list for the new laptop (no passwords are copied)" Click="Accounts_Click"/>
                 </StackPanel>
               </Border>
@@ -861,9 +862,10 @@
                     <StackPanel VerticalAlignment="Center"><TextBlock Text="MoveIt" Style="{StaticResource MiHeading}"/><TextBlock x:Name="AboutVersion" Style="{StaticResource MiCaption}"/></StackPanel>
                   </StackPanel>
                   <StackPanel Spacing="8">
+                    <ToggleSwitch x:Name="AutoUpdateSwitch" Header="Auto updater" OnContent="On: MOVE IT looks for a new version when it starts and downloads it for you" OffContent="Off: update only when you press the button" Toggled="AutoUpdate_Toggled"/>
                     <TextBox x:Name="UpdateUrlBox" Header="Update source (https address of the official update file)" LostFocus="UpdateUrl_LostFocus"/>
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Button x:Name="UpdateCheckBtn" Content="Check for updates" Click="UpdateCheck_Click" Style="{StaticResource MiButton}"/>
+                      <Button x:Name="UpdateCheckBtn" Content="Check now" Click="UpdateCheck_Click" Style="{StaticResource MiButton}"/>
                       <Button x:Name="UpdateGetBtn" Content="Download and install update" Click="UpdateGet_Click" Style="{StaticResource MiButton}" Visibility="Collapsed"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8">

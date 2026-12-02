@@ -23,6 +23,7 @@ public class AppSettings
     public bool SkipJunk { get; set; } = true;       // a migration leaves out junk files (temporary files, thumbnail caches, unfinished downloads)
     public bool NoteDone { get; set; } = true;       // notification when a transfer has finished
     public bool TrayEnabled { get; set; } = false;   // off by default: closing the window exits the app
+    public bool AutoUpdate { get; set; } = false;    // "Auto updater": check for a new MOVE IT at start, download + verify it, then ask once to restart
     public string UpdateUrl { get; set; } = "https://api.github.com/repos/Aryangupta-builds/Move-it/releases/latest";   // only contacted when the user presses "Check for updates"; clear it to disable
 }
 

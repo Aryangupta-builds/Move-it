@@ -9,6 +9,9 @@ import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.graphics.Bitmap
+import android.util.Size
+import android.view.DragEvent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -67,7 +70,10 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private class Need(val title: String, val why: String, val ok: () -> Boolean, val ask: () -> Unit)
 
-    private val deviceName = (Build.MANUFACTURER + " " + Build.MODEL).trim().take(40)
+    private val deviceName: String get() {
+        val own = a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: ""
+        return (if (own.isNotBlank()) own else Build.MANUFACTURER + " " + Build.MODEL).trim().take(40)
+    }
 
     // ---------------- small building blocks ----------------
     private fun text(t: String, size: Float, color: Int, bold: Boolean = false): TextView = TextView(a).apply {
@@ -84,7 +90,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private fun screen(title: String, back: () -> Unit) {
         gen++; stopFind.set(true); scanStop.set(true)
-        status = null; fileLine = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null
+        status = null; fileLine = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null
         backTo = back
         host.removeAllViews()
         host.addView(text(title, 22f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
@@ -475,8 +481,10 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private fun showSendFiles() {
         migrate = false; pcDone = null
         screen("Send Files") { showMenu() }
-        card("Choose files", "") {
+        card("Choose files", "Pick files as often as you like (select many at once), or drag and drop files here from another app (split-screen).") {
             val line = text("", 13f, Theme.grey); pickedLine = line; addView(line)
+            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; previewBox = box; addView(box)
+            setOnDragListener { _, ev -> onDrop(ev) }
             addView(a.primaryButton("Choose files") { openPicker() })
             addView(a.ghostButton("Browse by category") { showBrowse() })
             addView(a.ghostButton("Review chosen files") { showPicked() })
@@ -504,8 +512,61 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         backButton()
     }
 
+    private var previewBox: LinearLayout? = null
+
     private fun refreshPicked() {
         pickedLine?.text = if (picked.isEmpty()) "No files chosen yet." else "${picked.size} file(s), " + a.fmtBytes(picked.sumOf { it.size })
+        val box = previewBox ?: return
+        box.removeAllViews()
+        for (item in picked.take(30)) box.addView(previewRow(item), LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
+        if (picked.size > 30) box.addView(text("and ${picked.size - 30} more file(s)", 12f, Theme.grey))
+    }
+
+    /** one chosen file: small preview (picture or video frame, otherwise its type), name, size and a remove button */
+    private fun previewRow(item: P2pItem): View {
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val ext = item.name.substringAfterLast('.', "").take(4).uppercase()
+        val thumb = ImageView(a).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true
+            background = GradientDrawable().apply { cornerRadius = a.dp(10).toFloat(); setColor(Theme.field) }
+        }
+        val frame = FrameLayout(a)
+        frame.addView(thumb, FrameLayout.LayoutParams(a.dp(48), a.dp(48)))
+        val tag = text(if (ext.isEmpty()) "FILE" else ext, 11f, Theme.grey, true).apply { gravity = Gravity.CENTER }
+        frame.addView(tag, FrameLayout.LayoutParams(a.dp(48), a.dp(48)))
+        val u = item.uri
+        if (u != null && Build.VERSION.SDK_INT >= 29) Thread {
+            try {
+                val bmp: Bitmap = a.contentResolver.loadThumbnail(u, Size(144, 144), null)
+                a.runOnUiThread { thumb.setImageBitmap(bmp); tag.visibility = View.GONE }
+            } catch (e: Exception) { }
+        }.start()
+        row.addView(frame, LinearLayout.LayoutParams(a.dp(48), a.dp(48)).also { it.marginEnd = a.dp(12) })
+        val tx = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        tx.addView(text(item.name, 14f, Theme.ink).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
+        tx.addView(text(a.fmtBytes(item.size), 12f, Theme.grey))
+        row.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(text("\u2715", 18f, Theme.grey).apply {
+            setPadding(a.dp(12), a.dp(8), a.dp(4), a.dp(8)); contentDescription = "Remove from the list"
+            isClickable = true; setOnClickListener { picked.remove(item); refreshPicked() }
+        })
+        return row
+    }
+
+    /** drag and drop from another app (split-screen or a floating window) */
+    private fun onDrop(ev: DragEvent): Boolean {
+        when (ev.action) {
+            DragEvent.ACTION_DRAG_STARTED -> return ev.clipDescription != null
+            DragEvent.ACTION_DROP -> {
+                val cd = ev.clipData ?: return false
+                try { a.requestDragAndDropPermissions(ev) } catch (e: Exception) { }
+                val uris = ArrayList<Uri>()
+                for (i in 0 until cd.itemCount) cd.getItemAt(i).uri?.let { uris.add(it) }
+                addUris(uris)
+                return true
+            }
+        }
+        return true
     }
 
     private fun openPicker() {
@@ -521,6 +582,10 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val uris = ArrayList<Uri>()
         val cd = data.clipData
         if (cd != null) { for (i in 0 until cd.itemCount) uris.add(cd.getItemAt(i).uri) } else data.data?.let { uris.add(it) }
+        addUris(uris)
+    }
+
+    private fun addUris(uris: List<Uri>) {
         var left = 0
         for (u in uris) {
             if (picked.any { it.uri == u }) continue

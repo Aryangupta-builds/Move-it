@@ -343,11 +343,62 @@ public sealed partial class MainWindow
             TextBlock Head(string n, string t) => new() { Text = n + "  " + t, Style = Sty("MiHeading"), FontSize = 18 };
             TextBlock Hint(string t) => new() { Text = t, Style = Sty("MiCaption"), TextWrapping = TextWrapping.Wrap };
 
+            // ----- chosen files: add by picking OR by drag and drop; every file shows a small preview with a remove button -----
+            var preview = new StackPanel { Spacing = 4 };
+            var previewScroll = new ScrollViewer { MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = preview };
+            var clearBtn = new Button { Content = "Clear all", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
+            void AddItems(IEnumerable<PhoneItem> add)
+            {
+                var have = new HashSet<string>(toSend.Select(i => i.Folder + "|" + i.Path), StringComparer.OrdinalIgnoreCase);
+                foreach (var it in add) { if (toSend.Count >= PhoneSender.MaxFiles) break; if (have.Add(it.Folder + "|" + it.Path)) toSend.Add(it); }
+            }
+            UIElement PreviewRow(PhoneItem it)
+            {
+                var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 4, 0, 4) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var thumb = new Image { Width = 44, Height = 44, Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill };
+                var tile = new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(8), Child = thumb, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)) };
+                async void LoadThumb()
+                {
+                    try
+                    {
+                        var f = await Windows.Storage.StorageFile.GetFileFromPathAsync(it.Path);
+                        using var th = await f.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 96);
+                        if (th == null) return;
+                        var bi = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(); await bi.SetSourceAsync(th); thumb.Source = bi;
+                    }
+                    catch { }
+                }
+                LoadThumb();
+                row.Children.Add(tile);
+                long len = 0; try { len = new FileInfo(it.Path).Length; } catch { }
+                var tx = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+                tx.Children.Add(new TextBlock { Text = System.IO.Path.GetFileName(it.Path), TextTrimming = TextTrimming.CharacterEllipsis });
+                tx.Children.Add(new TextBlock { Text = (it.Folder.Length > 0 ? it.Folder + "  -  " : "") + Fmt(len), Style = Sty("MiCaption"), Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis });
+                Grid.SetColumn(tx, 1); row.Children.Add(tx);
+                var rm = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 12 }, Padding = new Thickness(8), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+                ToolTipService.SetToolTip(rm, "Remove from the list");
+                rm.Click += (_, _) => { if (sending != null) return; toSend.Remove(it); RefreshChosen(); };
+                Grid.SetColumn(rm, 2); row.Children.Add(rm);
+                return row;
+            }
+            void RefreshChosen()
+            {
+                preview.Children.Clear();
+                clearBtn.Visibility = toSend.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (toSend.Count == 0) { chosen.Text = "No files chosen yet."; return; }
+                long size = 0; foreach (var i in toSend) { try { size += new FileInfo(i.Path).Length; } catch { } }
+                chosen.Text = $"{toSend.Count} file(s) selected, {Fmt(size)}";
+                foreach (var it in toSend.Take(40)) preview.Children.Add(PreviewRow(it));
+                if (toSend.Count > 40) preview.Children.Add(Hint($"and {toSend.Count - 40} more file(s)"));
+            }
+            clearBtn.Click += (_, _) => { if (sending != null) return; toSend.Clear(); RefreshChosen(); };
+            chosen.Text = "No files chosen yet.";
             // LEFT = step 1 (what to send). RIGHT = step 2 (which phone). No boxes inside, the page uses the full width.
             var left = new StackPanel { Spacing = 10 };
             left.Children.Add(Head("1", "Choose what to send"));
-            left.Children.Add(Hint("Pick files or a whole folder."));
-            left.Children.Add(pick); left.Children.Add(folderBtn); left.Children.Add(chosen);
+            left.Children.Add(Hint("Pick files or a folder. You can pick more than once, or drag and drop files and folders anywhere on this page."));
+            left.Children.Add(pick); left.Children.Add(folderBtn); left.Children.Add(chosen); left.Children.Add(previewScroll); left.Children.Add(clearBtn);
             var right = new StackPanel { Spacing = 10 };
             right.Children.Add(Head("2", "Choose the phone"));
             right.Children.Add(Hint("On the phone open MOVE IT and tap PC to Phone. Both must be on the same network."));
@@ -364,7 +415,33 @@ public sealed partial class MainWindow
             // while files go to the phone the same particle stage as laptop transfers is shown (real progress only)
             var stage = new ParticleFlow { Outgoing = true, CenterFraction = 0.5 };
             var stageBox = new Border { Height = 260, CornerRadius = new CornerRadius(0), Visibility = Visibility.Collapsed, Background = null, Child = stage };
-            var panel = new StackPanel { Spacing = 14 };
+            var panel = new StackPanel { Spacing = 14, AllowDrop = true, MinHeight = 420, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            panel.DragOver += (_, ev) => { if (sending == null && ev.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) { ev.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy; ev.DragUIOverride.Caption = "Add to the files to send"; } };
+            panel.Drop += async (_, ev) =>
+            {
+                if (sending != null || !ev.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+                var def = ev.GetDeferral();
+                try
+                {
+                    status.Text = "Reading what you dropped...";
+                    foreach (var si in await ev.DataView.GetStorageItemsAsync())
+                    {
+                        if (string.IsNullOrEmpty(si.Path)) continue;
+                        if (si is Windows.Storage.StorageFolder) { var root = si.Path; var (found, _) = await Task.Run(() => PhoneSender.ReadFolder(root)); AddItems(found); }
+                        else AddItems(new[] { new PhoneItem(si.Path, "") });
+                    }
+                    RefreshChosen(); status.Text = "";
+                }
+                catch (Exception ex) { status.Text = "Could not read what you dropped: " + ex.Message; }
+                finally { def.Complete(); }
+            };
+            var headRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
+            headRow.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/android-logo.png")), Width = 52, Height = 52 });
+            var headText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            headText.Children.Add(new TextBlock { Text = "Send files to Android", Style = Sty("MiHeading") });
+            headText.Children.Add(new TextBlock { Text = "Phone or tablet with the MOVE IT app, over Wi-Fi or a USB cable", Style = Sty("MiCaption"), Opacity = 0.75 });
+            headRow.Children.Add(headText);
+            panel.Children.Add(headRow);
             panel.Children.Add(cols); panel.Children.Add(stageBox); panel.Children.Add(bar); panel.Children.Add(status);
 
             async Task Send(PhoneFound phone)
@@ -416,9 +493,8 @@ public sealed partial class MainWindow
                     var picker = Init(new FileOpenPicker()); picker.FileTypeFilter.Add("*");
                     var got = await picker.PickMultipleFilesAsync();
                     if (got == null || got.Count == 0) return;
-                    toSend.Clear(); toSend.AddRange(got.Where(f => !string.IsNullOrEmpty(f.Path)).Select(f => new PhoneItem(f.Path, "")));
-                    long size = toSend.Sum(i => new FileInfo(i.Path).Length);
-                    chosen.Text = $"{toSend.Count} file(s), {Fmt(size)}";
+                    AddItems(got.Where(f => !string.IsNullOrEmpty(f.Path)).Select(f => new PhoneItem(f.Path, "")));
+                    RefreshChosen();
                 }
                 catch (Exception ex) { status.Text = "Could not read the files: " + ex.Message; }
             };
@@ -432,8 +508,7 @@ public sealed partial class MainWindow
                     status.Text = "Reading the folder...";
                     string root = folder.Path;
                     var (found, bytes) = await Task.Run(() => PhoneSender.ReadFolder(root));
-                    toSend.Clear(); toSend.AddRange(found);
-                    chosen.Text = $"{toSend.Count} file(s), {Fmt(bytes)} from {root}";
+                    AddItems(found); RefreshChosen();
                     status.Text = toSend.Count >= PhoneSender.MaxFiles ? "Only the first files of this folder are listed (limit reached)." : "";
                 }
                 catch (Exception ex) { status.Text = "Could not read the folder: " + ex.Message; }
@@ -464,7 +539,7 @@ public sealed partial class MainWindow
                 if (ip.Length > 0) await Send(new PhoneFound(ip, ip, PhoneSender.DefaultPort));
             };
             // Close or Back while sending cancels the transfer and leaves the page
-            await ShowToolPage("Send files to a phone", panel, null, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } });
+            await ShowToolPage("Send files to Android", panel, null, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } });
         }
         finally { finding.Cancel(); sending?.Cancel(); dialogOpen = false; }
     }

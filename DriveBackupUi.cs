@@ -53,11 +53,40 @@ public sealed partial class MainWindow
         var queue = DispatcherQueue;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         CancellationTokenSource? work = null;
-        string? drive = null;
+        string? drive = null; string? customDest = null; bool skipScan = false;
+        string Target() => customDest ?? drive!;   // the drive, or another place the user picked
+        async void ChoosePlace(Action then) { var f = await PickDir(); if (f != null) { customDest = f; then(); } }
         var folderOn = DriveBackupEngine.DefaultFolders().ToDictionary(f => f, _ => true, StringComparer.OrdinalIgnoreCase);
         List<string> Chosen() => folderOn.Where(k => k.Value).Select(k => k.Key).ToList();
         string Nice(string f) { var n = Path.GetFileName(f.TrimEnd('\\', '/')); return n.Length > 0 ? n : f; }
         TextBlock Title(string t) => new() { Text = t, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+
+        UIElement Step(string n, string head, string text)
+        {
+            var g = new Grid { ColumnSpacing = 14 }; g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.Children.Add(new TextBlock { Text = n, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Top });
+            var t = new StackPanel { Spacing = 2 }; t.Children.Add(new TextBlock { Text = head, FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }); t.Children.Add(Caption(text));
+            Grid.SetColumn(t, 1); g.Children.Add(t); return g;
+        }
+
+        // first page: what MOVE IT will do, in plain words, with the logo. The scan is optional.
+        void ShowWelcome()
+        {
+            timer.Stop();
+            var p = new StackPanel { Spacing = 18, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Center };
+            p.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center });
+            p.Children.Add(Title("How your backup works"));
+            p.Children.Add(Step("1", "Connect a drive", "Plug in a USB drive or an external disk. MOVE IT notices it by itself."));
+            p.Children.Add(Step("2", "Scan first (optional)", "MOVE IT counts your files and tells you how many GB you have and how much space is left on the drive. Nothing is copied during the scan."));
+            p.Children.Add(Step("3", "Start the backup", "Files are copied and checked one by one. If you prefer, you can save to another place instead of the drive."));
+            var scanFirst = new Button { Content = "Scan my folders first", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scanFirst, true);
+            var direct = new Button { Content = "Skip the scan and back up now", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(direct);
+            void Next() { if (ReadyDrives().Count > 0) ShowIntro(); else ShowConnect(); }
+            scanFirst.Click += (_, _) => { skipScan = false; Next(); };
+            direct.Click += (_, _) => { skipScan = true; Next(); };
+            p.Children.Add(scanFirst); p.Children.Add(direct);
+            stage.Content = p;
+        }
 
         void ShowConnect()
         {
@@ -88,17 +117,22 @@ public sealed partial class MainWindow
                 fl.Children.Add(cb);
             }
             var add = new Button { Content = "Add a folder", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(add);
-            var go = new Button { Content = "Scan my folders", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true);
+            var go = new Button { Content = skipScan ? "Start backup" : "Scan my folders", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true);
+            var place = new Button { Content = "Save somewhere else", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(place);
+            place.Click += (_, _) => ChoosePlace(ShowIntro);
             var msg = new TextBlock { TextWrapping = TextWrapping.Wrap };
             add.Click += async (_, _) => { var f = await PickDir(); if (f != null) { folderOn[f] = true; ShowIntro(); } };
-            go.Click += (_, _) => { if (Chosen().Count == 0) { msg.Text = "Choose at least one folder."; return; } ShowScan(); };
+            go.Click += (_, _) => { if (Chosen().Count == 0) { msg.Text = "Choose at least one folder."; return; } if (skipScan) ShowBackup(0, null); else ShowScan(); };
             var p = new StackPanel { Spacing = 10, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Center };
             p.Children.Add(ToolHead("Drive found"));
             p.Children.Add(box);
             p.Children.Add(ToolHead("Folders to back up"));
             p.Children.Add(fl); p.Children.Add(add);
-            p.Children.Add(Caption("First, MOVE IT scans these folders to find out how big the backup will be. Nothing is copied during the scan."));
-            p.Children.Add(go); p.Children.Add(msg);
+            p.Children.Add(Caption(skipScan ? "The scan is skipped: the backup starts straight away and shows its progress as it copies." : "First, MOVE IT scans these folders to find out how big the backup will be. Nothing is copied during the scan."));
+            p.Children.Add(Caption("Saving to: " + Target()));
+            p.Children.Add(go); p.Children.Add(place);
+            if (skipScan) { var sc = new Button { Content = "Scan first instead", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(sc); sc.Click += (_, _) => { skipScan = false; ShowIntro(); }; p.Children.Add(sc); }
+            p.Children.Add(msg);
             stage.Content = p;
         }
 
@@ -147,8 +181,8 @@ public sealed partial class MainWindow
             long free = 0; string? warn = null; bool fits = true;
             try
             {
-                var info = new DriveInfo(drive!); free = info.AvailableFreeSpace;
-                bool today = Directory.Exists(Path.Combine(drive!, "MOVE IT Backup", DateTime.Now.ToString("yyyy-MM-dd")));
+                var info = new DriveInfo(Target()); free = info.AvailableFreeSpace;
+                bool today = Directory.Exists(Path.Combine(Target(), "MOVE IT Backup", DateTime.Now.ToString("yyyy-MM-dd")));
                 fits = today || total <= free;
                 if (info.DriveFormat == "FAT32") warn = "This drive is FAT32: files over 4 GB cannot be copied to it.";
             }
@@ -156,14 +190,16 @@ public sealed partial class MainWindow
             var p = new StackPanel { Spacing = 10, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Center };
             p.Children.Add(new TextBlock { Text = Fmt(total), FontSize = 40, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
             p.Children.Add(new TextBlock { Text = $"{files:N0} files in {per.Count} folder(s) will be backed up", HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap });
-            p.Children.Add(new TextBlock { Text = fits ? $"{drive}  has {Fmt(free)} free. There is enough space." : $"Not enough space: {Fmt(total)} needed, {Fmt(free)} free on {drive}.", HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            p.Children.Add(new TextBlock { Text = fits ? $"{Target()}  has {Fmt(free)} free. After the backup {Fmt(Math.Max(0, free - total))} will be left." : $"Not enough space: {Fmt(total)} needed, {Fmt(free)} free on {Target()}.", HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap });
             if (warn != null) p.Children.Add(new TextBlock { Text = warn, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
             foreach (var x in per) p.Children.Add(Caption($"{Nice(x.name)}:  {Fmt(x.bytes)}  ({x.files:N0} files)"));
             var start = new Button { Content = "Start backup", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = fits && total > 0 }; ToolStyle(start, true);
             var again = new Button { Content = "Choose folders again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again);
+            var elsewhere = new Button { Content = "Save somewhere else", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(elsewhere);
             start.Click += (_, _) => ShowBackup(files, warn);
             again.Click += (_, _) => ShowIntro();
-            p.Children.Add(start); p.Children.Add(again);
+            elsewhere.Click += (_, _) => ChoosePlace(() => ShowSummary(total, files, per));
+            p.Children.Add(start); p.Children.Add(elsewhere); p.Children.Add(again);
             stage.Content = p;
         }
 
@@ -171,7 +207,7 @@ public sealed partial class MainWindow
         {
             work?.Cancel(); work = new CancellationTokenSource(); var ct = work.Token;
             var chosen = Chosen();
-            var bar = new ProgressBar { Maximum = 1000 };
+            var bar = new ProgressBar { Maximum = 1000, IsIndeterminate = files <= 0 };
             var status = new TextBlock { Text = "Starting...", TextWrapping = TextWrapping.Wrap };
             var stop = new Button { Content = "Stop backup", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(stop);
             stop.Click += (_, _) => work?.Cancel();
@@ -181,13 +217,13 @@ public sealed partial class MainWindow
             var w = warn == null ? "" : "\n" + warn;
             try
             {
-                var r = await Task.Run(() => DriveBackupEngine.Run(chosen, drive!, true, (done, copied, name) => queue.TryEnqueue(() =>
+                var r = await Task.Run(() => DriveBackupEngine.Run(chosen, Target(), true, (done, copied, name) => queue.TryEnqueue(() =>
                 {
                     if (ct.IsCancellationRequested) return;
-                    bar.Value = files > 0 ? Math.Min(1000.0, 1000.0 * done / files) : 0;
-                    status.Text = $"{done:N0} of {files:N0} files  -  {Fmt(copied)} copied\n{name}{w}";
+                    if (files > 0) bar.Value = Math.Min(1000.0, 1000.0 * done / files);
+                    status.Text = $"{done:N0}" + (files > 0 ? $" of {files:N0}" : "") + $" files  -  {Fmt(copied)} copied\n{name}{w}";
                 }), ct));
-                bar.Value = 1000;
+                bar.IsIndeterminate = false; bar.Value = 1000;
                 status.Text = $"Backup finished.\nCopied: {r.Copied}\nAlready there: {r.Skipped}\nSkipped (in use or no access): {r.InUse}\nFailed: {r.Failed}\nSize check failed: {r.VerifyBad}\nData: {Fmt(r.Bytes)}{w}"
                     + (r.Problems.Count > 0 ? "\n\n" + string.Join("\n", r.Problems.Take(10)) : "");
             }
@@ -201,7 +237,7 @@ public sealed partial class MainWindow
         timer.Tick += (_, _) => { if (ReadyDrives().Count > 0) { timer.Stop(); ShowIntro(); } };
         try
         {
-            if (ReadyDrives().Count > 0) ShowIntro(); else ShowConnect();
+            ShowWelcome();
             await ShowToolPage("Back up to an external drive", stage, null, () => { timer.Stop(); work?.Cancel(); });
         }
         finally { dialogOpen = false; }

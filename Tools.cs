@@ -30,9 +30,8 @@ public sealed partial class MainWindow
     async void BackupCreate_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         var drive = await ConnectDeviceAsync("Back up files"); if (drive == null) return;   // animated "connect your backup drive" first, no folder window yet
-        var p = Init(new FileOpenPicker()); p.FileTypeFilter.Add("*");
-        var files = (await p.PickMultipleFilesAsync()).Select(f => f.Path).ToList();
-        if (files.Count == 0) return;
+        var files = await ChooseBackupFilesAsync(drive);   // choose animation, multi-select, drag and drop, preview list
+        if (files == null || files.Count == 0) return;
         var root = Path.Combine(drive, "MOVE IT Backup");
         try { Directory.CreateDirectory(root); } catch (Exception ex) { await Msg("Could not use the drive", ex.Message); return; }
         if (!await Confirm("Create backup", $"{files.Count} file(s), {Fmt(BackupService.RequiredBytes(files))} needed.\nSave to: {root}\n\nOnly these files are backed up. This is not a full system backup.", "Back up", "Cancel")) return;
