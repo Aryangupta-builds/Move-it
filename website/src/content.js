@@ -68,10 +68,10 @@ export const GH = "https://github.com/Aryangupta-builds/Move-it";
 export const ISSUES = GH + "/issues";
 
 export const HERO = {
-  label: "A little idea. A big migration.",
-  title: "One Click. New Laptop. Done.",
-  lead: "Getting a new laptop should feel exciting. Moving all your data to it? Not so much.",
-  body: "MOVE IT makes moving your files between devices simpler, faster, and hassle-free.",
+  label: "Windows. Android. Direct.",
+  title: "Move Everything. Between Any Devices.",
+  lead: "Phone to laptop, laptop to laptop, phone to phone. Your files, photos, contacts and even your app list, carried across in one go.",
+  body: "Every transfer is encrypted and goes straight from one device to the other over your own network. No cloud, no account.",
   small: "No cloud. No complicated setup. Just your data, moving where it belongs."
 };
 
@@ -150,8 +150,11 @@ export const INTRO = {
 export const MORE = {
   label: "Beyond file sharing",
   title: "Not Just Another File Sender.",
-  lead: "Most tools stop the moment a file lands. MOVE IT keeps going: it helps you clean up, sort out and keep everything in sync.",
+  lead: "Most tools stop the moment a file lands. MOVE IT moves your whole phone, installs what you need, then keeps going: it helps you clean up, sort out and keep everything in sync.",
   items: [
+    ["Phone", "Android to Windows", "Your Whole Android, on Your Laptop", "Photos, videos, audio, contacts, your app list and a sign-in checklist move to a Windows laptop in one guided run. No cloud, no cable fuss."],
+    ["Apps", "Apps", "Windows Apps, Installed for You", "MOVE IT checks the apps on your phone, finds their official Windows versions (winget and Microsoft Store) and installs the ones you approve."],
+    ["Refresh", "Updates", "App Updates in One Place", "See which apps on your laptop have a newer version and update them from the official source, one confirmation at a time."],
     ["Disk", "Storage", "Storage Manager", "See where your space actually went, by category, and clear it up without guessing."],
     ["Sparkle", "Cleanup", "Junk and Duplicate Cleaner", "Scan for junk files and duplicate copies, then remove only what you choose."],
     ["Sort", "Folders", "Auto-Organize Folders", "Sort messy folders by rules, and keep them sorted in the background as new files arrive."],

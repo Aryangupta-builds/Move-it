@@ -1,4 +1,4 @@
-import { Download, Phone, Laptop, Files } from "./Icons.jsx";
+import { Download, Phone, Laptop, Files, Lock } from "./Icons.jsx";
 import { RELEASES_URL } from "../hooks.js";
 import { HERO } from "../content.js";
 
@@ -8,19 +8,29 @@ const LANES = [
   [Phone, Phone, "Phone to phone"]
 ];
 
-// quiet, theme-aware illustration: three lanes, a file hops from one device to the next
+// theme-aware illustration: the file turns into a lock while it travels (encrypted), and is a file again on arrival
 function Transfers() {
   return (
-    <div className="flow" role="img" aria-label="Files moving phone to laptop, laptop to laptop and phone to phone">
+    <div className="flow" role="img" aria-label="Encrypted files moving phone to laptop, laptop to laptop and phone to phone">
+      <div className="flow-top">
+        <span className="badge"><Lock />AES-256 encrypted</span>
+        <span className="live"><i />Live</span>
+      </div>
       {LANES.map(([A, B, label], i) => (
-        <div className="lane" key={label} style={{ "--d": i * 0.8 + "s" }}>
+        <div className="lane" key={label} style={{ "--d": i * 1.1 + "s" }}>
           <span className="node"><A /></span>
-          <span className="track"><i className="chip"><Files /></i></span>
+          <span className="track">
+            <i className="chip"><Files className="i-file" /><Lock className="i-lock" /></i>
+          </span>
           <span className="node end"><B /></span>
           <span className="lane-label">{label}</span>
         </div>
       ))}
-      <p className="flow-note"><span className="dot" />Direct. Encrypted. No cloud.</p>
+      <ul className="flow-foot">
+        <li><Lock />End-to-end encrypted</li>
+        <li>No cloud</li>
+        <li>No account</li>
+      </ul>
     </div>
   );
 }

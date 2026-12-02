@@ -25,3 +25,5 @@ export const Clock = (p) => <svg {...base} {...p}><circle cx="12" cy="12" r="9" 
 export const Shield = (p) => <svg {...base} {...p}><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" /><path d="M9 12l2.2 2.2L15.5 10" /></svg>;
 export const Resume = (p) => <svg {...base} {...p}><path d="M5 12a7 7 0 1 1 2.1 5M5 6v6h6" /></svg>;
 export const Drive = (p) => <svg {...base} {...p}><rect x="3" y="8" width="18" height="9" rx="2.5" /><path d="M7 12.5h.01M11 12.5h6" /></svg>;
+export const Apps = (p) => <svg {...base} {...p}><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><path d="M16.7 13.5v6.5M13.5 16.7H20" /></svg>;
+export const Refresh = (p) => <svg {...base} {...p}><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5" /><path d="M12 8v4l2.5 1.5" /></svg>;
