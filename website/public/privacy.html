@@ -1,43 +1,48 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#050608">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#FAFAFA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0A0A0A" media="(prefers-color-scheme: dark)">
 <title>Privacy Policy: MOVE IT</title>
 <meta name="description" content="How MOVE IT handles your data: no account, no cloud, no analytics. Files go directly between your own devices.">
 <link rel="icon" href="logo.png">
 <style>
-:root{color-scheme:light dark;--bg:#050608;--navy:#0b1020;--card:#0d1426;--line:#1b2540;--blue:#3478f6;--cyan:#25d5e8;--txt:#fff;--dim:#9aa6bd;--ok:#4ade80}
-@media(prefers-color-scheme:light){:root{--bg:#FAFAFA;--navy:#F2F2F2;--card:#FFFFFF;--line:#E3E3E3;--blue:#2563EB;--cyan:#0B6BCB;--txt:#171717;--dim:#5F6368;--ok:#15803D}
-header{background:rgba(250,250,250,.9)}.brand{color:#171717}.back:hover{color:#171717;background:rgba(0,0,0,.05)}p,li,td{color:#3A3F47}td:first-child{color:#171717}}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--txt);font-family:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.7;overflow-x:hidden}
-a{color:var(--cyan)}
-:focus-visible{outline:2px solid var(--cyan);outline-offset:3px;border-radius:6px}
-.w{max-width:860px;margin:0 auto;padding:0 clamp(18px,4vw,40px)}
-header{border-bottom:1px solid var(--line);background:rgba(5,6,8,.9);position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top)}
-.bar{display:flex;align-items:center;justify-content:space-between;height:60px;gap:12px;max-width:1180px;margin:0 auto;padding:0 clamp(18px,4vw,40px)}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#fff;font-weight:700;letter-spacing:.12em;font-size:15px}
+:root{color-scheme:light dark;--bg:#FAFAFA;--surface:#FFFFFF;--panel:#EBEBEB;--ink:#171717;--ink2:#4D4D4D;--muted:#8F8F8F;--ring:rgba(0,0,0,.08);--hover-out:#F2F2F2;--accent:#2563EB;--ok:#15803D;--on-ink:#FFFFFF;--nav-bg:rgba(250,250,250,.85);--btn-ring:#EBEBEB;--ring-shadow:0 0 0 1px rgba(0,0,0,.08),0 2px 2px rgba(0,0,0,.04);--r:6px;--r-lg:20px;--pad:clamp(18px,4vw,40px);--font:"Geist Variable",Geist,GeistSans,"Segoe UI",Inter,system-ui,-apple-system,Roboto,Arial,sans-serif;--mono:"Geist Mono Variable","Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(prefers-color-scheme:dark){:root{--bg:#0A0A0A;--surface:#111111;--panel:#262626;--ink:#EDEDED;--ink2:#A1A1A1;--muted:#7D7D7D;--ring:rgba(255,255,255,.10);--hover-out:#1A1A1A;--accent:#4388FF;--ok:#4ADE80;--on-ink:#0A0A0A;--nav-bg:rgba(10,10,10,.85);--btn-ring:#262626;--ring-shadow:0 0 0 1px rgba(255,255,255,.10),0 2px 2px rgba(0,0,0,.4)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.5;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+a{color:var(--ink);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:var(--r)}
+.w{max-width:760px;margin:0 auto;padding:0 var(--pad)}
+header{position:sticky;top:0;z-index:50;background:var(--nav-bg);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 1px 0 var(--ring);padding-top:env(safe-area-inset-top)}
+.bar{display:flex;align-items:center;justify-content:space-between;height:60px;gap:16px;max-width:1180px;margin:0 auto;padding:0 var(--pad)}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:600;letter-spacing:.04em;font-size:15px}
 .brand img{width:28px;height:28px}
-.back{color:var(--dim);text-decoration:none;font-size:14.5px;padding:10px 14px;border:1px solid var(--line);border-radius:999px}
-.back:hover{color:#fff;background:rgba(255,255,255,.06)}
-h1{font-size:clamp(30px,5vw,48px);line-height:1.1;margin:clamp(36px,6vw,64px) 0 8px;letter-spacing:-.02em}
-h1 em{font-style:normal;background:linear-gradient(90deg,var(--blue),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
-.upd{color:var(--dim);font-size:14px;margin:0 0 28px}
-.sum{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px;margin:0 0 34px}
-.sum b{color:var(--ok)}
-h2{font-size:21px;margin:36px 0 8px}
-p,li{color:#c3cde0;font-size:16px}
-ul{padding-left:20px}li{margin:4px 0}
-table{width:100%;border-collapse:collapse;font-size:15px;margin:10px 0}
-td{padding:10px 8px 10px 0;border-top:1px solid var(--line);vertical-align:top;color:#c3cde0}td:first-child{color:#fff;font-weight:600;width:34%}
-footer{border-top:1px solid var(--line);margin-top:56px;padding:28px 0 calc(28px + env(safe-area-inset-bottom));color:var(--dim);font-size:14px}
-@media(max-width:560px){td:first-child{width:40%}}
+.back{color:var(--ink2);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:var(--r);transition:color .15s,background .15s}
+.back:hover{color:var(--ink);background:var(--hover-out)}
+h1{font-size:clamp(40px,6vw,58px);line-height:1;font-weight:400;letter-spacing:-.06em;margin:clamp(40px,7vw,80px) 0 14px}
+.upd{color:var(--muted);font-size:14px;margin:0 0 32px}
+.sum{background:var(--surface);box-shadow:var(--ring-shadow);border-radius:var(--r);padding:20px 22px;margin:0 0 20px;color:var(--ink);font-size:17px}
+.sum b{color:var(--ok);font-weight:600}
+h2{font-size:24px;line-height:1.2;font-weight:500;letter-spacing:-.03em;margin:44px 0 10px;color:var(--ink)}
+p,li{color:var(--ink2);font-size:16.5px;margin:0 0 12px}
+ul{padding-left:20px;margin:0 0 12px}li{margin:0 0 8px}
+code{font-family:var(--mono);font-size:13px;font-weight:500;color:var(--ink);background:var(--surface);box-shadow:var(--ring-shadow);border-radius:4px;padding:1px 6px}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:10px 0 16px;background:var(--surface);box-shadow:var(--ring-shadow);border-radius:var(--r)}
+td{padding:12px 16px;border-top:1px solid var(--ring);vertical-align:top;color:var(--ink2)}
+tr:first-child td{border-top:0}
+td:first-child{color:var(--ink);font-weight:500;width:34%}
+footer{margin-top:64px;padding:32px 0 calc(32px + env(safe-area-inset-bottom));box-shadow:inset 0 1px 0 var(--ring);color:var(--muted);font-size:14px}
+footer a{color:var(--ink2)}
+@media(max-width:560px){td:first-child{width:42%}td{padding:10px 12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style></head>
 <body>
 <header><div class="bar"><a class="brand" href="index.html"><img src="logo.png" alt="">MOVE IT</a><a class="back" href="index.html">Back to website</a></div></header>
 <main class="w">
-<h1>Privacy <em>Policy</em></h1>
+<h1>Privacy Policy</h1>
 <p class="upd">Last updated: 30 November 2026</p>
 <div class="sum"><b>In short:</b> MOVE IT has no account, no ads, no analytics and no server of its own. Your files go directly between your own devices. The developer cannot see your files, your contacts or anything else on your devices.</div>
 
@@ -59,7 +64,7 @@ footer{border-top:1px solid var(--line);margin-top:56px;padding:28px 0 calc(28px
 <tr><td>Text messages</td><td>Only for "Save a copy of text messages" and "Put text messages back" in Settings. Optional.</td></tr>
 <tr><td>Notifications</td><td>To show transfer progress.</td></tr>
 </table>
-<p>The app never reads passwords, sign-ins, Wi-Fi passwords or the data of other apps. Text messages are read only if you tap "Save a copy of text messages" in Settings; the copy is a file in Downloads/MOVE IT on your own phone and is not sent anywhere unless you send that file yourself. \"Put text messages back\" makes MOVE IT the default SMS app only while the messages are added; then you choose your normal SMS app again. Picture messages are not restored.</p>
+<p>The app never reads passwords, sign-ins, Wi-Fi passwords or the data of other apps. Text messages are read only if you tap "Save a copy of text messages" in Settings; the copy is a file in Downloads/MOVE IT on your own phone and is not sent anywhere unless you send that file yourself. "Put text messages back" makes MOVE IT the default SMS app only while the messages are added; then you choose your normal SMS app again. Picture messages are not restored.</p>
 
 <h2>Incoming files</h2>
 <p>A phone that receives files asks you to accept or reject them first. Files that are accepted are saved on the receiving device. A file with a name that already exists is kept as a new copy (for example <code>name (1).jpg</code>), nothing is overwritten.</p>
