@@ -1,5 +1,5 @@
 import { RELEASES_URL, useReveal } from "../hooks.js";
-import { FAQ, STORY, PROBLEM, PLANB, VIBE, JOURNEY, INTRO, HOW, REALITY, CTA, FOOT, ISSUES, GH } from "../content.js";
+import { FAQ, STORY, PROBLEM, PLANB, VIBE, JOURNEY, INTRO, MORE, HOW, REALITY, CTA, FOOT, ISSUES, GH } from "../content.js";
 import * as I from "./Icons.jsx";
 
 function Rv({ as: T = "div", className = "", children, ...p }) {
@@ -110,8 +110,8 @@ export function Journey() {
               {s.p.map((t) => <p key={t}>{t}</p>)}
               {s.logos && (
                 <div className="logos">
-                  <span><img src="claude-logo.svg" alt="Claude logo" width="28" height="28" />Claude</span>
-                  <span><img src="chatgpt-logo.svg" alt="ChatGPT logo" width="28" height="28" />ChatGPT</span>
+                  <span><img src="claude-logo.png" alt="Claude logo" width="28" height="28" />Claude</span>
+                  <span><img src="chatgpt-logo.png" alt="ChatGPT logo" width="28" height="28" />ChatGPT</span>
                 </div>
               )}
             </div>
@@ -134,6 +134,15 @@ export function Intro() {
           const Ic = I[ic];
           return <Rv key={t} className="feat"><Ic className="ico" /><h3>{t}</h3><p>{p}</p></Rv>;
         })}
+      </div>
+      <div className="more">
+        <Head label={MORE.label} title={MORE.title} lead={MORE.lead} />
+        <div className="xgrid">
+          {MORE.items.map(([ic, tag, t, p]) => {
+            const Ic = I[ic];
+            return <Rv key={t} className="xfeat"><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
+          })}
+        </div>
       </div>
     </div></section>
   );

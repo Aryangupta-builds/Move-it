@@ -15,3 +15,13 @@ export const Lock = (p) => <svg {...base} {...p}><rect x="5" y="11" width="14" h
 export const Select = (p) => <svg {...base} {...p}><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l3 3 5-6" /></svg>;
 export const Play = (p) => <svg {...base} {...p}><circle cx="12" cy="12" r="9" /><path d="M10 8.5l5 3.5-5 3.5z" /></svg>;
 export const Cross = (p) => <svg {...base} {...p}><path d="M6 6l12 12M18 6L6 18" /></svg>;
+export const Phone = (p) => <svg {...base} {...p}><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></svg>;
+export const Laptop = (p) => <svg {...base} {...p}><rect x="4.5" y="5" width="15" height="10.5" rx="1.8" /><path d="M2.5 19h19" /></svg>;
+export const Disk = (p) => <svg {...base} {...p}><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></svg>;
+export const Sparkle = (p) => <svg {...base} {...p}><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" /></svg>;
+export const Sort = (p) => <svg {...base} {...p}><path d="M4 6h16M4 12h10M4 18h6" /></svg>;
+export const Sync = (p) => <svg {...base} {...p}><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5" /></svg>;
+export const Clock = (p) => <svg {...base} {...p}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+export const Shield = (p) => <svg {...base} {...p}><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" /><path d="M9 12l2.2 2.2L15.5 10" /></svg>;
+export const Resume = (p) => <svg {...base} {...p}><path d="M5 12a7 7 0 1 1 2.1 5M5 6v6h6" /></svg>;
+export const Drive = (p) => <svg {...base} {...p}><rect x="3" y="8" width="18" height="9" rx="2.5" /><path d="M7 12.5h.01M11 12.5h6" /></svg>;

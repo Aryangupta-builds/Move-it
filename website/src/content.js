@@ -147,6 +147,23 @@ export const INTRO = {
   ]
 };
 
+export const MORE = {
+  label: "Beyond file sharing",
+  title: "Not Just Another File Sender.",
+  lead: "Most tools stop the moment a file lands. MOVE IT keeps going: it helps you clean up, sort out and keep everything in sync.",
+  items: [
+    ["Disk", "Storage", "Storage Manager", "See where your space actually went, by category, and clear it up without guessing."],
+    ["Sparkle", "Cleanup", "Junk and Duplicate Cleaner", "Scan for junk files and duplicate copies, then remove only what you choose."],
+    ["Sort", "Folders", "Auto-Organize Folders", "Sort messy folders by rules, and keep them sorted in the background as new files arrive."],
+    ["Sync", "Sync", "Folder Sync", "Keep chosen folders matched across devices, with a dashboard that shows what changed."],
+    ["Drive", "Backup", "Back Up to an External Drive", "Copy what matters to a drive you own, with progress you can follow."],
+    ["Clock", "Schedule", "Scheduled Transfers", "Set a transfer for later and let it run while you get on with your day."],
+    ["Resume", "Reliable", "Resume, Don't Restart", "If the connection drops, continue where it stopped. Files already verified are not sent again."],
+    ["Shield", "Safe", "Encrypted, Never Overwritten", "Transfers are encrypted and checked with a pairing code. Existing files are kept, or backed up first."],
+    ["Phone", "Phones", "Phone to Phone Migration", "Move photos, files, contacts, call history and calendar to a new phone. Even an iPhone can send files by scanning a QR code."]
+  ]
+};
+
 export const HOW = {
   label: "No rocket science required",
   title: "Three Steps. That's the Idea.",

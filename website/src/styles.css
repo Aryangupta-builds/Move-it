@@ -74,10 +74,26 @@ nav{display:flex;align-items:center;gap:2px}
 .btn.ghost-dark:hover{background:color-mix(in srgb,var(--on-ink) 10%,transparent)}
 .btn:active{transform:scale(.98)}
 
-/* hero (text only, centered) */
-.hero{padding:clamp(56px,9vw,128px) 0 clamp(40px,6vw,88px)}
-.hero-grid{display:block;max-width:880px}
+/* hero: copy + a quiet transfer illustration */
+.hero{padding:clamp(40px,6vw,96px) 0 clamp(40px,5vw,80px)}
+.hero-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:clamp(28px,5vw,72px);align-items:center}
 .aside{margin-top:20px;color:var(--muted);font-size:14px}
+.hero-stage{background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--ring-shadow);padding:clamp(22px,3.2vw,40px)}
+.flow{display:flex;flex-direction:column;gap:clamp(22px,3vw,34px)}
+.lane{display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"a t b" ". l .";align-items:center;column-gap:14px;row-gap:8px}
+.node{grid-area:a;width:52px;height:52px;border-radius:var(--r);background:var(--bg);box-shadow:var(--ring-shadow);display:grid;place-items:center;color:var(--ink)}
+.node.end{grid-area:b}
+.node svg{width:26px;height:26px}
+.track{grid-area:t;position:relative;height:2px;background:repeating-linear-gradient(90deg,var(--muted) 0 6px,transparent 6px 12px);opacity:.9;animation:march 1.2s linear infinite;background-size:12px 2px}
+.chip{position:absolute;top:50%;left:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:7px;background:var(--ink);color:var(--on-ink);display:grid;place-items:center;font-style:normal;animation:hop 3.2s var(--ease) var(--d) infinite}
+.chip svg{width:14px;height:14px}
+.lane-label{grid-area:l;grid-column:1/-1;font-family:var(--mono);font-size:12px;text-transform:uppercase;color:var(--muted);text-align:center}
+.flow-note{display:flex;align-items:center;gap:10px;justify-content:center;margin-top:4px;padding-top:18px;border-top:1px solid var(--ring);font-size:13.5px;color:var(--ink2)}
+.flow-note .dot{width:7px;height:7px;border-radius:50%;background:var(--ink);animation:pulse 2s ease-in-out infinite}
+@keyframes march{to{background-position:12px 0}}
+@keyframes hop{0%{left:0;opacity:0;transform:scale(.6)}12%{opacity:1;transform:scale(1)}78%{opacity:1;transform:scale(1)}100%{left:100%;opacity:0;transform:scale(.6)}}
+@keyframes pulse{50%{opacity:.25}}
+@media(max-width:900px){.hero-grid{grid-template-columns:1fr}}
 
 /* story */
 .chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
@@ -125,6 +141,20 @@ nav{display:flex;align-items:center;gap:2px}
 .feat p{color:var(--ink2);font-size:15px}
 @media(max-width:1000px){.feats{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.feats{grid-template-columns:1fr}}
+
+/* beyond file sharing */
+.more{margin-top:clamp(56px,8vw,104px);padding-top:clamp(40px,6vw,72px);border-top:1px solid var(--ring)}
+.more h2{max-width:20ch}
+.xgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.xfeat{background:var(--bg);box-shadow:var(--ring-shadow);border-radius:var(--r);padding:24px;transition:transform .2s var(--ease),box-shadow .2s var(--ease)}
+.xfeat:hover{transform:translateY(-2px);box-shadow:0 0 0 1px var(--ink2),0 6px 18px rgba(0,0,0,.08)}
+.xtop{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.xtop .ico{width:24px;height:24px;color:var(--ink)}
+.tag{font-family:var(--mono);font-size:11px;font-weight:500;text-transform:uppercase;color:var(--ink2);background:var(--surface);box-shadow:var(--ring-shadow);border-radius:999px;padding:3px 10px}
+.xfeat h3{font-size:18px;margin-bottom:8px}
+.xfeat p{color:var(--ink2);font-size:15px}
+@media(max-width:1000px){.xgrid{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.xgrid{grid-template-columns:1fr}}
 
 /* how it works */
 .steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
