@@ -43,3 +43,17 @@ export function useScrolled(px = 24) {
 }
 
 export const fmtMB = (b) => (b ? (b / 1048576).toFixed(1) + " MB" : null);
+
+// "windows" | "android" | "other" (iPhone, Mac, Linux, ...). Android is checked first because some Android user agents mention Linux.
+export function detectOs() {
+  if (typeof navigator === "undefined") return "other";
+  const ua = navigator.userAgent || "";
+  const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  if (/android/i.test(ua) || /android/i.test(plat)) return "android";
+  if (/win/i.test(plat) || /windows/i.test(ua)) return "windows";
+  return "other";
+}
+export function useOs() {
+  const [os] = useState(detectOs);
+  return os;
+}

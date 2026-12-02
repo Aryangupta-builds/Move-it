@@ -39,17 +39,6 @@ public sealed partial class MainWindow
         await Msg(bad.Count == 0 ? "Backup verified" : "Backup has problems", $"{m.Entries.Count} file(s) in MoveIt_Backup_{m.Id}.\n{Some(bad)}");
     });
 
-    async void BackupRestore_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
-    {
-        var dir = await PickDir(); if (dir == null) return;
-        var m = BackupService.Load(dir);
-        if (m == null || m.Entries.Count == 0) { await Msg("Not a backup folder", "Choose a MoveIt_Backup_… folder that contains manifest.json."); return; }
-        var bad = await WithStatus("Checking the backup…", () => BackupService.Verify(dir));
-        if (!await Confirm("Restore files?", $"{m.Entries.Count} file(s) will be replaced at their original paths. Later changes to these files will be lost.\nDamaged backup copies (will be skipped): {bad.Count}\n\n{Some(m.Entries.Select(x => x.OriginalPath))}", "Restore", "Cancel")) return;
-        var r = await WithStatus("Restoring and verifying files…", () => BackupService.Restore(dir, CancellationToken.None));
-        await Msg(r.Failed.Count == 0 ? "Restore complete" : "Restore completed with problems", $"Restored and verified: {r.Restored}\nFailed: {r.Failed.Count}\n{Some(r.Failed)}");
-    });
-
     async void Links_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         var l = await Task.Run(() => Connections.Detect());

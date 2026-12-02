@@ -68,7 +68,7 @@ public sealed partial class MainWindow : Window
             TrayStatus, ShowFromTray, () => { ShowFromTray(); RefreshSettingsUi(); ShowPage(SettingsPage); }, () => { ShowFromTray(); exitRequested = true; Close(); });
         if (cfg.TrayEnabled) tray.Show();
         RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtons();
-        RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); _ = AutoUpdateOnStart(); };
+        RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); _ = AutoUpdateOnStart(); StartAutoScheduler(); };
         RecoverIncoming();
         ExtendsContentIntoTitleBar = true; SetTitleBar(HeaderBar);
         AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
@@ -289,6 +289,7 @@ public sealed partial class MainWindow : Window
         FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; Net.AllowPlainFallback = cfg.AllowPlain;
         JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
         HomeInfo.Text = $"This laptop: {DeviceName}  •  {Net.LocalIp()}";
+        RefreshAutoSummary();
         loadingSettings = false;
     }
 

@@ -61,30 +61,7 @@ public sealed partial class MainWindow
         return rows;
     }
 
-    // icon of an installed app: the DisplayIcon from Windows' list of installed programs (no internet needed)
-    static string? IconPathFor(string name)
-    {
-        string[] keys = { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" };
-        foreach (var hive in new[] { Registry.LocalMachine, Registry.CurrentUser })
-            foreach (var k in keys)
-            {
-                try
-                {
-                    using var root = hive.OpenSubKey(k); if (root == null) continue;
-                    foreach (var sub in root.GetSubKeyNames())
-                    {
-                        using var a = root.OpenSubKey(sub);
-                        var dn = a?.GetValue("DisplayName") as string; if (dn == null) continue;
-                        if (!dn.Equals(name, StringComparison.OrdinalIgnoreCase) && !dn.StartsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
-                        var ic = (a!.GetValue("DisplayIcon") as string ?? "").Trim().Trim('"');
-                        int comma = ic.LastIndexOf(','); if (comma > 3) ic = ic.Substring(0, comma).Trim('"');
-                        if (ic.Length > 0 && File.Exists(ic)) return ic;
-                    }
-                }
-                catch { }
-            }
-        return null;
-    }
+    static string? IconPathFor(string name) => AppIconIndex.Find(name);
 
     // the app's real icon when Windows knows it, otherwise a coloured tile with its first letter
     UIElement AppIcon(AppUpd a)

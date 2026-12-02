@@ -27,3 +27,19 @@ export const Resume = (p) => <svg {...base} {...p}><path d="M5 12a7 7 0 1 1 2.1 
 export const Drive = (p) => <svg {...base} {...p}><rect x="3" y="8" width="18" height="9" rx="2.5" /><path d="M7 12.5h.01M11 12.5h6" /></svg>;
 export const Apps = (p) => <svg {...base} {...p}><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><path d="M16.7 13.5v6.5M13.5 16.7H20" /></svg>;
 export const Refresh = (p) => <svg {...base} {...p}><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5" /><path d="M12 8v4l2.5 1.5" /></svg>;
+
+const solid = { viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true };
+export const WindowsLogo = (p) => <svg {...solid} {...p}><path d="M3 5.6l8.1-1.1v7.2H3zM12.2 4.4L21 3.2v8.5h-8.8zM3 12.6h8.1v7.2L3 18.7zM12.2 12.6H21v8.6l-8.8-1.2z" /></svg>;
+export const AndroidLogo = (p) => (
+  <svg {...solid} {...p}>
+    <path d="M6.3 8.6a5.7 5.7 0 0 1 11.4 0z" />
+    <path d="M6.3 9.6h11.4V17a1 1 0 0 1-1 1H15v3.1a1.15 1.15 0 0 1-2.3 0V18h-1.4v3.1a1.15 1.15 0 0 1-2.3 0V18H7.3a1 1 0 0 1-1-1z" />
+    <rect x="2.7" y="9.6" width="2.2" height="6.6" rx="1.1" /><rect x="19.1" y="9.6" width="2.2" height="6.6" rx="1.1" />
+    <path d="M8.4 3.2l1.2 1.7M15.6 3.2l-1.2 1.7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+    <circle cx="9.5" cy="6.3" r=".75" fill="var(--eye,#fff)" /><circle cx="14.5" cy="6.3" r=".75" fill="var(--eye,#fff)" />
+  </svg>
+);
+export const Cpu = (p) => <svg {...base} {...p}><rect x="6" y="6" width="12" height="12" rx="2" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" /><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5" /></svg>;
+export const Pulse = (p) => <svg {...base} {...p}><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></svg>;
+export const Bell = (p) => <svg {...base} {...p}><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4" /></svg>;
+export const CloudOff = (p) => <svg {...base} {...p}><path d="M7 18a4.5 4.5 0 0 1-.8-8.9A6 6 0 0 1 17.6 8 4.5 4.5 0 0 1 17.5 18zM3.5 3.5l17 17" /></svg>;

@@ -450,7 +450,7 @@
                     <TextBlock Text="Another laptop that has MOVE IT. You type a 6-digit pairing code on it." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
-                <Button x:Name="RxPhoneCard" Grid.Column="1" Style="{StaticResource CardButton}" Click="RxFromPhone_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Receive from an Android phone or tablet">
+                <Button x:Name="RxPhoneCard" Grid.Column="1" Style="{StaticResource CardButton}" Click="RxFromPhone_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Receive from Android">
                   <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
                     <Viewbox Width="76" Height="76"><Canvas Width="100" Height="100" Loaded="DroidLogo_Loaded">
                         <Line X1="31" Y1="36" X2="22" Y2="20" Stroke="#3DDC84" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
@@ -458,7 +458,7 @@
                         <Path Fill="#3DDC84" Data="M 12,70 A 38,38 0 0 1 88,70 Z"/>
                         <Ellipse Canvas.Left="32" Canvas.Top="52" Width="9" Height="9" Fill="White"/><Ellipse Canvas.Left="59" Canvas.Top="52" Width="9" Height="9" Fill="White"/>
                       </Canvas></Viewbox>
-                    <TextBlock Text="Android phone or tablet" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Android" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
                     <TextBlock Text="Move all your data, or send only some photos and files. You choose first." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
@@ -770,7 +770,6 @@
                   <ComboBox Header="Connection for sending (this session)" SelectedIndex="0" SelectionChanged="Link_Changed" HorizontalAlignment="Stretch"><x:String>Automatic</x:String><x:String>Wi-Fi</x:String><x:String>Wired (USB network)</x:String><x:String>Ethernet</x:String></ComboBox>
                   <ToggleSwitch x:Name="ClipSwitch" Header="Clipboard sharing (this session only, off stops sharing)"/>
                   <local:ActionRow Glyph="&#xE968;" Title="Check connections" Caption="See which network links this laptop can use" Click="Links_Click"/>
-                  <local:ActionRow Glyph="&#xE77F;" Title="Copy received text" Caption="Copy text that arrived from the other device" Click="ClipReceive_Click"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource GlassCard}">
@@ -798,6 +797,8 @@
                   <local:ActionRow Glyph="&#xE71D;" Title="Software migration" Caption="Compare installed apps with the other laptop" Click="Software_Click"/>
                   <local:ActionRow Glyph="&#xE721;" Title="Check apps in official source" Caption="Look up apps in the official store" Click="AppSource_Click"/>
                   <local:ActionRow Glyph="&#xE895;" Title="Auto updater for apps" Caption="Scan this laptop for outdated apps and update them" Click="AppUpdates_Click"/>
+                  <local:ActionRow Glyph="&#xE950;" Title="Auto updater for drivers" Caption="Find newer drivers for this laptop through Windows Update (Windows only)" Click="DriverUpdates_Click"/>
+                  <local:ActionRow x:Name="AutoRow" Glyph="&#xE823;" Title="Automatic updates" Caption="Let MOVE IT update apps and drivers and clean junk by itself" Click="AutoUpdates_Click"/>
                   <local:ActionRow Glyph="&#xE77B;" Title="Account setup" Caption="Sign-in list for the new laptop (no passwords are copied)" Click="Accounts_Click"/>
                 </StackPanel>
               </Border>

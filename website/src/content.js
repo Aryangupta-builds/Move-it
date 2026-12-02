@@ -6,7 +6,7 @@ export const FAQ = [
  },
  {
   "q": "Who made this?",
-  "a": "<p>Aryan Gupta: a beginner who knows C, C++ and a little HTML, with a lot of help from ChatGPT and Claude. The full story is <a href=\"#story\">here</a>.</p>"
+  "a": "<p>I did: Aryan Gupta, one person. I am a beginner who knows C, C++ and a little HTML, and I built MOVE IT with a lot of help from ChatGPT and Claude. The full story is <a href=\"#story\">here</a>.</p>"
  },
  {
   "q": "Is it really built with AI?",
@@ -23,6 +23,14 @@ export const FAQ = [
  {
   "q": "Can I transfer files between two Android phones?",
   "a": "<p>Yes. Both phones need MOVE IT and must be on the same Wi-Fi, or one phone joins the other's hotspot. On Android 10 or newer there is also Wi-Fi Direct (new): the receiving phone shows a QR code and the other phone joins it, with no shared network. If a phone does not support it, use Wi-Fi or a hotspot. You can send chosen files, or move photos, files, contacts, call history, calendar events and apps to a new phone.</p>"
+ },
+ {
+  "q": "Can MOVE IT update my apps and drivers by itself?",
+  "a": "<p>Yes, on Windows, and only if you turn it on. Automatic updates are off by default. You choose apps, drivers and junk cleaning separately, choose when it runs (when a fast network is connected, or at a fixed hour), and you can pause or stop it at any time. Apps come from winget's official source. Drivers come from Windows Update. A driver install needs administrator permission, so MOVE IT otherwise only tells you that a driver is available.</p><p>Automatic work only happens while MOVE IT is running. Turn on the tray option to keep it running in the background.</p>"
+ },
+ {
+  "q": "What if my backup drive or a backup copy is damaged?",
+  "a": "<p>Every file in a backup is stored with a fingerprint. Before a restore, MOVE IT checks every copy and shows you how many are good and how many are damaged. Damaged copies are skipped, never restored, and nothing is replaced until you press Restore.</p>"
  },
  {
   "q": "Does it need the internet?",
@@ -68,54 +76,54 @@ export const GH = "https://github.com/Aryangupta-builds/Move-it";
 export const ISSUES = GH + "/issues";
 
 export const HERO = {
-  label: "Windows. Android. Direct.",
-  title: "Move Everything. Between Any Devices.",
-  lead: "Phone to laptop, laptop to laptop, phone to phone. Your files, photos, contacts and even your app list, carried across in one go.",
-  body: "Every transfer is encrypted and goes straight from one device to the other over your own network. No cloud, no account.",
-  small: "No cloud. No complicated setup. Just your data, moving where it belongs."
+  pill: "Free. No cloud. No account.",
+  title: "Move everything between any device.",
+  lead: "Laptop to laptop, phone to laptop, phone to phone. Files, photos, contacts and apps travel straight from one device to the other, encrypted, over your own network.",
+  req: { windows: "Windows 10 or newer", android: "Android 7.0 or newer" },
+  small: "Made by one person. Improved with every update."
 };
 
 export const STORY = {
   label: "How it all started",
-  title: "We Just Wanted a New Laptop.",
+  title: "I Just Wanted a New Laptop.",
   punch: "That's literally it.",
-  intro: "We were getting a new laptop and wanted to move everything from the old one.",
+  intro: "I was getting a new laptop and wanted to move everything from the old one.",
   things: ["Files", "Folders", "Photos", "Videos", "Documents", "Everything"],
-  think: "We thought it would be simple.",
+  think: "I thought it would be simple.",
   plan: ["Find an app.", "Connect two laptops.", "Click Transfer.", "Done."],
-  but: "Except finding the right solution wasn't as easy as we expected.",
+  but: "Except finding the right solution wasn't as easy as I expected.",
   end: "Apparently, moving to a new laptop was going to be an adventure."
 };
 
 export const PROBLEM = {
   label: "A very simple problem",
   title: "Why Is Moving Data Such a Big Deal?",
-  nots: ["We didn't want complicated migration tools.", "We didn't want unnecessary cloud uploads.", "We didn't want to spend hours figuring out what goes where."],
-  want: "We just wanted one simple thing:",
-  quote: "Select what we need. Transfer it. Get on with life.",
+  nots: ["I didn't want complicated migration tools.", "I didn't want unnecessary cloud uploads.", "I didn't want to spend hours figuring out what goes where."],
+  want: "I just wanted one simple thing:",
+  quote: "Select what I need. Transfer it. Get on with life.",
   how: "How hard could that be?",
   end: "Well... that question started everything."
 };
 
 export const PLANB = {
   label: "Plan B",
-  title: "So We Decided to Build It Ourselves.",
+  title: "So I Decided to Build It Myself.",
   lead: "Because apparently, building an application sounded easier than finding one.",
-  a: "We had the idea. We had the motivation.",
+  a: "I had the idea. I had the motivation.",
   b: "There was just one tiny problem.",
-  c: "We weren't exactly professional software developers."
+  c: "I wasn't exactly a professional software developer."
 };
 
 export const VIBE = {
   label: "A moment of honesty",
-  title: "We Used to Make Fun of Vibe Coders.",
+  title: "I Used to Make Fun of Vibe Coders.",
   yes: "Yes. Seriously.",
-  we: "We were the people saying:",
+  we: "I was the person saying:",
   said: ["\u201cReal developers write code.\u201d", "\u201cYou can't just ask AI to build an application.\u201d", "\u201cVibe coding? Come on!\u201d"],
-  then: "And then we decided to build an entire application.",
-  flex: "Suddenly, our opinions became... flexible.",
+  then: "And then I decided to build an entire application.",
+  flex: "Suddenly, my opinions became... flexible.",
   before: "\u201cAI can't build real software.\u201d",
-  after: "\u201cClaude, ChatGPT... we have a small problem.\u201d",
+  after: "\u201cClaude, ChatGPT... I have a small problem.\u201d",
   end: "Actually, it wasn't small."
 };
 
@@ -124,54 +132,83 @@ export const JOURNEY = {
   title: "From a Simple Idea to a Lot of Debugging.",
   steps: [
     { n: "01", t: "The Idea", p: ["\u201cLet's build a one-click data migration application.\u201d", "Seemed simple enough."] },
-    { n: "02", t: "The Learning Curve", p: ["We knew some C, some C++, and a little HTML.", "Apparently, we were about to learn a lot more."] },
-    { n: "03", t: "Meet Our AI Assistants", p: ["Claude and ChatGPT became important parts of our development journey.", "We brought the ideas. They helped us explore solutions, understand code, and work through problems."], logos: true },
-    { n: "04", t: "The Debugging Era", p: ["It worked.", "Then it didn't.", "Then we changed something.", "Then something else stopped working.", "Classic development experience."] },
-    { n: "05", t: "MOVE IT Takes Shape", p: ["One feature became another. Another became ten.", "And eventually, our little idea started looking like a real application."] }
+    { n: "02", t: "The Learning Curve", p: ["I knew some C, some C++, and a little HTML.", "Apparently, I was about to learn a lot more."] },
+    { n: "03", t: "Meet My AI Assistants", p: ["Claude and ChatGPT became important parts of my development journey.", "I brought the ideas. They helped me explore solutions, understand code, and work through problems."], logos: true },
+    { n: "04", t: "The Debugging Era", p: ["It worked.", "Then it didn't.", "Then I changed something.", "Then something else stopped working.", "Classic development experience."] },
+    { n: "05", t: "MOVE IT Takes Shape", p: ["One feature became another. Another became ten.", "And eventually, my little idea started looking like a real application."] }
   ]
 };
 
 export const INTRO = {
-  label: "Okay, enough about us",
+  label: "Okay, enough about me",
   title: "Meet MOVE IT.",
-  lead: "A simpler way to move your data between devices.",
-  body: "Whether you're upgrading your laptop, moving files between computers, or transferring data between supported phones and PCs, MOVE IT is built to make the process easier.",
-  keyLabel: "Key features",
+  lead: "A simpler way to move your data between devices, and to look after the laptop it lands on.",
+  body: "Whether you're upgrading your laptop, moving files between computers, or moving a whole phone to a new one, MOVE IT is built to make it easier. Then it keeps going: it backs up, cleans up and keeps your apps and drivers up to date, when you ask it to.",
+  keyLabel: "The basics",
   features: [
-    ["Link", "Move Between Devices", "Transfer data between supported Windows computers, Android phones, and tablets."],
-    ["Select", "Choose What Matters", "Select individual files, multiple files, or folders instead of transferring everything blindly."],
-    ["Wifi", "Local Transfers", "Move data over supported local network connections without relying on cloud storage."],
-    ["Usb", "Wireless or Wired", "Use supported wireless connections or USB tethering where available."],
-    ["Gauge", "Know What's Happening", "See transfer progress and useful information while your data moves."],
-    ["Lock", "Your Data Stays Yours", "MOVE IT is designed around direct device-to-device transfers rather than requiring a cloud account."]
+    ["Link", "Move Between Devices", "Windows laptops, Android phones and tablets, in any direction that makes sense."],
+    ["Select", "Choose What Matters", "Pick single files, many files or whole folders instead of moving everything blindly."],
+    ["Wifi", "Wireless or Cable", "Over your Wi-Fi, a hotspot, Wi-Fi Direct between phones, or a USB cable with tethering."],
+    ["Gauge", "Know What's Happening", "Live progress, speed and a clear summary when it is done."],
+    ["Lock", "Encrypted, Direct", "Device to device, with a short code to compare. No cloud in the middle."],
+    ["Shield", "Never Overwritten", "Existing files are kept or backed up first. Nothing is replaced behind your back."]
   ]
 };
 
-export const MORE = {
-  label: "Beyond file sharing",
-  title: "Not Just Another File Sender.",
-  lead: "Most tools stop the moment a file lands. MOVE IT moves your whole phone, installs what you need, then keeps going: it helps you clean up, sort out and keep everything in sync.",
-  items: [
-    ["Phone", "Android to Windows", "Your Whole Android, on Your Laptop", "Photos, videos, audio, contacts, your app list and a sign-in checklist move to a Windows laptop in one guided run. No cloud, no cable fuss."],
-    ["Apps", "Apps", "Windows Apps, Installed for You", "MOVE IT checks the apps on your phone, finds their official Windows versions (winget and Microsoft Store) and installs the ones you approve."],
-    ["Refresh", "Updates", "App Updates in One Place", "See which apps on your laptop have a newer version and update them from the official source, one confirmation at a time."],
-    ["Disk", "Storage", "Storage Manager", "See where your space actually went, by category, and clear it up without guessing."],
-    ["Sparkle", "Cleanup", "Junk and Duplicate Cleaner", "Scan for junk files and duplicate copies, then remove only what you choose."],
-    ["Sort", "Folders", "Auto-Organize Folders", "Sort messy folders by rules, and keep them sorted in the background as new files arrive."],
-    ["Sync", "Sync", "Folder Sync", "Keep chosen folders matched across devices, with a dashboard that shows what changed."],
-    ["Drive", "Backup", "Back Up to an External Drive", "Copy what matters to a drive you own, with progress you can follow."],
-    ["Clock", "Schedule", "Scheduled Transfers", "Set a transfer for later and let it run while you get on with your day."],
-    ["Resume", "Reliable", "Resume, Don't Restart", "If the connection drops, continue where it stopped. Files already verified are not sent again."],
-    ["Shield", "Safe", "Encrypted, Never Overwritten", "Transfers are encrypted and checked with a pairing code. Existing files are kept, or backed up first."],
-    ["Phone", "Phones", "Phone to Phone Migration", "Move photos, files, contacts, call history and calendar to a new phone. Even an iPhone can send files by scanning a QR code."]
-  ]
-};
+// all features, grouped. c = accent colour name used in styles.css (--c-blue etc.)
+export const GROUPS = [
+  {
+    id: "move", c: "blue", label: "Move", title: "Move Anything, Any Way.",
+    lead: "Every direction, with or without a network, from one file to a whole phone.",
+    items: [
+      ["Laptop", "Laptop to laptop", "Windows to Windows", "Pair two laptops with a QR code and send files, folders or a full migration straight across your network."],
+      ["Phone", "Android to laptop", "Android Phone or Tablet to Windows", "Send photos, videos, audio and files from the phone over Wi-Fi. Move contacts, your app list and a sign-in checklist in one guided run."],
+      ["Usb", "USB cable", "Wireless or Cable", "No Wi-Fi? Connect the phone with a USB cable and USB tethering. The app shows each step."],
+      ["Files", "Laptop to phone", "PC to Phone", "Send files from the laptop to your Android phone or tablet. The phone asks before it accepts anything."],
+      ["Phone", "Phone to phone", "Phone to Phone, Even Without Wi-Fi", "Move photos, files, contacts, call history, calendar and apps to a new phone. Wi-Fi Direct works on Android 10 or newer. Even an iPhone can send files by scanning a QR code."],
+      ["Apps", "Full migration", "Set Up a New Laptop in One Go", "Move your files, folders and the list of your apps. MOVE IT finds the official Windows versions and installs the ones you approve."],
+      ["Resume", "Reliable", "Resume, Don't Restart", "If the connection drops, continue where it stopped. Verified files are not sent again."],
+      ["Clock", "Schedule", "Scheduled Transfers", "Set a transfer for later and let it run while you get on with your day."]
+    ]
+  },
+  {
+    id: "safe", c: "green", label: "Keep safe", title: "Keep Your Files Safe.",
+    lead: "Back up, sync and bring things back, with every copy checked.",
+    items: [
+      ["Sync", "Folder Sync", "Folder Sync", "Keep chosen folders matched across laptops, with a dashboard that shows what changed. Files that would be replaced are backed up first."],
+      ["Drive", "Backup", "Back Up to an External Drive", "Plug in a USB drive and MOVE IT notices it. Scan first to see the size, then copy your important folders with live progress."],
+      ["Refresh", "Restore", "Restore a Backup", "Pick a backup folder, see how many files are healthy, then bring them back with a progress bar. Damaged copies are skipped, never restored."],
+      ["Sort", "Folders", "Auto-Organize Folders", "Sort messy folders by rules, and keep them sorted as new files arrive."]
+    ]
+  },
+  {
+    id: "care", c: "violet", label: "Look after your PC", title: "Keep Your Laptop Healthy.",
+    lead: "The housekeeping you keep postponing, in one place. Every automatic job is off until you turn it on.",
+    items: [
+      ["Disk", "Storage", "Storage Manager", "A radar scan finds your biggest files, old files and biggest folders. You choose what goes to the Recycle Bin. Nothing is deleted for good."],
+      ["Sparkle", "Cleanup", "Junk and Duplicate Cleaner", "Remove temporary files, caches and crash reports, or find duplicate copies. Your documents and photos are never touched. An optional weekly automatic clean uses the same safe list."],
+      ["Refresh", "Apps", "Auto Updater for Apps", "Scan for outdated apps and update them from winget's official source, with each app's real icon and its old and new version."],
+      ["Cpu", "Drivers", "Auto Updater for Drivers", "Find newer drivers for your hardware through Windows Update, make a restore point, and install with one permission prompt. Windows only."],
+      ["Bell", "Automatic", "Automatic Mode", "Let MOVE IT update apps and drivers and clean junk by itself: when a fast, unmetered network is connected, or at a fixed hour. Notifications, a pause switch and a stop button are built in."],
+      ["Pulse", "Self-check", "Self-Check", "Run a quick test of encryption, safe file writing and sync rules on your own laptop, with a clear pass or fail for each."]
+    ]
+  },
+  {
+    id: "private", c: "cyan", label: "Private by design", title: "Your Data Stays Yours.",
+    lead: "No account, no upload, no one in the middle.",
+    items: [
+      ["Lock", "Encryption", "Encrypted Transfers", "Laptop to laptop, phone to phone and PC to phone are encrypted, with a 4-digit code on both screens to compare."],
+      ["CloudOff", "No cloud", "No Cloud, No Account", "Files go straight from one of your devices to the other. There is nothing to sign up for and nothing to upload."],
+      ["Shield", "Safe", "Never Overwritten", "Existing files are kept, or backed up first. Incoming files always wait for your Accept or Reject."]
+    ]
+  }
+];
 
 export const HOW = {
   label: "No rocket science required",
   title: "Three Steps. That's the Idea.",
   steps: [
-    ["Link", "Connect Your Devices", "Open MOVE IT on your devices and establish a connection."],
+    ["Link", "Connect Your Devices", "Open MOVE IT on both devices and pair them with a QR code."],
     ["Select", "Select Your Data", "Choose the files, folders, and supported data you actually want to move."],
     ["Play", "Transfer and Enjoy", "Start the transfer and follow its progress."]
   ],
@@ -180,21 +217,23 @@ export const HOW = {
 
 export const REALITY = {
   label: "A little reality check",
-  title: "No, We Didn't Build It With Magic.",
+  title: "No, I Didn't Build It With Magic.",
   body: "Just curiosity, late-night ideas, AI-assisted coding, debugging, learning, and a questionable number of \u201cWhy isn't this working?\u201d moments.",
-  a: "We are still learning. We are still improving.",
-  b: "And MOVE IT is growing with us."
+  a: "I am still learning. I am still improving.",
+  b: "And MOVE IT is growing with me."
 };
 
-export const CTA = {
-  label: "Your next device is waiting",
-  title: "New Laptop. Fresh Start. No Transfer Drama.",
-  body: "Don't let moving your data ruin the excitement of getting a new device.",
-  try: "Give MOVE IT a try.",
-  small: "Built with curiosity. Improved with every update."
+export const DL = {
+  label: "Download",
+  title: "Get MOVE IT.",
+  lead: "Free, with no account. Install it on your laptop, then on your phone, and pair them with a QR code.",
+  win: { t: "MOVE IT for Windows", p: "The installer for your laptop. Needs Windows 10 (version 1809) or newer.", btn: "Download for Windows" },
+  and: { t: "MOVE IT for Android", p: "The companion app for your phone or tablet. Needs Android 7.0 or newer.", btn: "Download for Android" },
+  note: "The Android app is not on the Play Store, so Android asks a few extra questions when you install it. That is normal. Download it only from this page.",
+  small: "Made by one person, with curiosity. Improved with every update."
 };
 
 export const FOOT = {
   tag: "Your Data. Your Devices. Your Control.",
-  last: "Started with a new laptop. Turned into something much bigger."
+  last: "It started with one new laptop. It turned into something much bigger."
 };

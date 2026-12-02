@@ -76,9 +76,9 @@ public sealed partial class MainWindow
             var p = new StackPanel { Spacing = 18, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Center };
             p.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center });
             p.Children.Add(Title("How your backup works"));
-            p.Children.Add(Step("1", "Connect a drive", "Plug in a USB drive or an external disk. MOVE IT notices it by itself."));
-            p.Children.Add(Step("2", "Scan first (optional)", "MOVE IT counts your files and tells you how many GB you have and how much space is left on the drive. Nothing is copied during the scan."));
-            p.Children.Add(Step("3", "Start the backup", "Files are copied and checked one by one. If you prefer, you can save to another place instead of the drive."));
+            p.Children.Add(StepAnim.Step(1, "\uE88E", StepAnim.Blue, "slide", "Connect a drive", "Plug in a USB drive or an external disk. MOVE IT notices it by itself."));
+            p.Children.Add(StepAnim.Step(2, "\uE721", StepAnim.Violet, "pulse", "Scan first (optional)", "MOVE IT counts your files and tells you how many GB you have and how much space is left on the drive. Nothing is copied during the scan."));
+            p.Children.Add(StepAnim.Step(3, "\uE78C", StepAnim.Green, "bob", "Start the backup", "Files are copied and checked one by one. If you prefer, you can save to another place instead of the drive."));
             var scanFirst = new Button { Content = "Scan my folders first", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scanFirst, true);
             var direct = new Button { Content = "Skip the scan and back up now", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(direct);
             void Next() { if (ReadyDrives().Count > 0) ShowIntro(); else ShowConnect(); }
@@ -224,6 +224,7 @@ public sealed partial class MainWindow
                     status.Text = $"{done:N0}" + (files > 0 ? $" of {files:N0}" : "") + $" files  -  {Fmt(copied)} copied\n{name}{w}";
                 }), ct));
                 bar.IsIndeterminate = false; bar.Value = 1000;
+                p.Children.Insert(0, StepAnim.Badge(r.Failed == 0 && r.VerifyBad == 0, (r.Failed == 0 && r.VerifyBad == 0) ? null : StepAnim.Amber));
                 status.Text = $"Backup finished.\nCopied: {r.Copied}\nAlready there: {r.Skipped}\nSkipped (in use or no access): {r.InUse}\nFailed: {r.Failed}\nSize check failed: {r.VerifyBad}\nData: {Fmt(r.Bytes)}{w}"
                     + (r.Problems.Count > 0 ? "\n\n" + string.Join("\n", r.Problems.Take(10)) : "");
             }

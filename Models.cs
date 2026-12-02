@@ -24,6 +24,17 @@ public class AppSettings
     public bool NoteDone { get; set; } = true;       // notification when a transfer has finished
     public bool TrayEnabled { get; set; } = false;   // off by default: closing the window exits the app
     public bool AutoUpdate { get; set; } = false;    // "Auto updater": check for a new MOVE IT at start, download + verify it, then ask once to restart
+    // "Automatic updates and cleaning": everything is off until the user turns it on; one switch pauses all of it
+    public bool AutoAppsOn { get; set; } = false;      // update outdated apps by itself (winget, official source)
+    public bool AutoDriversOn { get; set; } = false;   // look for driver updates by itself (Windows Update); installs by itself only when MOVE IT runs as administrator
+    public bool AutoJunkOn { get; set; } = false;      // clean junk files by itself (same safe list as Clean junk files), about once a week
+    public bool AutoPaused { get; set; } = false;      // stops all automatic work without losing the other choices
+    public bool AutoSmart { get; set; } = true;        // true: whenever a fast network (Wi-Fi or cable, not metered) is connected; false: once a day at AutoHour
+    public int AutoHour { get; set; } = 3;             // hour of the day (0-23) for the fixed time
+    public bool AutoNotify { get; set; } = true;       // show a Windows notification for what was updated, found or cleaned
+    public DateTime AutoLastApps { get; set; } = DateTime.MinValue;
+    public DateTime AutoLastDrivers { get; set; } = DateTime.MinValue;
+    public DateTime AutoLastJunk { get; set; } = DateTime.MinValue;
     public string UpdateUrl { get; set; } = "https://api.github.com/repos/Aryangupta-builds/Move-it/releases/latest";   // only contacted when the user presses "Check for updates"; clear it to disable
 }
 

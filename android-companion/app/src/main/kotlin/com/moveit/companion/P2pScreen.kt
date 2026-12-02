@@ -301,29 +301,98 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     private fun incoming(r: P2pRequest, decide: (Boolean) -> Unit) {
-        val msg = StringBuilder()
-        msg.append(r.sender).append(" wants to send ").append(r.count).append(" item(s), ").append(a.fmtBytes(r.bytes)).append(".\n")
-        if (r.code.isNotEmpty()) msg.append("Code: ").append(r.code).append("  (the other device must show the same code)\n")
-        msg.append("\n")
-        if (r.migrate) {
-            for (c in r.cats) msg.append("• ").append(P2pData.title(c.first)).append(": ").append(c.second).append("  (").append(a.fmtBytes(c.third)).append(")\n")
-        } else {
-            for (n in r.preview) msg.append("• ").append(n).append("\n")
-        }
-        val free = P2p.freeBytes()
-        if (free >= 0 && r.bytes > free) msg.append("\nWarning: only ").append(a.fmtBytes(free)).append(" is free. It may not all fit.\n")
-        msg.append(if (r.migrate) "\nFiles go into the same folders as on the old phone. Nothing is deleted or overwritten." else "\nFiles are saved in Downloads/MOVE IT.")
         var answered = false
         try { dialog?.dismiss() } catch (e: Exception) { }
-        dialog = a.showSheet("Incoming Files", msg.toString(), listOf(
-            Triple("Accept Transfer", true, {
+        val dlg = android.app.Dialog(a)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val rad = a.dp(28).toFloat()
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(10), a.dp(20), a.dp(22))
+            background = GradientDrawable().apply { cornerRadii = floatArrayOf(rad, rad, rad, rad, 0f, 0f, 0f, 0f); setColor(Theme.card); setStroke(a.dp(1), Theme.line) }
+        }
+        box.addView(View(a).apply { background = GradientDrawable().apply { cornerRadius = a.dp(2).toFloat(); setColor(Theme.line) } }, LinearLayout.LayoutParams(a.dp(40), a.dp(4)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.bottomMargin = a.dp(14) })
+
+        // who is sending: logo tile (Windows laptop or Android) + name
+        val fromWin = r.fromPc
+        val tileCol = if (fromWin) 0xFF2F7BF5.toInt() else 0xFF22C55E.toInt()
+        box.addView(FrameLayout(a).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((tileCol and 0x00FFFFFF) or 0x26000000) }
+            addView(FrameLayout(a).apply {
+                background = GradientDrawable().apply { cornerRadius = a.dp(16).toFloat(); setColor(tileCol) }
+                addView(GlyphIcon(a, if (fromWin) "windows" else "android").apply { tint = android.graphics.Color.WHITE; eyeColor = tileCol }, FrameLayout.LayoutParams(a.dp(32), a.dp(32), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(a.dp(56), a.dp(56), Gravity.CENTER))
+        }, LinearLayout.LayoutParams(a.dp(88), a.dp(88)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        box.addView(text(r.sender, 20f, Theme.ink, true).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(10), 0, 0) })
+        box.addView(text(if (r.migrate) "wants to move everything to this phone" else "wants to send you files", 14f, Theme.grey).apply { gravity = Gravity.CENTER })
+
+        // three small facts: items, size, code
+        val facts = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, a.dp(14), 0, a.dp(6)) }
+        fun chip(v: String, l: String) = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(a.dp(6), a.dp(10), a.dp(6), a.dp(10))
+            background = GradientDrawable().apply { cornerRadius = a.dp(14).toFloat(); setColor(Theme.field) }
+            addView(text(v, 17f, Theme.ink, true).apply { gravity = Gravity.CENTER }); addView(text(l, 11f, Theme.grey).apply { gravity = Gravity.CENTER })
+        }
+        facts.addView(chip(r.count.toString(), "items"), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
+        facts.addView(chip(a.fmtBytes(r.bytes), "total size"), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(3); it.marginEnd = a.dp(3) })
+        if (r.code.isNotEmpty()) facts.addView(chip(r.code, "code on both screens"), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+        box.addView(facts)
+
+        // what is coming
+        val list = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), a.dp(6), a.dp(14), a.dp(6))
+            background = GradientDrawable().apply { cornerRadius = a.dp(16).toFloat(); setStroke(a.dp(1), Theme.line) }
+        }
+        if (r.migrate) {
+            for (c in r.cats) list.addView(LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL; setPadding(0, a.dp(7), 0, a.dp(7))
+                addView(text(P2pData.title(c.first), 14f, Theme.ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(text(c.second.toString() + "  \u2022  " + a.fmtBytes(c.third), 13f, Theme.grey))
+            })
+        } else {
+            for (n in r.preview.take(5)) list.addView(LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, a.dp(7), 0, a.dp(7))
+                addView(GlyphIcon(a, "folder").apply { tint = Theme.acc }, LinearLayout.LayoutParams(a.dp(18), a.dp(18)).also { it.marginEnd = a.dp(10) })
+                addView(text(n, 14f, Theme.ink).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(0, -2, 1f))
+            })
+            if (r.count > 5) list.addView(text("and " + (r.count - 5) + " more\u2026", 13f, Theme.grey).apply { setPadding(0, a.dp(4), 0, a.dp(6)) })
+        }
+        box.addView(list, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
+
+        val free = P2p.freeBytes()
+        if (free >= 0 && r.bytes > free) box.addView(text("Only " + a.fmtBytes(free) + " is free on this phone. It may not all fit.", 13f, 0xFFF59E0B.toInt(), true).apply { setPadding(0, a.dp(10), 0, 0) })
+        box.addView(text(if (r.migrate) "Files go into the same folders as on the old phone. Nothing is deleted or overwritten." else "Saved in Downloads/MOVE IT.", 12f, Theme.grey).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(14)) })
+
+        // two buttons side by side: Reject (red outline) and Accept (filled)
+        val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        btns.addView(TextView(a).apply {
+            this.text = "Reject"; textSize = a.ts(15f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(0xFFDC2626.toInt()); setPadding(0, a.dp(14), 0, a.dp(14))
+            background = GradientDrawable().apply { cornerRadius = a.dp(28).toFloat(); setStroke(a.dp(2), 0xFFDC2626.toInt()) }
+            isClickable = true; setOnClickListener { if (!answered) { answered = true; dlg.dismiss(); decide(false) } }
+        }, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(8) })
+        btns.addView(TextView(a).apply {
+            this.text = "Accept"; textSize = a.ts(15f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(android.graphics.Color.WHITE); setPadding(0, a.dp(14), 0, a.dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF06B6D4.toInt(), Theme.acc)).apply { cornerRadius = a.dp(28).toFloat() }
+            isClickable = true
+            setOnClickListener {
                 if (!answered) {
-                    answered = true; start = SystemClock.elapsedRealtime(); setRunning(true)
-                    status?.text = "Receiving from ${r.sender}…"; bar?.visibility = View.VISIBLE; bar?.progress = 0
+                    answered = true; dlg.dismiss()
+                    start = SystemClock.elapsedRealtime(); setRunning(true)
+                    status?.text = "Receiving from ${r.sender}\u2026"; bar?.visibility = View.VISIBLE; bar?.progress = 0
                     decide(true)
                 }
-            }),
-            Triple("Reject", false, { if (!answered) { answered = true; decide(false) } })), cancelable = false)
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1.3f).also { it.marginStart = a.dp(8) })
+        box.addView(btns)
+
+        val scroll = android.widget.ScrollView(a).apply { addView(box); isVerticalScrollBarEnabled = false }
+        dlg.setContentView(scroll)
+        dlg.setCancelable(false)
+        dlg.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)); setGravity(Gravity.BOTTOM); setLayout(-1, -2); setDimAmount(0.6f)
+            attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
+        }
+        dlg.show()
+        dialog = dlg
     }
 
     private fun record(r: P2pRequest?, res: P2pResult, sending: Boolean, device: String, full: Boolean) {
@@ -363,24 +432,34 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         // check mark + title centred, then the numbers with no box, like the other redesigned screens
         (host.getChildAt(0) as? TextView)?.apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, a.dp(4)) }
         val ok = res.kind == 1 && res.failed == 0
-        host.addView(TextView(a).apply {
-            text = if (ok) "\u2713" else "!"; textSize = a.ts(34f); gravity = Gravity.CENTER; setTypeface(null, Typeface.BOLD)
-            setTextColor(if (ok) Theme.acc else Theme.grey)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(((if (ok) Theme.acc else Theme.grey) and 0x00FFFFFF) or 0x26000000) }
-        }, 0, LinearLayout.LayoutParams(a.dp(84), a.dp(84)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(12); it.bottomMargin = a.dp(8) })
+        val badgeCol = if (res.kind == 1) (if (ok) 0xFF16A34A.toInt() else 0xFFF59E0B.toInt()) else if (res.kind == 3) 0xFFF59E0B.toInt() else 0xFFDC2626.toInt()
+        val badge = FrameLayout(a).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((badgeCol and 0x00FFFFFF) or 0x22000000) }
+            addView(FrameLayout(a).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(badgeCol) }
+                addView(if (ok) GlyphIcon(a, "check").apply { tint = android.graphics.Color.WHITE } else TextView(a).apply { text = "!"; textSize = a.ts(30f); gravity = Gravity.CENTER; setTypeface(null, Typeface.BOLD); setTextColor(android.graphics.Color.WHITE) },
+                    FrameLayout.LayoutParams(a.dp(40), a.dp(40), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(a.dp(76), a.dp(76), Gravity.CENTER))
+        }
+        host.addView(badge, 0, LinearLayout.LayoutParams(a.dp(110), a.dp(110)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(10); it.bottomMargin = a.dp(6) })
+        try {   // the badge pops in with a small spring, then a soft ring spreads out of it (the phone's "remove animations" setting skips it)
+            badge.scaleX = 0.2f; badge.scaleY = 0.2f; badge.alpha = 0f
+            badge.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(520L).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+        } catch (e: Exception) { badge.scaleX = 1f; badge.scaleY = 1f; badge.alpha = 1f }
         host.addView(text(if (sending) "Sent to $device" else "Received from $device", 16f, Theme.ink, true).apply { gravity = Gravity.CENTER })
         val sub = (if (res.message.isNotEmpty()) res.message + "\n" else "") +
             (if (!sending) (if (full) "Files are in the same folders as on the old phone." else "Saved in Downloads/MOVE IT.") else "")
         if (sub.isNotBlank()) host.addView(text(sub.trim(), 13f, Theme.grey).apply { gravity = Gravity.CENTER })
         // every number below is measured on this phone: counted items, bytes, wall-clock time
         fun tile(value: String, label: String): LinearLayout = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(12))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, a.dp(14), 0, a.dp(14))
+            background = GradientDrawable().apply { cornerRadius = a.dp(16).toFloat(); setColor(Theme.field) }
             addView(text(value, 18f, Theme.ink, true).apply { gravity = Gravity.CENTER }); addView(text(label, 12f, Theme.grey).apply { gravity = Gravity.CENTER })
         }
         val avgSpeed = if (res.bytes > 0 && secs >= 1) a.fmtBytes(res.bytes / secs) + "/s" else "\u2014"
         val peakSpeed = if (meterPeak > 0L) a.fmtBytes(meterPeak) + "/s" else "\u2014"
         val grid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        fun line(vararg t: LinearLayout) { val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }; for (x in t) r.addView(x, LinearLayout.LayoutParams(0, -2, 1f)); grid.addView(r) }
+        fun line(vararg t: LinearLayout) { val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }; for (x in t) r.addView(x, LinearLayout.LayoutParams(0, -2, 1f).also { it.setMargins(a.dp(4), a.dp(4), a.dp(4), a.dp(4)) }); grid.addView(r) }
         line(tile(res.saved.toString(), if (sending) "Files sent" else "Files saved"), tile(a.fmtBytes(res.bytes), "Data"), tile(a.fmtTime(secs), "Duration"))
         line(tile(avgSpeed, "Average speed"), tile(peakSpeed, "Peak speed"), tile((res.failed + res.skipped).toString(), "Failed or skipped"))
         host.addView(grid, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(14); it.bottomMargin = a.dp(6) })

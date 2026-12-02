@@ -1,0 +1,187 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+
+namespace MoveIt;
+
+// Settings > "Auto updater for drivers" (Windows only): scan animation, a list of the drivers Windows Update offers for this laptop,
+// then an install with the Windows administrator question. Optional restore point first. Nothing is installed without a button press.
+public sealed partial class MainWindow
+{
+    static UIElement DriverScanAnim()
+    {
+        var sb = new Storyboard();
+        var g = new Grid { Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Center };
+        for (int i = 0; i < 3; i++)
+        {
+            var sc = new ScaleTransform { CenterX = 40, CenterY = 40 };
+            var ring = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 80, Height = 80, Stroke = new SolidColorBrush(StepAnim.Violet), StrokeThickness = 2, RenderTransform = sc, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            g.Children.Add(ring);
+            foreach (var prop in new[] { "ScaleX", "ScaleY" }) { var a = new DoubleAnimation { From = 0.6, To = 1.8, Duration = TimeSpan.FromSeconds(2.4), BeginTime = TimeSpan.FromSeconds(i * 0.8), RepeatBehavior = RepeatBehavior.Forever }; Storyboard.SetTarget(a, sc); Storyboard.SetTargetProperty(a, prop); sb.Children.Add(a); }
+            var o = new DoubleAnimation { From = 0.8, To = 0, Duration = TimeSpan.FromSeconds(2.4), BeginTime = TimeSpan.FromSeconds(i * 0.8), RepeatBehavior = RepeatBehavior.Forever }; Storyboard.SetTarget(o, ring); Storyboard.SetTargetProperty(o, "Opacity"); sb.Children.Add(o);
+        }
+        g.Children.Add(new Border { Width = 76, Height = 76, CornerRadius = new CornerRadius(38), Background = new SolidColorBrush(StepAnim.Violet), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Child = new FontIcon { Glyph = "\uE950", FontSize = 34, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });   // chip
+        g.Loaded += (_, _) => { try { sb.Begin(); } catch { } }; g.Unloaded += (_, _) => { try { sb.Stop(); } catch { } };
+        return g;
+    }
+
+    static string DriverIconGlyph(string cls) => (cls ?? "").ToLowerInvariant() switch
+    {
+        "display" => "\uE7F4", "net" => "\uE839", "bluetooth" => "\uE702", "media" => "\uE767", "audioendpoint" => "\uE767", "camera" or "image" => "\uE722",
+        "system" => "\uE950", "hidclass" or "keyboard" or "mouse" => "\uE765", "usb" => "\uE88E", "firmware" => "\uE964", "printer" => "\uE749", _ => "\uE950"
+    };
+
+    async void DriverUpdates_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
+    {
+        if (dialogOpen) return;
+        dialogOpen = true;
+        var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        CancellationTokenSource? work = null; bool closed = false;
+        TextBlock Title(string t) => new() { Text = t, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        StackPanel Page(double w = 580) => new() { Spacing = 14, MaxWidth = w, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 20) };
+        void Show(UIElement c) { stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
+
+        void Intro()
+        {
+            var p = Page();
+            p.Children.Add(new Border { Width = 72, Height = 72, CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(StepAnim.Violet), HorizontalAlignment = HorizontalAlignment.Center, Child = new FontIcon { Glyph = "\uE950", FontSize = 34, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
+            p.Children.Add(Title("Keep your drivers up to date"));
+            var sub = Caption("Drivers let Windows talk to your graphics card, Wi-Fi, sound and other parts. MOVE IT asks Windows Update which newer drivers exist for this laptop."); sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
+            p.Children.Add(StepAnim.Step(1, "\uE721", StepAnim.Violet, "pulse", "Scan", "MOVE IT asks Windows Update. Only drivers that Microsoft offers for your exact hardware are listed. Nothing is installed yet."));
+            p.Children.Add(StepAnim.Step(2, "\uE73A", StepAnim.Blue, "bob", "Choose", "You tick the drivers you want. A restore point can be made first, so you can go back if something goes wrong."));
+            p.Children.Add(StepAnim.Step(3, "\uE896", StepAnim.Green, "slide", "Install", "Windows asks once for administrator permission. Some drivers need a restart afterwards."));
+            var go = new Button { Content = "Scan for driver updates", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true); go.Click += (_, _) => Scan();
+            p.Children.Add(go);
+            Show(p);
+        }
+
+        void Message(string head, string text, bool good = false)
+        {
+            var p = Page(460);
+            p.Children.Add(StepAnim.Badge(good, good ? null : StepAnim.Amber));
+            p.Children.Add(Title(head));
+            var c = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }; p.Children.Add(c);
+            var again = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again, true); again.Click += (_, _) => Scan();
+            p.Children.Add(again); Show(p);
+        }
+
+        async void Scan()
+        {
+            work?.Cancel(); work = new CancellationTokenSource(); var ct = work.Token;
+            var p = Page(460);
+            p.Children.Add(DriverScanAnim()); p.Children.Add(Title("Looking for driver updates"));
+            p.Children.Add(new ProgressBar { IsIndeterminate = true });
+            var c = Caption("Asking Windows Update. This can take up to a minute."); c.TextAlignment = TextAlignment.Center; p.Children.Add(c);
+            var cancel = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(cancel); cancel.Click += (_, _) => { work?.Cancel(); Intro(); }; p.Children.Add(cancel);
+            Show(p);
+            List<DriverItem> list;
+            try { list = await DriverEngine.ScanAsync(ct); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { if (!closed) Message("The scan could not finish", ex.Message); return; }
+            if (closed || ct.IsCancellationRequested) return;
+            cfg.AutoLastDrivers = DateTime.Now; SaveSettings();
+            Results(list);
+        }
+
+        // step 1 after the scan: only SHOW what was found (how many drivers have an update). Nothing can be ticked or installed here.
+        void Results(List<DriverItem> list)
+        {
+            if (list.Count == 0) { Message("Your drivers are up to date", "Windows Update has no newer drivers for this laptop right now.", true); return; }
+            var p = Page();
+            p.Children.Add(new Border { Width = 72, Height = 72, CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(StepAnim.Violet), HorizontalAlignment = HorizontalAlignment.Center, Child = new FontIcon { Glyph = "\uE950", FontSize = 34, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
+            p.Children.Add(Title(list.Count == 1 ? "1 driver has an update" : $"{list.Count} drivers have an update"));
+            var sc = Caption("This is what Windows Update found for this laptop. Nothing is installed yet. Next you choose which ones to update."); sc.TextAlignment = TextAlignment.Center; p.Children.Add(sc);
+            p.Children.Add(StepAnim.TileRow(StepAnim.Tile(list.Count.ToString(), "Driver updates found", StepAnim.Violet, "\uE950"), StepAnim.Tile(Fmt(list.Sum(x => x.Size)), "Total download", StepAnim.Blue, "\uE896")));
+            foreach (var d in list)
+            {
+                var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(StepAnim.Violet), VerticalAlignment = VerticalAlignment.Center, Child = new FontIcon { Glyph = DriverIconGlyph(d.Class), FontSize = 18, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
+                var tx = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+                tx.Children.Add(new TextBlock { Text = d.Title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                var meta = string.Join("  •  ", new[] { d.Maker, d.Class, d.Date, d.Size > 0 ? Fmt(d.Size) : "" }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                if (meta.Length > 0) tx.Children.Add(Caption(meta));
+                Grid.SetColumn(tx, 1); row.Children.Add(tx); p.Children.Add(row);
+            }
+            var next = new Button { Content = "Choose which drivers to update", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(next, true); next.Click += (_, _) => Choose(list);
+            var rs = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(rs); rs.Click += (_, _) => Scan();
+            p.Children.Add(next); p.Children.Add(rs);
+            Show(p);
+        }
+
+        // step 2: the person ticks what to update, then installs
+        void Choose(List<DriverItem> list)
+        {
+            var p = Page();
+            p.Children.Add(Title("Choose what to update"));
+            p.Children.Add(StepAnim.TileRow(StepAnim.Tile(list.Count.ToString(), "Driver updates found", StepAnim.Violet, "\uE950"), StepAnim.Tile(Fmt(list.Sum(x => x.Size)), "Total download", StepAnim.Blue, "\uE896")));
+            var all = new CheckBox { Content = "Select all", IsChecked = true };
+            p.Children.Add(all);
+            var boxes = new List<(CheckBox cb, DriverItem d)>();
+            bool sync = false;
+            var go = new Button { HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true);
+            void Refresh() { int n = boxes.Count(b => b.cb.IsChecked == true); go.Content = n == 0 ? "Choose at least one driver" : $"Install {n} driver(s)"; go.IsEnabled = n > 0; }
+            foreach (var d in list)
+            {
+                var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var cb = new CheckBox { IsChecked = true, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center }; row.Children.Add(cb);
+                var ic = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(StepAnim.Violet), VerticalAlignment = VerticalAlignment.Center, Child = new FontIcon { Glyph = DriverIconGlyph(d.Class), FontSize = 18, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } };
+                Grid.SetColumn(ic, 1); row.Children.Add(ic);
+                var tx = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+                tx.Children.Add(new TextBlock { Text = d.Title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                var meta = string.Join("  •  ", new[] { d.Maker, d.Class, d.Date, d.Size > 0 ? Fmt(d.Size) : "" }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                if (meta.Length > 0) tx.Children.Add(Caption(meta));
+                Grid.SetColumn(tx, 2); row.Children.Add(tx);
+                boxes.Add((cb, d)); p.Children.Add(row);
+                cb.Checked += (_, _) => { if (!sync) Refresh(); };
+                cb.Unchecked += (_, _) => { if (!sync) { sync = true; all.IsChecked = false; sync = false; Refresh(); } };
+            }
+            all.Checked += (_, _) => { if (sync) return; sync = true; foreach (var b in boxes) b.cb.IsChecked = true; sync = false; Refresh(); };
+            all.Unchecked += (_, _) => { if (sync) return; sync = true; foreach (var b in boxes) b.cb.IsChecked = false; sync = false; Refresh(); };
+            var restore = new CheckBox { Content = "Make a restore point first (recommended)", IsChecked = true };
+            var note = Caption(DriverEngine.IsAdmin() ? "MOVE IT already has administrator rights." : "Windows will ask once for administrator permission.");
+            go.Click += async (_, _) =>
+            {
+                var ids = boxes.Where(b => b.cb.IsChecked == true).Select(b => b.d.Id).ToList(); if (ids.Count == 0) return;
+                if (rxReceiving || Sending) { await Msg("A transfer is running", "Wait until the transfer is finished, then install the drivers."); return; }
+                bool rp = restore.IsChecked == true;
+                work?.Cancel(); work = new CancellationTokenSource();
+                var ip = Page(460);
+                var anim = StepAnim.Icon("\uE896", StepAnim.Green, "slide"); anim.HorizontalAlignment = HorizontalAlignment.Center; anim.Margin = new Thickness(0, 24, 0, 0); ip.Children.Add(anim);
+                ip.Children.Add(Title("Installing drivers"));
+                ip.Children.Add(new ProgressBar { IsIndeterminate = true });
+                var ic2 = Caption("Downloading and installing. Do not turn off the laptop. The screen may flicker for a moment."); ic2.TextAlignment = TextAlignment.Center; ip.Children.Add(ic2);
+                Show(ip);
+                DriverResult r;
+                try { r = await DriverEngine.InstallAsync(ids, rp, work.Token); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { r = new(false, false, 0, 0, ex.Message, new()); }
+                if (closed) return;
+                var dp = Page(520);
+                dp.Children.Add(StepAnim.Badge(r.Ok && r.Failed == 0, (r.Ok && r.Failed == 0) ? null : StepAnim.Amber));
+                dp.Children.Add(Title(!r.Ok ? "Drivers were not installed" : r.Failed == 0 ? "Drivers installed" : "Finished with problems"));
+                if (!r.Ok) dp.Children.Add(new TextBlock { Text = r.Error, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+                else
+                {
+                    dp.Children.Add(StepAnim.TileRow(StepAnim.Tile(r.Installed.ToString(), "Installed", StepAnim.Green, "\uE73E"), StepAnim.Tile(r.Failed.ToString(), "Not installed", r.Failed == 0 ? StepAnim.Blue : StepAnim.Red, "\uE7BA")));
+                    foreach (var l in r.Lines) dp.Children.Add(Caption(l));
+                    if (r.Reboot) dp.Children.Add(new TextBlock { Text = "Restart the laptop to finish installing the new drivers.", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+                }
+                if (r.Ok && r.Installed > 0) Toasts.Notify("Drivers updated", $"{r.Installed} driver(s) installed" + (r.Reboot ? ". Restart to finish." : "."));
+                var again = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again); again.Click += (_, _) => Scan();
+                var done = new Button { Content = "Done", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(done, true); done.Click += (_, _) => CloseToolPage();
+                dp.Children.Add(done); dp.Children.Add(again);
+                Show(dp);
+            };
+            p.Children.Add(restore); p.Children.Add(note); p.Children.Add(go);
+            var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back); back.Click += (_, _) => Results(list); p.Children.Add(back);
+            Refresh(); Show(p);
+        }
+
+        try { await ShowToolPage("Auto updater for drivers", stage, Intro, () => { closed = true; try { work?.Cancel(); } catch { } }); }
+        finally { dialogOpen = false; }
+    });
+}

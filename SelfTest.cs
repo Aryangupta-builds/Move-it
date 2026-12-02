@@ -190,18 +190,4 @@ public static class SelfTest
 
 public sealed partial class MainWindow
 {
-    async void SelfTest_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
-    {
-        ShowToolStatus("Running self-check…");
-        List<SelfTest.Result> res;
-        try { res = await Task.Run(() => SelfTest.RunAll(CancellationToken.None)); } finally { HideToolStatus(); }
-        var text = SelfTest.Format(res);
-        try
-        {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "Reports"); Directory.CreateDirectory(dir);
-            await File.WriteAllTextAsync(Path.Combine(dir, $"self-check-{DateTime.Now:yyyyMMdd-HHmmss}.txt"), text);
-        }
-        catch { }
-        await Msg(res.All(x => x.Ok) ? "Self-check passed" : "Self-check found problems", text.Length > 1800 ? text[..1800] + "…" : text);
-    });
 }

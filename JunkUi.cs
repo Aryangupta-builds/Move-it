@@ -35,7 +35,11 @@ public sealed partial class MainWindow
                 panel.Children.Add(box);
                 panel.Children.Add(new TextBlock { Text = g.Note, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(28, -6, 0, 4) });
             }
-            panel.Children.Add(status); panel.Children.Add(clean);
+            // automatic clean: the same safe list (groups ticked by default), about once a week, while MOVE IT is running
+            var auto = new ToggleSwitch { Header = "Clean automatically", OnContent = "On: about once a week, only the items that are ticked by default", OffContent = "Off: clean only when you press the button", IsOn = cfg.AutoJunkOn, Margin = new Thickness(0, 10, 0, 0) };
+            auto.Toggled += (_, _) => { cfg.AutoJunkOn = auto.IsOn; SaveSettings(); RefreshAutoSummary(); };
+            panel.Children.Add(status); panel.Children.Add(clean); panel.Children.Add(auto);
+            panel.Children.Add(new TextBlock { Text = "Automatic cleaning needs MOVE IT to be running. You can pause everything in Automatic updates.", FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
 
             long Ticked() => groups.Where(g => boxes[g].IsChecked == true).Sum(g => g.Bytes);
             void Update()

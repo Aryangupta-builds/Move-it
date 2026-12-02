@@ -60,13 +60,15 @@ public static class BackupService
     }
 
     // Replaces the files at their original paths with the backed-up versions. The caller must have asked the user first.
-    public static RestoreReport Restore(string backupDir, CancellationToken ct)
+    public static RestoreReport Restore(string backupDir, CancellationToken ct, Action<int, string>? progress = null)
     {
         var failed = new List<string>(); int ok = 0; var m = Load(backupDir);
         if (m == null) return new(0, new() { "manifest.json missing or unreadable" });
+        int seen = 0;
         foreach (var e in m.Entries)
         {
             ct.ThrowIfCancellationRequested();
+            progress?.Invoke(seen++, Path.GetFileName(e.OriginalPath));
             try
             {
                 var src = Path.Combine(backupDir, "files", e.StoredName);
@@ -79,6 +81,7 @@ public static class BackupService
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { failed.Add(e.OriginalPath + " (" + ex.Message + ")"); }
         }
+        progress?.Invoke(seen, "");
         return new(ok, failed);
     }
 }

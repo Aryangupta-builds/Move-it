@@ -67,4 +67,11 @@ public static class Toasts
             catch { }
         }
     }
+
+    // a plain notification that does not need a progress notification before it (used by the automatic updates)
+    public static void Notify(string title, string text)
+    {
+        if (!ok) return;
+        try { AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText(title).AddText(text).BuildNotification()); } catch { }
+    }
 }

@@ -1,57 +1,57 @@
-import { Download, Phone, Laptop, Files, Lock } from "./Icons.jsx";
-import { RELEASES_URL } from "../hooks.js";
+import { Phone, Laptop, Lock, Check, Files } from "./Icons.jsx";
 import { HERO } from "../content.js";
+import { DownloadButtons } from "./Dl.jsx";
 
-const LANES = [
-  [Phone, Laptop, "Phone to laptop"],
-  [Laptop, Laptop, "Laptop to laptop"],
-  [Phone, Phone, "Phone to phone"]
+const ROWS = [
+  [Phone, Laptop, "Holiday photos", "Phone to laptop", 1, "blue"],
+  [Laptop, Laptop, "Work folder", "Laptop to laptop", 2, "violet"],
+  [Phone, Phone, "Contacts and apps", "Phone to phone", 3, "green"]
 ];
 
-// theme-aware illustration: the file turns into a lock while it travels (encrypted), and is a file again on arrival
-function Transfers() {
+// a calm picture of the app: a window with three encrypted transfers whose bars fill, plus a small "completed" card
+function AppMock() {
   return (
-    <div className="flow" role="img" aria-label="Encrypted files moving phone to laptop, laptop to laptop and phone to phone">
-      <div className="flow-top">
-        <span className="badge"><Lock />AES-256 encrypted</span>
-        <span className="live"><i />Live</span>
-      </div>
-      {LANES.map(([A, B, label], i) => (
-        <div className="lane" key={label} style={{ "--d": i * 1.1 + "s" }}>
-          <span className="node"><A /></span>
-          <span className="track">
-            <i className="chip"><Files className="i-file" /><Lock className="i-lock" /></i>
-          </span>
-          <span className="node end"><B /></span>
-          <span className="lane-label">{label}</span>
+    <div className="mock" role="img" aria-label="MOVE IT showing three encrypted transfers in progress">
+      <div className="mock-bar"><i /><i /><i /><span>MOVE IT</span><em><Lock />Encrypted</em></div>
+      <div className="mock-body">
+        <aside className="mock-side">
+          <b className="on">Home</b><b>Send</b><b>Receive</b><b>Backup</b><b>Settings</b>
+        </aside>
+        <div className="mock-main">
+          <h3>Transfers</h3>
+          {ROWS.map(([A, B, name, kind, n, c]) => (
+            <div className="mrow" key={name} style={{ "--c": `var(--c-${c})`, "--n": n }}>
+              <span className="mpair"><A /><i /><B /></span>
+              <div className="mtxt"><strong>{name}</strong><small>{kind}</small><span className="mbar"><i /></span></div>
+              <span className="mspeed">{[48, 31, 22][n - 1]} MB/s</span>
+            </div>
+          ))}
         </div>
-      ))}
-      <ul className="flow-foot">
-        <li><Lock />End-to-end encrypted</li>
-        <li>No cloud</li>
-        <li>No account</li>
-      </ul>
+      </div>
+      <div className="mock-done"><span><Check /></span><div><strong>Transfer completed</strong><small>1,248 files, 6.3 GB</small></div></div>
     </div>
   );
 }
 
-export default function Hero({ apk }) {
+export default function Hero({ os, apk }) {
+  const req = os === "android" ? HERO.req.android : os === "windows" ? HERO.req.windows : HERO.req.windows + "  •  " + HERO.req.android;
   return (
     <header className="hero" id="home">
-      <div className="wrap hero-grid">
-        <div className="hero-copy">
-          <span className="eyebrow">{HERO.label}</span>
-          <h1>{HERO.title}</h1>
-          <p className="lead">{HERO.lead}</p>
-          <p className="body-md">{HERO.body}</p>
-          <div className="btns">
-            <a className="btn primary" href={RELEASES_URL}><Download />Download for Windows</a>
-            <a className="btn outline" href="#story">Discover Our Story</a>
-          </div>
-          <p className="aside">{HERO.small}</p>
+      <div className="hero-glow" aria-hidden="true" />
+      <div className="wrap hero-c">
+        <span className="pill"><i />{HERO.pill}</span>
+        <h1>Move everything between <span className="grad">any device.</span></h1>
+        <p className="lead">{HERO.lead}</p>
+        <div className="btns center">
+          <DownloadButtons os={os} apk={apk} />
+          <a className="btn outline" href="#features">See all features</a>
         </div>
-        <div className="hero-stage"><Transfers /></div>
+        <p className="req">{req}</p>
+        <ul className="routes" aria-label="What it moves">
+          <li><Laptop />Laptop to laptop</li><li><Phone />Phone to laptop</li><li><Phone />Phone to phone</li><li><Files />Full migration</li>
+        </ul>
       </div>
+      <div className="wrap"><AppMock /></div>
     </header>
   );
 }
