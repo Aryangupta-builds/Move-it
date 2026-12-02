@@ -183,7 +183,7 @@ public static class PhoneSender
         await asking;
     }
 
-    static List<IPAddress> Broadcasts()
+    public static List<IPAddress> Broadcasts()
     {
         var list = new List<IPAddress> { IPAddress.Broadcast };
         try

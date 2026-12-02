@@ -38,7 +38,7 @@ public sealed partial class MainWindow
     bool aCable => linkActive && useCable;   // the Wireless / Cable choice made before this screen
 
     // ---------- entry ----------
-    // opened from Receive > Android phone or tablet > Android migration (RxAndroidMigrate_Click)
+    // opened by WakeFor("all") (PairPrompt.cs) when the phone chose "Complete data migration" after this laptop found it (PhoneFindUi.cs)
 
     void StartAndroid()
     {
@@ -167,14 +167,14 @@ public sealed partial class MainWindow
         if (aFinished && (aStep == AStep.Apps || aStep == AStep.Accounts)) { aStep = AStep.Summary; RenderAndroid(); return; }
         switch (aStep)
         {
-            case AStep.HaveApp: case AStep.Mode: StopAll(); ShowPage(RxAndroidPage); return;
+            case AStep.HaveApp: case AStep.Mode: StopAll(); OpenPhoneFind(); return;
             case AStep.GetApp: aStep = AStep.HaveApp; break;
             case AStep.Connect: aStep = AStep.HaveApp; break;
             case AStep.Select: aStep = AStep.Mode; break;   // the Custom list goes back to the three options
             case AStep.Apps: case AStep.Accounts: case AStep.Review:
                 {
                     var prev = Before(aStep);
-                    if (prev == AStep.Mode && aPhoneChose) { StopAll(); ShowPage(RxAndroidPage); return; }   // the choice was made on the phone: there is no Mode screen to go back to
+                    if (prev == AStep.Mode && aPhoneChose) { StopAll(); OpenPhoneFind(); return; }   // the choice was made on the phone: there is no Mode screen to go back to
                     aStep = prev; break;
                 }
             case AStep.Summary: StopAll(); ShowPage(HomePage); return;

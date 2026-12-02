@@ -1,6 +1,5 @@
-import { useReveal } from "../hooks.js";
-import { WinBtn, AndBtn } from "./Dl.jsx";
-import { FAQ, STORY, PROBLEM, PLANB, VIBE, JOURNEY, INTRO, GROUPS, HOW, REALITY, DL, FOOT, ISSUES, GH } from "../content.js";
+import { RELEASES_URL, useReveal } from "../hooks.js";
+import { FAQ, STORY, PROBLEM, PLANB, VIBE, JOURNEY, GROWTH, INTRO, MORE, HOW, REALITY, CTA, FOOT, ISSUES, GH } from "../content.js";
 import * as I from "./Icons.jsx";
 
 function Rv({ as: T = "div", className = "", children, ...p }) {
@@ -26,7 +25,7 @@ export function Story() {
       <div className="two">
         <Rv className="prose">
           <p>{STORY.intro}</p>
-          <ul className="chips" aria-label="What I wanted to move">{STORY.things.map((t) => <li key={t}>{t}</li>)}</ul>
+          <ul className="chips" aria-label="What we wanted to move">{STORY.things.map((t) => <li key={t}>{t}</li>)}</ul>
           <p>{STORY.think}</p>
         </Rv>
         <Rv className="prose">
@@ -123,6 +122,25 @@ export function Journey() {
   );
 }
 
+// 6b. THE APP GREW: from a transfer tool to the whole new-laptop checklist
+export function Growth() {
+  return (
+    <section id="growth" className="alt"><div className="wrap">
+      <Head label={GROWTH.label} title={GROWTH.title} lead={GROWTH.lead} />
+      <div className="xgrid four">
+        {GROWTH.steps.map(([ic, tag, t, p]) => {
+          const Ic = I[ic];
+          return <Rv key={t} className="xfeat"><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
+        })}
+      </div>
+      <Rv className="growth-end">
+        <p>{GROWTH.punch}</p>
+        <p className="strong">{GROWTH.end}</p>
+      </Rv>
+    </div></section>
+  );
+}
+
 // 7. INTRODUCING MOVE IT
 export function Intro() {
   return (
@@ -136,17 +154,15 @@ export function Intro() {
           return <Rv key={t} className="feat"><Ic className="ico" /><h3>{t}</h3><p>{p}</p></Rv>;
         })}
       </div>
-      {GROUPS.map((g) => (
-        <div className="more group" key={g.id} style={{ "--c": `var(--c-${g.c})` }}>
-          <Head label={g.label} title={g.title} lead={g.lead} />
-          <div className="xgrid">
-            {g.items.map(([ic, tag, t, p]) => {
-              const Ic = I[ic];
-              return <Rv key={t} className="xfeat"><div className="xtop"><span className="xico"><Ic className="ico" /></span><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
-            })}
-          </div>
+      <div className="more">
+        <Head label={MORE.label} title={MORE.title} lead={MORE.lead} />
+        <div className="xgrid">
+          {MORE.items.map(([ic, tag, t, p]) => {
+            const Ic = I[ic];
+            return <Rv key={t} className="xfeat"><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
+          })}
         </div>
-      ))}
+      </div>
     </div></section>
   );
 }
@@ -200,35 +216,21 @@ export function Faq({ apk }) {
   );
 }
 
-// 10. DOWNLOAD
-export function FinalCta({ os, apk }) {
-  const cards = [
-    ["windows", <I.WindowsLogo />, DL.win, <WinBtn cls="light" label={DL.win.btn} />, "Installer for Windows"],
-    ["android", <I.AndroidLogo />, DL.and, <AndBtn apk={apk} cls="light" label={DL.and.btn} />, "Android app (APK)" + (apk.version ? ", version " + apk.version : "") + (apk.size ? ", " + (apk.size / 1048576).toFixed(1) + " MB" : "")]
-  ];
-  const order = os === "android" ? [1, 0] : [0, 1];
+// 10. FINAL CALL TO ACTION
+export function FinalCta({ apk }) {
   return (
     <section id="download"><div className="wrap">
       <Rv className="cta-box">
-        <span className="eyebrow">{DL.label}</span>
-        <h2>{DL.title}</h2>
-        <p className="lead2">{DL.lead}</p>
-        <div className="dl-cards">
-          {order.map((i) => {
-            const [key, logo, d, btn, meta] = cards[i];
-            return (
-              <div className={"dl-card" + (os === key ? " mine" : "")} key={key}>
-                <div className="dl-top"><span className="dl-logo">{logo}</span>{os === key && <span className="dl-rec">Recommended for your device</span>}</div>
-                <h3>{d.t}</h3>
-                <p>{d.p}</p>
-                <small>{meta}</small>
-                <div className="btns">{btn}</div>
-              </div>
-            );
-          })}
+        <span className="eyebrow">{CTA.label}</span>
+        <h2>{CTA.title}</h2>
+        <p className="lead2">{CTA.body}</p>
+        <p className="strong">{CTA.try}</p>
+        <div className="btns">
+          <a className="btn light" href={RELEASES_URL}><I.Download />Download MOVE IT</a>
+          <a className="btn ghost-dark" href="#features">Explore Features</a>
         </div>
-        <p className="small">{DL.note}</p>
-        <p className="small">{DL.small}</p>
+        <p className="small">{CTA.small}</p>
+        <p className="small">Using Android? <a href={apk.url} download>Get the Android Companion</a>{apk.version ? " (version " + apk.version + ")" : ""}.</p>
       </Rv>
     </div></section>
   );
@@ -240,7 +242,7 @@ export function Footer() {
     <footer><div className="wrap">
       <div className="foot">
         <div className="foot-brand"><a className="brand" href="#home"><img src="logo.png" alt="" width="28" height="28" />MOVE IT</a><p>{FOOT.tag}</p></div>
-        <nav aria-label="Explore"><h4>Explore</h4><ul><li><a href="#home">Home</a></li><li><a href="#features">Features</a></li><li><a href="#how">How It Works</a></li><li><a href="#story">My Story</a></li></ul></nav>
+        <nav aria-label="Explore"><h4>Explore</h4><ul><li><a href="#home">Home</a></li><li><a href="#features">Features</a></li><li><a href="#how">How It Works</a></li><li><a href="#story">Our Story</a></li></ul></nav>
         <nav aria-label="Support"><h4>Support</h4><ul><li><a href={ISSUES}>Help</a></li><li><a href={ISSUES}>Contact</a></li><li><a href="#faq">FAQ</a></li></ul></nav>
         <nav aria-label="Legal"><h4>Legal</h4><ul><li><a href="privacy.html">Privacy Policy</a></li><li><a href="terms.html">Terms of Use</a></li><li><a href={GH}>GitHub</a></li></ul></nav>
       </div>

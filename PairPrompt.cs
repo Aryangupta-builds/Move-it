@@ -71,8 +71,9 @@ public sealed partial class MainWindow
         return tcs.Task;
     }
 
-    Task<bool> AskPairAsync(string who)
+    Task<bool> AskPairAsync(string who, string ip)
     {
+        if (PhoneFindTookIt(ip)) return Task.FromResult(true);   // the person tapped this very phone in the list a moment ago: asking again would be a repeat
         var tcs = new TaskCompletionSource<bool>();
         DispatcherQueue.TryEnqueue(async () =>
         {

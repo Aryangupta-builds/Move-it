@@ -206,7 +206,7 @@ public sealed partial class MainWindow : Window
             txCts?.Cancel(); await Task.Delay(450);
         }
         if (current == RxAndroidPage) { ShowPage(RxChoosePage); return; }
-        if (current == RxPage && cfg.MobileShare) { bool ph = phoneMode; StopAll(); ShowPage(ph ? RxAndroidPage : RxChoosePage); return; }
+        if (current == RxPage && cfg.MobileShare) { StopAll(); ShowPage(RxChoosePage); return; }
         StopAll(); ShowPage(HomePage);
     }
     async void Back_Accel(KeyboardAccelerator a, KeyboardAcceleratorInvokedEventArgs e)
@@ -419,9 +419,8 @@ public sealed partial class MainWindow : Window
     void TxToPhone_Click(object s, RoutedEventArgs e) => PhoneSend_Click(s, e);   // PC to Phone (PhoneSend.cs)
     void RxCard_Click(object s, RoutedEventArgs e) { if (cfg.MobileShare) ShowPage(RxChoosePage); else ChooseLink(LinkUse.ReceiveLaptop, () => StartReceiving(false)); }
     void RxFromLaptop_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceiveLaptop, () => StartReceiving(false));
-    void RxFromPhone_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceivePhone, () => ShowPage(RxAndroidPage));   // "Android phone or tablet": options page
-    void RxAndroidQr_Click(object s, RoutedEventArgs e) => StartReceiving(true);       // browser QR / link (no app)
-    void RxAndroidMigrate_Click(object s, RoutedEventArgs e) { ShowPage(AndroidPage); StartAndroid(); }
+    void RxFromPhone_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceivePhone, () => OpenPhoneFind());   // "Android phone or tablet": this laptop looks for phones nearby (PhoneFindUi.cs)
+    void RxFromWeb_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceivePhone, () => StartReceiving(true));   // "Website": browser QR / link, no app needed
 
     // ---------- scan ----------
     async void StartScan()
@@ -1138,7 +1137,7 @@ public sealed partial class MainWindow : Window
             }
             if (web != null && web.Companion) msg += web.Encrypted ? "\nThe phone sent the file contents encrypted (AES-256-GCM)." : "\nNOT encrypted: the phone app or this laptop is an older version. Use only on a network you trust.";
             if (ev.Problems is { Count: > 0 } bad) { hist = "Partial"; title = "Completed with problems"; msg += "\nNot saved:\n" + Some(bad); }
-            if (ev.Files?.Any(x => x.Name.StartsWith("MoveIt-Clipboard")) == true) msg += $"\nClipboard text received from {peerName}. After saving, use Settings > Copy received text.";
+            if (ev.Files?.Any(x => x.Name.StartsWith("MoveIt-Clipboard")) == true) msg += $"\nClipboard text received from {peerName}. The text is in the saved MoveIt-Clipboard file.";
             details = "Choose where to save the files…";
             RxSize.Text = Fmt(size); RxFile.Text = name; RxFormat.Text = fmt;
             HistoryStore.Add(new HistoryEntry(DateTime.Now, "Received", peerName == "" ? "Device" : peerName, files.Count, size, hist));

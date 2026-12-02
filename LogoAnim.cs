@@ -12,6 +12,7 @@ public sealed partial class MainWindow
 {
     void WinLogo_Loaded(object s, RoutedEventArgs e) { if (s is Canvas c) LogoAnim.Windows(c); }
     void DroidLogo_Loaded(object s, RoutedEventArgs e) { if (s is Canvas c) LogoAnim.Android(c); }
+    void BrowserLogo_Loaded(object s, RoutedEventArgs e) { if (s is Canvas c) LogoAnim.Browser(c); }
 }
 
 static class LogoAnim
@@ -77,6 +78,24 @@ static class LogoAnim
             e.RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5); e.RenderTransform = st;
             sb.Children.Add(Keys(st, "ScaleY", (0, 1), (2.6, 1), (2.72, 0.1), (2.86, 1), (Loop, 1)));
         }
+        Run(c, sb);
+    }
+
+    public static void Browser(Canvas c)
+    {
+        if (!On() || c.Tag is Storyboard) return;
+        var sb = new Storyboard { RepeatBehavior = RepeatBehavior.Forever };
+        // the globe turns: the centre meridian squeezes and opens again, the latitude lines breathe a little
+        int n = 0;
+        foreach (var el in c.Children.OfType<Ellipse>())
+        {
+            if (n++ == 0) continue;   // the outer ring stays still
+            var st = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
+            el.RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5); el.RenderTransform = st;
+            sb.Children.Add(Keys(st, "ScaleX", (0, 1), (1.0, 0.12), (2.0, 1), (3.0, 0.12), (Loop, 1)));
+        }
+        foreach (var ln in c.Children.OfType<Line>())
+            sb.Children.Add(Keys(ln, "Opacity", (0, 1), (1.0, 0.55), (2.0, 1), (3.0, 0.55), (Loop, 1)));
         Run(c, sb);
     }
 }

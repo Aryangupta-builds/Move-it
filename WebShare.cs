@@ -60,7 +60,7 @@ public class WebShare
     { this.code = code; this.dest = dest; this.devName = devName; this.raise = raise; this.prog = prog; }
 
     // set by the main window: shows "Connect a phone? Allow / Deny" on the laptop (used by /pair, no code or QR needed on the same network)
-    public Func<string, Task<bool>>? AskPair { get; set; }
+    public Func<string, string, Task<bool>>? AskPair { get; set; }   // (phone name, phone IP)
     int pairBusy;
     bool turboOn;
     public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); Nearby.ReceiverOn(); } try { ThreadPool.GetMinThreads(out var mw, out var mi); if (mw < 64) ThreadPool.SetMinThreads(64, Math.Max(mi, 64)); } catch { } l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } l.Start(); _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
@@ -206,7 +206,8 @@ public class WebShare
                         try
                         {
                             var who = Uri.UnescapeDataString(Q(first[1], "n")); if (who.Length == 0 || who.Length > 60) who = "A phone";
-                            okPair = await AskPair(who).WaitAsync(TimeSpan.FromSeconds(40));
+                            string whoIp = ""; try { whoIp = (c.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.MapToIPv4().ToString() ?? ""; } catch { }
+                            okPair = await AskPair(who, whoIp).WaitAsync(TimeSpan.FromSeconds(40));
                         }
                         catch { okPair = false; }
                         finally { Interlocked.Exchange(ref pairBusy, 0); }
