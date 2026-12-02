@@ -69,6 +69,8 @@ export const ISSUES = GH + "/issues";
 
 export const HERO = {
   label: "Windows. Android. Direct.",
+  pill: "Windows \u00b7 Android \u00b7 No cloud",
+  req: { windows: "Windows 10 or 11", android: "Android 8 or newer" },
   title: "Move Everything. Between Any Devices.",
   lead: "Phone to laptop, laptop to laptop, phone to phone. Your files, photos, contacts and even your app list, carried across in one go.",
   body: "Every transfer is encrypted and goes straight from one device to the other over your own network. No cloud, no account.",
