@@ -363,8 +363,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); cols.Children.Add(left); cols.Children.Add(right);
             // while files go to the phone the same particle stage as laptop transfers is shown (real progress only)
             var stage = new ParticleFlow { Outgoing = true, CenterFraction = 0.5 };
-            var stageBox = new Border { Height = 260, CornerRadius = new CornerRadius(18), RequestedTheme = ElementTheme.Dark, Visibility = Visibility.Collapsed,
-                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["StageBrush"], Child = stage };
+            var stageBox = new Border { Height = 260, CornerRadius = new CornerRadius(0), Visibility = Visibility.Collapsed, Background = null, Child = stage };
             var panel = new StackPanel { Spacing = 14 };
             panel.Children.Add(cols); panel.Children.Add(stageBox); panel.Children.Add(bar); panel.Children.Add(status);
 

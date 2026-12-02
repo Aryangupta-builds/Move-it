@@ -307,7 +307,8 @@ public sealed partial class MainWindow
     // ---------- small UI helpers ----------
     static Style Sty(string k) => (Style)Application.Current.Resources[k];
     static TextBlock ATb(string t, string style = "MiBody", double op = 1, bool wrap = true) => new() { Text = t, Style = Sty(style), Opacity = op, TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap };
-    static Border ACard(UIElement child, double pad = 18) { var b = new Border { Style = Sty("GlassCard"), Padding = new Thickness(pad), Child = child }; return b; }
+    // seamless: no box, no border, no corner; the content sits directly on the page
+    static Border ACard(UIElement child, double pad = 18) { var b = new Border { Background = null, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(0), Padding = new Thickness(0, Math.Min(pad, 10), 0, Math.Min(pad, 10)), Child = child }; return b; }
     // each category gets its own colour (photos pink, videos violet, music teal ...) so the list is not one flat blue
     static string TileKey(string id) => id switch { "images" => "TilePink", "videos" => "TileViolet", "audio" => "TileTeal", "contacts" => "TileGreen", "documents" => "TileAmber", _ => "TileBlue" };
     static Border ATile(string glyph, string brushKey = "TileBlue", double size = 40) => new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 3), Background = (Brush)Application.Current.Resources[brushKey], VerticalAlignment = VerticalAlignment.Center, Child = new FontIcon { Glyph = glyph, FontSize = size * 0.45, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } };
@@ -402,7 +403,7 @@ public sealed partial class MainWindow
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var left = new StackPanel { Spacing = 16, VerticalAlignment = VerticalAlignment.Center };
-        left.Children.Add(ATile("", "TileBlue", 84));
+        left.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/companion-logo.png")), Width = 84, Height = 84, HorizontalAlignment = HorizontalAlignment.Left });
         left.Children.Add(new TextBlock { Text = "Is the MOVE IT app already on your phone or tablet?", FontSize = 30, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         left.Children.Add(new TextBlock { Text = "The app scans the phone and sends your data to this laptop. A phone browser alone cannot do a complete migration.", FontSize = 15, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
         var right = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };

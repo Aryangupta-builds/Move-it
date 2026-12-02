@@ -390,7 +390,7 @@
 
               <!-- sending / result -->
               <StackPanel x:Name="SendingPanel" Visibility="Collapsed" Spacing="12" HorizontalAlignment="Center" MaxWidth="620">
-                <Border x:Name="SendStage" Height="280" CornerRadius="18" RequestedTheme="Dark" Background="{StaticResource StageBrush}">
+                <Border x:Name="SendStage" Height="280" CornerRadius="0" Background="Transparent">
                   <local:ParticleFlow x:Name="SendParticle" CenterFraction="0.5" Outgoing="True"/>
                 </Border>
                 <TextBlock x:Name="TxDevices" HorizontalAlignment="Center" TextAlignment="Center" FontSize="13" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
@@ -408,7 +408,7 @@
                     </Button.Resources>
                   </Button>
                 </StackPanel>
-                <Border x:Name="TxResult" Style="{StaticResource GlassCard}" Visibility="Collapsed">
+                <Border x:Name="TxResult" Style="{StaticResource GlassCard}" Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="0,8" Visibility="Collapsed">
                   <StackPanel Spacing="12">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                       <Grid Width="44" Height="44"><Ellipse x:Name="TxResDot" Fill="{StaticResource OkBrush}"/><FontIcon x:Name="TxResIcon" Glyph="&#xE73E;" FontSize="20" Foreground="White"/></Grid>
@@ -545,10 +545,10 @@
                 <TextBlock x:Name="RxName" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
                 <TextBlock x:Name="RxInstallHint" Text="MOVE IT should be installed on your new laptop and on the other laptop." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
               </StackPanel>
-              <Border x:Name="CodeCard" Style="{StaticResource GlassCard}" CornerRadius="28" Padding="28,26" MaxWidth="420" HorizontalAlignment="Center">
+              <Border x:Name="CodeCard" Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="0,8" MaxWidth="420" HorizontalAlignment="Center">
                 <StackPanel Spacing="14" HorizontalAlignment="Center">
                   <TextBlock Text="PAIRING CODE" Style="{StaticResource MiCaption}" CharacterSpacing="140" HorizontalAlignment="Center"/>
-                  <Border CornerRadius="20" Padding="28,10" Background="#14FFFFFF" BorderBrush="{StaticResource QrRing}" BorderThickness="1.5" HorizontalAlignment="Center">
+                  <Border Padding="0,6" Background="Transparent" BorderThickness="0" HorizontalAlignment="Center">
                     <TextBlock x:Name="CodeText" FontSize="46" FontWeight="Bold" FontFamily="Consolas" CharacterSpacing="320" HorizontalAlignment="Center" IsTextSelectionEnabled="True"/>
                   </Border>
                   <TextBlock Text="Enter this code on the sending laptop" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
