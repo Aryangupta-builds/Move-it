@@ -1,6 +1,7 @@
-import { useReveal, useRelease } from "../hooks.js";
+import { useReveal } from "../hooks.js";
 import { FAQ, STORY, PROBLEM, PLANB, VIBE, JOURNEY, GROWTH, INTRO, MORE, HOW, REALITY, CTA, IOS, FOOT, ISSUES, GH } from "../content.js";
 import * as I from "./Icons.jsx";
+import { WinBtn, AndBtn } from "./Dl.jsx";
 
 // five accents, handed out in turn: blue, violet, green, amber, rose (colours live in styles.css)
 const ACC = ["blue", "violet", "green", "amber", "rose"];
@@ -220,30 +221,47 @@ export function Faq({ apk }) {
   );
 }
 
-// 10. FINAL CALL TO ACTION: follows the site theme; copy on the left, "what you get" on the right
+// 10. FINAL CALL TO ACTION: "it moves anything" - every direction it can move, what it moves, then the download buttons
 export function FinalCta({ apk }) {
-  const rel = useRelease();
   return (
     <section id="download"><div className="wrap">
       <Rv className="cta-box">
-        <div className="cta-copy">
-          <span className="eyebrow">{CTA.label}</span>
-          <h2>{CTA.title}</h2>
-          <p className="lead2">{CTA.body}</p>
-          <div className="btns">
-            <a className="btn primary" href={rel.url}><I.Download />Download for Windows</a>
-            <a className="btn outline" href="#features">Explore features</a>
+        <div className="cta-top">
+          <div className="cta-copy">
+            <span className="eyebrow">{CTA.label}</span>
+            <h2>{CTA.title}</h2>
+            <p className="lead2">{CTA.body}</p>
+            <div className="btns">
+              <WinBtn />
+              <AndBtn apk={apk} cls="outline" label={"Android companion" + (apk.version ? " " + apk.version : "")} />
+            </div>
+            <p className="cta-req">{CTA.req}</p>
+            <p className="ios-note">{IOS.note}</p>
           </div>
-          <p className="ios-note">{IOS.note}</p>
-          <p className="small">{CTA.small}</p>
-          <p className="small">Using Android? <a href={apk.url} download>Get the Android companion</a>{apk.version ? " (version " + apk.version + ")" : ""}.</p>
+          <div className="routes-box">
+            <h3 className="mini">{CTA.routesTitle}</h3>
+            <ul className="cta-routes">
+              {CTA.routes.map(([a, b, t, p], i) => {
+                const A = I[a], B = I[b];
+                return (
+                  <li key={t} className={"croute" + ac(i)} style={{ "--d": (i * 0.35) + "s" }}>
+                    <div className="cr-pair" aria-hidden="true"><span className="cr-node"><A /></span><span className="cr-path"><i /></span><span className="cr-node"><B /></span></div>
+                    <strong>{t}</strong>
+                    <span>{p}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </div>
-        <div className="cta-side" role="list" aria-label={CTA.sideTitle}>
-          {CTA.side.map(([ic, t, p], i) => {
-            const Ic = I[ic];
-            return <div key={t} role="listitem" className={"cta-row" + ac(i)}><Ic className="ico" /><div><strong>{t}</strong><span>{p}</span></div></div>;
-          })}
+        <div className="cta-moves">
+          <h3 className="mini">{CTA.movesTitle}</h3>
+          <ul className="move-chips">{CTA.moves.map((m, i) => <li key={m} className={ac(i).trim()}>{m}</li>)}</ul>
         </div>
+        <ul className="cta-trust">
+          {CTA.trust.map(([ic, t], i) => { const Ic = I[ic]; return <li key={t} className={ac(i).trim()}><Ic />{t}</li>; })}
+        </ul>
+        <p className="cta-small">{CTA.small}</p>
       </Rv>
     </div></section>
   );

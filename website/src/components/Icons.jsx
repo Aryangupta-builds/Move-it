@@ -28,6 +28,8 @@ export const Drive = (p) => <svg {...base} {...p}><rect x="3" y="8" width="18" h
 export const Apps = (p) => <svg {...base} {...p}><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><path d="M16.7 13.5v6.5M13.5 16.7H20" /></svg>;
 export const Refresh = (p) => <svg {...base} {...p}><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5" /><path d="M12 8v4l2.5 1.5" /></svg>;
 
+export const Globe = (p) => <svg {...base} {...p}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" /></svg>;
+
 const solid = { viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true };
 export const WindowsLogo = (p) => <svg {...solid} {...p}><path d="M3 5.6l8.1-1.1v7.2H3zM12.2 4.4L21 3.2v8.5h-8.8zM3 12.6h8.1v7.2L3 18.7zM12.2 12.6H21v8.6l-8.8-1.2z" /></svg>;
 export const AndroidLogo = (p) => (

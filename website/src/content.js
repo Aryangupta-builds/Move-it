@@ -194,16 +194,28 @@ export const REALITY = {
 
 export const CTA = {
   label: "Your turn",
-  title: "I Built This So Your New Laptop Day Goes Better Than Mine.",
-  body: "Download it, point it at your old device, and go make tea.",
+  title: "It Started With a Laptop. Now It Moves Anything.",
+  body: "Old laptop to new laptop was only the beginning. Phone to laptop, laptop to phone, phone to phone, or to anyone with a link. Pick what you want to move, and MOVE IT carries it across.",
   small: "Free. No account. Built by one person, improved with every update.",
-  sideTitle: "What you get",
-  side: [
-    ["Gift", "Free, no account", "Download, open, move. No sign-in, no ads."],
-    ["Link", "Straight between devices", "Files go from one device to the other, not through a cloud."],
-    ["Lock", "Encrypted, with a 4-digit check", "Both screens show a code. If they match, you are talking to the right device."],
-    ["Laptop", "Windows 10 or 11, Android 7 or newer", "Laptop to laptop, phone to laptop, phone to phone."]
-  ]
+  routesTitle: "Every direction",
+  // [from icon, to icon, title, caption]
+  routes: [
+    ["Laptop", "Laptop", "Laptop to laptop", "Your whole old laptop, onto the new one."],
+    ["Phone", "Laptop", "Phone to laptop", "Photos, videos, contacts and your app list."],
+    ["Laptop", "Phone", "Laptop to phone", "Send files the other way, just as easily."],
+    ["Phone", "Phone", "Phone to phone", "Move to a new phone, even without shared Wi-Fi."],
+    ["Qr", "Laptop", "iPhone to laptop", "Scan a QR code with the camera. No app needed."],
+    ["Phone", "Globe", "Share by link", "Anyone opens it in a browser and downloads."]
+  ],
+  movesTitle: "What it moves",
+  moves: ["Files", "Folders", "Photos", "Videos", "Music", "Documents", "Contacts", "Call history", "Calendar", "Text messages", "Apps", "A whole phone"],
+  trust: [
+    ["Gift", "Free, no account"],
+    ["CloudOff", "No cloud in between"],
+    ["Lock", "Encrypted, 4-digit check"],
+    ["Usb", "Wi-Fi, hotspot or USB"]
+  ],
+  req: "Windows 10 or 11 \u00b7 Android 7 or newer"
 };
 
 // 2.3 iOS: one line next to the download buttons, one FAQ answer

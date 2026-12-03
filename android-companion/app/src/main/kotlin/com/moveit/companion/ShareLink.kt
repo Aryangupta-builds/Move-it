@@ -3,6 +3,7 @@ package com.moveit.companion
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import android.provider.DocumentsContract.Document as Doc
 import android.util.Base64
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
@@ -529,14 +530,13 @@ class ShareLinkScreen(private val a: MainActivity) {
     }
 
     private fun walk(tree: Uri, docId: String, prefix: String, out: MutableList<LinkFile>) {
-        val D = android.provider.DocumentsContract.Document
         val kids = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
-        a.contentResolver.query(kids, arrayOf(D.COLUMN_DOCUMENT_ID, D.COLUMN_DISPLAY_NAME, D.COLUMN_MIME_TYPE, D.COLUMN_SIZE), null, null, null)?.use { c ->
+        a.contentResolver.query(kids, arrayOf(Doc.COLUMN_DOCUMENT_ID, Doc.COLUMN_DISPLAY_NAME, Doc.COLUMN_MIME_TYPE, Doc.COLUMN_SIZE), null, null, null)?.use { c ->
             while (c.moveToNext() && out.size < 5000) {
                 val id = c.getString(0) ?: continue
                 val name = c.getString(1) ?: "file"; val mime = c.getString(2) ?: ""
                 val size = if (c.isNull(3)) -1L else c.getLong(3)
-                if (mime == D.MIME_TYPE_DIR) walk(tree, id, "$prefix$name/", out)
+                if (mime == Doc.MIME_TYPE_DIR) walk(tree, id, "$prefix$name/", out)
                 else if (size >= 0) out.add(LinkFile(prefix + name, size, android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)))
             }
         }
@@ -570,7 +570,7 @@ class ShareLinkScreen(private val a: MainActivity) {
     }
 
     private fun askStop() {
-        a.showSheet("Stop sharing?", "The link stops working right away.", listOf(Triple("Stop sharing", true, { server?.stop("You stopped sharing") }), Triple("Keep sharing", false, { })), danger = true)
+        a.showSheet("Stop sharing?", "The link stops working right away.", listOf(Triple("Stop sharing", true, { server?.stop("You stopped sharing"); Unit }), Triple("Keep sharing", false, { })), danger = true)
     }
 
     private fun showStopped(reason: String) {
