@@ -146,6 +146,13 @@ class MainActivity : Activity() {
     private var browsePick = false             // pickMode with the category browser instead of the system picker
     @Volatile private var pickedJobs: List<Job>? = null
     private var stage = 0                     // 0 = choose Wireless or USB cable, 1 = USB cable guide, 2 = pair with the laptop
+    private var pageV: LinearLayout? = null           // generic full page (showPage)
+    private var titleV: TextView? = null              // big page title under the header
+    private var backPill: View? = null
+    private var headRight: LinearLayout? = null
+    internal var backAction: () -> Unit = { }         // what the header Back pill does
+    private lateinit var immersive: ImmersiveView
+    internal val shareLink by lazy { ShareLinkScreen(this) }
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
     @Volatile private var cancelled = false
@@ -223,20 +230,34 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (Theme.dark) 0 else (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0))
         aurora = AuroraView(this)
+        immersive = ImmersiveView(this).apply { visibility = View.GONE }
         val col = MaxWidthLinear(this, dp(if (tablet) 980 else 520)).also { colView = it }.apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(24), dp(20), dp(28)) }
-        // compact header: small logo, name and tagline side by side (the screen space is for the content)
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val lg = dp(if (tablet) 52 else 44)
-        head.addView(logoMark(if (tablet) 52 else 44), LinearLayout.LayoutParams(lg, lg).also { it.marginEnd = dp(14) })
-        val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        ht.addView(TextView(this).apply { text = "MOVE IT"; textSize = ts(20f); letterSpacing = 0.12f; setTypeface(null, Typeface.BOLD); setTextColor(WHITE) })
-        ht.addView(TextView(this).apply { text = "Move files between your devices"; textSize = ts(12.5f); setTextColor(GREY) })
-        head.addView(ht, LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(TextView(this).apply {
-            text = "Home"; textSize = ts(13f); setTextColor(ACC); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = ripple(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
-            isClickable = true; setOnClickListener { showHome() }
-        }, LinearLayout.LayoutParams(-2, -2))
+        // Windows header: Back pill, logo, name, version chip; history / settings / more on Home only; big title under it
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val back = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(8), dp(14), dp(8))
+            background = ripple(box(CARD, 18)); isClickable = true; contentDescription = "Back"
+            addView(GlyphIcon(this@MainActivity, "chevron").apply { tint = WHITE; rotation = 180f }, LinearLayout.LayoutParams(dp(16), dp(16)))
+            addView(TextView(this@MainActivity).apply { text = "Back"; textSize = ts(13.5f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(4), 0, 0, 0) })
+            setOnClickListener { backAction() }
+        }
+        backPill = back
+        bar.addView(back, LinearLayout.LayoutParams(-2, -2).also { it.marginEnd = dp(12) })
+        bar.addView(logoMark(26), LinearLayout.LayoutParams(dp(26), dp(26)).also { it.marginEnd = dp(8) })
+        bar.addView(TextView(this).apply { text = "MoveIt"; textSize = ts(15f); setTypeface(null, Typeface.BOLD); setTextColor(WHITE) })
+        bar.addView(TextView(this).apply {
+            text = Theme.VERSION; textSize = ts(11f); setTextColor(GREY); setPadding(dp(8), dp(3), dp(8), dp(3)); background = box(Theme.field, Theme.R_CHIP, 0)
+        }, LinearLayout.LayoutParams(-2, -2).also { it.marginStart = dp(8) })
+        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val right = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        right.addView(headerIconButton("history", "History") { showHistory() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
+        right.addView(headerIconButton("settings", "Settings") { showSettings() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
+        right.addView(headerIconButton("more", "More") { homeMenu() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
+        headRight = right; bar.addView(right)
+        head.addView(bar)
+        titleV = TextView(this).apply { textSize = ts(26f); setTypeface(null, Typeface.BOLD); setTextColor(WHITE); setPadding(dp(2), dp(18), 0, 0); visibility = View.GONE }
+        head.addView(titleV)
         headView = head; col.addView(head)
         val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         statusDot = View(this).apply { background = dot(AMBER) }
@@ -317,7 +338,8 @@ class MainActivity : Activity() {
         cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         homeV = buildHome(); histV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; setV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; devV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; transV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         p2pV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cardsHost.addView(homeV!!); cardsHost.addView(transV!!); cardsHost.addView(devV!!); cardsHost.addView(histV!!); cardsHost.addView(setV!!); cardsHost.addView(p2pV!!)
+        pageV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cardsHost.addView(homeV!!); cardsHost.addView(transV!!); cardsHost.addView(devV!!); cardsHost.addView(histV!!); cardsHost.addView(setV!!); cardsHost.addView(p2pV!!); cardsHost.addView(pageV!!)
         cardsHost.addView(c1); cardsHost.addView(c3); cardsHost.addView(c2)
         p2p = P2pScreen(this, p2pV!!)
         col.addView(cardsHost, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
@@ -330,7 +352,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(mainView, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(body, FrameLayout.LayoutParams(-1, -1)); addView(overlayScreen) })
+        setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(immersive, FrameLayout.LayoutParams(-1, -1)); addView(body, FrameLayout.LayoutParams(-1, -1)); addView(overlayScreen) })
         setMode(false)
         applyWide()
         showHome()
@@ -372,7 +394,7 @@ class MainActivity : Activity() {
         colView.setPadding(dp(pad), dp(24), dp(pad), dp(28))
         // only one card is on screen at a time: on a tablet it stays a comfortable width in the middle
         val w = if (tablet) minOf(dp(640), resources.displayMetrics.widthPixels - dp(pad * 2)) else -1
-        for (v in listOfNotNull(c1v, c2v, c3v, homeV, transV, devV, histV, setV, p2pV)) v.layoutParams = LinearLayout.LayoutParams(if ((v === homeV || v === transV) && tablet) -1 else w, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }
+        for (v in listOfNotNull(c1v, c2v, c3v, homeV, transV, devV, histV, setV, p2pV, pageV)) v.layoutParams = LinearLayout.LayoutParams(if ((v === homeV || v === transV) && tablet) -1 else w, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }
         drawQuick(if (tablet) 3 else 2)
         // tablet held sideways: the three home cards stand side by side
         homeCards?.let { row ->
@@ -389,8 +411,11 @@ class MainActivity : Activity() {
     private fun showStage(n: Int) {
         stage = n
         if (n == 0) { try { P2pDirect.leave(this) } catch (e: Exception) { } }   // gives the Wi-Fi Direct network back (no-op when none was joined)
-        homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
+        homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE; pageV?.visibility = View.GONE
         pillV?.visibility = View.VISIBLE; stepsView.visibility = View.VISIBLE; showScan(connected); updateNav(-1)
+        headView?.visibility = View.VISIBLE; backPill?.visibility = View.VISIBLE; headRight?.visibility = View.GONE
+        titleV?.text = when (n) { 0 -> "Send files to a Windows laptop"; 1 -> "Connect with a USB cable"; else -> "Pair with the laptop" }; titleV?.visibility = View.VISIBLE
+        backAction = if (n == 0) ({ chooseSend() }) else ({ showStage(0) })
         if (n == 0) { pickMode = false; browsePick = false }
         c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
         c3v.visibility = if (n == 1) View.VISIBLE else View.GONE
@@ -402,7 +427,21 @@ class MainActivity : Activity() {
 
     // ---------------- phone to phone ----------------
     internal fun showP2pHost() {
-        hideMainViews(); p2pV?.visibility = View.VISIBLE; headView?.visibility = View.GONE; aurora.visibility = View.GONE; mainView.scrollTo(0, 0); p2pV?.let { fadeIn(it) }
+        hideMainViews(); p2pV?.visibility = View.VISIBLE; backAction = { p2p.back() }; aurora.visibility = View.GONE; mainView.scrollTo(0, 0); p2pV?.let { fadeIn(it) }
+    }
+
+    internal fun setPageTitle(t: String) { titleV?.text = t; titleV?.visibility = View.VISIBLE }
+
+    /** A full page with the Windows header (Back pill + big title). [build] fills the page; [back] is what Back does. */
+    internal fun showPage(title: String, back: () -> Unit, build: LinearLayout.() -> Unit) {
+        val p = pageV ?: return
+        p.removeAllViews()
+        hideMainViews()
+        p.visibility = View.VISIBLE
+        backAction = back
+        setPageTitle(title)
+        p.build()
+        mainView.scrollTo(0, 0); fadeIn(p)
     }
 
     internal fun scanQr(prompt: String, onText: (String) -> Unit) { qrPrompt = prompt; qrCallback = onText; startQrScan() }
@@ -437,14 +476,16 @@ class MainActivity : Activity() {
         for (v in listOf(c1v, c2v, c3v)) v.visibility = View.GONE
         homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
         pillV?.visibility = View.GONE; stepsView.visibility = View.GONE; showScan(false); updateNav(-1)
-        headView?.visibility = View.VISIBLE; aurora.visibility = View.VISIBLE
+        pageV?.visibility = View.GONE; titleV?.visibility = View.GONE
+        headView?.visibility = View.VISIBLE; backPill?.visibility = View.VISIBLE; headRight?.visibility = View.GONE; aurora.visibility = View.VISIBLE
+        backAction = { showHome() }
     }
 
     internal fun showHome() {
         stage = 0; pickMode = false
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
-        headView?.visibility = View.GONE; aurora.visibility = View.GONE
+        headView?.visibility = View.VISIBLE; backPill?.visibility = View.GONE; headRight?.visibility = View.VISIBLE; titleV?.visibility = View.GONE; aurora.visibility = View.GONE
         cardsPop()
         mainView.scrollTo(0, 0)
         // Auto updater (Settings): ask at most once a week whether to open the official download page
@@ -495,16 +536,10 @@ class MainActivity : Activity() {
 
     // the other screens are behind the three-dot menu (top right), like in the phone-switch apps; there is no bottom bar
     private fun homeMenu() = showSheet("More", "", listOf(
-        Triple("Transfers", false, { showTransfers() }), Triple("Devices", false, { showDevices() }),
-        Triple("History", false, { showHistory() }), Triple("Settings", false, { showSettings() })))
+        Triple("Transfers", false, { showTransfers() }), Triple("Devices", false, { showDevices() })))
 
     private fun buildHome(): View {
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        v.addView(TextView(this).apply {
-            text = "\u22EE"; textSize = ts(26f); setTextColor(WHITE); gravity = Gravity.CENTER; contentDescription = "More"
-            background = ripple(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x00000000) })
-            isClickable = true; setOnClickListener { homeMenu() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.gravity = Gravity.END })
         v.addView(TextView(this).apply { text = "Transfer your data"; textSize = ts(30f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(if (tablet) 88 else 56), 0, dp(if (tablet) 48 else 56)) }, LinearLayout.LayoutParams(-1, -2))
         val who = if (tablet) "tablet" else "phone"
         val cards = MaxWidthLinear(this, dp(if (tablet) 860 else 520)).apply { orientation = LinearLayout.VERTICAL }
@@ -516,13 +551,22 @@ class MainActivity : Activity() {
     }
 
     // "Send" -> where to? (bottom sheet, same as the confirm sheet in the Revolut shot)
-    internal fun chooseSend() = showSheet("Send", "Where do you want to send?", listOf(
-        Triple("To a Windows laptop (Wi-Fi)", true, { setMode(false); showStage(0) }),
-        Triple("To a laptop with a USB-C cable", false, { setMode(true); showStage(1) }),
-        Triple("To another Android phone or tablet", false, { p2p.showMenu() })))
-    internal fun chooseReceive() = showSheet("Receive", "Where are the files coming from?", listOf(
-        Triple("From a Windows laptop", true, { p2p.showReceive(true) }),
-        Triple("From another Android phone or tablet", false, { p2p.showReceive(false) })))
+    internal fun chooseSend() {
+        showPage("Send", { showHome() }) {
+            addView(label("Where do you want to send?", 14f, GREY, false), lp(bottom = 14))
+            addView(optionCard("windows", Theme.TILE_BLUE, "Windows laptop", "Over Wi-Fi, on the same network") { setMode(false); showStage(0) }, lp(bottom = 12))
+            addView(optionCard("devices", Theme.TILE_VIOLET, "Laptop with a USB-C cable", "Works without Wi-Fi") { setMode(true); showStage(1) }, lp(bottom = 12))
+            addView(optionCard("android", Theme.TILE_GREEN, "Another Android phone or tablet", "Phone to phone, same Wi-Fi") { p2p.showMenu() }, lp(bottom = 12))
+            addView(optionCard("upload", Theme.TILE_TEAL, "Share with a link", "Anyone can download from this phone") { shareLink.show() }, lp(bottom = 12))
+        }
+    }
+    internal fun chooseReceive() {
+        showPage("Receive", { showHome() }) {
+            addView(label("Where are the files coming from?", 14f, GREY, false), lp(bottom = 14))
+            addView(optionCard("windows", Theme.TILE_BLUE, "Windows laptop", "Receive files from a laptop") { p2p.showReceive(true) }, lp(bottom = 12))
+            addView(optionCard("android", Theme.TILE_GREEN, "Another Android phone or tablet", "Receive files from a phone") { p2p.showReceive(false) }, lp(bottom = 12))
+        }
+    }
 
     /** Bottom sheet: slides up over a dimmed screen, title + text + pill buttons (first = filled, the others outlined). */
     internal fun showSheet(title: String, msg: String, buttons: List<Triple<String, Boolean, () -> Unit>>, danger: Boolean = false, cancelable: Boolean = true): android.app.Dialog {
@@ -817,109 +861,84 @@ class MainActivity : Activity() {
     private fun showSettings() {
         val s = setV ?: return
         s.removeAllViews()
-        s.addView(TextView(this).apply { text = "Settings"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(12)) })
+        val sp = getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
         val bg = try { (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { false }
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
-        // same first setting as on the laptop: the name other devices see
-        val me = section()
-        me.addView(sectionHead("This phone", "The name other devices see."))
-        val nameBox = android.widget.EditText(this).apply {
-            hint = Build.MANUFACTURER + " " + Build.MODEL; setText(getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: ""); setSingleLine(true)
-            setTextColor(WHITE); setHintTextColor(GREY)
-        }
-        me.addView(nameBox, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(8) })
-        me.addView(ghostButton("Save name") {
-            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putString("device_name", nameBox.text.toString().trim().take(40)).apply()
-            showSettings()
+        fun add(c: View) = s.addView(c, lp(bottom = 12))
+        // Clean up this phone
+        add(settingsCard("Clean up this phone", "Free up space.") {
+            val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
+            addView(label("MOVE IT temporary files: " + fmtBytes(cacheBytes), 12f, GREY, false), lp(top = 8))
+            addView(actionRow("trash", "Clear MOVE IT temporary files", "") {
+                try { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } } catch (e: Exception) { }
+                showSettings()
+            }, lp(top = 10))
+            addView(actionRow("phone", "Open Android storage cleaner", "") {
+                try { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
+            }, lp(top = 8))
         })
-        s.addView(me, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        // tools that the laptop app also has, in phone size
-        val tools = section()
-        tools.addView(sectionHead("Tools", "Free up space and back up your files."))
-        val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
-        tools.addView(TextView(this).apply { text = "MOVE IT temporary files: " + fmtBytes(cacheBytes); textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
-        tools.addView(ghostButton("Clear MOVE IT temporary files") {
-            try { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } } catch (e: Exception) { }
-            showSettings()
+        // Backup
+        add(settingsCard("Backup", "Copies that stay with you.") {
+            addView(actionRow("folder", "Back up files to a USB drive", "") { usb.start() }, lp(top = 10))
+            addView(actionRow("download", "Save a copy of text messages", "Written to a file on this phone. Nothing is sent.") { saveSmsCopy() }, lp(top = 8))
+            addView(actionRow("upload", "Put text messages back", "MOVE IT is the default SMS app for a moment.") { smsRestoreStart() }, lp(top = 8))
         })
-        tools.addView(ghostButton("Open Android storage cleaner") {
-            try { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
+        // Appearance
+        add(settingsCard("Appearance", "System, light or dark.") {
+            addView(Segmented(this@MainActivity, listOf("System", "Light", "Dark"), Theme.pref(this@MainActivity)) { i ->
+                sp.edit().putInt("theme", i).apply(); recreate()
+            }, lp(top = 10))
         })
-        tools.addView(ghostButton("Back up files to a USB drive") { usb.start() })
-        s.addView(tools, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        val t = section()
-        t.addView(sectionHead("Notifications", "Notifications and background behaviour while sending."))
-        t.addView(TextView(this).apply { text = "Background transfers: " + (if (bg) "allowed" else "not allowed") + "\nProgress notification: " + (if (notif) "on" else "off"); textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
-        val doneOn = TransferService.doneNoteOn(this)
-        t.addView(toggleRow("Transfer finished notification", "Show a notification when a transfer ends.", doneOn) { v ->
-            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_done", v).apply()
+        // General
+        add(settingsCard("General", "Name, notifications and where files go.") {
+            addView(label("The name other devices see", 12f, GREY, false), lp(top = 10))
+            val nameBox = field(this, Build.MANUFACTURER + " " + Build.MODEL, InputType.TYPE_CLASS_TEXT)
+            nameBox.setText(sp.getString("device_name", "") ?: "")
+            val prev = nameBox.onFocusChangeListener
+            nameBox.setOnFocusChangeListener { v, f -> prev?.onFocusChange(v, f); if (!f) sp.edit().putString("device_name", nameBox.text.toString().trim().take(40)).apply() }
+            addView(switchRow("Transfer finished notification", "Show a notification when a transfer ends.", TransferService.doneNoteOn(this@MainActivity)) { v -> sp.edit().putBoolean("note_done", v).apply() }, lp(top = 10))
+            addView(switchRow("File name in the progress notification", "Off shows the percentage only.", TransferService.showFile(this@MainActivity)) { v -> sp.edit().putBoolean("note_file", v).apply() })
+            addView(actionRow("gear", "Background and battery", if (bg) "Background transfers: allowed" else "Background transfers: not allowed") {
+                try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
+            }, lp(top = 8))
+            addView(actionRow("bell", "Notification settings", if (notif) "Progress notification: on" else "Progress notification: off") {
+                try {
+                    if (Build.VERSION.SDK_INT >= 26) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                    else startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (e: Exception) { }
+            }, lp(top = 8))
+            addView(actionRow("shield", "App permissions", "") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } }, lp(top = 8))
+            addView(label("Where files are saved", 14f, WHITE, true), lp(top = 16))
+            addView(label("Sent to a laptop: the folder chosen in the MOVE IT laptop app.\nReceived files: Downloads/MOVE IT. If a name is already there, both are kept and the new one gets (1).", 12f, GREY, false), lp(top = 4))
+            val space = try {
+                val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
+                fmtBytes(sf.availableBytes) + " free of " + fmtBytes(sf.totalBytes)
+            } catch (e: Exception) { "Could not read the free space." }
+            addView(label("Free space on this phone", 14f, WHITE, true), lp(top = 16))
+            addView(label(space, 12f, GREY, false), lp(top = 4))
         })
-        val showFile = TransferService.showFile(this)
-        t.addView(toggleRow("File name in the progress notification", "Off shows the percentage only.", showFile) { v ->
-            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("note_file", v).apply()
+        // Privacy and security
+        add(settingsCard("Privacy and security", "Encryption, texts and history.") {
+            addView(label("Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest MOVE IT (the app tells you when it is not). File names and the pairing code are still visible on the local network.\nShare with a link: the public link goes through localhost.run (a relay run by someone else) and only while you share.", 12f, GREY, false), lp(top = 8))
+            addView(actionRow("info", "Privacy Policy", "") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this phone.") } }, lp(top = 10))
+            addView(actionRow("trash", "Clear transfer history (" + TransferHistory.list(this@MainActivity).size + ")", "") {
+                showSheet("Clear history?", "The list of past transfers on this phone is deleted. Received files are not touched.",
+                    listOf(Triple("Clear", true, { TransferHistory.clear(this@MainActivity); showSettings() }), Triple("Keep", false, { })), danger = true)
+            }, lp(top = 8))
         })
-        t.addView(ghostButton("Background and battery") { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { } })
-        t.addView(ghostButton("Notification settings") {
-            try {
-                if (Build.VERSION.SDK_INT >= 26) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                else startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            } catch (e: Exception) { }
+        // About
+        add(settingsCard("About", "") {
+            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(logoMark(40), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
+            val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(label("MoveIt", 15f, WHITE, true)); col.addView(label("Version " + Theme.VERSION, 12f, GREY, false))
+            row.addView(col)
+            addView(row, lp(top = 10))
+            addView(label("Your files go straight between your own devices over your local network. No cloud and no account. Share with a link is the one exception.", 12f, GREY, false), lp(top = 10))
+            addView(switchRow("Auto updater", "Once a week I ask if you want to open the official download page.", sp.getBoolean("auto_update", false)) { v -> sp.edit().putBoolean("auto_update", v).apply() }, lp(top = 8))
+            addView(actionRow("up", "Check for a new version", "") { openReleases() }, lp(top = 8))
         })
-        t.addView(ghostButton("App permissions") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } })
-        s.addView(t, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        val f = section()
-        f.addView(sectionHead("Where files are saved", "Folders used for sent and received files."))
-        f.addView(TextView(this).apply { text = "Sent to a laptop: in the folder chosen in the MOVE IT laptop app.\nReceived files: Downloads/MOVE IT. If a file with the same name is already there, both are kept and the new one gets (1) in its name.\nPhone migration: the same folders as on the old phone."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
-        s.addView(f, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        val st = section()
-        st.addView(sectionHead("Storage on this phone", "Free space on this phone."))
-        val space = try {
-            val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
-            fmtBytes(sf.availableBytes) + " free of " + fmtBytes(sf.totalBytes)
-        } catch (e: Exception) { "Could not read the free space." }
-        st.addView(TextView(this).apply { text = space + "\nPhone to Phone checks the free space before it accepts files."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
-        s.addView(st, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        val ap = section()
-        ap.addView(sectionHead("Appearance", "Light, dark, or follow the phone."))
-        val curTheme = Theme.pref(this)
-        for ((i, label) in listOf("Follow the phone", "Light", "Dark").withIndex()) {
-            ap.addView(ghostButton((if (i == curTheme) "\u2713  " else "") + label) {
-                getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putInt("theme", i).apply()
-                recreate()
-            })
-        }
-        s.addView(ap, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        val pv = section()
-        pv.addView(sectionHead("Privacy and security", "Encryption, text messages and history."))
-        pv.addView(TextView(this).apply {
-            text = "Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest MOVE IT (the app tells you when it is not). File names and the pairing code are still visible on your local network, so use your own Wi-Fi.\nIncoming files always wait for your Accept or Reject.\nNo account, no cloud: files go straight between your own devices."
-            textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0)
-        })
-        pv.addView(TextView(this).apply { text = "Text messages: a copy can be saved as a file on this phone (nothing is sent). To put them back on a new phone, use \"Put text messages back\": MOVE IT becomes the default SMS app for a moment, then you set your normal SMS app again."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(10), 0, 0) })
-        pv.addView(ghostButton("Save a copy of text messages") { saveSmsCopy() })
-        pv.addView(ghostButton("Put text messages back (restore)") { smsRestoreStart() })
-        pv.addView(ghostButton("Privacy Policy") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this phone.") } })
-        pv.addView(ghostButton("Clear transfer history (${TransferHistory.list(this).size})") {
-            AlertDialog.Builder(this).setTitle("Clear history?").setMessage("The list of past transfers on this phone is deleted. Received files are not touched.")
-                .setPositiveButton("Clear") { _, _ -> TransferHistory.clear(this); showSettings() }.setNegativeButton("Keep", null).show()
-        })
-        s.addView(pv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        val up = section()
-        up.addView(sectionHead("Auto updater", "Tell MOVE IT to remind you when a new version is out."))
-        up.addView(toggleRow("Auto updater", "When on, MOVE IT asks you once a week if you want to open the official download page.", getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getBoolean("auto_update", false)) { v ->
-            getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).edit().putBoolean("auto_update", v).apply()
-        })
-        s.addView(up, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        val a = section()
-        a.addView(sectionHead("About MOVE IT", "Version and how MOVE IT works."))
-        a.addView(TextView(this).apply { text = "Version 1.4.0  •  Build 106\nYour files go straight between your own devices over your local network. No cloud and no account."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(6), 0, 0) })
-        a.addView(ghostButton("Check for a new version") { openReleases() })
-        s.addView(a, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(8) })
-        // same order as the laptop Settings: name, theme, folders, notifications, storage and tools, updater, privacy, about
-        val settingsTitle = s.getChildAt(0)
-        s.removeAllViews(); s.addView(settingsTitle)
-        for (box in listOf(me, ap, f, t, st, tools, up, pv, a)) s.addView(box, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
-        hideMainViews(); s.visibility = View.VISIBLE; updateNav(4); mainView.scrollTo(0, 0); fadeIn(s)
+        hideMainViews(); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0); fadeIn(s)
     }
 
     private fun openReleases() {
@@ -1165,7 +1184,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); super.onDestroy() }
+    override fun onDestroy() { try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
         AlertDialog.Builder(this).setTitle("Use this phone's hotspot")
@@ -1350,6 +1369,7 @@ class MainActivity : Activity() {
 
     @Deprecated("ZXing legacy result callback")
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
+        if (rq == ShareLinkScreen.REQ_FILES || rq == ShareLinkScreen.REQ_TREE) { shareLink.onResult(rq, rs, data); return }
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }
         if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
         if (rq == 32) { smsAfterRole(); return }
@@ -1371,17 +1391,17 @@ class MainActivity : Activity() {
     private fun dot(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
     private fun ripple(d: Drawable): Drawable = RippleDrawable(ColorStateList.valueOf(0x222563EB), d, null)
     private fun showScan(v: Boolean) { scanBtn.visibility = if (v) View.VISIBLE else View.GONE }
-    private fun fx(m: Int, flow: Boolean) { aurora.mode = m; aurora.flow = flow }
+    private fun fx(m: Int, flow: Boolean) { aurora.mode = m; aurora.flow = flow; immersive.mode = m; immersive.flow = flow }
 
     // a section is a white rounded card with a thin border
     internal fun section() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(22))
-        background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+        orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(22), dp(22), dp(22))
+        background = GradientDrawable().apply { cornerRadius = dp(Theme.R_CARD).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
         elevation = dp(2).toFloat()
     }
 
     // text field: light rounded box with a thin border that turns blue while you type
-    private fun field(parent: LinearLayout, hint: String, type: Int): EditText {
+    internal fun field(parent: LinearLayout, hint: String, type: Int): EditText {
         fun bg(f: Boolean) = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Theme.field); setStroke(dp(if (f) 2 else 1), if (f) ACC else LINE) }
         val e = EditText(this).apply {
             this.hint = hint; inputType = type; textSize = ts(16f); setTextColor(WHITE); setHintTextColor(Theme.hint)
@@ -1394,23 +1414,23 @@ class MainActivity : Activity() {
 
     private fun Button.on(v: Boolean) { isEnabled = v; alpha = if (v) 1f else 0.4f }
     private fun baseButton(t: String, click: () -> Unit) = Button(this).apply {
-        text = t; setTextColor(WHITE); isAllCaps = false; textSize = ts(16f); setTypeface(null, Typeface.BOLD); setPadding(dp(20), dp(15), dp(20), dp(15))
-        stateListAnimator = null; elevation = 0f; minHeight = 0; minimumHeight = 0
+        text = t; setTextColor(WHITE); isAllCaps = false; textSize = ts(15f); setTypeface(null, Typeface.BOLD); setPadding(dp(20), dp(10), dp(20), dp(10))
+        stateListAnimator = null; elevation = 0f; minHeight = 0; minimumHeight = dp(40)
         layoutParams = LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) }; gravity = Gravity.CENTER; setOnClickListener { click() }
     }
-    // filled pill: violet to teal (the laptop app's colours)
+    // Windows primary button: solid accent, radius 22, min height 44
     internal fun primaryButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
-        setTextColor(Color.WHITE)
-        background = ripple(GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(VIOLET, ACC)).apply { cornerRadius = dp(30).toFloat() })
+        setTextColor(Theme.onAcc); minimumHeight = dp(44)
+        background = ripple(GradientDrawable().apply { cornerRadius = dp(Theme.R_PRIMARY).toFloat(); setColor(Theme.acc) })
     }
-    // outlined pill
+    // Windows normal button: field fill + thin line, radius 20, min height 40
     internal fun ghostButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
-        setTextColor(ACC)
-        background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(CARD); setStroke(dp(1), ACC) })
+        setTextColor(WHITE)
+        background = ripple(GradientDrawable().apply { cornerRadius = dp(Theme.R_BTN).toFloat(); setColor(Theme.field); setStroke(dp(1), LINE) })
     }
     internal fun dangerButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
-        setTextColor(RED)
-        background = ripple(GradientDrawable().apply { cornerRadius = dp(30).toFloat(); setColor(0x00000000); setStroke(dp(1), 0x88DC2626.toInt()) })
+        setTextColor(Theme.err)
+        background = ripple(GradientDrawable().apply { cornerRadius = dp(Theme.R_BTN).toFloat(); setColor(Theme.field); setStroke(dp(1), 0x88EF4444.toInt()) })
     }
     // the MOVE IT logo (same picture as the app icon)
     private fun logoMark(sizeDp: Int) = ImageView(this).apply { setImageResource(R.drawable.ic_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; adjustViewBounds = true }
@@ -1652,18 +1672,18 @@ class MainActivity : Activity() {
     // ---------------- overlay screens (transparent: the aurora shows through, nothing is boxed) ----------------
     private fun openOverlay() {
         wSub = null; tRing = null; tLink = null; tFile = null; tPrevName = null; tPrevSub = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
-        panel.removeAllViews(); mainView.visibility = View.GONE; navBar?.visibility = View.GONE; aurora.visibility = View.VISIBLE; overlayScreen.visibility = View.VISIBLE
+        panel.removeAllViews(); mainView.visibility = View.GONE; navBar?.visibility = View.GONE; aurora.visibility = View.GONE; immersive.visibility = View.VISIBLE; overlayScreen.visibility = View.VISIBLE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
         val step = when (phase) { 1 -> 3; 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
         panel.addView(StepsView(this).also { it.step = step }, LinearLayout.LayoutParams(-1, dp(76)).also { it.bottomMargin = dp(14) })
     }
     private fun closeOverlay() {
         choosing = false; phase = 0; scanShown = false
-        overlayScreen.visibility = View.GONE; mainView.visibility = View.VISIBLE; panel.removeAllViews(); updateNav(navSel)
+        overlayScreen.visibility = View.GONE; immersive.visibility = View.GONE; aurora.visibility = View.VISIBLE; mainView.visibility = View.VISIBLE; panel.removeAllViews(); updateNav(navSel)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false); showScan(connected)
     }
-    private fun label(t: String, size: Float, color: Int) = TextView(this).apply { text = t; textSize = ts(size); setTextColor(color); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }
-    private fun heading(t: String, color: Int = WHITE) = label(t, 26f, color).apply { setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL), Typeface.NORMAL) }
+    private fun cLabel(t: String, size: Float, color: Int) = TextView(this).apply { text = t; textSize = ts(size); setTextColor(color); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }
+    private fun heading(t: String, color: Int = WHITE) = cLabel(t, 26f, color).apply { setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL), Typeface.NORMAL) }
     private fun ring(m: Int): RingView = RingView(this).apply { mode = m }
     private fun ringSize() = dp(if (tablet) 230 else 190)
     private fun hairline() = View(this).apply { setBackgroundColor(LINE) }
@@ -1674,9 +1694,9 @@ class MainActivity : Activity() {
         openOverlay(); scanShown = true; phase = 0
         fx(AuroraView.IDLE, true)
         panel.addView(heading("Scanning this device"))
-        sStep = label(sub, 14f, GREY).also { panel.addView(it) }
+        sStep = cLabel(sub, 14f, GREY).also { panel.addView(it) }
         panel.addView(ScanView(this), LinearLayout.LayoutParams(-1, dp(if (tablet) 380 else 320)))
-        sPct = label("0%", 34f, ACC).also { panel.addView(it) }
+        sPct = cLabel("0%", 34f, ACC).also { panel.addView(it) }
     }
 
     // keeps the laptop connection alive while the user decides
@@ -1763,15 +1783,15 @@ class MainActivity : Activity() {
         overlayLogo()
         panel.addView(ring(RingView.DONE), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
         panel.addView(heading("Connected to $laptopName", GREEN))
-        wSub = label("Scan finished. Choose what to move on the laptop.", 14f, GREY).also { panel.addView(it) }
-        tLink = label(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
+        wSub = cLabel("Scan finished. Choose what to move on the laptop.", 14f, GREY).also { panel.addView(it) }
+        tLink = cLabel(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
         panel.addView(ghostButton("Cancel") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
     }
 
     /** Source device, arrow, destination device, drawn as line icons on small tiles. Static on purpose: the real progress is the ring below. */
     internal fun routeRow(from: String, to: String, desc: String): View {
         fun tile(kind: String) = FrameLayout(this).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+            background = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
             addView(GlyphIcon(this@MainActivity, kind).apply { tint = ACC }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
         }
         return LinearLayout(this).apply {
@@ -1791,7 +1811,7 @@ class MainActivity : Activity() {
         // preview of the file that is being sent (like the amount in shot 2): it is part of this screen, so it turns to dust together with it when the transfer ends
         val pc = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+            background = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
         }
         pc.addView(TextView(this).apply { text = "FILE"; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; textSize = ts(11f); background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(ACC) } },
             LinearLayout.LayoutParams(dp(46), dp(46)).also { it.marginEnd = dp(12) })
@@ -1802,16 +1822,16 @@ class MainActivity : Activity() {
         pc.addView(pm, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(pc, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10); it.bottomMargin = dp(6) })
         tRing = ring(RingView.PROGRESS).also { panel.addView(it, LinearLayout.LayoutParams(ringSize(), ringSize()).also { lp -> lp.bottomMargin = dp(8) }) }
-        tBytes = label("", 15f, WHITE).also { panel.addView(it) }
-        tSpeed = label("", 14f, ACC).also { panel.addView(it) }
-        tCount = label("", 13f, GREY).also { panel.addView(it) }
-        tFile = label("Starting…", 12f, GREY).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }.also { panel.addView(it) }
-        tLink = label(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
+        tBytes = cLabel("", 15f, WHITE).also { panel.addView(it) }
+        tSpeed = cLabel("", 14f, ACC).also { panel.addView(it) }
+        tCount = cLabel("", 13f, GREY).also { panel.addView(it) }
+        tFile = cLabel("Starting…", 12f, GREY).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }.also { panel.addView(it) }
+        tLink = cLabel(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
         catRows.clear()
         if (catTotal.isNotEmpty()) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4))
-                background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+                background = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
             }
             val colors = mapOf("images" to 0xFFEC4899.toInt(), "videos" to 0xFF8B5CF6.toInt(), "audio" to 0xFF14B8A6.toInt(), "contacts" to 0xFF22C55E.toInt())
             val titles = mapOf("images" to "Photos", "videos" to "Videos", "audio" to "Audio", "contacts" to "Contacts")
@@ -1837,8 +1857,8 @@ class MainActivity : Activity() {
             }
             panel.addView(card, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
         }
-        tNote = label("", 14f, AMBER).also { panel.addView(it) }
-        panel.addView(label("The screen dims by itself to save battery. Tap it to wake it up. The transfer also continues if the screen turns off.", 12f, GREY).apply { setPadding(0, dp(16), 0, dp(4)) })
+        tNote = cLabel("", 14f, AMBER).also { panel.addView(it) }
+        panel.addView(cLabel("The screen dims by itself to save battery. Tap it to wake it up. The transfer also continues if the screen turns off.", 12f, GREY).apply { setPadding(0, dp(16), 0, dp(4)) })
         panel.addView(dangerButton("Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         armDim()
     }
@@ -1851,11 +1871,11 @@ class MainActivity : Activity() {
         fx(if (kind == K_OK) AuroraView.OK else if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
         panel.addView(ring(if (kind == K_OK) RingView.DONE else RingView.ERROR), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(18) })
         panel.addView(heading(title, if (kind == K_OK) GREEN else if (kind == K_CANCEL) AMBER else RED))
-        for (t in lines) panel.addView(label(t, 14f, if (t == lines.first()) WHITE else GREY))
+        for (t in lines) panel.addView(cLabel(t, 14f, if (t == lines.first()) WHITE else GREY))
         panel.addView(primaryButton("Done") { closeOverlay() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(24) })
         // speed check, link test and phone load are for people who want them: hidden until the small "Details" button is tapped
         if (details.isNotBlank()) {
-            val dv = label(details, 12f, GREY).apply { visibility = View.GONE }
+            val dv = cLabel(details, 12f, GREY).apply { visibility = View.GONE }
             panel.addView(TextView(this).apply {
                 text = "Details"; textSize = ts(13f); setTextColor(ACC); setTypeface(null, Typeface.BOLD); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true
                 setOnClickListener { val on = dv.visibility != View.VISIBLE; dv.visibility = if (on) View.VISIBLE else View.GONE; text = if (on) "Hide details" else "Details" }
@@ -1940,12 +1960,8 @@ class MainActivity : Activity() {
         if (qrLayer != null) { closeQr(); return }
         if (overlayScreen.visibility != View.VISIBLE) {
             if (p2pV?.visibility == View.VISIBLE) { p2p.back(); return }
-            if (homeV != null && homeV?.visibility != View.VISIBLE && !running) {
-                if (histV?.visibility == View.VISIBLE || setV?.visibility == View.VISIBLE || devV?.visibility == View.VISIBLE || transV?.visibility == View.VISIBLE) showHome()
-                else if (stage == 1 || stage == 2) showStage(0)
-                else showHome()
-                return
-            }
+            if (pageV?.visibility == View.VISIBLE) { backAction(); return }
+            if (homeV != null && homeV?.visibility != View.VISIBLE && !running) { backAction(); return }
             super.onBackPressed(); return
         }
         when {
@@ -2284,10 +2300,7 @@ class MainActivity : Activity() {
         if (now - lastCallAt < 4000) return   // one tap on the laptop = one question here
         lastCallAt = now
         val n = Near(name, port, false, now)
-        AlertDialog.Builder(this).setTitle(name).setMessage("This laptop found your phone. What do you want to do?")
-            .setPositiveButton("Complete data migration") { _, _ -> pickMode = false; autoPair(ip, n, "all") }
-            .setNeutralButton("Share some files") { _, _ -> pickMode = true; autoPair(ip, n, "files") }
-            .setNegativeButton("Cancel", null).show()
+        showLaptopChoice(ip, n)
     }
 
     private var homeNear: LinearLayout? = null
@@ -2316,10 +2329,7 @@ class MainActivity : Activity() {
     // Tap a laptop in the list: the laptop shows "Allow / Deny", no QR code and no typing. Only if that fails (other network, no answer) the code is asked.
     private fun nearbyTap(ip: String, n: Near) {
         if (running) { say("A transfer is running. Wait for it to finish."); return }
-        AlertDialog.Builder(this).setTitle(n.name).setMessage("What do you want to do?")
-            .setPositiveButton("Send files") { _, _ -> pickMode = true; autoPair(ip, n, "files") }
-            .setNeutralButton("Move everything") { _, _ -> pickMode = false; autoPair(ip, n, "all") }
-            .setNegativeButton("Cancel", null).show()
+        showLaptopChoice(ip, n)
     }
 
     // 1) if the laptop is not on its Receive page yet, wake it up (it opens the right page by itself)  2) ask it to Allow this phone  3) connect with the code it hands over
@@ -2354,10 +2364,24 @@ class MainActivity : Activity() {
 
     // not allowed / no answer / other network: the old way, type the code that the laptop shows
     private fun askCodeFallback(ip: String, n: Near) {
-        val e = EditText(this).apply { hint = "Code shown on the laptop"; inputType = InputType.TYPE_CLASS_TEXT; setPadding(dp(24), dp(16), dp(24), dp(16)) }
-        AlertDialog.Builder(this).setTitle("Connect to " + n.name).setMessage("The laptop did not allow it automatically. Type the pairing code that the laptop shows.").setView(e)
-            .setPositiveButton("Connect") { _, _ -> fill(ip, n.port.toString(), e.text.toString().trim(), true) }
-            .setNegativeButton("Cancel", null).show()
+        if (overlayScreen.visibility == View.VISIBLE) return
+        showPage("Connect to " + n.name, { showHome() }) {
+            addView(label("The laptop did not allow it automatically. Type the pairing code that the laptop shows.", 14f, GREY, false), lp(bottom = 8))
+            val e = field(this, "Code shown on the laptop", InputType.TYPE_CLASS_TEXT)
+            addView(primaryButton("Connect") { fill(ip, n.port.toString(), e.text.toString().trim(), true) }, lp(top = 8))
+            addView(ghostButton("Back") { showHome() })
+        }
+    }
+
+    // one page for both "this laptop found your phone" and a tap on a laptop in the list
+    private fun showLaptopChoice(ip: String, n: Near) {
+        if (overlayScreen.visibility == View.VISIBLE) return
+        showPage(n.name, { showHome() }) {
+            addView(label("This laptop found your phone. What do you want to do?", 14f, GREY, false), lp(bottom = 14))
+            addView(optionCard("upload", Theme.TILE_BLUE, "Share some files", "Pick files and send them to this laptop.") { pickMode = true; autoPair(ip, n, "files") }, lp(bottom = 12))
+            addView(optionCard("transfers", Theme.TILE_VIOLET, "Complete data migration", "Move photos, videos, contacts and more.") { pickMode = false; autoPair(ip, n, "all") }, lp(bottom = 12))
+            addView(ghostButton("Back") { showHome() })
+        }
     }
 
     // Android 13+: notifications (the progress bar) need a permission. Asked once; the answer is not needed for anything else (request code 31 is ignored by the result handler).

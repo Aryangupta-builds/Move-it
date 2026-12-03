@@ -34,7 +34,7 @@ public sealed partial class MainWindow : Window
         ToolScroll.SizeChanged += (_, _) => FitBody(ToolScroll, ToolBody);
         try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
-        BuildLinkPage();
+        BuildLinkPage(); BuildSharePage();
         foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, ToolPage }) Fx.Fade(el);
         Fx.Fade(RxBottom, 0.35);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 800));
@@ -50,7 +50,7 @@ public sealed partial class MainWindow : Window
         rxPanelTimer.Tick += (_, _) => rxPanelTimer.Stop();   // transfer details stay visible: they are never auto-hidden
         Particle.IconHover += inside => { rxHover = inside; if (inside) { rxPanelTimer.Stop(); if (rxPanelOk) ShowRxPanel(true); } else if (rxReceiving) { rxPanelTimer.Interval = TimeSpan.FromSeconds(1.5); rxPanelTimer.Start(); } };
         Particle.IconTapped += () => { if (!rxPanelOk || !rxReceiving) return; if (RxBottom.Opacity > 0.5) ShowRxPanel(false); else PulseRxPanel(); };   // touch: tap toggles
-        Closed += (_, _) => { tray?.Dispose(); StopAll(true); };
+        Closed += (_, _) => { ShareStop(); tray?.Dispose(); StopAll(true); };
         AppWindow.Closing += AppWindow_Closing;
         Activated += (_, a) => Aurora.SetPaused(a.WindowActivationState == WindowActivationState.Deactivated);
         LoadSettings();
@@ -101,7 +101,7 @@ public sealed partial class MainWindow : Window
         // Settings / History are side pages: remember the real page we came from, not each other
         if (current != null && current != page && current != SettingsPage && current != HistoryPage && current != SoftwarePage && current != ToolPage) previous = current;
         current = page;
-        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage, ToolPage })
+        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage, SharePage, ToolPage })
         {
             if (g == page) { g.Opacity = 0; g.Visibility = Visibility.Visible; DispatcherQueue.TryEnqueue(() => { g.Opacity = 1; Fx.Pop(g); }); }
             else g.Visibility = Visibility.Collapsed;
@@ -117,7 +117,9 @@ public sealed partial class MainWindow : Window
     bool stageLive;
     void UpdateHeaderStage()
     {
-        bool live = RxPage.Visibility == Visibility.Visible && RxLiveView.Visibility == Visibility.Visible;
+        bool live = (RxPage.Visibility == Visibility.Visible && RxLiveView.Visibility == Visibility.Visible)
+            || (SendPage.Visibility == Visibility.Visible && SendStageFull.Visibility == Visibility.Visible)
+            || (ToolPage.Visibility == Visibility.Visible && ToolStage.Visibility == Visibility.Visible);
         if (live == stageLive) return;
         stageLive = live;
         HeaderBar.RequestedTheme = live ? ElementTheme.Dark : ElementTheme.Default;
@@ -191,6 +193,7 @@ public sealed partial class MainWindow : Window
         if (current == SetupPage) return;
         if (current == AndroidPage) { await AndroidBack(); return; }
         if (current == LinkPage) { LinkBack(); return; }
+        if (current == SharePage) { await ShareBack(); return; }
         if (current == ToolPage) { CloseToolPage(); return; }
         if (current == SettingsPage || current == HistoryPage) { ShowPage(previous ?? HomePage); return; }
         if (current == SoftwarePage) { ShowPage(SettingsPage); return; }
@@ -239,7 +242,7 @@ public sealed partial class MainWindow : Window
         rxGen++; rxTimer.Stop(); rxPanelTimer.Stop(); StopQrSpin(); rxReceiving = false; rxConnected = false;
         scanCts?.Cancel(); txCts?.Cancel();
         ScanRadar.Stop(); Particle.Stop(); SendParticle.Stop();
-        rx?.Stop(); rx = null; web?.Stop(); web = null;
+        StopRxTunnel(); rx?.Stop(); rx = null; web?.Stop(); web = null;
         LaptopDirect.Stop();
         // files that finished but were never moved out of the staging folder go to the default save folder
         var st = stage; stage = "";
@@ -420,7 +423,6 @@ public sealed partial class MainWindow : Window
     void RxCard_Click(object s, RoutedEventArgs e) { if (cfg.MobileShare) ShowPage(RxChoosePage); else ChooseLink(LinkUse.ReceiveLaptop, () => StartReceiving(false)); }
     void RxFromLaptop_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceiveLaptop, () => StartReceiving(false));
     void RxFromPhone_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceivePhone, () => OpenPhoneFind());   // "Android phone or tablet": this laptop looks for phones nearby (PhoneFindUi.cs)
-    void RxFromWeb_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceivePhone, () => StartReceiving(true));   // "Website": browser QR / link, no app needed
 
     // ---------- scan ----------
     async void StartScan()
@@ -576,7 +578,7 @@ public sealed partial class MainWindow : Window
 
     void ResetSendView()
     {
-        PickPanel.Visibility = Visibility.Visible; SendingPanel.Visibility = Visibility.Collapsed;
+        PickPanel.Visibility = Visibility.Visible; SendingPanel.Visibility = Visibility.Collapsed; SendStageFull.Visibility = Visibility.Collapsed; UpdateHeaderStage();
         TxResult.Visibility = Visibility.Collapsed; TxLive.Visibility = Visibility.Visible;
         TxSummary.Visibility = Visibility.Collapsed; TxMoreBtn.Visibility = Visibility.Collapsed; TxReportBtn.Visibility = Visibility.Collapsed;
         SendParticle.Stop(); txAnimating = false;
@@ -809,7 +811,7 @@ public sealed partial class MainWindow : Window
         MigPlan? plan = null;
         if (full) { plan = await PlanMigration(roots, apps, CbSkipDup.IsChecked == true, notSelected); if (plan == null) return; }
 
-        PickPanel.Visibility = Visibility.Collapsed; SendingPanel.Visibility = Visibility.Visible;
+        PickPanel.Visibility = Visibility.Collapsed; SendingPanel.Visibility = Visibility.Visible; SendStageFull.Visibility = Visibility.Visible; UpdateHeaderStage();
         TxResult.Visibility = Visibility.Collapsed; TxLive.Visibility = Visibility.Visible;
         CancelBtn.IsEnabled = true;
         TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); txTotal = 0; txFiles = 0; txStartMs = Environment.TickCount64; txEndMs = 0; txPeak = 0; txReportPath = "";
@@ -1004,7 +1006,7 @@ public sealed partial class MainWindow : Window
         phoneMode = phone; rxFatal = false; savedTo = "";
         try { stage = NewStage(); } catch { stage = ""; }
         string recvDir = stage != "" ? stage : dest;   // fallback: save straight into the default folder
-        var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6"); phoneCode = code; DirectReset();
+        var code = phone && rxAnywhere ? Convert.ToHexString(RandomNumberGenerator.GetBytes(16)) : RandomNumberGenerator.GetInt32(1000000).ToString("D6"); phoneCode = code;   // from anywhere: a long code, 6 digits would be guessable on the internet DirectReset();
         CodeText.Text = code;
         CodeCard.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         PhoneCard.Visibility = Visibility.Collapsed;
@@ -1013,14 +1015,15 @@ public sealed partial class MainWindow : Window
         ApplyLinkTexts();
         RxName.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         RxInstallHint.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
+        if (!phone) RxWhere.Visibility = Visibility.Collapsed;
         ResetRxView(phone ? "" : "Waiting for the other laptop…");
         ShowPage(RxPage);
         Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => { if (gen == rxGen) OnRxEvent(ev); });
         Action<Prog> prog = p => OnRxProg(p, gen);
         if (phone)
         {
-            web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = AskPairAsync };
-            try { web.Start(); ShowQr($"http://{Net.LocalIp()}:{WebShare.Port}/?c={code}"); }
+            web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = rxAnywhere ? null : AskPairAsync, ApproveUpload = rxAnywhere ? AskWebUploadAsync : null };
+            try { web.Start(); StartWebQr(code); }
             catch (Exception ex) { web = null; RxStatus.Text = "Could not start phone sharing: " + ex.Message; }
             return;
         }

@@ -94,4 +94,14 @@ static class AppIconIndex
         }
         return null;
     }
+
+    /// like Find(name), then tries the winget package id too ("Git.Git" -> "git", "Anthropic.Claude" -> "claude"), because winget's display name often differs from Windows' own
+    public static string? Find(string appName, string packageId)
+    {
+        var p = Find(appName); if (p != null) return p;
+        var tail = (packageId ?? "").Split('.').LastOrDefault() ?? "";
+        if (Clean(tail).Length >= 3) { p = Find(tail); if (p != null) return p; }
+        var joined = (packageId ?? "").Replace(".", " ");
+        return Clean(joined).Length >= 3 ? Find(joined) : null;
+    }
 }

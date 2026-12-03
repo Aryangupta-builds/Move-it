@@ -37,6 +37,10 @@ export const FAQ = [
   "a": "<p>Android 7.0 or newer.</p>"
  },
  {
+  "q": "Is there an iPhone version?",
+  "a": "<p>No. Apple wants $99 a year and a Mac before my app may even say hello. I have a laptop, a phone and vibes. If the vibes ever get funded, I will reconsider.</p><p>In the meantime an iPhone can still send files to a laptop that runs MOVE IT: scan the QR code with the camera.</p>"
+ },
+ {
   "q": "Do I need to register?",
   "a": "<p>No. There is no account and no sign-in.</p>"
  },
@@ -70,7 +74,7 @@ export const ISSUES = GH + "/issues";
 export const HERO = {
   label: "Windows. Android. Direct.",
   pill: "Windows \u00b7 Android \u00b7 No cloud",
-  req: { windows: "Windows 10 or 11", android: "Android 8 or newer" },
+  req: { windows: "Windows 10 or 11", android: "Android 7 or newer" },
   title: "Move Everything. Between Any Devices.",
   lead: "Phone to laptop, laptop to laptop, phone to phone. Your files, photos, contacts and even your app list, carried across in one go.",
   body: "Every transfer is encrypted and goes straight from one device to the other over your own network. No cloud, no account.",
@@ -79,45 +83,45 @@ export const HERO = {
 
 export const STORY = {
   label: "How it all started",
-  title: "We Just Wanted a New Laptop.",
+  title: "I Just Wanted a New Laptop.",
   punch: "That's literally it.",
-  intro: "We were getting a new laptop and wanted to move everything from the old one.",
+  intro: "I was getting a new laptop and wanted to move everything from the old one.",
   things: ["Files", "Folders", "Photos", "Videos", "Documents", "Everything"],
-  think: "We thought it would be simple.",
+  think: "I thought it would be simple.",
   plan: ["Find an app.", "Connect two laptops.", "Click Transfer.", "Done."],
-  but: "Except finding the right solution wasn't as easy as we expected.",
+  but: "Except finding the right solution wasn't as easy as I expected.",
   end: "Apparently, moving to a new laptop was going to be an adventure."
 };
 
 export const PROBLEM = {
   label: "A very simple problem",
   title: "Why Is Moving Data Such a Big Deal?",
-  nots: ["We didn't want complicated migration tools.", "We didn't want unnecessary cloud uploads.", "We didn't want to spend hours figuring out what goes where."],
-  want: "We just wanted one simple thing:",
-  quote: "Select what we need. Transfer it. Get on with life.",
+  nots: ["I didn't want complicated migration tools.", "I didn't want unnecessary cloud uploads.", "I didn't want to spend hours figuring out what goes where."],
+  want: "I just wanted one simple thing:",
+  quote: "Select what I need. Transfer it. Get on with life.",
   how: "How hard could that be?",
   end: "Well... that question started everything."
 };
 
 export const PLANB = {
   label: "Plan B",
-  title: "So We Decided to Build It Ourselves.",
+  title: "So I Decided to Build It Myself.",
   lead: "Because apparently, building an application sounded easier than finding one.",
-  a: "We had the idea. We had the motivation.",
+  a: "I had the idea. I had the motivation.",
   b: "There was just one tiny problem.",
-  c: "We weren't exactly professional software developers."
+  c: "I wasn't exactly a professional software developer."
 };
 
 export const VIBE = {
   label: "A moment of honesty",
-  title: "We Used to Make Fun of Vibe Coders.",
+  title: "I Used to Make Fun of Vibe Coders.",
   yes: "Yes. Seriously.",
-  we: "We were the people saying:",
+  me: "I was the person saying:",
   said: ["\u201cReal developers write code.\u201d", "\u201cYou can't just ask AI to build an application.\u201d", "\u201cVibe coding? Come on!\u201d"],
-  then: "And then we decided to build an entire application.",
-  flex: "Suddenly, our opinions became... flexible.",
+  then: "And then I decided to build an entire application.",
+  flex: "Suddenly, my opinions became... flexible.",
   before: "\u201cAI can't build real software.\u201d",
-  after: "\u201cClaude, ChatGPT... we have a small problem.\u201d",
+  after: "\u201cClaude, ChatGPT... I have a small problem.\u201d",
   end: "Actually, it wasn't small."
 };
 
@@ -125,16 +129,16 @@ export const JOURNEY = {
   label: "Building in public (sort of)",
   title: "From a Simple Idea to a Lot of Debugging.",
   steps: [
-    { n: "01", t: "The Idea", p: ["\u201cLet's build a one-click data migration application.\u201d", "Seemed simple enough."] },
-    { n: "02", t: "The Learning Curve", p: ["We knew some C, some C++, and a little HTML.", "Apparently, we were about to learn a lot more."] },
-    { n: "03", t: "Meet Our AI Assistants", p: ["Claude and ChatGPT became important parts of our development journey.", "We brought the ideas. They helped us explore solutions, understand code, and work through problems."], logos: true },
-    { n: "04", t: "The Debugging Era", p: ["It worked.", "Then it didn't.", "Then we changed something.", "Then something else stopped working.", "Classic development experience."] },
-    { n: "05", t: "MOVE IT Takes Shape", p: ["One feature became another. Another became ten.", "And eventually, our little idea started looking like a real application."] }
+    { n: "01", t: "The Idea", p: ["\u201cI'm going to build a one-click data migration application.\u201d", "Seemed simple enough."] },
+    { n: "02", t: "The Learning Curve", p: ["I knew some C, some C++, and a little HTML.", "Apparently, I was about to learn a lot more."] },
+    { n: "03", t: "Meet My AI Assistants", p: ["Claude and ChatGPT became important parts of my development journey.", "I brought the ideas. They helped me explore solutions, understand code, and work through problems."], logos: true },
+    { n: "04", t: "The Debugging Era", p: ["It worked.", "Then it didn't.", "Then I changed something.", "Then something else stopped working.", "Classic development experience."] },
+    { n: "05", t: "MOVE IT Takes Shape", p: ["One feature became another. Another became ten.", "And eventually, my little idea started looking like a real application."] }
   ]
 };
 
 export const INTRO = {
-  label: "Okay, enough about us",
+  label: "Okay, enough about me",
   title: "Meet MOVE IT.",
   lead: "A simpler way to move your data between devices.",
   body: "Whether you're upgrading your laptop, moving files between computers, or transferring data between supported phones and PCs, MOVE IT is built to make the process easier, and to take care of the boring chores that come after it.",
@@ -182,18 +186,29 @@ export const HOW = {
 
 export const REALITY = {
   label: "A little reality check",
-  title: "No, We Didn't Build It With Magic.",
+  title: "No, I Didn't Build It With Magic.",
   body: "Just curiosity, late-night ideas, AI-assisted coding, debugging, learning, and a questionable number of \u201cWhy isn't this working?\u201d moments.",
-  a: "We are still learning. We are still improving.",
-  b: "And MOVE IT is growing with us."
+  a: "I am still learning. I am still improving.",
+  b: "And MOVE IT is growing with me."
 };
 
 export const CTA = {
-  label: "Your next device is waiting",
-  title: "New Laptop. Fresh Start. No Transfer Drama.",
-  body: "Don't let moving your data ruin the excitement of getting a new device.",
-  try: "Give MOVE IT a try.",
-  small: "Built with curiosity. Improved with every update."
+  label: "Your turn",
+  title: "I Built This So Your New Laptop Day Goes Better Than Mine.",
+  body: "Download it, point it at your old device, and go make tea.",
+  small: "Free. No account. Built by one person, improved with every update.",
+  sideTitle: "What you get",
+  side: [
+    ["Gift", "Free, no account", "Download, open, move. No sign-in, no ads."],
+    ["Link", "Straight between devices", "Files go from one device to the other, not through a cloud."],
+    ["Lock", "Encrypted, with a 4-digit check", "Both screens show a code. If they match, you are talking to the right device."],
+    ["Laptop", "Windows 10 or 11, Android 7 or newer", "Laptop to laptop, phone to laptop, phone to phone."]
+  ]
+};
+
+// 2.3 iOS: one line next to the download buttons, one FAQ answer
+export const IOS = {
+  note: "No iPhone app. Apple wants $99 a year and a Mac just to say hello. I have a laptop, a phone and vibes."
 };
 
 export const FOOT = {
@@ -202,13 +217,13 @@ export const FOOT = {
 };
 
 export const GROWTH = {
-  label: "Then we got a little greedy",
-  title: "While We Were At It, We Fixed the Annoying Parts Too.",
-  lead: "We were vibe coding anyway. So every irritating chore that comes right after a new laptop got added to the same app.",
+  label: "Then I got a little greedy",
+  title: "While I Was At It, I Fixed the Annoying Parts Too.",
+  lead: "I was vibe coding anyway. So every irritating chore that comes right after a new laptop got added to the same app.",
   steps: [
     ["Link", "Move", "Move Everything First", "Old laptop to new laptop: files, folders, photos, all of it. This is where it started."],
     ["Refresh", "Software", "Update the Software", "Your apps arrive, but not always in their latest version. See which ones have a newer official version and update them from one place."],
-    ["Bolt", "Drivers \u00b7 Soon", "Update the Drivers", "A fresh laptop wants fresh drivers too. Checking them from the same app is the next thing on our list."],
+    ["Bolt", "Drivers", "Update the Drivers", "A fresh laptop wants fresh drivers too. MOVE IT asks Windows Update what is newer for this laptop, you tick what you want, and it can make a restore point first. Windows asks once for administrator permission, and some drivers need a restart."],
     ["Sort", "Folders", "Organize the Folders", "Desktop and Downloads arrive messy. Sort them by rules, and keep them sorted as new files come in."]
   ],
   punch: "So MOVE IT is not just a file sender.",

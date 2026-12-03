@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 
-export const RELEASES_URL = "https://github.com/Aryangupta-builds/Move-it/releases/latest";
+const REPO = "Aryangupta-builds/Move-it";
+export const RELEASES_URL = "https://github.com/" + REPO + "/releases";
+export const WIN_FILE = "MoveIt-Setup.exe";
+// direct download of the newest release's installer (GitHub redirects "latest" to the newest release)
+export const WIN_DIRECT = "https://github.com/" + REPO + "/releases/latest/download/" + WIN_FILE;
 export const APK_FALLBACK = "https://github.com/Aryangupta-builds/Move-it/raw/main/Companion/MoveIt-Companion.apk";
 
 // apk.json is written by the android-companion workflow next to the site: version, size, build date, SHA-256 and the download url.
@@ -15,6 +19,26 @@ export function useApk() {
     return () => { live = false; };
   }, []);
   return apk;
+}
+
+// Until a release with the installer exists, "latest/download/..." would be a 404. So the button starts on the releases page
+// and only switches to the direct link after GitHub confirms that the newest release really carries MoveIt-Setup.exe.
+export const ReleaseCtx = createContext({ url: RELEASES_URL, direct: false, version: null });
+export const useRelease = () => useContext(ReleaseCtx);
+export function useLatestRelease() {
+  const [rel, setRel] = useState({ url: RELEASES_URL, direct: false, version: null });
+  useEffect(() => {
+    let live = true;
+    fetch("https://api.github.com/repos/" + REPO + "/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!live || !j || !Array.isArray(j.assets)) return;
+        if (j.assets.some((a) => a.name === WIN_FILE)) setRel({ url: WIN_DIRECT, direct: true, version: j.tag_name || null });
+      })
+      .catch(() => {}); // offline or rate-limited: stay on the releases page, which always works
+    return () => { live = false; };
+  }, []);
+  return rel;
 }
 
 export const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

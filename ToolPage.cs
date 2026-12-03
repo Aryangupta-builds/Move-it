@@ -32,6 +32,14 @@ public sealed partial class MainWindow
 
     void ToolClose_Click(object s, RoutedEventArgs e) => CloseToolPage();
 
+    // immersive transfer view for a tool page: the particle stage fills the whole window behind the page text (no box). on=false removes it.
+    void ToolStageShow(ParticleFlow? flow, bool on)
+    {
+        if (on && flow != null) { if (flow.Parent is Border old && old != ToolStage) old.Child = null; ToolStage.Child = flow; ToolStage.Visibility = Visibility.Visible; ToolBody.RequestedTheme = ElementTheme.Dark; }
+        else { ToolStage.Child = null; ToolStage.Visibility = Visibility.Collapsed; ToolBody.RequestedTheme = ElementTheme.Default; }
+        UpdateHeaderStage();
+    }
+
     // shared building blocks for tool pages: a small heading and two columns (no box around the page)
     static TextBlock ToolHead(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["MiHeading"], FontSize = 18, Margin = new Thickness(0, 4, 0, 0) };
     static Grid ToolCols(FrameworkElement left, FrameworkElement right, double gap = 48, double minWidth = 640)

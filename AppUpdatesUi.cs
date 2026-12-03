@@ -61,8 +61,6 @@ public sealed partial class MainWindow
         return rows;
     }
 
-    static string? IconPathFor(string name) => AppIconIndex.Find(name);
-
     // the app's real icon when Windows knows it, otherwise a coloured tile with its first letter
     UIElement AppIcon(AppUpd a)
     {
@@ -70,21 +68,33 @@ public sealed partial class MainWindow
         var hex = colors[(a.Name.Length == 0 ? 0 : (int)(a.Name.Select(ch => (int)ch).Sum() % colors.Length))];
         var c = Windows.UI.Color.FromArgb(255, Convert.ToByte(hex.Substring(1, 2), 16), Convert.ToByte(hex.Substring(3, 2), 16), Convert.ToByte(hex.Substring(5, 2), 16));
         var letter = new TextBlock { Text = a.Name.Length > 0 ? a.Name.Substring(0, 1).ToUpperInvariant() : "?", Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var img = new Image { Width = 32, Height = 32, Stretch = Stretch.Uniform };
+        var img = new Image { Width = 32, Height = 32, Stretch = Stretch.Uniform, Opacity = 0 };
         var tile = new Grid { Width = 44, Height = 44 };
         var back = new Border { CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(c) };
         tile.Children.Add(back); tile.Children.Add(letter); tile.Children.Add(img);
+        // the list is already on screen; the logo (disk cache, installed app, winget manifest, publisher site) arrives later and fades in
         async void Load()
         {
             try
             {
-                var path = await Task.Run(() => IconPathFor(a.Name)); if (path == null) return;
-                var f = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
-                using var th = await f.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 64);
-                if (th == null || th.Type != Windows.Storage.FileProperties.ThumbnailType.Image) return;
-                var bi = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(); await bi.SetSourceAsync(th);
-                img.Source = bi; letter.Visibility = Visibility.Collapsed;
-                back.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128));   // real logo: neutral tile
+                var res = await AppIconStore.GetAsync(a.Name, a.Id, a.Available.Length > 0 ? a.Available : a.Version);
+                if (res == null) return;                       // nothing found: the letter tile stays
+                var bi = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 96 };   // 96 px for a 32 px logo: sharp on 2x screens
+                bi.ImageOpened += (_, _) =>
+                {
+                    letter.Visibility = Visibility.Collapsed;
+                    // neutral tile: dark behind light logos, light behind dark or colourful ones, so every logo stays visible
+                    back.Background = new SolidColorBrush(res.LogoIsLight ? Windows.UI.Color.FromArgb(255, 42, 45, 52) : Windows.UI.Color.FromArgb(255, 243, 244, 246));
+                    bool animate; try { animate = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled; } catch { animate = true; }
+                    if (!animate) { img.Opacity = 1; return; }  // reduced motion: no fade
+                    var fade = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(220) };
+                    var sb = new Storyboard(); Storyboard.SetTarget(fade, img); Storyboard.SetTargetProperty(fade, "Opacity"); sb.Children.Add(fade);
+                    sb.Completed += (_, _) => img.Opacity = 1;
+                    sb.Begin();
+                };
+                bi.ImageFailed += (_, _) => { img.Source = null; img.Opacity = 0; try { File.Delete(res.Path); } catch { } };   // never a broken-image box: the letter tile stays
+                bi.UriSource = new Uri(res.Path);
+                img.Source = bi;
             }
             catch { }
         }

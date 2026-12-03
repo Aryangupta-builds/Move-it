@@ -90,7 +90,7 @@ public sealed partial class MainWindow
 
     void PhoneFindTick()
     {
-        if (current != RxAndroidPage) { StopPhoneFind(); return; }   // the person left this page (Back, or a phone connected and the next page opened)
+        if (current != RxAndroidPage) { StopPhoneFind(); StopPfApk(); return; }   // the person left this page (Back, or a phone connected and the next page opened)
         var pfSock = pfUdp;
         if (pfSock != null)
         {

@@ -1,6 +1,10 @@
-import { RELEASES_URL, useReveal } from "../hooks.js";
-import { FAQ, STORY, PROBLEM, PLANB, VIBE, JOURNEY, GROWTH, INTRO, MORE, HOW, REALITY, CTA, FOOT, ISSUES, GH } from "../content.js";
+import { useReveal, useRelease } from "../hooks.js";
+import { FAQ, STORY, PROBLEM, PLANB, VIBE, JOURNEY, GROWTH, INTRO, MORE, HOW, REALITY, CTA, IOS, FOOT, ISSUES, GH } from "../content.js";
 import * as I from "./Icons.jsx";
+
+// five accents, handed out in turn: blue, violet, green, amber, rose (colours live in styles.css)
+const ACC = ["blue", "violet", "green", "amber", "rose"];
+const ac = (i) => " a-" + ACC[i % ACC.length];
 
 function Rv({ as: T = "div", className = "", children, ...p }) {
   const ref = useReveal();
@@ -25,7 +29,7 @@ export function Story() {
       <div className="two">
         <Rv className="prose">
           <p>{STORY.intro}</p>
-          <ul className="chips" aria-label="What we wanted to move">{STORY.things.map((t) => <li key={t}>{t}</li>)}</ul>
+          <ul className="chips" aria-label="What I wanted to move">{STORY.things.map((t) => <li key={t}>{t}</li>)}</ul>
           <p>{STORY.think}</p>
         </Rv>
         <Rv className="prose">
@@ -81,7 +85,7 @@ export function Vibe() {
       <Head label={VIBE.label} title={VIBE.title} lead={VIBE.yes} />
       <div className="two">
         <Rv className="prose">
-          <p>{VIBE.we}</p>
+          <p>{VIBE.me}</p>
           <ul className="said">{VIBE.said.map((t) => <li key={t}>{t}</li>)}</ul>
           <p>{VIBE.then}</p>
           <p className="strong">{VIBE.flex}</p>
@@ -128,9 +132,9 @@ export function Growth() {
     <section id="growth" className="alt"><div className="wrap">
       <Head label={GROWTH.label} title={GROWTH.title} lead={GROWTH.lead} />
       <div className="xgrid four">
-        {GROWTH.steps.map(([ic, tag, t, p]) => {
+        {GROWTH.steps.map(([ic, tag, t, p], i) => {
           const Ic = I[ic];
-          return <Rv key={t} className="xfeat"><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
+          return <Rv key={t} className={"xfeat" + ac(i)}><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
         })}
       </div>
       <Rv className="growth-end">
@@ -149,17 +153,17 @@ export function Intro() {
       <Rv as="p" className="body-md wide">{INTRO.body}</Rv>
       <h3 className="keys">{INTRO.keyLabel}</h3>
       <div className="feats">
-        {INTRO.features.map(([ic, t, p]) => {
+        {INTRO.features.map(([ic, t, p], i) => {
           const Ic = I[ic];
-          return <Rv key={t} className="feat"><Ic className="ico" /><h3>{t}</h3><p>{p}</p></Rv>;
+          return <Rv key={t} className={"feat" + ac(i)}><Ic className="ico" /><h3>{t}</h3><p>{p}</p></Rv>;
         })}
       </div>
       <div className="more">
         <Head label={MORE.label} title={MORE.title} lead={MORE.lead} />
         <div className="xgrid">
-          {MORE.items.map(([ic, tag, t, p]) => {
+          {MORE.items.map(([ic, tag, t, p], i) => {
             const Ic = I[ic];
-            return <Rv key={t} className="xfeat"><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
+            return <Rv key={t} className={"xfeat" + ac(i)}><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
           })}
         </div>
       </div>
@@ -175,7 +179,7 @@ export function How() {
       <ol className="steps">
         {HOW.steps.map(([ic, t, p], i) => {
           const Ic = I[ic];
-          return <Rv as="li" key={t} className="step"><span className="num">0{i + 1}</span><Ic className="ico" /><h3>{t}</h3><p>{p}</p></Rv>;
+          return <Rv as="li" key={t} className={"step" + ac(i)}><span className="num">0{i + 1}</span><Ic className="ico" /><h3>{t}</h3><p>{p}</p></Rv>;
         })}
       </ol>
       <Rv as="p" className="strong after-steps">{HOW.end}</Rv>
@@ -216,21 +220,30 @@ export function Faq({ apk }) {
   );
 }
 
-// 10. FINAL CALL TO ACTION
+// 10. FINAL CALL TO ACTION: follows the site theme; copy on the left, "what you get" on the right
 export function FinalCta({ apk }) {
+  const rel = useRelease();
   return (
     <section id="download"><div className="wrap">
       <Rv className="cta-box">
-        <span className="eyebrow">{CTA.label}</span>
-        <h2>{CTA.title}</h2>
-        <p className="lead2">{CTA.body}</p>
-        <p className="strong">{CTA.try}</p>
-        <div className="btns">
-          <a className="btn light" href={RELEASES_URL}><I.Download />Download MOVE IT</a>
-          <a className="btn ghost-dark" href="#features">Explore Features</a>
+        <div className="cta-copy">
+          <span className="eyebrow">{CTA.label}</span>
+          <h2>{CTA.title}</h2>
+          <p className="lead2">{CTA.body}</p>
+          <div className="btns">
+            <a className="btn primary" href={rel.url}><I.Download />Download for Windows</a>
+            <a className="btn outline" href="#features">Explore features</a>
+          </div>
+          <p className="ios-note">{IOS.note}</p>
+          <p className="small">{CTA.small}</p>
+          <p className="small">Using Android? <a href={apk.url} download>Get the Android companion</a>{apk.version ? " (version " + apk.version + ")" : ""}.</p>
         </div>
-        <p className="small">{CTA.small}</p>
-        <p className="small">Using Android? <a href={apk.url} download>Get the Android Companion</a>{apk.version ? " (version " + apk.version + ")" : ""}.</p>
+        <div className="cta-side" role="list" aria-label={CTA.sideTitle}>
+          {CTA.side.map(([ic, t, p], i) => {
+            const Ic = I[ic];
+            return <div key={t} role="listitem" className={"cta-row" + ac(i)}><Ic className="ico" /><div><strong>{t}</strong><span>{p}</span></div></div>;
+          })}
+        </div>
       </Rv>
     </div></section>
   );
@@ -242,7 +255,7 @@ export function Footer() {
     <footer><div className="wrap">
       <div className="foot">
         <div className="foot-brand"><a className="brand" href="#home"><img src="logo.png" alt="" width="28" height="28" />MOVE IT</a><p>{FOOT.tag}</p></div>
-        <nav aria-label="Explore"><h4>Explore</h4><ul><li><a href="#home">Home</a></li><li><a href="#features">Features</a></li><li><a href="#how">How It Works</a></li><li><a href="#story">Our Story</a></li></ul></nav>
+        <nav aria-label="Explore"><h4>Explore</h4><ul><li><a href="#home">Home</a></li><li><a href="#features">Features</a></li><li><a href="#how">How It Works</a></li><li><a href="#story">My Story</a></li></ul></nav>
         <nav aria-label="Support"><h4>Support</h4><ul><li><a href={ISSUES}>Help</a></li><li><a href={ISSUES}>Contact</a></li><li><a href="#faq">FAQ</a></li></ul></nav>
         <nav aria-label="Legal"><h4>Legal</h4><ul><li><a href="privacy.html">Privacy Policy</a></li><li><a href="terms.html">Terms of Use</a></li><li><a href={GH}>GitHub</a></li></ul></nav>
       </div>

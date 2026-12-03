@@ -1,9 +1,10 @@
 import { WindowsLogo, AndroidLogo } from "./Icons.jsx";
-import { RELEASES_URL } from "../hooks.js";
+import { useRelease } from "../hooks.js";
 
 // The right download button for the visitor's system: Windows logo on Windows, Android logo on Android, both on anything else.
 export function WinBtn({ cls = "primary", label = "Download for Windows" }) {
-  return <a className={"btn " + cls} href={RELEASES_URL}><WindowsLogo />{label}</a>;
+  const rel = useRelease();
+  return <a className={"btn " + cls} href={rel.url}><WindowsLogo />{label}</a>;
 }
 export function AndBtn({ apk, cls = "primary", label = "Download for Android" }) {
   return <a className={"btn " + cls} href={apk.url} download><AndroidLogo />{label}</a>;

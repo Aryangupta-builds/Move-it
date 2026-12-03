@@ -43,3 +43,4 @@ export const Cpu = (p) => <svg {...base} {...p}><rect x="6" y="6" width="12" hei
 export const Pulse = (p) => <svg {...base} {...p}><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></svg>;
 export const Bell = (p) => <svg {...base} {...p}><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4" /></svg>;
 export const CloudOff = (p) => <svg {...base} {...p}><path d="M7 18a4.5 4.5 0 0 1-.8-8.9A6 6 0 0 1 17.6 8 4.5 4.5 0 0 1 17.5 18zM3.5 3.5l17 17" /></svg>;
+export const Gift = (p) => <svg {...base} {...p}><rect x="3.5" y="8.5" width="17" height="4" rx="1" /><path d="M5 12.5V20h14v-7.5M12 8.5V20M12 8.5C10 8.5 8 7.5 8 6a2 2 0 0 1 4 0M12 8.5c2 0 4-1 4-2.5a2 2 0 0 0-4 0" /></svg>;

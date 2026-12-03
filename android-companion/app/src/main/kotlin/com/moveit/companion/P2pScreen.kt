@@ -93,8 +93,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         status = null; fileLine = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null
         backTo = back
         host.removeAllViews()
-        host.addView(text(title, 22f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         a.showP2pHost()
+        a.setPageTitle(title)
     }
 
     private fun backButton() { host.addView(a.ghostButton("Back") { back() }) }

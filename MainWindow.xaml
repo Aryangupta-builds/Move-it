@@ -248,6 +248,10 @@
 
         <!-- SEND -->
         <Grid x:Name="SendPage" Visibility="Collapsed">
+          <!-- immersive: the glow and rings fill the whole window behind the text while sending (no box) -->
+          <Border x:Name="SendStageFull" Visibility="Collapsed" IsHitTestVisible="False" RequestedTheme="Dark" Margin="-24,-48,-24,0" Background="{StaticResource StageBrush}">
+            <local:ParticleFlow x:Name="SendParticle" CenterFraction="0.42" Outgoing="True"/>
+          </Border>
           <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="14" Margin="0,0,0,24">
               <TextBlock x:Name="SendTitle" Style="{StaticResource MiHeading}"/>
@@ -387,10 +391,8 @@
               </StackPanel>
 
               <!-- sending / result -->
-              <StackPanel x:Name="SendingPanel" Visibility="Collapsed" Spacing="12" HorizontalAlignment="Center" MaxWidth="620">
-                <Border x:Name="SendStage" Height="280" CornerRadius="0" Background="Transparent">
-                  <local:ParticleFlow x:Name="SendParticle" CenterFraction="0.5" Outgoing="True"/>
-                </Border>
+              <StackPanel x:Name="SendingPanel" Visibility="Collapsed" Spacing="12" HorizontalAlignment="Center" MaxWidth="620" RequestedTheme="Dark">
+                <Border x:Name="SendStage" Height="280" CornerRadius="0" Background="Transparent" IsHitTestVisible="False"/>   <!-- spacer: keeps the text below the middle of the glow -->
                 <TextBlock x:Name="TxDevices" HorizontalAlignment="Center" TextAlignment="Center" FontSize="13" Opacity="0.85" TextTrimming="CharacterEllipsis"/>
                 <TextBlock x:Name="TxBatteryWarn" Visibility="Collapsed" Foreground="{StaticResource ErrBrush}" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 <StackPanel x:Name="TxLive" Spacing="10">
@@ -481,13 +483,13 @@
         <!-- SEND: choose target -->
         <Grid x:Name="TxChoosePage" Visibility="Collapsed">
           <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="760" Spacing="24" Margin="0,8,0,28">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="1060" Spacing="24" Margin="0,8,0,28">
               <StackPanel Spacing="4" HorizontalAlignment="Center">
                 <TextBlock Text="Send to which device?" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
                 <TextBlock Text="Choose the device that receives from this laptop" Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center"/>
               </StackPanel>
-              <Grid ColumnSpacing="20" Margin="12,0" MaxWidth="720">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid ColumnSpacing="20" Margin="12,0" MaxWidth="1020">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Button x:Name="TxLapCard" Style="{StaticResource CardButton}" Click="TxToLaptop_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Send to a Windows laptop">
                   <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
                     <Viewbox Width="76" Height="76"><Canvas Width="88" Height="88" Loaded="WinLogo_Loaded">
@@ -510,6 +512,13 @@
                     <TextBlock Text="Send files or folders to a phone or tablet that has the MOVE IT app (PC to Phone)." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
+                <Button x:Name="TxLinkCard" Grid.Column="2" Style="{StaticResource CardButton}" Click="TxShareLink_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Share files with a link that works from anywhere">
+                  <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
+                    <FontIcon Glyph="&#xE71B;" FontSize="64" Foreground="{StaticResource TileBlue}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Share with a link" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Anyone can download from any network. Files come straight from this laptop, nothing is uploaded." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Button>
               </Grid>
             </StackPanel>
           </ScrollViewer>
@@ -525,6 +534,15 @@
               </StackPanel>
               <ProgressRing x:Name="PfRing" IsActive="True" Width="36" Height="36" HorizontalAlignment="Center"/>
               <StackPanel x:Name="PfList" Spacing="10" HorizontalAlignment="Stretch"/>
+              <!-- "Don't have the app on your phone?": one-time QR that downloads the Android app from this laptop (PhoneFindApk.cs) -->
+              <HyperlinkButton x:Name="PfGetBtn" Content="Don't have the app on your phone?" HorizontalAlignment="Center" Click="PfGetApp_Click"/>
+              <StackPanel x:Name="PfApkPanel" Visibility="Collapsed" Spacing="12" HorizontalAlignment="Center">
+                <Border Background="White" CornerRadius="16" Padding="14" HorizontalAlignment="Center"><Image x:Name="PfApkQr" Width="200" Height="200"/></Border>
+                <TextBlock Text="Scan with your camera to download the app" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                <TextBlock x:Name="PfApkUrl" FontFamily="Consolas" FontSize="13" IsTextSelectionEnabled="True" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                <TextBlock x:Name="PfApkNote" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+              </StackPanel>
+              <TextBlock x:Name="PfApkDone" Visibility="Collapsed" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
             </StackPanel>
           </ScrollViewer>
         </Grid>
@@ -564,9 +582,10 @@
                   </Border>
                   <StackPanel Grid.Column="1" Spacing="18" VerticalAlignment="Center" MaxWidth="400">
                     <StackPanel Spacing="6">
-                      <Image Source="ms-appx:///Assets/android-logo.png" Width="44" Height="44" HorizontalAlignment="Left"/>
-                      <TextBlock Text="Scan with a phone or tablet camera" Style="{StaticResource MiHeading}" FontSize="24" TextWrapping="Wrap"/>
+                      <TextBlock Text="Scan with your camera" Style="{StaticResource MiHeading}" FontSize="24" TextWrapping="Wrap"/>
+                      <TextBlock Text="or with any QR code reader" Style="{StaticResource MiSubhead}" Opacity="0.8" TextWrapping="Wrap"/>
                       <TextBlock x:Name="RxPhoneHint" Text="Both devices must be on the same WiFi. No app needed." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                      <RadioButtons x:Name="RxWhere" SelectedIndex="0" MaxColumns="1" SelectionChanged="RxWhere_Changed"><x:String>Same Wi-Fi (fastest)</x:String><x:String>From anywhere</x:String></RadioButtons>
                     </StackPanel>
                     <StackPanel Spacing="6">
                       <TextBlock Text="OR OPEN THIS LINK IN ANY BROWSER" Style="{StaticResource MiCaption}" CharacterSpacing="100"/>
@@ -882,6 +901,7 @@
 
         <!-- TOOL PAGE: Clean junk / Storage manager / Organize a folder / Send files to a phone open here, inside the app -->
         <Grid x:Name="ToolPage" Visibility="Collapsed">
+          <Border x:Name="ToolStage" Visibility="Collapsed" IsHitTestVisible="False" RequestedTheme="Dark" Margin="-24,-48,-24,0" Background="{StaticResource StageBrush}"/>
           <ScrollViewer x:Name="ToolScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="ToolBody" Spacing="14" Margin="12,8,12,24" MaxWidth="1000" HorizontalAlignment="Center">
               <TextBlock x:Name="ToolTitle" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>

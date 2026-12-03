@@ -1,5 +1,5 @@
 import { Phone, Laptop, Lock, Check, Files } from "./Icons.jsx";
-import { HERO } from "../content.js";
+import { HERO, IOS } from "../content.js";
 import { DownloadButtons } from "./Dl.jsx";
 
 const ROWS = [
@@ -46,6 +46,7 @@ export default function Hero({ os, apk }) {
           <DownloadButtons os={os} apk={apk} />
         </div>
         <p className="req">{req}</p>
+        <p className="ios-note">{IOS.note}</p>
         <ul className="routes" aria-label="What it moves">
           <li><Laptop />Laptop to laptop</li><li><Phone />Phone to laptop</li><li><Phone />Phone to phone</li><li><Files />Full migration</li>
         </ul>

@@ -2,7 +2,15 @@ name: Build MoveIt
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional: create a GitHub Release with this tag (for example v1.4.0). Leave empty for a plain build.'
+        required: false
+        default: ''
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -16,6 +24,12 @@ jobs:
         run: |
           '{ "sdk": { "version": "8.0.100", "rollForward": "latestFeature" } }' | Out-File global.json -Encoding ascii
           dotnet --version
+      - name: Download cloudflared (internet link for Share with a link)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path Companion | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile 'Companion/cloudflared.exe'
+          if ((Get-Item 'Companion/cloudflared.exe').Length -lt 1000000) { Write-Host '::warning::cloudflared download looks too small'; exit 1 }
       - name: Publish
         shell: pwsh
         run: |
@@ -70,3 +84,60 @@ jobs:
         with:
           name: MoveIt-Portable
           path: publish/
+      - name: Work out the release tag
+        id: tag
+        shell: pwsh
+        run: |
+          $t = ''
+          if ('${{ github.ref_type }}' -eq 'tag') { $t = '${{ github.ref_name }}' }
+          elseif ('${{ inputs.release_tag }}' -ne '') { $t = '${{ inputs.release_tag }}' }
+          "tag=$t" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release tag: '$t'"
+      - name: Check the tag matches the app version
+        if: steps.tag.outputs.tag != ''
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.tag.outputs.tag }}'.TrimStart('v')
+          $proj = (Select-String -Path (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName -Pattern '<Version>([^<]+)</Version>').Matches[0].Groups[1].Value
+          $iss = (Select-String -Path installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value
+          Write-Host "tag=$tag csproj=$proj installer.iss=$iss"
+          if ($tag -ne $proj -or $tag -ne $iss) { Write-Host "::error::Tag v$tag does not match MoveIt.csproj ($proj) and installer.iss ($iss). Fix the versions or use another tag."; exit 1 }
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          if (-not (Test-Path $iscc)) { Write-Host '::error::ISCC.exe not found after install'; exit 1 }
+          & $iscc "/DPublishDir=$PWD\publish" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # MOVE-IT-Setup.exe + .sha256 are what the in-app updater (Updates.cs) looks for.
+          # MoveIt-Setup.exe is the same file under the fixed name the website links to.
+          $exe = 'installer-out/MOVE-IT-Setup.exe'
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  MOVE-IT-Setup.exe" | Out-File 'installer-out/MOVE-IT-Setup.exe.sha256' -Encoding ascii
+          Copy-Item $exe 'installer-out/MoveIt-Setup.exe'
+          Get-ChildItem installer-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoveIt-Setup
+          path: |
+            installer-out/MOVE-IT-Setup.exe
+            installer-out/MOVE-IT-Setup.exe.sha256
+      - name: Collect the Android companion for the release
+        if: steps.tag.outputs.tag != ''
+        shell: pwsh
+        run: |
+          if (Test-Path Companion/MoveIt-Companion.apk) { Copy-Item Companion/MoveIt-Companion.apk installer-out/MoveIt-Companion.apk }
+      - name: Create the GitHub Release
+        if: steps.tag.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: MOVE IT ${{ steps.tag.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            installer-out/MoveIt-Setup.exe
+            installer-out/MOVE-IT-Setup.exe
+            installer-out/MOVE-IT-Setup.exe.sha256
+            installer-out/MoveIt-Companion.apk

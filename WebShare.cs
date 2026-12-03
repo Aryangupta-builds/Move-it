@@ -13,7 +13,7 @@ public class WebShare
 {
     public const int Port = 50507;
 
-    sealed class Batch { public bool Cancelled, CancelRaised; public long Done; public List<ReceivedFile> Files = new(); public HashSet<long> PackDone = new(); }
+    sealed class Batch { public bool Cancelled, CancelRaised; public Task<bool>? Ask; public long Done; public List<ReceivedFile> Files = new(); public HashSet<long> PackDone = new(); }
     int uidSeq; readonly Dictionary<int, long> live = new();   // bytes received so far of every upload running right now (the phone may send several files at once)
     void Report(Batch b, int uid, long got, long batchTotal, string name, int idx, int count)
     {
@@ -61,6 +61,7 @@ public class WebShare
 
     // set by the main window: shows "Connect a phone? Allow / Deny" on the laptop (used by /pair, no code or QR needed on the same network)
     public Func<string, string, Task<bool>>? AskPair { get; set; }   // (phone name, phone IP)
+    public Func<string, int, long, string, Task<bool>>? ApproveUpload { get; set; }   // (sender, file count, total size, first file name): asked once per batch (RECEIVE > Website > From anywhere); null = no question
     int pairBusy;
     bool turboOn;
     public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); Nearby.ReceiverOn(); } try { ThreadPool.GetMinThreads(out var mw, out var mi); if (mw < 64) ThreadPool.SetMinThreads(64, Math.Max(mi, 64)); } catch { } l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } l.Start(); _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
@@ -269,7 +270,7 @@ public class WebShare
                         if (ap == null) { await Reply(s, 404, "text/plain", "The Android app file is not included in this copy of MOVE IT."); return; }
                         await Reply(s, 200, "application/vnd.android.package-archive", File.ReadAllBytes(ap)); return;
                     }
-                    await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName)).Replace("%%CABLE%%", Cable ? "true" : "false")); return;
+                    await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName)).Replace("%%CABLE%%", Cable ? "true" : "false").Replace("%%VER%%", WebUtility.HtmlEncode(AppInfo.Version))); return;
                 }
 
                 if (first[0] != "POST" || !h.TryGetValue("x-code", out var cd) || !CodeOk(cd))
@@ -324,12 +325,21 @@ public class WebShare
                     try { await Reply(s, 200, "application/json", "{\"ok\":true}"); } catch { }
                     return;
                 }
+                if ((route == "/pack" || route == "/up") && ApproveUpload != null && !await UploadApproved(batchId, h, ua))
+                { await Reply(s, 403, "application/json", "{\"ok\":false,\"denied\":true}"); return; }
                 if (route == "/pack") { await UploadPack(bs, buf, blen, end, h, batchId, ua); return; }
                 if (route == "/up" && h.TryGetValue("x-name", out var nm)) { if (h.ContainsKey("x-fileid")) await UploadRange(bs, buf, blen, end, h, batchId, nm, ua); else await Upload(bs, buf, blen, end, h, batchId, nm, ua); return; }
                 await Reply(s, 404, "text/plain", "Not found");
             }
             catch { }
         }
+    }
+
+    async Task<bool> UploadApproved(string batchId, Dictionary<string, string> h, string ua)
+    {
+        var b = GetBatch(batchId); Task<bool> t;
+        lock (gate) { b.Ask ??= ApproveUpload!(Describe(ua).name, (int)Num(h, "x-count"), Math.Max(0, Num(h, "x-batchtotal")), h.GetValueOrDefault("x-name", "")); t = b.Ask; }   // parallel uploads of one batch share one question
+        try { return await t.WaitAsync(TimeSpan.FromSeconds(90)); } catch { return false; }
     }
 
     async Task Upload(Stream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string nm, string ua)
@@ -658,40 +668,40 @@ public class WebShare
 :root{--bg:#101114;--card:#1c1e23;--line:#2a2d34;--field:#23262c;--txt:#f2f4f8;--dim:#9a9ca3;--acc:#3e91ff;--onacc:#0b1220;--ok:#4ade80;--bad:#f87171;--warn:#fbbf24}
 @media(prefers-color-scheme:light){:root{--bg:#f3f5f9;--card:#fff;--line:#e4e8ef;--field:#f0f2f6;--txt:#1b1b1b;--dim:#626466;--acc:#1a73e8;--onacc:#fff;--ok:#16a34a;--bad:#dc2626;--warn:#b45309}}
 html,body{margin:0;min-height:100%}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--txt);background:var(--bg);min-height:100dvh;display:flex;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));line-height:1.4}
+body{font-family:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:var(--txt);background:var(--bg);min-height:100dvh;display:flex;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));line-height:1.4}
 main{width:100%;max-width:640px;display:flex;flex-direction:column;gap:14px}
 header{display:flex;align-items:center;gap:12px;padding:6px 2px}
-.logo{width:36px;height:36px;border-radius:10px}
-header h1{margin:0;font-size:19px;font-weight:650;letter-spacing:.3px;flex:1}
+.logo{width:26px;height:26px}
+header h1{margin:0;font-size:15px;font-weight:600;flex:0 1 auto}.ver{padding:1px 7px;border-radius:8px;background:var(--card);font-size:11px;opacity:.8;margin-right:auto}
 .chip{display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:13px;color:var(--dim);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .chip.on{color:var(--txt)}.chip.on i{background:var(--ok)}
 .chip.wait i{background:var(--warn);animation:pulse 1.2s infinite}.chip.err{color:var(--bad)}.chip.err i{background:var(--bad)}
 @keyframes pulse{50%{opacity:.35}}
-.lead{margin:6px 2px 0;font-size:26px;font-weight:700;letter-spacing:-.2px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px}
+.lead{margin:6px 2px 0;font-size:28px;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px}
 .dev{display:flex;align-items:center;gap:14px}
-.dev .ic{width:46px;height:46px;border-radius:14px;background:var(--field);display:flex;align-items:center;justify-content:center;flex:none}
+.dev .ic{width:46px;height:46px;border-radius:12px;background:var(--field);display:flex;align-items:center;justify-content:center;flex:none}
 .dev svg,.ico svg,.drop svg{stroke:var(--acc);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dev .ic svg{width:24px;height:24px}
 .dev b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dev small{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
 .dev .lock{color:var(--ok)}
-h2{margin:0 0 4px;font-size:20px}.sub{margin:0;color:var(--dim);font-size:14px}
+h2{margin:0 0 4px;font-size:20px;font-weight:600}.sub{margin:0;color:var(--dim);font-size:14px}
 .drop{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:30px 18px;border:1.5px dashed var(--line);background:transparent;transition:border-color .15s,background .15s}
 .drop.over{border-color:var(--acc);background:var(--field)}
 .drop svg{width:38px;height:38px;margin-bottom:4px}
 .drop b{font-size:17px}.drop span{color:var(--dim);font-size:13.5px}
 .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 20px;border:1px solid var(--line);border-radius:14px;font:inherit;font-size:15px;font-weight:600;color:var(--txt);background:var(--field);cursor:pointer;transition:opacity .15s,transform .1s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:8px 18px;min-height:40px;border:1px solid var(--line);border-radius:20px;font:inherit;font-size:14px;font-weight:600;color:var(--txt);background:var(--field);cursor:pointer;transition:opacity .15s,transform .1s}
 .btn:active{transform:scale(.985)}
-.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--onacc);width:100%;padding:16px;font-size:16px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--onacc);width:100%;padding:8px 24px;min-height:44px;border-radius:22px;font-size:15px}
 .btn.ghost{background:transparent;border-color:var(--bad);color:var(--bad);width:100%;margin-top:14px}
 .btn[disabled]{opacity:.4;pointer-events:none}
 .btn:focus-visible,.link:focus-visible,.drop:focus-visible,input:focus-visible,.rm:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .link{background:none;border:0;color:var(--acc);font:inherit;font-size:13.5px;cursor:pointer;padding:4px}
 input[type=file]{display:none}
-input[type=text]{width:100%;padding:15px;border-radius:14px;border:1px solid var(--line);background:var(--field);color:var(--txt);font-size:26px;text-align:center;letter-spacing:6px;margin-top:14px}
+input[type=text]{width:100%;padding:15px;border-radius:16px;border:1px solid var(--line);background:var(--field);color:var(--txt);font-size:26px;text-align:center;letter-spacing:6px;margin-top:14px}
 .selhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .list{max-height:300px;overflow:auto;margin:0 -4px;padding:0 4px}
 .f{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
@@ -709,7 +719,7 @@ input[type=text]{width:100%;padding:15px;border-radius:14px;border:1px solid var
 .track i{display:block;height:100%;width:0;border-radius:4px;background:var(--acc);transition:width .25s linear}
 .cur .n{font-weight:600;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cur .m{font-size:13px;color:var(--dim);margin-top:2px}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}
-.stats div{background:var(--field);border-radius:14px;padding:12px}
+.stats div{background:var(--field);border-radius:16px;padding:12px}
 .stats b{display:block;font-size:17px;font-variant-numeric:tabular-nums}.stats span{font-size:12px;color:var(--dim)}
 .ico{width:56px;height:56px;border-radius:50%;background:var(--field);display:flex;align-items:center;justify-content:center;margin-bottom:12px}
 .ico svg{width:28px;height:28px}.ico.ok svg{stroke:var(--ok)}.ico.bad svg{stroke:var(--bad)}.ico.warn svg{stroke:var(--warn)}
@@ -718,14 +728,14 @@ input[type=text]{width:100%;padding:15px;border-radius:14px;border:1px solid var
 .msg{min-height:20px;margin-top:10px;color:var(--dim);font-size:14px}.msg.bad{color:var(--bad)}
 .hide{display:none!important}
 .sheet{position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:16px}
-.sheet>div{width:100%;max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px}
+.sheet>div{width:100%;max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:22px}
 .sheet h3{margin:0 0 6px;font-size:18px}.sheet p{margin:0;color:var(--dim);font-size:14px}
 .row{display:flex;gap:10px;margin-top:16px}.row .btn{flex:1}.btn.red{background:var(--bad);border-color:var(--bad);color:#fff}
-@media(min-width:700px){body{align-items:center;padding:32px}main{max-width:720px;gap:18px}.lead{font-size:32px}.card{padding:26px;border-radius:24px}.stats{grid-template-columns:repeat(4,1fr)}.pr b{font-size:56px}.list{max-height:40vh}}
+@media(min-width:700px){body{align-items:center;padding:32px}main{max-width:720px;gap:18px}.lead{font-size:32px}.card{padding:22px}.stats{grid-template-columns:repeat(4,1fr)}.pr b{font-size:56px}.list{max-height:40vh}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <main>
-<header><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>MOVE IT</h1><div class="chip wait" id="chip" role="status" aria-live="polite"><i></i><span id="chipT">Connecting…</span></div></header>
+<header><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>MoveIt</h1><span class="ver">%%VER%%</span><div class="chip wait" id="chip" role="status" aria-live="polite"><i></i><span id="chipT">Connecting…</span></div></header>
 <p class="lead">Transfer files between your devices</p>
 <section class="card dev" aria-label="Connected device">
 <div class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg></div>

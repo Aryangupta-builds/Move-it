@@ -414,7 +414,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); cols.Children.Add(left); cols.Children.Add(right);
             // while files go to the phone the same particle stage as laptop transfers is shown (real progress only)
             var stage = new ParticleFlow { Outgoing = true, CenterFraction = 0.5 };
-            var stageBox = new Border { Height = 260, CornerRadius = new CornerRadius(0), Visibility = Visibility.Collapsed, Background = null, Child = stage };
+            var stageBox = new Border { Height = 300, CornerRadius = new CornerRadius(0), Visibility = Visibility.Collapsed, Background = null, IsHitTestVisible = false };   // empty spacer; the stage itself fills the whole window behind (ToolStageShow)
             var panel = new StackPanel { Spacing = 14, AllowDrop = true, MinHeight = 420, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
             panel.DragOver += (_, ev) => { if (sending == null && ev.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) { ev.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy; ev.DragUIOverride.Caption = "Add to the files to send"; } };
             panel.Drop += async (_, ev) =>
@@ -451,7 +451,7 @@ public sealed partial class MainWindow
                 var cts = new CancellationTokenSource(); sending = cts;
                 pick.IsEnabled = folderBtn.IsEnabled = find.IsEnabled = direct.IsEnabled = false; list.Visibility = Visibility.Collapsed;
                 radar.Stop(); radarBox.Visibility = Visibility.Collapsed;
-                cols.Visibility = Visibility.Collapsed; stageBox.Visibility = Visibility.Visible;
+                cols.Visibility = Visibility.Collapsed; stageBox.Visibility = Visibility.Visible; headRow.Visibility = Visibility.Collapsed; ToolStageShow(stage, true);
                 bool began = false, okEnd = false;
                 try { stage.Start(); stage.SetDevice("Phone"); stage.Connect(); } catch { }
                 bar.Value = 0; bar.Visibility = Visibility.Visible; status.Text = $"Connecting to {phone.Name}...";
@@ -483,6 +483,7 @@ public sealed partial class MainWindow
                 // the finished (or failed) stage stays visible for a moment, then the choices come back
                 await Task.Delay(okEnd ? 2200 : 1500);
                 try { stage.Stop(); } catch { }
+                ToolStageShow(null, false); headRow.Visibility = Visibility.Visible;
                 stageBox.Visibility = Visibility.Collapsed; cols.Visibility = Visibility.Visible;
             }
 
@@ -539,7 +540,7 @@ public sealed partial class MainWindow
                 if (ip.Length > 0) await Send(new PhoneFound(ip, ip, PhoneSender.DefaultPort));
             };
             // Close or Back while sending cancels the transfer and leaves the page
-            await ShowToolPage("Send files to Android", panel, null, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } });
+            await ShowToolPage("Send files to Android", panel, null, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } ToolStageShow(null, false); });
         }
         finally { finding.Cancel(); sending?.Cancel(); dialogOpen = false; }
     }
