@@ -39,12 +39,7 @@ public sealed partial class MainWindow
         await Msg(bad.Count == 0 ? "Backup verified" : "Backup has problems", $"{m.Entries.Count} file(s) in MoveIt_Backup_{m.Id}.\n{Some(bad)}");
     });
 
-    async void Links_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
-    {
-        var l = await Task.Run(() => Connections.Detect());
-        var wired = await Task.Run(() => WiredStatus.Evaluate(false, null));
-        await Msg("Connections", $"{Connections.Describe(l)}\n\nWired status: {wired.Text}\n\nSuggested: {Connections.Recommend(l)?.Kind ?? "Not available"}\nWindows chooses the network route. MoveIt does not force an adapter.");
-    });
+    // "Check connections" (Links_Click) lives in ConnCheckUi.cs: a real page with one card per link.
 
     async void Accounts_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
     {

@@ -8,8 +8,13 @@ import android.util.Base64
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Matrix
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
 import java.io.FilterInputStream
 import java.io.IOException
@@ -21,9 +26,11 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
@@ -33,7 +40,8 @@ import java.util.zip.ZipOutputStream
  * Share with a link, phone side (the phone is the server, like the laptop app's LinkShare.cs).
  * Rules: 32 random bytes in the URL (/s/<token>/), only the chosen files (by index, no paths from the visitor),
  * Range (206) for resuming, streamed ZIP without resume, optional password (cookie + try limit), expiry, Stop,
- * no scripts on the page, strict CSP, nosniff, noindex. NOT compiled or tested yet.
+ * no scripts on the page, strict CSP (images only from itself or inline), nosniff, noindex. The pages are the same HTML and CSS as LinkShare.cs.
+ * NOT compiled or tested yet.
  */
 
 class LinkFile(rel: String, val size: Long, val uri: Uri) {
@@ -132,7 +140,7 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         val rest = path.substring(3)
         val tk = rest.substringBefore('/')
         if (!MessageDigest.isEqual(tk.toByteArray(), token.toByteArray())) { text(out, 404, "Not Found", "Not found."); return }
-        if (!alive()) { text(out, 410, "Gone", "This link has stopped working."); return }
+        if (!alive()) { html(out, 410, "Gone", stoppedPage(), method == "HEAD"); return }
         if (!rest.contains('/')) { redirect(out, "/s/$token/"); return }
         val sub = rest.substringAfter('/')
         val head0 = method == "HEAD"
@@ -148,6 +156,10 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
             sub.startsWith("f/") -> {
                 val i = sub.substring(2).toIntOrNull()
                 if (i == null || i !in files.indices) text(out, 404, "Not Found", "Not found.") else serveFile(out, h, i, head0, ip)
+            }
+            sub.startsWith("t/") -> {
+                val i = sub.substring(2).toIntOrNull()
+                if (i == null || i !in files.indices) text(out, 404, "Not Found", "Not found.") else serveThumb(out, i, head0)
             }
             sub == "zip" -> if (files.size > 1 && zipOk()) serveZip(out, head0, ip) else text(out, 404, "Not Found", "Not found.")
             else -> text(out, 404, "Not Found", "Not found.")
@@ -195,7 +207,7 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
 
     // ---------------- answers ----------------
     private val sec = listOf(
-        "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         "X-Content-Type-Options: nosniff", "X-Robots-Tag: noindex, nofollow", "Referrer-Policy: no-referrer", "Cache-Control: no-store", "Connection: close")
 
     private fun head(out: OutputStream, code: Int, msg: String, extra: List<String>) {
@@ -291,6 +303,63 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         } catch (e: IOException) { dl.failed = true }
     }
 
+    // ---------------- thumbnails (images only, small JPEG, kept in memory) ----------------
+    private val thumbs = ConcurrentHashMap<Int, ByteArray>()   // an empty array means "no thumbnail for this file"
+    private val thumbGate = Semaphore(2)
+
+    private fun hasThumb(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
+
+    private fun makeThumb(f: LinkFile): ByteArray {
+        val none = ByteArray(0)
+        if (!hasThumb(f.name) || f.size <= 0 || f.size > 60L * 1024 * 1024) return none
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            openAt(f.uri, 0L)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return none
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 384 && bounds.outHeight / (sample * 2) >= 384) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = openAt(f.uri, 0L)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return none
+            var rot = 0
+            try {
+                openAt(f.uri, 0L)?.use {
+                    rot = when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+                        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                        else -> 0
+                    }
+                }
+            } catch (e: Exception) { }
+            val longest = maxOf(bmp.width, bmp.height)
+            val m = Matrix()
+            if (longest > 192) { val sc = 192f / longest; m.postScale(sc, sc) }
+            if (rot != 0) m.postRotate(rot.toFloat())
+            val scaled = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            // JPEG has no transparency: paint on white so a transparent PNG does not turn black
+            val flat = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888)
+            Canvas(flat).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(scaled, 0f, 0f, null) }
+            val bo = ByteArrayOutputStream()
+            flat.compress(Bitmap.CompressFormat.JPEG, 78, bo)
+            if (scaled !== bmp) scaled.recycle()
+            bmp.recycle(); flat.recycle()
+            val b = bo.toByteArray()
+            return if (b.size <= 256 * 1024) b else none
+        } catch (e: Throwable) { return none }   // includes out-of-memory on a huge picture: the page then shows the type tile
+    }
+
+    private fun serveThumb(out: OutputStream, i: Int, headOnly: Boolean) {
+        val cached = thumbs[i]
+        val b: ByteArray = if (cached != null) cached else {
+            try { thumbGate.acquire() } catch (e: InterruptedException) { return }
+            try { thumbs[i] ?: makeThumb(files[i]).also { thumbs[i] = it } } finally { thumbGate.release() }
+        }
+        if (b.isEmpty()) { text(out, 404, "Not Found", "Not found."); return }
+        head(out, 200, "OK", listOf("Content-Type: image/jpeg", "Content-Length: " + b.size))
+        if (!headOnly) out.write(b)
+        out.flush()
+    }
+
     /** zip is hidden when the set is near 4 GB: Android's zip writer is not trusted above that */
     private fun zipOk(): Boolean = totalBytes < 3500L * 1024 * 1024
 
@@ -331,7 +400,7 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         } catch (e: IOException) { dl.failed = true }
     }
 
-    // ---------------- pages (same CSS as LinkShare.cs on the laptop) ----------------
+    // ---------------- pages (same HTML and CSS as LinkShare.cs on the laptop; light + dark, no scripts, logo and icons inline) ----------------
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
     private fun fmt(n: Long): String = when {
@@ -341,38 +410,88 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         else -> "$n B"
     }
 
+    private fun ext(name: String): String = if (name.contains('.')) name.substringAfterLast('.').lowercase() else ""
+
+    private fun kind(name: String): String = when (ext(name)) {
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "svg", "tif", "tiff" -> "img"
+        "mp4", "mov", "mkv", "avi", "webm", "m4v", "wmv", "3gp" -> "vid"
+        "mp3", "wav", "flac", "m4a", "aac", "ogg", "opus" -> "aud"
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "csv", "odt", "md" -> "doc"
+        "zip", "rar", "7z", "tar", "gz", "iso" -> "zip"
+        else -> "oth"
+    }
+
+    private fun badge(name: String): String { val e = ext(name).uppercase(); return if (e.isEmpty()) "FILE" else if (e.length > 4) e.substring(0, 4) else e }
+
+    private fun headHtml(title: String): String =
+        "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><meta name=color-scheme content='light dark'><title>" + esc(title) + "</title><style>" + CSS +
+        "</style><body><main><div class=top><img src='" + LOGO + "' alt='MOVE IT'><b>MOVE IT</b><span>Private link</span></div>"
+
+    private fun footHtml(note: String): String =
+        "<footer>" + (if (note.isEmpty()) "" else "<p>$note</p>") + "<a href='" + SITE + "' rel='noopener noreferrer'>Sent with MOVE IT · get the app</a></footer></main></body></html>"
+
+    private fun left(): String {
+        val mins = (msLeft() + 59999L) / 60000L
+        val days = mins / 1440; val hours = (mins % 1440) / 60; val m = mins % 60
+        return if (days >= 1) "$days d $hours h" else if (mins >= 60) "${mins / 60} h $m min" else "${maxOf(1L, mins)} min"
+    }
+
     private fun page(): String {
-        val sb = StringBuilder()
-        sb.append("<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><title>Files from ").append(esc(deviceName)).append("</title><style>").append(CSS).append("</style><main>")
-        sb.append("<h1>Files from ").append(esc(deviceName)).append("</h1><p class=s>").append(files.size).append(if (files.size == 1) " file, " else " files, ").append(fmt(totalBytes)).append(". They come straight from that phone, so speed depends on its connection.</p><div class=card>")
+        val sb = StringBuilder(headHtml("Files from $deviceName"))
+        sb.append("<h1>Files from ").append(esc(deviceName)).append("</h1><p class=meta><span><b>").append(files.size).append("</b> ").append(if (files.size == 1) "file" else "files")
+            .append("</span><span><b>").append(fmt(totalBytes)).append("</b> in total</span><span>Link stops in <b>").append(left()).append("</b></span></p><div class=card>")
         for (i in files.indices) {
             val it = files[i]
-            sb.append("<div class=row><span class=n title='").append(esc(it.rel)).append("'>").append(esc(it.rel)).append("</span><span class=z>").append(fmt(it.size)).append("</span><a class=b href='f/").append(i).append("'>Download</a></div>")
+            sb.append("<div class=row><span class='ic k-").append(kind(it.rel)).append("'>").append(esc(badge(it.rel)))
+            if (hasThumb(it.name)) sb.append("<img src='t/").append(i).append("' alt='' loading=lazy width=52 height=52>")
+            sb.append("</span><span class=nm><b title='").append(esc(it.rel)).append("'>").append(esc(it.rel)).append("</b><small>").append(fmt(it.size))
+                .append("</small></span><a class=b href='f/").append(i).append("'>Download</a></div>")
         }
         sb.append("</div>")
-        if (files.size > 1 && zipOk()) sb.append("<div class=all><a class='b o' href='zip'>Download all as ZIP</a><span class=z>One file, made while it downloads. If it breaks, start it again.</span></div>")
-        sb.append("<footer>Sent with MOVE IT. This link stops working when the sender stops sharing.</footer></main></html>")
+        if (files.size > 1 && zipOk()) sb.append("<div class=all><a class='b o' href='zip'>Download all as ZIP</a><span class=hint>One file, made while it downloads. If it breaks, start it again.</span></div>")
+        sb.append(footHtml("These files come straight from that phone, so speed depends on its connection."))
         return sb.toString()
     }
 
-    private fun loginPage(wrong: Boolean, msg: String): String =
-        "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><title>Password needed</title><style>" + CSS + "</style><main>" +
-        "<h1>Password needed</h1><p class=s>The sender protected these files.</p><div class=card style='padding:22px'><form method=post action='login'><label>Password<input type=password name=p autofocus autocomplete=off></label><button class=b type=submit>Open</button>" +
-        (if (wrong) "<p class=e>" + esc(msg) + "</p>" else "") + "</form></div></main></html>"
+    private fun loginPage(wrong: Boolean, msg: String): String {
+        val sb = StringBuilder(headHtml("Password needed"))
+        sb.append("<div class='card pw'>").append(LOCK_SVG).append("<h2>Password needed</h2><p>The sender protected these files. Type the password to open them.</p>")
+            .append("<form method=post action='login'><label>Password<input type=password name=p autofocus autocomplete=off></label><button class=b type=submit>Open files</button>")
+        if (wrong) sb.append("<p class=e>").append(esc(msg)).append("</p>")
+        sb.append("</form></div>").append(footHtml(""))
+        return sb.toString()
+    }
+
+    private fun stoppedPage(): String =
+        headHtml("Link stopped") + "<div class='card pw'>" + OFF_SVG + "<h2>This link has stopped</h2><p>The sender stopped sharing, or the link expired. Ask them to send you a new link.</p></div>" + footHtml("")
 
     private companion object {
         fun sha(s: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
-        const val CSS = ":root{color-scheme:dark light;--bg:#101114;--card:#1c1e23;--line:#2a2d34;--text:#f3f4f6;--dim:#9aa0ab;--acc:#3e91ff;--accT:#0b1220}" +
-            "@media (prefers-color-scheme:light){:root{--bg:#f3f5f9;--card:#fff;--line:#e4e8ef;--text:#14161a;--dim:#5b6270;--acc:#1a73e8;--accT:#fff}}" +
-            "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;min-height:100vh;display:flex;justify-content:center;padding:28px 16px}" +
-            "main{width:100%;max-width:640px}h1{font-size:28px;font-weight:600;margin:0 0 4px}p.s{color:var(--dim);margin:0 0 22px;font-size:14px}" +
-            ".card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:8px 22px}" +
-            ".row{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}" +
-            ".n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:14px}.z{color:var(--dim);font-size:12px;white-space:nowrap}" +
-            "a.b,button.b{display:inline-block;background:var(--acc);color:var(--accT);border:0;border-radius:20px;min-height:40px;padding:9px 20px;font:600 14px 'Segoe UI Variable','Segoe UI',system-ui,sans-serif;text-decoration:none;cursor:pointer}" +
-            "a.b.o{background:transparent;color:var(--text);border:1px solid var(--line)}.all{margin-top:18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}" +
-            "input{width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px;margin:8px 0 14px}.e{color:#ef4444;font-size:13px;margin:6px 0 0}" +
-            "footer{color:var(--dim);font-size:12px;margin-top:22px}"
+        const val SITE = "https://aryangupta-builds.github.io/Move-it/"
+        const val LOGO = "data:image/png;base64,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"
+        const val LOCK_SVG = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='10.5' width='16' height='10' rx='3'/><path d='M8 10.5V8a4 4 0 0 1 8 0v2.5'/></svg>"
+        const val OFF_SVG = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M5.6 5.6l12.8 12.8'/></svg>"
+        const val CSS = ":root{color-scheme:light dark;--f:Geist,Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--bg:#f5f6fa;--card:#fff;--line:#e4e7ee;--ink:#0e1016;--dim:#5d6473;--acc:#2563eb;--accT:#fff;--wa:rgba(37,99,235,.20);--wb:rgba(124,58,237,.15);--err:#dc2626;--sh:0 1px 2px rgba(16,24,40,.04),0 8px 28px rgba(16,24,40,.06)}@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#141418;--line:#26262d;--ink:#f4f4f6;--dim:#9a9aa6;--acc:#4f8dff;--accT:#08101f;--wa:rgba(79,141,255,.24);--wb:rgba(139,92,246,.20);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3),0 12px 36px rgba(0,0,0,.35)}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;min-height:100vh;display:flex;justify-content:center;padding:26px 16px 40px;color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 18% 0,var(--wa),transparent 70%),radial-gradient(55% 50% at 85% 0,var(--wb),transparent 70%),var(--bg);background-repeat:no-repeat}main{width:100%;max-width:640px}.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}.top img{width:36px;height:36px;border-radius:10px}.top b{font-size:15px;font-weight:700;letter-spacing:.14em}.top span{margin-left:auto;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px}h1{margin:0 0 8px;font-size:clamp(26px,6vw,34px);line-height:1.15;font-weight:650;letter-spacing:-.03em;overflow-wrap:anywhere}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 22px;color:var(--dim);font-size:14px}.meta b{color:var(--ink);font-weight:600}.card{background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);padding:6px 18px}.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.ic{position:relative;flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:14px;overflow:hidden;background:var(--cs);color:var(--c);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em}.ic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.k-img{--c:#3b82f6;--cs:rgba(59,130,246,.15)}.k-vid{--c:#8b5cf6;--cs:rgba(139,92,246,.15)}.k-aud{--c:#f43f5e;--cs:rgba(244,63,94,.14)}.k-doc{--c:#d97706;--cs:rgba(217,119,6,.15)}.k-zip{--c:#16a34a;--cs:rgba(22,163,74,.15)}.k-oth{--c:#64748b;--cs:rgba(100,116,139,.16)}.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}.nm small{color:var(--dim);font-size:12px}a.b,button.b{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 20px;border:0;border-radius:20px;background:var(--acc);color:var(--accT);font:600 14px/1 var(--f);text-decoration:none;cursor:pointer;white-space:nowrap}a.b:hover,button.b:hover{filter:brightness(1.08)}a.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}.all{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}.hint{color:var(--dim);font-size:12px}.pw{padding:26px 22px}.pw svg{display:block;width:44px;height:44px;margin-bottom:12px;color:var(--acc)}.pw h2{margin:0 0 4px;font-size:20px;font-weight:650;letter-spacing:-.02em}.pw p{margin:0 0 16px;color:var(--dim);font-size:14px}label{display:block;color:var(--dim);font-size:13px;font-weight:600}input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:16px var(--f)}input:focus{outline:2px solid var(--acc);outline-offset:1px}.pw p.e{margin:12px 0 0;color:var(--err);font-size:13px}footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}footer a{color:var(--acc);font-weight:600;text-decoration:none}@media(max-width:420px){.row{gap:11px}.ic{width:46px;height:46px}a.b{padding:0 14px;min-height:38px}}"
+    }
+}
+
+/**
+ * The link people open. The tunnel gives a random address like https://xxxx.lhr.life/s/<token>/ (no custom domain without an account).
+ * The app shows and shares a MOVE IT address instead: <site>get/#<base64url(host)>.<token>. Everything after # never leaves the browser;
+ * website/public/get/index.html checks the host (only *.trycloudflare.com or *.lhr.life) and then opens the real link.
+ */
+object LinkBrand {
+    const val SITE = "https://aryangupta-builds.github.io/Move-it/get/"
+
+    fun direct(publicUrl: String, token: String): String = publicUrl.trimEnd('/') + "/s/" + token + "/"
+
+    fun branded(publicUrl: String, token: String): String {
+        return try {
+            val u = Uri.parse(publicUrl)
+            val host = (u.host ?: "").lowercase()
+            if (u.scheme != "https" || !host.endsWith(".lhr.life")) direct(publicUrl, token)
+            else SITE + "#" + Base64.encodeToString(host.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) + "." + token
+        } catch (e: Exception) { direct(publicUrl, token) }
     }
 }
 
@@ -438,11 +557,14 @@ class ShareLinkScreen(private val a: MainActivity) {
     private var summary: android.widget.TextView? = null
     private var startBtn: android.view.View? = null
     private var clearBtn: android.view.View? = null
+    private var listBox: android.widget.LinearLayout? = null
     private var pwField: android.widget.EditText? = null
     private var password = ""
     private var linkV: android.widget.TextView? = null
     private var statusV: android.widget.TextView? = null
-    private var metaV: android.widget.TextView? = null
+    private var metaV: android.widget.TextView? = null      // "Link stops in" value
+    private var factPw: android.widget.TextView? = null     // "Password" value
+    private var factFiles: android.widget.TextView? = null  // "Files shared" value
     private var qrV: android.widget.ImageView? = null
     private var dlBox: android.widget.LinearLayout? = null
     private var retryBtn: android.view.View? = null
@@ -458,29 +580,68 @@ class ShareLinkScreen(private val a: MainActivity) {
     // ---------------- setup ----------------
     private fun showSetup() {
         a.showPage("Share with a link", { a.showHome() }) {
-            addView(a.label("This phone becomes the server. Files go straight from here to whoever opens the link. Nothing is uploaded to a cloud.", 13f, Theme.grey), a.lp(bottom = 14))
+            // header card: link logo + the promise (Windows: "Files go straight from this laptop. Nothing is uploaded to a cloud.")
+            addView(a.section().apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(BigLogoView(a, "link"), android.widget.LinearLayout.LayoutParams(a.dp(44), a.dp(44)).also { it.marginEnd = a.dp(14) })
+                val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+                col.addView(a.label("Share with a link", 16f, Theme.ink, true))
+                col.addView(a.label("Files go straight from this phone. Nothing is uploaded to a cloud.", 12f, Theme.grey), a.lp(top = 2))
+                addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            }, a.lp(bottom = 12))
+            // files: two buttons, the list with a remove button per file, total
             addView(a.settingsCard("Files", "Pick files or a whole folder.") {
-                addView(a.ghostButton("Choose files") { pickFiles() })
-                addView(a.ghostButton("Choose a folder") { pickFolder() })
-                summary = a.label("", 13f, Theme.ink).also { addView(it, a.lp(top = 12)) }
+                val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+                row.addView(a.ghostButton("Choose files") { pickFiles() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
+                row.addView(a.ghostButton("Choose a folder") { pickFolder() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+                addView(row, a.lp(top = 10))
+                listBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }.also { addView(it, a.lp(top = 6)) }
+                summary = a.label("", 13f, Theme.ink, true).also { addView(it, a.lp(top = 10)) }
                 clearBtn = a.ghostButton("Clear the list") { picked.clear(); refreshSetup() }.also { addView(it) }
             }, a.lp(bottom = 12))
-            addView(a.settingsCard("Link lasts", "It stops by itself after this time.") {
+            addView(a.settingsCard("Link works for", "It stops by itself after this time.") {
                 addView(Segmented(a, listOf("1 hour", "24 hours", "7 days"), expiry) { expiry = it }, a.lp(top = 10))
             }, a.lp(bottom = 12))
             addView(a.settingsCard("Password", "Optional. Leave it empty for no password.") {
-                pwField = a.field(this, "Password", android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD).also { it.setText(password) }
+                val f = a.field(this, "Password", android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD).also { it.setText(password) }
+                pwField = f
+                var shown = false
+                val toggle = a.label("Show password", 13f, Theme.acc, true).apply {
+                    setPadding(a.dp(2), a.dp(10), a.dp(2), a.dp(4)); isClickable = true
+                    setOnClickListener {
+                        shown = !shown
+                        f.transformationMethod = if (shown) null else android.text.method.PasswordTransformationMethod.getInstance()
+                        f.setSelection(f.text.length)
+                        text = if (shown) "Hide password" else "Show password"
+                    }
+                }
+                addView(toggle)
             }, a.lp(bottom = 12))
-            startBtn = a.primaryButton("Start sharing") { start() }.also { addView(it) }
+            startBtn = a.primaryButton("Create link") { start() }.also { addView(it) }
             refreshSetup()
         }
     }
 
     private fun refreshSetup() {
         val n = picked.size
-        summary?.text = if (n == 0) "Nothing chosen yet." else "$n " + (if (n == 1) "file" else "files") + ", " + a.fmtBytes(picked.sumOf { it.size })
+        summary?.text = if (n == 0) "Nothing chosen yet." else "$n " + (if (n == 1) "file" else "files") + "  \u2022  " + a.fmtBytes(picked.sumOf { it.size })
         clearBtn?.visibility = if (n == 0) android.view.View.GONE else android.view.View.VISIBLE
         startBtn?.alpha = if (n == 0) 0.4f else 1f
+        val box = listBox ?: return
+        box.removeAllViews()
+        for (f in picked.take(30).toList()) {
+            val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(a.dp(12), a.dp(6), a.dp(4), a.dp(6)); background = a.box(Theme.field, Theme.R_BTN, 0) }
+            val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            col.addView(a.label(f.name.substringAfterLast('/'), 13.5f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
+            col.addView(a.label(a.fmtBytes(f.size), 11.5f, Theme.grey))
+            row.addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(a.label("\u2715", 16f, Theme.hint).apply {
+                gravity = android.view.Gravity.CENTER; contentDescription = "Remove " + f.name; isClickable = true
+                setOnClickListener { picked.remove(f); refreshSetup() }
+            }, android.widget.LinearLayout.LayoutParams(a.dp(44), a.dp(40)))
+            box.addView(row, a.lp(top = 6))
+        }
+        if (picked.size > 30) box.addView(a.label("+ " + (picked.size - 30) + " more files", 12f, Theme.grey), a.lp(top = 8))
     }
 
     private fun pickFiles() {
@@ -549,7 +710,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         val sp = a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
         if (sp.getBoolean("link_notice", false)) { go(); return }
         a.showSheet("Before I share", "Anyone who has the link can download these files until the link stops. The public link goes through localhost.run, a free service run by someone else, so that service can see the traffic. Do not share secrets this way.",
-            listOf(Triple("I understand, start", true, { sp.edit().putBoolean("link_notice", true).apply(); go() }), Triple("Cancel", false, { })))
+            listOf(Triple("I understand, create link", true, { sp.edit().putBoolean("link_notice", true).apply(); go() }), Triple("Cancel", false, { })))
     }
 
     private fun go() {
@@ -587,19 +748,42 @@ class ShareLinkScreen(private val a: MainActivity) {
     private fun showLive() {
         val srv = server ?: return showSetup()
         a.showPage("Sharing", { askStop() }) {
-            addView(a.settingsCard("Link", "") {
-                linkV = a.label("", 14f, Theme.ink, true).also { it.setTextIsSelectable(true); addView(it, a.lp(top = 8)) }
-                statusV = a.label("", 12f, Theme.grey).also { addView(it, a.lp(top = 6)) }
+            // same order as the Windows live page: promise line, link card (QR, link, Copy + Share), facts card, downloads, red Stop
+            addView(a.label("Your files are available while this app stays open.", 12.5f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(bottom = 12))
+            addView(a.settingsCard("Your link", "") {
+                // QR on a white rounded tile (scans well in light and dark)
+                val qrImg = android.widget.ImageView(a); qrV = qrImg
+                val qrBox = android.widget.FrameLayout(a).apply {
+                    background = a.box(android.graphics.Color.WHITE, 20, 0)
+                    setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
+                    addView(qrImg, android.widget.FrameLayout.LayoutParams(a.dp(188), a.dp(188)))
+                }
+                addView(qrBox, a.lp(w = -2, h = -2, top = 14).also { p -> p.gravity = android.view.Gravity.CENTER_HORIZONTAL })
+                linkV = a.label("", 13f, Theme.ink).also { it.setTextIsSelectable(true); it.typeface = android.graphics.Typeface.MONOSPACE; it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 14)) }
+                statusV = a.label("", 12f, Theme.grey).also { it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 6)) }
                 val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
-                row.addView(a.ghostButton("Copy") { currentLink()?.let { l -> (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("MOVE IT link", l)); toast("Link copied.") } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
+                row.addView(a.primaryButton("Copy link") { currentLink()?.let { l -> copyText(l) } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
                 row.addView(a.ghostButton("Share") { currentLink()?.let { l -> try { a.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, l), "Share link")) } catch (e: Exception) { } } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
-                addView(row)
+                addView(row, a.lp(top = 6))
+                addView(a.ghostButton("Copy direct link") { directLink()?.let { l -> copyText(l) } })
                 retryBtn = a.ghostButton("Try the public link again") { server?.let { startTunnel(it); refreshLive() } }.also { it.visibility = android.view.View.GONE; addView(it) }
-                qrV = android.widget.ImageView(a).also { addView(it, a.lp(w = 200, h = 200, top = 14).also { p -> p.gravity = android.view.Gravity.CENTER_HORIZONTAL }) }
-                metaV = a.label("", 12f, Theme.grey).also { addView(it, a.lp(top = 10)) }
+            }, a.lp(bottom = 12))
+            // facts card: stops in / password / files shared (three columns like the Windows page)
+            addView(a.section().apply {
+                val facts = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+                fun fact(caption: String): android.widget.TextView {
+                    val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+                    val v = a.label("", 17f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+                    col.addView(v); col.addView(a.label(caption, 12f, Theme.grey))
+                    facts.addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                    return v
+                }
+                metaV = fact("Link stops in"); factPw = fact("Password"); factFiles = fact("Files shared")
+                addView(facts)
             }, a.lp(bottom = 12))
             addView(a.settingsCard("Downloads", "Who is downloading right now.") { dlBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }; addView(dlBox) }, a.lp(bottom = 12))
-            addView(a.dangerButton("Stop sharing") { askStop() })
+            // red filled Stop button (Windows: RedButton)
+            addView(a.primaryButton("Stop sharing") { askStop() }.apply { setTextColor(android.graphics.Color.WHITE); background = a.rip(a.box(Theme.err, Theme.R_PRIMARY, 0)) })
         }
         shownLink = ""
         refreshLive()
@@ -613,7 +797,12 @@ class ShareLinkScreen(private val a: MainActivity) {
         }
     }
 
-    private fun currentLink(): String? { val s = server ?: return null; return publicUrl?.let { "$it/s/${s.token}/" } ?: lanLink(s) }
+    private fun currentLink(): String? { val s = server ?: return null; return publicUrl?.let { LinkBrand.branded(it, s.token) } ?: lanLink(s) }
+
+    /** the plain address of the tunnel (no MOVE IT page in between), for people who want it */
+    private fun directLink(): String? { val s = server ?: return null; return publicUrl?.let { LinkBrand.direct(it, s.token) } ?: lanLink(s) }
+
+    private fun copyText(l: String) { (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("MOVE IT link", l)); toast("Link copied.") }
 
     private fun refreshLive() {
         val srv = server ?: return
@@ -629,9 +818,11 @@ class ShareLinkScreen(private val a: MainActivity) {
         retryBtn?.visibility = if (tunnelState == 3) android.view.View.VISIBLE else android.view.View.GONE
         if (link != null && link != shownLink) {
             shownLink = link
-            try { val px = a.dp(200); qrV?.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+            try { val px = a.dp(188); qrV?.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
         }
-        metaV?.text = "Stops in " + a.fmtTime(srv.msLeft() / 1000) + "  •  " + (if (srv.hasPassword) "password on" else "no password") + "  •  " + srv.files.size + (if (srv.files.size == 1) " file" else " files")
+        metaV?.text = if (srv.msLeft() <= 0L) "Stopped" else a.fmtTime(srv.msLeft() / 1000)
+        factPw?.text = if (srv.hasPassword) "On" else "Off"
+        factFiles?.text = srv.files.size.toString() + " (" + a.fmtBytes(srv.files.sumOf { it.size }) + ")"
         val box = dlBox ?: return
         box.removeAllViews()
         val list = srv.downloads.toList().takeLast(8).reversed()

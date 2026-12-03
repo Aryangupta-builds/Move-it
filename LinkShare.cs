@@ -11,6 +11,7 @@ namespace MoveIt;
 // The server listens on 127.0.0.1 only (nobody on the Wi-Fi can reach it). QuickTunnel.cs (cloudflared) forwards the public https address to it.
 // Rules: long random token in the path, link expires, Stop() kills it at once, optional password, ONLY the chosen files are served
 // (files are addressed by number, never by path, so ../ tricks have nothing to work with), Range requests (resume) for single files, streamed ZIP for "all".
+// The pages the visitor sees (files, password, link stopped) are built at the bottom of this file; the same HTML and CSS live in ShareLink.kt on the phone.
 // Written, NOT compiled, NOT tested over a real tunnel.
 public sealed class ShareItem
 {
@@ -131,7 +132,7 @@ public sealed class LinkShare
     {
         rs.AddHeader("Cache-Control", "no-store"); rs.AddHeader("X-Content-Type-Options", "nosniff");
         rs.AddHeader("Referrer-Policy", "no-referrer"); rs.AddHeader("X-Robots-Tag", "noindex, nofollow");
-        rs.AddHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+        rs.AddHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     }
 
     bool TokenOk(string t) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(t), Encoding.UTF8.GetBytes(Token));
@@ -144,14 +145,14 @@ public sealed class LinkShare
         try
         {
             Harden(rs);
-            if (stopped || DateTime.UtcNow >= ExpiresUtc) { await Text(rs, 404, "Not found"); return; }   // a dead link looks like any wrong address
             // https only: if the tunnel says the visitor came in over plain http, send them to https
             var proto = rq.Headers["X-Forwarded-Proto"];
             if (proto != null && proto.Equals("http", StringComparison.OrdinalIgnoreCase) && rq.Headers["Host"] is string host && rq.RawUrl != null)
             { rs.StatusCode = 308; rs.AddHeader("Location", "https://" + host + rq.RawUrl); rs.Close(); return; }
 
             var segs = (rq.Url?.AbsolutePath ?? "/").Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segs.Length < 2 || segs[0] != "s" || !TokenOk(segs[1])) { await Text(rs, 404, "Not found"); return; }
+            if (segs.Length < 2 || segs[0] != "s" || !TokenOk(segs[1])) { await Text(rs, 404, "Not found"); return; }   // a wrong address says nothing
+            if (stopped || DateTime.UtcNow >= ExpiresUtc) { await Text(rs, 410, StoppedPage(), "text/html"); return; }   // only someone who has the real token sees "stopped"
             string rest = segs.Length > 2 ? segs[2] : "";
             bool get = rq.HttpMethod == "GET" || rq.HttpMethod == "HEAD";
 
@@ -161,6 +162,7 @@ public sealed class LinkShare
 
             if (rest == "") { await Text(rs, 200, Page(), "text/html"); return; }
             if (rest == "f" && segs.Length == 4 && int.TryParse(segs[3], out var idx) && idx >= 0 && idx < Items.Count) { await File1(rq, rs, idx); return; }
+            if (rest == "t" && segs.Length == 4 && int.TryParse(segs[3], out var ti) && ti >= 0 && ti < Items.Count) { await Thumb(rs, ti); return; }
             if (rest == "zip" && segs.Length == 3) { await Zip(rq, rs); return; }
             await Text(rs, 404, "Not found");
         }
@@ -277,42 +279,142 @@ public sealed class LinkShare
         return parts.Length == 0 ? "file" : string.Join("/", parts);
     }
 
-    // ---------- the web page (same look as the Windows app: dark #101114 background, #1C1E23 cards, #3E91FF accent, Segoe UI, 24 px cards) ----------
-    const string Css = @"
-:root{color-scheme:dark light;--bg:#101114;--card:#1c1e23;--line:#2a2d34;--text:#f3f4f6;--dim:#9aa0ab;--acc:#3e91ff;--accT:#0b1220}
-@media (prefers-color-scheme:light){:root{--bg:#f3f5f9;--card:#fff;--line:#e4e8ef;--text:#14161a;--dim:#5b6270;--acc:#1a73e8;--accT:#fff}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;min-height:100vh;display:flex;justify-content:center;padding:28px 16px}
-main{width:100%;max-width:640px}h1{font-size:28px;font-weight:600;margin:0 0 4px}p.s{color:var(--dim);margin:0 0 22px;font-size:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:8px 22px}
-.row{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}
-.n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:14px}.z{color:var(--dim);font-size:12px;white-space:nowrap}
-a.b,button.b{display:inline-block;background:var(--acc);color:var(--accT);border:0;border-radius:20px;min-height:40px;padding:9px 20px;font:600 14px 'Segoe UI Variable','Segoe UI',system-ui,sans-serif;text-decoration:none;cursor:pointer}
-a.b.o{background:transparent;color:var(--text);border:1px solid var(--line)}.all{margin-top:18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-input{width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px;margin:8px 0 14px}.e{color:#ef4444;font-size:13px;margin:6px 0 0}
-footer{color:var(--dim);font-size:12px;margin-top:22px}";
+    // ---------- thumbnails (images only, small, made by Windows, kept in memory) ----------
+    sealed class ThumbData { public byte[] Data = Array.Empty<byte>(); public string Type = ""; }
+    readonly ConcurrentDictionary<int, ThumbData> thumbs = new();
+    readonly SemaphoreSlim thumbSlots = new(2);
+    const int ThumbMaxBytes = 256 * 1024;
+    static readonly HashSet<string> ThumbExt = new(StringComparer.OrdinalIgnoreCase) { "jpg", "jpeg", "png", "gif", "webp", "bmp" };
+    static bool HasThumb(string rel) => ThumbExt.Contains(Ext(rel));
+
+    async Task Thumb(HttpListenerResponse rs, int idx)
+    {
+        var it = Items[idx];
+        if (!HasThumb(it.Rel)) { await Text(rs, 404, "Not found"); return; }
+        if (!thumbs.TryGetValue(idx, out var t))
+        {
+            await thumbSlots.WaitAsync();
+            try { t = await MakeThumb(it.Path); } finally { thumbSlots.Release(); }
+            thumbs[idx] = t;
+        }
+        if (t.Data.Length == 0) { await Text(rs, 404, "Not found"); return; }
+        try
+        {
+            rs.StatusCode = 200; rs.ContentType = t.Type; rs.ContentLength64 = t.Data.Length;
+            await rs.OutputStream.WriteAsync(t.Data); rs.Close();
+        }
+        catch { try { rs.Abort(); } catch { } }
+    }
+
+    static async Task<ThumbData> MakeThumb(string path)
+    {
+        var r = new ThumbData();
+        try
+        {
+            var f = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+            using var th = await f.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.PicturesView, 192, Windows.Storage.FileProperties.ThumbnailOptions.UseCurrentScale);
+            if (th == null || th.Type != Windows.Storage.FileProperties.ThumbnailType.Image || th.Size == 0 || th.Size > ThumbMaxBytes) return r;
+            var type = th.ContentType;
+            if (type != "image/jpeg" && type != "image/png") return r;
+            var buf = new byte[(int)th.Size];
+            using var s = th.AsStreamForRead();
+            int got = 0;
+            while (got < buf.Length) { int n = await s.ReadAsync(buf.AsMemory(got, buf.Length - got)); if (n <= 0) break; got += n; }
+            if (got == buf.Length) { r.Data = buf; r.Type = type; }
+        }
+        catch { }
+        return r;
+    }
+
+    // ---------- the link people open ----------
+    // Windows gives a random address like https://shuttle-understood-bottom-verification.trycloudflare.com/s/<token>/ (no custom domain without an account).
+    // The app shows and shares a MOVE IT address instead: <site>get/#<base64url(host)>.<token>. Everything after # never leaves the browser (the website's server never sees it);
+    // website/public/get/index.html checks the host (only *.trycloudflare.com or *.lhr.life) and then opens the real link.
+    public const string Site = "https://aryangupta-builds.github.io/Move-it/";
+
+    public static string DirectLink(string tunnelUrl, string token) => tunnelUrl.TrimEnd('/') + "/s/" + token + "/";
+
+    public static string BrandedLink(string tunnelUrl, string token)
+    {
+        try
+        {
+            var u = new Uri(tunnelUrl); var h = u.Host.ToLowerInvariant();
+            if (u.Scheme != "https" || !h.EndsWith(".trycloudflare.com")) return DirectLink(tunnelUrl, token);
+            return Site + "get/#" + Base64Url(Encoding.UTF8.GetBytes(h)) + "." + token;
+        }
+        catch { return DirectLink(tunnelUrl, token); }
+    }
+
+    // ---------- the web pages (same HTML and CSS as ShareLink.kt; light + dark by the visitor's setting, no scripts, logo and icons are inline) ----------
+    const string LogoUri = "data:image/png;base64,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";
+    const string Css = ":root{color-scheme:light dark;--f:Geist,Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--bg:#f5f6fa;--card:#fff;--line:#e4e7ee;--ink:#0e1016;--dim:#5d6473;--acc:#2563eb;--accT:#fff;--wa:rgba(37,99,235,.20);--wb:rgba(124,58,237,.15);--err:#dc2626;--sh:0 1px 2px rgba(16,24,40,.04),0 8px 28px rgba(16,24,40,.06)}@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#141418;--line:#26262d;--ink:#f4f4f6;--dim:#9a9aa6;--acc:#4f8dff;--accT:#08101f;--wa:rgba(79,141,255,.24);--wb:rgba(139,92,246,.20);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3),0 12px 36px rgba(0,0,0,.35)}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;min-height:100vh;display:flex;justify-content:center;padding:26px 16px 40px;color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 18% 0,var(--wa),transparent 70%),radial-gradient(55% 50% at 85% 0,var(--wb),transparent 70%),var(--bg);background-repeat:no-repeat}main{width:100%;max-width:640px}.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}.top img{width:36px;height:36px;border-radius:10px}.top b{font-size:15px;font-weight:700;letter-spacing:.14em}.top span{margin-left:auto;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px}h1{margin:0 0 8px;font-size:clamp(26px,6vw,34px);line-height:1.15;font-weight:650;letter-spacing:-.03em;overflow-wrap:anywhere}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 22px;color:var(--dim);font-size:14px}.meta b{color:var(--ink);font-weight:600}.card{background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);padding:6px 18px}.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.ic{position:relative;flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:14px;overflow:hidden;background:var(--cs);color:var(--c);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em}.ic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.k-img{--c:#3b82f6;--cs:rgba(59,130,246,.15)}.k-vid{--c:#8b5cf6;--cs:rgba(139,92,246,.15)}.k-aud{--c:#f43f5e;--cs:rgba(244,63,94,.14)}.k-doc{--c:#d97706;--cs:rgba(217,119,6,.15)}.k-zip{--c:#16a34a;--cs:rgba(22,163,74,.15)}.k-oth{--c:#64748b;--cs:rgba(100,116,139,.16)}.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}.nm small{color:var(--dim);font-size:12px}a.b,button.b{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 20px;border:0;border-radius:20px;background:var(--acc);color:var(--accT);font:600 14px/1 var(--f);text-decoration:none;cursor:pointer;white-space:nowrap}a.b:hover,button.b:hover{filter:brightness(1.08)}a.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}.all{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}.hint{color:var(--dim);font-size:12px}.pw{padding:26px 22px}.pw svg{display:block;width:44px;height:44px;margin-bottom:12px;color:var(--acc)}.pw h2{margin:0 0 4px;font-size:20px;font-weight:650;letter-spacing:-.02em}.pw p{margin:0 0 16px;color:var(--dim);font-size:14px}label{display:block;color:var(--dim);font-size:13px;font-weight:600}input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:16px var(--f)}input:focus{outline:2px solid var(--acc);outline-offset:1px}.pw p.e{margin:12px 0 0;color:var(--err);font-size:13px}footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}footer a{color:var(--acc);font-weight:600;text-decoration:none}@media(max-width:420px){.row{gap:11px}.ic{width:46px;height:46px}a.b{padding:0 14px;min-height:38px}}";
+    const string LockSvg = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='10.5' width='16' height='10' rx='3'/><path d='M8 10.5V8a4 4 0 0 1 8 0v2.5'/></svg>";
+    const string OffSvg = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M5.6 5.6l12.8 12.8'/></svg>";
+
+    static string Esc(string s) => WebUtility.HtmlEncode(s);
+
+    static string Ext(string name) => Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
+
+    static string Kind(string name)
+    {
+        switch (Ext(name))
+        {
+            case "jpg": case "jpeg": case "png": case "gif": case "webp": case "bmp": case "heic": case "heif": case "avif": case "svg": case "tif": case "tiff": return "img";
+            case "mp4": case "mov": case "mkv": case "avi": case "webm": case "m4v": case "wmv": case "3gp": return "vid";
+            case "mp3": case "wav": case "flac": case "m4a": case "aac": case "ogg": case "opus": return "aud";
+            case "pdf": case "doc": case "docx": case "xls": case "xlsx": case "ppt": case "pptx": case "txt": case "rtf": case "csv": case "odt": case "md": return "doc";
+            case "zip": case "rar": case "7z": case "tar": case "gz": case "iso": return "zip";
+            default: return "oth";
+        }
+    }
+
+    static string Badge(string name) { var e = Ext(name).ToUpperInvariant(); return e.Length == 0 ? "FILE" : e.Length > 4 ? e[..4] : e; }
+
+    static string Head(string title) =>
+        "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><meta name=color-scheme content='light dark'><title>" + Esc(title) + "</title><style>" + Css +
+        "</style><body><main><div class=top><img src='" + LogoUri + "' alt='MOVE IT'><b>MOVE IT</b><span>Private link</span></div>";
+
+    static string Foot(string note) =>
+        "<footer>" + (note.Length == 0 ? "" : "<p>" + note + "</p>") + "<a href='" + Site + "' rel='noopener noreferrer'>Sent with MOVE IT · get the app</a></footer></main></body></html>";
+
+    string Left()
+    {
+        var t = ExpiresUtc - DateTime.UtcNow; if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+        if (t.TotalDays >= 1) return $"{(int)t.TotalDays} d {t.Hours} h";
+        if (t.TotalHours >= 1) return $"{(int)t.TotalHours} h {t.Minutes} min";
+        return $"{Math.Max(1, (int)Math.Ceiling(t.TotalMinutes))} min";
+    }
 
     string Page()
     {
-        var sb = new StringBuilder();
         long total = Items.Sum(i => i.Size);
-        sb.Append("<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><title>Files from ").Append(WebUtility.HtmlEncode(deviceName)).Append("</title><style>").Append(Css).Append("</style><main>");
-        sb.Append("<h1>Files from ").Append(WebUtility.HtmlEncode(deviceName)).Append("</h1><p class=s>").Append(Items.Count).Append(Items.Count == 1 ? " file, " : " files, ").Append(AppInfo.Fmt(total)).Append(". They come straight from that laptop, so speed depends on its internet.</p><div class=card>");
+        var sb = new StringBuilder(Head("Files from " + deviceName));
+        sb.Append("<h1>Files from ").Append(Esc(deviceName)).Append("</h1><p class=meta><span><b>").Append(Items.Count).Append("</b> ").Append(Items.Count == 1 ? "file" : "files")
+          .Append("</span><span><b>").Append(AppInfo.Fmt(total)).Append("</b> in total</span><span>Link stops in <b>").Append(Left()).Append("</b></span></p><div class=card>");
         for (int i = 0; i < Items.Count; i++)
         {
             var it = Items[i];
-            sb.Append("<div class=row><span class=n title='").Append(WebUtility.HtmlEncode(it.Rel)).Append("'>").Append(WebUtility.HtmlEncode(it.Rel)).Append("</span><span class=z>").Append(AppInfo.Fmt(it.Size))
-              .Append("</span><a class=b href='f/").Append(i).Append("'>Download</a></div>");
+            sb.Append("<div class=row><span class='ic k-").Append(Kind(it.Rel)).Append("'>").Append(Esc(Badge(it.Rel)));
+            if (HasThumb(it.Rel)) sb.Append("<img src='t/").Append(i).Append("' alt='' loading=lazy width=52 height=52>");
+            sb.Append("</span><span class=nm><b title='").Append(Esc(it.Rel)).Append("'>").Append(Esc(it.Rel)).Append("</b><small>").Append(AppInfo.Fmt(it.Size))
+              .Append("</small></span><a class=b href='f/").Append(i).Append("'>Download</a></div>");
         }
         sb.Append("</div>");
-        if (Items.Count > 1) sb.Append("<div class=all><a class='b o' href='zip'>Download all as ZIP</a><span class=z>One file, made while it downloads. If it breaks, start it again.</span></div>");
-        sb.Append("<footer>Sent with MOVE IT. This link stops working when the sender stops sharing.</footer></main></html>");
+        if (Items.Count > 1) sb.Append("<div class=all><a class='b o' href='zip'>Download all as ZIP</a><span class=hint>One file, made while it downloads. If it breaks, start it again.</span></div>");
+        sb.Append(Foot("These files come straight from that laptop, so speed depends on its internet."));
         return sb.ToString();
     }
 
     string LoginPage(bool wrong, string msg = "")
     {
-        return "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><title>Password needed</title><style>" + Css + "</style><main>" +
-               "<h1>Password needed</h1><p class=s>The sender protected these files.</p><div class=card style='padding:22px'><form method=post action='login'><label>Password<input type=password name=p autofocus autocomplete=off></label><button class=b type=submit>Open</button>" +
-               (wrong ? "<p class=e>" + WebUtility.HtmlEncode(msg) + "</p>" : "") + "</form></div></main></html>";
+        var sb = new StringBuilder(Head("Password needed"));
+        sb.Append("<div class='card pw'>").Append(LockSvg).Append("<h2>Password needed</h2><p>The sender protected these files. Type the password to open them.</p>")
+          .Append("<form method=post action='login'><label>Password<input type=password name=p autofocus autocomplete=off></label><button class=b type=submit>Open files</button>");
+        if (wrong) sb.Append("<p class=e>").Append(Esc(msg)).Append("</p>");
+        sb.Append("</form></div>").Append(Foot(""));
+        return sb.ToString();
     }
+
+    static string StoppedPage() =>
+        Head("Link stopped") + "<div class='card pw'>" + OffSvg + "<h2>This link has stopped</h2><p>The sender stopped sharing, or the link expired. Ask them to send you a new link.</p></div>" + Foot("");
 }

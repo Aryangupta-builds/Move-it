@@ -178,3 +178,75 @@ internal fun MainActivity.headerIconButton(kind: String, desc: String, click: ()
     else addView(GlyphIcon(this@headerIconButton, kind).apply { tint = Theme.ink }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
     setOnClickListener { click() }
 }
+
+/**
+ * Windows CardButton as a big centred card (WinBigCard): glass fill, 1 dp stroke that turns accent-blue while pressed, radius 28,
+ * big [icon] on top, bold [title], small grey [caption]. Shrinks to 0.97 while pressed. Heights are set by the [AdaptiveRow] it sits in.
+ */
+internal fun MainActivity.winBigCard(icon: View, iconDp: Int, title: String, caption: String, titleSp: Float = 18f, click: () -> Unit): LinearLayout {
+    val bg = box(Theme.card, Theme.R_BIG)
+    return LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(18), dp(20), dp(18), dp(20))
+        background = rip(bg)
+        addView(icon, lp(iconDp, iconDp, bottom = 14).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        addView(label(title, titleSp, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp())
+        if (caption.isNotEmpty()) addView(label(caption, 12f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 6))
+        isClickable = true; contentDescription = title
+        setOnClickListener { click() }
+        val reduced = reducedMotion(this@winBigCard)
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { bg.setStroke(dp(1), Theme.acc); if (!reduced) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90L).start() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { bg.setStroke(dp(1), Theme.line); if (!reduced) v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start() }
+            }
+            false
+        }
+    }
+}
+
+/** the coloured rounded tile with a white glyph (Windows: 56 x 56, radius 16) used by the Home cards */
+internal fun MainActivity.tileIcon(kind: String, tile: Int): View = FrameLayout(this).apply {
+    background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(tile) }
+    addView(GlyphIcon(this@tileIcon, kind).apply { tint = Color.WHITE }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+}
+
+/** the cards grow in one after the other (skipped with "remove animations") */
+internal fun MainActivity.popIn(views: List<View>) {
+    if (reducedMotion(this)) return
+    for ((i, c) in views.withIndex()) {
+        c.alpha = 0f; c.translationY = dp(16).toFloat()
+        c.animate().alpha(1f).translationY(0f).setStartDelay(70L * i).setDuration(360L).setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).start()
+    }
+}
+
+/**
+ * A row of cards that works like the Windows Grid: when the screen is at least [breakDp] wide (tablet on its side) the children stand
+ * side by side with equal width, otherwise they are stacked full width. Decided while measuring, so turning the tablet re-arranges it.
+ * [minWide] / [minNarrow] = minimum card height in dp in each case; [onMode] is told which layout is used (true = side by side).
+ */
+class AdaptiveRow(c: Context, private val breakDp: Int = 840, private val gapDp: Int = 20, private val minWide: Int = 0, private val minNarrow: Int = 0) : LinearLayout(c) {
+    var onMode: ((Boolean) -> Unit)? = null
+    private var horiz: Boolean? = null
+    private var count = -1
+
+    override fun onMeasure(w: Int, h: Int) {
+        val want = resources.configuration.screenWidthDp >= breakDp
+        if (horiz != want || count != childCount) { horiz = want; count = childCount; arrange(want) }
+        super.onMeasure(w, h)
+    }
+
+    private fun arrange(hz: Boolean) {
+        val d = resources.displayMetrics.density
+        val gap = (gapDp * d).toInt()
+        orientation = if (hz) HORIZONTAL else VERTICAL
+        for (i in 0 until childCount) {
+            val ch = getChildAt(i); val last = i == childCount - 1
+            val lp = if (hz) LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).also { it.marginEnd = if (last) 0 else gap }
+                     else LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).also { it.bottomMargin = if (last) 0 else (gap * 0.7f).toInt() }
+            ch.layoutParams = lp
+            val m = if (hz) minWide else minNarrow
+            if (m > 0) ch.minimumHeight = (m * d).toInt()
+        }
+        onMode?.invoke(hz)
+    }
+}

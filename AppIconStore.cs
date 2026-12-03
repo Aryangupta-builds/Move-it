@@ -1,19 +1,22 @@
 using System.Net.Http;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.RegularExpressions;
 using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 
 namespace MoveIt;
 
 /// <summary>A cached logo file plus a hint whether the logo itself is light (so the UI can pick a dark tile behind it).</summary>
-public sealed record AppIconResult(string Path, bool LogoIsLight);
+public sealed record AppIconResult(string Path, bool LogoIsLight, int Px = 0);
 
 // Real app logos for the "Auto updater for apps" list. Per app, the first source that works wins:
-//   1. the installed app itself (registry DisplayIcon / exe / Start Menu shortcut), via the Windows shell thumbnail at a large size (sharp on 2x screens)
+//   1. the installed app itself: DisplayIcon / the program's .exe / Start Menu shortcut, read with NativeIcon.cs (real icon, up to 128 px, saved as PNG)
 //   2. the winget manifest of the package (IconUrl)
-//   3. the favicon / touch icon of the publisher's own site (taken from the same manifest)
+//   3. the favicon / touch icon of the publisher's own site (taken from the same manifest), a picture of 64 px or more is preferred
 //   4. nothing: the caller keeps its letter tile
-// Results are cached on disk in %LOCALAPPDATA%\MoveIt\icons, keyed by package id + version. A failed lookup is remembered for 7 days
-// so the list stays fast. Everything here runs in the background: the list never waits for an icon. Nothing is installed or changed.
+// Results are cached on disk in %LOCALAPPDATA%\MoveIt\icons, keyed by package id + version. A failed lookup is remembered for 2 days
+// so the list stays fast. CacheVer is part of every file name: when the lookup logic improves, bump it and all old results (and old misses)
+// are ignored and removed once. Everything here runs in the background: the list never waits for an icon. Nothing is installed or changed.
 static class AppIconStore
 {
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "icons");
@@ -21,8 +24,9 @@ static class AppIconStore
     static readonly Dictionary<string, Task<AppIconResult?>> inflight = new();
     static readonly HttpClient http = MakeHttp();
     static bool pruned;
+    const string CacheVer = "v2_";   // bump to throw away every cached logo and every cached miss
     const int MaxBytes = 2 * 1024 * 1024;
-    static readonly TimeSpan MissTtl = TimeSpan.FromDays(7);
+    static readonly TimeSpan MissTtl = TimeSpan.FromDays(2);
 
     static HttpClient MakeHttp()
     {
@@ -36,7 +40,7 @@ static class AppIconStore
     /// <summary>Logo for one winget package, or null (keep the letter tile). Never throws.</summary>
     public static Task<AppIconResult?> GetAsync(string name, string id, string version)
     {
-        var key = Safe(id) + "_" + Safe(version);
+        var key = CacheVer + Safe(id) + "_" + Safe(version);
         lock (inflight)
         {
             if (!inflight.TryGetValue(key, out var t)) { t = Task.Run(() => Run(key, name, id, version)); inflight[key] = t; }
@@ -56,28 +60,21 @@ static class AppIconStore
             var miss = Path.Combine(Dir, key + ".none");
             if (File.Exists(miss) && DateTime.UtcNow - File.GetLastWriteTimeUtc(miss) < MissTtl) return null;
 
-            // 1. the installed app
-            var bytes = await Local(name, id);
-            var res = bytes == null ? null : await Save(key, bytes);
-            if (res != null) return res;
+            // 1. the installed app (real icon, 128 px)
+            foreach (var c in await Task.Run(() => AppIconIndex.Candidates(name, id)))
+            {
+                var png = await NativeIcon.PngAsync(c.Path, c.Index);
+                var local = png == null ? null : await Save(key, png);
+                if (local != null) return local;
+            }
 
-            // 2 + 3. the winget manifest: its icon, then the publisher's site icon
+            // 2 + 3. the winget manifest: its icon, then the publisher's site icon. The first picture of 64 px or more wins, otherwise the biggest one found.
             var meta = await Manifest(id, version);
-            if (meta.IconUrl != null)
-            {
-                bytes = await Download(meta.IconUrl);
-                res = bytes == null ? null : await Save(key, bytes);
-                if (res != null) return res;
-            }
-            foreach (var home in meta.Homes)
-            {
-                foreach (var url in await FaviconCandidates(home))
-                {
-                    bytes = await Download(url);
-                    res = bytes == null ? null : await Save(key, bytes);
-                    if (res != null) return res;
-                }
-            }
+            var urls = new List<string>();
+            if (meta.IconUrl != null) urls.Add(meta.IconUrl);
+            foreach (var home in meta.Homes) urls.AddRange(await FaviconCandidates(home));
+            var web = await BestWeb(key, urls.Distinct().Take(8));
+            if (web != null) return web;
             try { File.WriteAllText(miss, DateTime.UtcNow.ToString("o")); } catch { }
             return null;
         }
@@ -85,19 +82,35 @@ static class AppIconStore
         finally { gate.Release(); lock (inflight) inflight.Remove(key); }
     }
 
-    // ---------- source 1: the installed app ----------
-    static async Task<byte[]?> Local(string name, string id)
+    // ---------- sources 2 + 3: pictures from the internet ----------
+    static async Task<AppIconResult?> BestWeb(string key, IEnumerable<string> urls)
+    {
+        byte[]? best = null; int bestPx = 0;
+        foreach (var url in urls)
+        {
+            var b = await Download(url);
+            if (b == null || Ext(b) == null) continue;
+            int px = await Pixels(b);
+            if (px < 16) continue;                       // a 16 px favicon is better than a letter, but only when nothing bigger exists
+            if (px > bestPx) { best = b; bestPx = px; }
+            if (bestPx >= 64) break;
+        }
+        return best == null ? null : await Save(key, best);
+    }
+
+    // width of the biggest image inside the file (an .ico can hold several sizes); 0 = not a picture Windows can read
+    static async Task<int> Pixels(byte[] b)
     {
         try
         {
-            var src = await Task.Run(() => AppIconIndex.Find(name, id)); if (src == null) return null;
-            var f = await Windows.Storage.StorageFile.GetFileFromPathAsync(src);
-            using var th = await f.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 128);   // 128 px: sharp at 200 % scaling
-            if (th == null || th.Type != Windows.Storage.FileProperties.ThumbnailType.Image) return null;
-            using var s = th.AsStreamForRead(); using var ms = new MemoryStream();
-            await s.CopyToAsync(ms); return ms.ToArray();
+            using var ms = new InMemoryRandomAccessStream();
+            await ms.WriteAsync(b.AsBuffer()); ms.Seek(0);
+            var dec = await BitmapDecoder.CreateAsync(ms);
+            int best = (int)dec.PixelWidth;
+            for (uint i = 1; i < dec.FrameCount && i < 12; i++) { var f = await dec.GetFrameAsync(i); best = Math.Max(best, (int)f.PixelWidth); }
+            return best;
         }
-        catch { return null; }
+        catch { return 0; }
     }
 
     // ---------- source 2: winget manifest (public winget-pkgs repository) ----------
@@ -219,18 +232,23 @@ static class AppIconStore
                 if (d[i + 3] < 40) continue;   // transparent pixels do not count
                 sum += (0.114 * d[i] + 0.587 * d[i + 1] + 0.299 * d[i + 2]) / 255.0; n++;
             }
-            return new AppIconResult(path, n > 0 && sum / n > 0.75);
+            if (n < 6) return null;   // an empty / fully transparent picture is no logo
+            return new AppIconResult(path, sum / n > 0.75, (int)dec.PixelWidth);
         }
         catch { return null; }
     }
 
     static void TryDelete(string p) { try { File.Delete(p); } catch { } }
 
-    // old versions pile up: once per session remove icon files nobody touched for 60 days
+    // once per session: remove files of an older CacheVer and icon files nobody touched for 60 days
     static void Prune()
     {
         if (pruned) return; pruned = true;
-        try { foreach (var f in Directory.EnumerateFiles(Dir)) if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(60)) TryDelete(f); }
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(Dir))
+                if (!Path.GetFileName(f).StartsWith(CacheVer) || DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(60)) TryDelete(f);   // old cache version = old misses too: gone once
+        }
         catch { }
     }
 }
