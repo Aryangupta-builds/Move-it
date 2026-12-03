@@ -12,7 +12,7 @@ import android.widget.LinearLayout
 import kotlin.math.abs
 
 /** A vertical column that is never wider than [maxPx]. On a tablet it stays a neat centred column (the parent centres it). */
-class MaxWidthLinear(c: Context, private val maxPx: Int) : LinearLayout(c) {
+class MaxWidthLinear(c: Context, var maxPx: Int) : LinearLayout(c) {
     override fun onMeasure(w: Int, h: Int) {
         val size = MeasureSpec.getSize(w)
         super.onMeasure(if (size > maxPx) MeasureSpec.makeMeasureSpec(maxPx, MeasureSpec.EXACTLY) else w, h)

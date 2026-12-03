@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -113,19 +114,19 @@ internal fun MainActivity.label(t: String, size: Float, color: Int, bold: Boolea
 internal fun MainActivity.settingsCard(title: String, caption: String, fill: LinearLayout.() -> Unit): LinearLayout {
     val c = section()
     c.addView(label(title, 15f, Theme.ink, true))
-    if (caption.isNotEmpty()) c.addView(label(caption, 12f, Theme.grey), lp(top = 2))
+    if (caption.isNotEmpty()) c.addView(label(caption, 12f, Theme.grey), lp(top = 4))
     c.fill()
     return c
 }
 
 /** Windows ActionRow: icon, bold title, small caption, arrow. */
 internal fun MainActivity.actionRow(kind: String, title: String, caption: String, click: () -> Unit): View = LinearLayout(this).apply {
-    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(11), dp(12), dp(11))
+    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12))
     background = rip(box(Theme.field, Theme.R_BTN))
     addView(GlyphIcon(this@actionRow, kind).apply { tint = Theme.acc }, lp(20, 20, end = 12))
     val col = LinearLayout(this@actionRow).apply { orientation = LinearLayout.VERTICAL }
     col.addView(label(title, 14f, Theme.ink, true))
-    if (caption.isNotEmpty()) col.addView(label(caption, 12f, Theme.grey), lp(top = 1))
+    if (caption.isNotEmpty()) col.addView(label(caption, 12f, Theme.grey), lp(top = 4))
     addView(col, LinearLayout.LayoutParams(0, -2, 1f))
     addView(GlyphIcon(this@actionRow, "chevron").apply { tint = Theme.hint }, lp(14, 14, start = 8))
     isClickable = true; contentDescription = title
@@ -134,10 +135,10 @@ internal fun MainActivity.actionRow(kind: String, title: String, caption: String
 
 /** Windows ToggleSwitch row: title and caption on the left, the switch on the right. The whole row is tappable. */
 internal fun MainActivity.switchRow(title: String, caption: String, on: Boolean, change: (Boolean) -> Unit): View = LinearLayout(this).apply {
-    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(6), dp(2), dp(6))
+    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(8), dp(2), dp(8))
     val col = LinearLayout(this@switchRow).apply { orientation = LinearLayout.VERTICAL }
     col.addView(label(title, 14f, Theme.ink))
-    if (caption.isNotEmpty()) col.addView(label(caption, 12f, Theme.grey), lp(top = 1))
+    if (caption.isNotEmpty()) col.addView(label(caption, 12f, Theme.grey), lp(top = 4))
     val sw = WinSwitch(this@switchRow).also { it.setChecked(on, false); it.onChange = change; it.contentDescription = title }
     addView(col, LinearLayout.LayoutParams(0, -2, 1f))
     addView(sw, lp(-2, -2, start = 12))
@@ -156,7 +157,7 @@ internal fun MainActivity.optionCard(kind: String, tile: Int, title: String, cap
     addView(tileV, LinearLayout.LayoutParams(t, t).also { it.marginEnd = dp(16) })
     val col = LinearLayout(this@optionCard).apply { orientation = LinearLayout.VERTICAL }
     col.addView(label(title, 17f, Theme.ink, true))
-    if (caption.isNotEmpty()) col.addView(label(caption, 13f, Theme.grey), lp(top = 3))
+    if (caption.isNotEmpty()) col.addView(label(caption, 13f, Theme.grey), lp(top = 4))
     addView(col, LinearLayout.LayoutParams(0, -2, 1f))
     addView(GlyphIcon(this@optionCard, "chevron").apply { tint = Theme.hint }, lp(16, 16, start = 8))
     isClickable = true; contentDescription = title
@@ -220,33 +221,94 @@ internal fun MainActivity.popIn(views: List<View>) {
 }
 
 /**
- * A row of cards that works like the Windows Grid: when the screen is at least [breakDp] wide (tablet on its side) the children stand
- * side by side with equal width, otherwise they are stacked full width. Decided while measuring, so turning the tablet re-arranges it.
- * [minWide] / [minNarrow] = minimum card height in dp in each case; [onMode] is told which layout is used (true = side by side).
+ * A row of cards that works like the Windows Grid. The layout is decided by the WIDTH THIS ROW GETS (not by the screen width), so a tablet in
+ * portrait or in split-screen is handled too:
+ *  - 2 children: side by side when the row is at least [breakDp] wide, otherwise stacked;
+ *  - 3 or more children: one row when at least [breakDp] wide, a 2-column grid from 600 dp, stacked below that.
+ * [minWide] / [minNarrow] = minimum card height in dp when side by side / stacked; [onMode] is told which layout is used (true = more than one column).
  */
-class AdaptiveRow(c: Context, private val breakDp: Int = 840, private val gapDp: Int = 20, private val minWide: Int = 0, private val minNarrow: Int = 0) : LinearLayout(c) {
+class AdaptiveRow(c: Context, private val breakDp: Int = 840, private val gapDp: Int = 20, private val minWide: Int = 0, private val minNarrow: Int = 0) : ViewGroup(c) {
     var onMode: ((Boolean) -> Unit)? = null
-    private var horiz: Boolean? = null
+    private var cols = 0
     private var count = -1
+    private var rowH = IntArray(0)
 
-    override fun onMeasure(w: Int, h: Int) {
-        val want = resources.configuration.screenWidthDp >= breakDp
-        if (horiz != want || count != childCount) { horiz = want; count = childCount; arrange(want) }
-        super.onMeasure(w, h)
+    private fun colsFor(wDp: Float, n: Int): Int = when {
+        n <= 1 -> 1
+        n == 2 -> if (wDp >= breakDp) 2 else 1
+        wDp >= breakDp -> n
+        wDp >= 600f -> 2
+        else -> 1
     }
 
-    private fun arrange(hz: Boolean) {
+    override fun generateDefaultLayoutParams(): LayoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    override fun generateLayoutParams(p: LayoutParams): LayoutParams = LinearLayout.LayoutParams(p.width, p.height)
+    override fun generateLayoutParams(a: android.util.AttributeSet?): LayoutParams = LinearLayout.LayoutParams(context, a)
+    override fun checkLayoutParams(p: LayoutParams?): Boolean = p is LinearLayout.LayoutParams
+
+    private fun arrange(cc: Int) {
+        val d = resources.displayMetrics.density
+        for (i in 0 until childCount) {
+            val ch = getChildAt(i)
+            val lp = (ch.layoutParams as? LinearLayout.LayoutParams) ?: LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, 0, 0, 0)
+            ch.layoutParams = lp
+            val m = if (cc > 1) minWide else minNarrow
+            ch.minimumHeight = if (m > 0) (m * d).toInt() else 0
+        }
+        onMode?.invoke(cc > 1)
+    }
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val d = resources.displayMetrics.density
+        val avail = MeasureSpec.getSize(ws)
+        val n = childCount
+        val cc = colsFor(avail / d, n)
+        if (cc != cols || n != count) { cols = cc; count = n; arrange(cc) }
+        val gap = (gapDp * d).toInt()
+        val vgap = if (cc == 1) (gap * 0.7f).toInt() else gap
+        val cw = if (cc > 0) (avail - gap * (cc - 1)) / cc else avail
+        val rows = if (n == 0) 0 else (n + cc - 1) / cc
+        if (rowH.size != rows) rowH = IntArray(rows)
+        var total = 0
+        for (r in 0 until rows) {
+            var rh = 0
+            for (j in 0 until cc) {
+                val i = r * cc + j
+                if (i >= n) break
+                val ch = getChildAt(i); val lp = ch.layoutParams as MarginLayoutParams
+                ch.measure(MeasureSpec.makeMeasureSpec((cw - lp.leftMargin - lp.rightMargin).coerceAtLeast(0), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                rh = maxOf(rh, ch.measuredHeight + lp.topMargin + lp.bottomMargin)
+            }
+            if (cc > 1) for (j in 0 until cc) {   // equal height inside one grid row
+                val i = r * cc + j
+                if (i >= n) break
+                val ch = getChildAt(i); val lp = ch.layoutParams as MarginLayoutParams
+                val want = rh - lp.topMargin - lp.bottomMargin
+                if (ch.measuredHeight != want) ch.measure(MeasureSpec.makeMeasureSpec((cw - lp.leftMargin - lp.rightMargin).coerceAtLeast(0), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(want, MeasureSpec.EXACTLY))
+            }
+            rowH[r] = rh
+            total += rh + (if (r > 0) vgap else 0)
+        }
+        setMeasuredDimension(avail, total)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val d = resources.displayMetrics.density
         val gap = (gapDp * d).toInt()
-        orientation = if (hz) HORIZONTAL else VERTICAL
-        for (i in 0 until childCount) {
-            val ch = getChildAt(i); val last = i == childCount - 1
-            val lp = if (hz) LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).also { it.marginEnd = if (last) 0 else gap }
-                     else LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).also { it.bottomMargin = if (last) 0 else (gap * 0.7f).toInt() }
-            ch.layoutParams = lp
-            val m = if (hz) minWide else minNarrow
-            if (m > 0) ch.minimumHeight = (m * d).toInt()
+        val vgap = if (cols == 1) (gap * 0.7f).toInt() else gap
+        val cc = maxOf(cols, 1)
+        val cw = (width - gap * (cc - 1)) / cc
+        var y = 0
+        for (row in 0 until rowH.size) {
+            for (j in 0 until cc) {
+                val i = row * cc + j
+                if (i >= childCount) break
+                val ch = getChildAt(i); val lp = ch.layoutParams as MarginLayoutParams
+                val x = j * (cw + gap) + lp.leftMargin
+                ch.layout(x, y + lp.topMargin, x + ch.measuredWidth, y + lp.topMargin + ch.measuredHeight)
+            }
+            y += rowH[row] + vgap
         }
-        onMode?.invoke(hz)
     }
 }

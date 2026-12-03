@@ -75,6 +75,10 @@ public sealed partial class ParticleFlow : UserControl
     // where the badge sits, as a fraction of the control's height
     double centerFraction = 0.42;
     public double CenterFraction { get => centerFraction; set { centerFraction = value; UpdateCenter(); } }
+    // Optional exact place of the icon, in pixels from the top of this control. When set it wins over CenterFraction AND the icon stays there in every state
+    // (also while "connecting"), so a page can put the icon exactly in the middle of its own layout (see AnchorOrb in ToolPage.cs). null = old behaviour.
+    double? centerPx;
+    public double? CenterPx { get => centerPx; set { if (centerPx == value) return; centerPx = value; UpdateCenter(); } }
 
     public ParticleFlow()
     {
@@ -98,11 +102,11 @@ public sealed partial class ParticleFlow : UserControl
     }
 
     // transfer spot of the icon = CenterFraction of the height. Before the transfer starts the icon sits in the true centre.
-    double TargetCy() => mode == Mode.Active || mode == Mode.Complete || mode == Mode.Error ? cyT : h * 0.5;
+    double TargetCy() => centerPx != null ? cyT : mode == Mode.Active || mode == Mode.Complete || mode == Mode.Error ? cyT : h * 0.5;
 
     void UpdateCenter()
     {
-        cx = w / 2; cyT = h * centerFraction;
+        cx = w / 2; cyT = centerPx ?? h * centerFraction;
         if (!hooked) cy = TargetCy();
         DevIcon.Margin = new Thickness(0, cyT - 76, 0, 0);
         Badge.Margin = new Thickness(cx + 54 - 22, cyT + 54 - 22, 0, 0);   // lower-right of the icon (at the transfer spot)

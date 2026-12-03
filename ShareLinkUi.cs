@@ -279,20 +279,22 @@ public sealed partial class MainWindow
         var pwGrid = new Grid { ColumnSpacing = 8 };
         pwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         pwGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var pw = new PasswordBox { PlaceholderText = "Leave empty for no password", Password = lsPw, PasswordRevealMode = PasswordRevealMode.Hidden };   // Hidden: our own eye button below does the show/hide
-        var plain = new TextBox { PlaceholderText = "Leave empty for no password", Text = lsPw, Visibility = Visibility.Collapsed };
-        pw.PasswordChanged += (_, _) => { lsPw = pw.Password; if (plain.Text != lsPw) plain.Text = lsPw; };
-        plain.TextChanged += (_, _) => { lsPw = plain.Text; if (pw.Password != lsPw) pw.Password = lsPw; };
-        var eye = new Button { Style = Sty("MiButton"), Content = new FontIcon { Glyph = "\uE7B3", FontSize = 16 }, MinWidth = 44 };
-        ToolTipService.SetToolTip(eye, "Show or hide the password"); AName(eye, "Show or hide the password");
-        bool shown = false;
+        // ONE PasswordBox: the eye button only switches PasswordRevealMode (Hidden <-> Visible). The text is never copied, swapped or cleared, so it cannot get lost.
+        var pw = new PasswordBox { PlaceholderText = "Leave empty for no password", Password = lsPw, PasswordRevealMode = PasswordRevealMode.Hidden, Height = 40, MinHeight = 40, VerticalAlignment = VerticalAlignment.Center };   // Hidden: our own eye button does the show/hide
+        pw.PasswordChanged += (_, _) => { lsPw = pw.Password; };
+        var eyeIcon = new FontIcon { Glyph = "\uE7B3", FontSize = 16 };
+        var eye = new Button { Style = Sty("MiButton"), Content = eyeIcon, Width = 44, MinWidth = 44, Height = 40, MinHeight = 40, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        ToolTipService.SetToolTip(eye, "Show password"); AName(eye, "Show password");
         eye.Click += (_, _) =>
         {
-            shown = !shown;
-            pw.Visibility = shown ? Visibility.Collapsed : Visibility.Visible; plain.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-            ((FontIcon)eye.Content).Glyph = shown ? "\uED1A" : "\uE7B3";
+            bool show = pw.PasswordRevealMode == PasswordRevealMode.Hidden;
+            pw.PasswordRevealMode = show ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
+            eyeIcon.Glyph = show ? "\uED1A" : "\uE7B3";   // eye / eye-off
+            string tip = show ? "Hide password" : "Show password";
+            ToolTipService.SetToolTip(eye, tip); AName(eye, tip);
+            pw.Focus(FocusState.Programmatic);   // keep typing without clicking again
         };
-        pwGrid.Children.Add(pw); pwGrid.Children.Add(plain); Grid.SetColumn(eye, 1); pwGrid.Children.Add(eye);
+        pwGrid.Children.Add(pw); Grid.SetColumn(eye, 1); pwGrid.Children.Add(eye);
         oc.Children.Add(pwGrid);
         oc.Children.Add(ATb("With a password, people must type it before they can download.", "MiCaption", 0.75, true));
         shareBody.Children.Add(ShareCard(oc));

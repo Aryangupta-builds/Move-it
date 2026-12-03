@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using Windows.Graphics.Imaging;
 
 namespace MoveIt;
 
@@ -162,7 +163,7 @@ public sealed class LinkShare
 
             if (rest == "") { await Text(rs, 200, Page(), "text/html"); return; }
             if (rest == "f" && segs.Length == 4 && int.TryParse(segs[3], out var idx) && idx >= 0 && idx < Items.Count) { await File1(rq, rs, idx); return; }
-            if (rest == "t" && segs.Length == 4 && int.TryParse(segs[3], out var ti) && ti >= 0 && ti < Items.Count) { await Thumb(rs, ti); return; }
+            if (rest == "t" && segs.Length == 4 && int.TryParse(segs[3], out var ti) && ti >= 0 && ti < Items.Count) { await Thumb(rq, rs, ti); return; }
             if (rest == "zip" && segs.Length == 3) { await Zip(rq, rs); return; }
             await Text(rs, 404, "Not found");
         }
@@ -279,51 +280,124 @@ public sealed class LinkShare
         return parts.Length == 0 ? "file" : string.Join("/", parts);
     }
 
-    // ---------- thumbnails (images only, small, made by Windows, kept in memory) ----------
-    sealed class ThumbData { public byte[] Data = Array.Empty<byte>(); public string Type = ""; }
-    readonly ConcurrentDictionary<int, ThumbData> thumbs = new();
+    // ---------- thumbnails (images only, made by us with BitmapDecoder, kept in memory) ----------
+    // Two sizes: /t/<i> = small (192 px, <= 256 KB, for the 56 px tiles), /t/<i>?s=l = large (800 px, <= 400 KB, for the big preview). Any other ?s= value is refused.
+    // We do NOT rely on the Windows shell thumbnail: it can return another type or a big PNG and then the page showed a broken picture.
+    // The picture is decoded, scaled, flattened on white (JPEG has no transparency), turned upright by its EXIF tag and saved as JPEG.
+    // If decoding fails and the original file is small, the original is sent. If nothing works the answer is 404 and the page just shows the type badge behind it.
+    sealed class ThumbData { public byte[] Data = Array.Empty<byte>(); public string Type = ""; public long Tick; }
+    readonly ConcurrentDictionary<int, ThumbData> thumbs = new();   // key = index * 2 + (large ? 1 : 0)
     readonly SemaphoreSlim thumbSlots = new(2);
-    const int ThumbMaxBytes = 256 * 1024;
-    static readonly HashSet<string> ThumbExt = new(StringComparer.OrdinalIgnoreCase) { "jpg", "jpeg", "png", "gif", "webp", "bmp" };
+    const int SmallPx = 192, LargePx = 800, SmallMaxBytes = 256 * 1024, LargeMaxBytes = 400 * 1024;
+    const long ThumbSourceMax = 80L * 1024 * 1024;
+    static readonly HashSet<string> ThumbExt = new(StringComparer.OrdinalIgnoreCase) { "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif" };
     static bool HasThumb(string rel) => ThumbExt.Contains(Ext(rel));
 
-    async Task Thumb(HttpListenerResponse rs, int idx)
+    async Task Thumb(HttpListenerRequest rq, HttpListenerResponse rs, int idx)
     {
         var it = Items[idx];
-        if (!HasThumb(it.Rel)) { await Text(rs, 404, "Not found"); return; }
-        if (!thumbs.TryGetValue(idx, out var t))
+        var sz = rq.QueryString["s"];
+        if (!HasThumb(it.Rel) || (sz != null && sz != "s" && sz != "l")) { await Text(rs, 404, "Not found"); return; }
+        bool large = sz == "l"; int key = idx * 2 + (large ? 1 : 0);
+        if (!thumbs.TryGetValue(key, out var t) || (t.Data.Length == 0 && Environment.TickCount64 - t.Tick > 30000))   // a failure is remembered for 30 s only
         {
             await thumbSlots.WaitAsync();
-            try { t = await MakeThumb(it.Path); } finally { thumbSlots.Release(); }
-            thumbs[idx] = t;
+            try { t = await MakeThumb(it.Path, large); } finally { thumbSlots.Release(); }
+            if (thumbs.Count > 300) thumbs.Clear();   // keeps memory small on a share with thousands of pictures
+            thumbs[key] = t;
         }
         if (t.Data.Length == 0) { await Text(rs, 404, "Not found"); return; }
         try
         {
             rs.StatusCode = 200; rs.ContentType = t.Type; rs.ContentLength64 = t.Data.Length;
-            await rs.OutputStream.WriteAsync(t.Data); rs.Close();
+            if (rq.HttpMethod != "HEAD") await rs.OutputStream.WriteAsync(t.Data);
+            rs.Close();
         }
         catch { try { rs.Abort(); } catch { } }
     }
 
-    static async Task<ThumbData> MakeThumb(string path)
+    static async Task<ThumbData> MakeThumb(string path, bool large)
     {
-        var r = new ThumbData();
+        var r = new ThumbData { Tick = Environment.TickCount64 };
+        int cap = large ? LargeMaxBytes : SmallMaxBytes, px = large ? LargePx : SmallPx;
         try
         {
-            var f = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
-            using var th = await f.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.PicturesView, 192, Windows.Storage.FileProperties.ThumbnailOptions.UseCurrentScale);
-            if (th == null || th.Type != Windows.Storage.FileProperties.ThumbnailType.Image || th.Size == 0 || th.Size > ThumbMaxBytes) return r;
-            var type = th.ContentType;
-            if (type != "image/jpeg" && type != "image/png") return r;
-            var buf = new byte[(int)th.Size];
-            using var s = th.AsStreamForRead();
-            int got = 0;
-            while (got < buf.Length) { int n = await s.ReadAsync(buf.AsMemory(got, buf.Length - got)); if (n <= 0) break; got += n; }
-            if (got == buf.Length) { r.Data = buf; r.Type = type; }
+            var fi = new FileInfo(path);
+            if (!fi.Exists || fi.Length == 0 || fi.Length > ThumbSourceMax) return r;
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, true);
+                using var ras = fs.AsRandomAccessStream();
+                var dec = await BitmapDecoder.CreateAsync(ras);
+                uint w0 = dec.PixelWidth, h0 = dec.PixelHeight;
+                if (w0 == 0 || h0 == 0) throw new InvalidDataException("empty picture");
+                double sc = Math.Min(1.0, (double)px / Math.Max(w0, h0));   // never enlarge
+                uint sw = Math.Max(1u, (uint)Math.Round(w0 * sc)), sh = Math.Max(1u, (uint)Math.Round(h0 * sc));
+                var tr = new BitmapTransform { ScaledWidth = sw, ScaledHeight = sh, InterpolationMode = BitmapInterpolationMode.Fant };
+                var pd = await dec.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, tr, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
+                var pix = pd.DetachPixelData();
+                for (int i = 0; i + 3 < pix.Length; i += 4)   // flatten transparency on white
+                {
+                    int a = pix[i + 3]; if (a == 255) continue;
+                    pix[i] = (byte)((pix[i] * a + 255 * (255 - a)) / 255); pix[i + 1] = (byte)((pix[i + 1] * a + 255 * (255 - a)) / 255); pix[i + 2] = (byte)((pix[i + 2] * a + 255 * (255 - a)) / 255); pix[i + 3] = 255;
+                }
+                int w = (int)sw, h = (int)sh, o = await ReadOrientation(dec);
+                if (o == 3 || o == 6 || o == 8) pix = Rotate(pix, ref w, ref h, o);
+                foreach (var q in new[] { 0.80f, 0.65f, 0.50f, 0.35f })
+                {
+                    var jpg = await EncodeJpeg(pix, (uint)w, (uint)h, q);
+                    if (jpg.Length > 0 && jpg.Length <= cap) { r.Data = jpg; r.Type = "image/jpeg"; return r; }
+                }
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MakeThumb decode failed: " + ex.Message); }
+            // fallback: the original file, only when it is already small and a type every browser knows
+            if (fi.Length <= cap)
+            {
+                string type = Ext(path) switch { "jpg" or "jpeg" => "image/jpeg", "png" => "image/png", "gif" => "image/gif", "webp" => "image/webp", "bmp" => "image/bmp", _ => "" };
+                if (type.Length > 0) { r.Data = await File.ReadAllBytesAsync(path); r.Type = type; }
+            }
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("MakeThumb failed: " + ex.Message); r.Data = Array.Empty<byte>(); }
+        return r;
+    }
+
+    static async Task<int> ReadOrientation(BitmapDecoder dec)
+    {
+        try
+        {
+            var p = await dec.BitmapProperties.GetPropertiesAsync(new[] { "System.Photo.Orientation" });
+            if (p.TryGetValue("System.Photo.Orientation", out var v) && v.Value is ushort o) return o;
         }
         catch { }
-        return r;
+        return 1;
+    }
+
+    // turn a Bgra8 picture by 180 (3), 90 clockwise (6) or 90 counter-clockwise (8); w and h become the new size
+    static byte[] Rotate(byte[] s, ref int w, ref int h, int o)
+    {
+        int nw = o == 3 ? w : h, nh = o == 3 ? h : w; var d = new byte[s.Length];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int dx = o == 3 ? w - 1 - x : o == 6 ? h - 1 - y : y;
+                int dy = o == 3 ? h - 1 - y : o == 6 ? x : w - 1 - x;
+                Buffer.BlockCopy(s, (y * w + x) * 4, d, (dy * nw + dx) * 4, 4);
+            }
+        w = nw; h = nh; return d;
+    }
+
+    static async Task<byte[]> EncodeJpeg(byte[] bgra, uint w, uint h, float quality)
+    {
+        using var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var props = new BitmapPropertySet();
+        props.Add("ImageQuality", new BitmapTypedValue(quality, Windows.Foundation.PropertyType.Single));
+        var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, ms, props);
+        enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, w, h, 96, 96, bgra);
+        await enc.FlushAsync();
+        ms.Seek(0);
+        using var rd = ms.AsStreamForRead(); using var mo = new MemoryStream();
+        await rd.CopyToAsync(mo);
+        return mo.ToArray();
     }
 
     // ---------- the link people open ----------
@@ -347,7 +421,7 @@ public sealed class LinkShare
 
     // ---------- the web pages (same HTML and CSS as ShareLink.kt; light + dark by the visitor's setting, no scripts, logo and icons are inline) ----------
     const string LogoUri = "data:image/png;base64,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";
-    const string Css = ":root{color-scheme:light dark;--f:Geist,Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--bg:#f5f6fa;--card:#fff;--line:#e4e7ee;--ink:#0e1016;--dim:#5d6473;--acc:#2563eb;--accT:#fff;--wa:rgba(37,99,235,.20);--wb:rgba(124,58,237,.15);--err:#dc2626;--sh:0 1px 2px rgba(16,24,40,.04),0 8px 28px rgba(16,24,40,.06)}@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#141418;--line:#26262d;--ink:#f4f4f6;--dim:#9a9aa6;--acc:#4f8dff;--accT:#08101f;--wa:rgba(79,141,255,.24);--wb:rgba(139,92,246,.20);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3),0 12px 36px rgba(0,0,0,.35)}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;min-height:100vh;display:flex;justify-content:center;padding:26px 16px 40px;color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 18% 0,var(--wa),transparent 70%),radial-gradient(55% 50% at 85% 0,var(--wb),transparent 70%),var(--bg);background-repeat:no-repeat}main{width:100%;max-width:640px}.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}.top img{width:36px;height:36px;border-radius:10px}.top b{font-size:15px;font-weight:700;letter-spacing:.14em}.top span{margin-left:auto;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px}h1{margin:0 0 8px;font-size:clamp(26px,6vw,34px);line-height:1.15;font-weight:650;letter-spacing:-.03em;overflow-wrap:anywhere}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 22px;color:var(--dim);font-size:14px}.meta b{color:var(--ink);font-weight:600}.card{background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);padding:6px 18px}.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.ic{position:relative;flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:14px;overflow:hidden;background:var(--cs);color:var(--c);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em}.ic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.k-img{--c:#3b82f6;--cs:rgba(59,130,246,.15)}.k-vid{--c:#8b5cf6;--cs:rgba(139,92,246,.15)}.k-aud{--c:#f43f5e;--cs:rgba(244,63,94,.14)}.k-doc{--c:#d97706;--cs:rgba(217,119,6,.15)}.k-zip{--c:#16a34a;--cs:rgba(22,163,74,.15)}.k-oth{--c:#64748b;--cs:rgba(100,116,139,.16)}.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}.nm small{color:var(--dim);font-size:12px}a.b,button.b{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 20px;border:0;border-radius:20px;background:var(--acc);color:var(--accT);font:600 14px/1 var(--f);text-decoration:none;cursor:pointer;white-space:nowrap}a.b:hover,button.b:hover{filter:brightness(1.08)}a.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}.all{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}.hint{color:var(--dim);font-size:12px}.pw{padding:26px 22px}.pw svg{display:block;width:44px;height:44px;margin-bottom:12px;color:var(--acc)}.pw h2{margin:0 0 4px;font-size:20px;font-weight:650;letter-spacing:-.02em}.pw p{margin:0 0 16px;color:var(--dim);font-size:14px}label{display:block;color:var(--dim);font-size:13px;font-weight:600}input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:16px var(--f)}input:focus{outline:2px solid var(--acc);outline-offset:1px}.pw p.e{margin:12px 0 0;color:var(--err);font-size:13px}footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}footer a{color:var(--acc);font-weight:600;text-decoration:none}@media(max-width:420px){.row{gap:11px}.ic{width:46px;height:46px}a.b{padding:0 14px;min-height:38px}}";
+    const string Css = ":root{color-scheme:light dark;--f:Geist,Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--bg:#f5f6fa;--card:#fff;--line:#e4e7ee;--ink:#0e1016;--dim:#5d6473;--acc:#2563eb;--accT:#fff;--wa:rgba(37,99,235,.20);--wb:rgba(124,58,237,.15);--err:#dc2626;--sh:0 1px 2px rgba(16,24,40,.04),0 8px 28px rgba(16,24,40,.06)}@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#141418;--line:#26262d;--ink:#f4f4f6;--dim:#9a9aa6;--acc:#4f8dff;--accT:#08101f;--wa:rgba(79,141,255,.24);--wb:rgba(139,92,246,.20);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3),0 12px 36px rgba(0,0,0,.35)}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;min-height:100vh;display:flex;justify-content:center;padding:26px 16px 40px;color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 18% 0,var(--wa),transparent 70%),radial-gradient(55% 50% at 85% 0,var(--wb),transparent 70%),var(--bg);background-repeat:no-repeat}main{width:100%;max-width:640px}.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}.top img{width:36px;height:36px;border-radius:10px}.top b{font-size:15px;font-weight:700;letter-spacing:.14em}.top span{margin-left:auto;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px}h1{margin:0 0 8px;font-size:clamp(26px,6vw,34px);line-height:1.15;font-weight:650;letter-spacing:-.03em;overflow-wrap:anywhere}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 22px;color:var(--dim);font-size:14px}.meta b{color:var(--ink);font-weight:600}.card{background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);padding:6px 18px}.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.ic,.pv{position:relative;display:grid;place-items:center;overflow:hidden;background:var(--cs);color:var(--c);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em}.ic{flex:none;width:56px;height:56px;border-radius:14px}.ic i,.pv i{font-style:normal}.ic u,.pv u{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat;text-decoration:none}.pv{width:100%;aspect-ratio:16/10;max-height:320px;margin:14px 0 0;border-radius:18px;font-size:13px}.fx{border-bottom:1px solid var(--line)}.fx:last-child{border-bottom:0}.fx .row{border-bottom:0;padding:12px 0 14px}.k-img{--c:#3b82f6;--cs:rgba(59,130,246,.15)}.k-vid{--c:#8b5cf6;--cs:rgba(139,92,246,.15)}.k-aud{--c:#f43f5e;--cs:rgba(244,63,94,.14)}.k-doc{--c:#d97706;--cs:rgba(217,119,6,.15)}.k-zip{--c:#16a34a;--cs:rgba(22,163,74,.15)}.k-oth{--c:#64748b;--cs:rgba(100,116,139,.16)}.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}.nm small{color:var(--dim);font-size:12px}a.b,button.b{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 20px;border:0;border-radius:20px;background:var(--acc);color:var(--accT);font:600 14px/1 var(--f);text-decoration:none;cursor:pointer;white-space:nowrap}a.b:hover,button.b:hover{filter:brightness(1.08)}a.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}.all{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}.hint{color:var(--dim);font-size:12px}.pw{padding:26px 22px}.pw svg{display:block;width:44px;height:44px;margin-bottom:12px;color:var(--acc)}.pw h2{margin:0 0 4px;font-size:20px;font-weight:650;letter-spacing:-.02em}.pw p{margin:0 0 16px;color:var(--dim);font-size:14px}label{display:block;color:var(--dim);font-size:13px;font-weight:600}input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:16px var(--f)}input:focus{outline:2px solid var(--acc);outline-offset:1px}.pw p.e{margin:12px 0 0;color:var(--err);font-size:13px}footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}footer a{color:var(--acc);font-weight:600;text-decoration:none}@media(max-width:420px){.row{gap:11px}.ic{width:48px;height:48px}a.b{padding:0 14px;min-height:38px}}";
     const string LockSvg = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='10.5' width='16' height='10' rx='3'/><path d='M8 10.5V8a4 4 0 0 1 8 0v2.5'/></svg>";
     const string OffSvg = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M5.6 5.6l12.8 12.8'/></svg>";
 
@@ -391,13 +465,22 @@ public sealed class LinkShare
         var sb = new StringBuilder(Head("Files from " + deviceName));
         sb.Append("<h1>Files from ").Append(Esc(deviceName)).Append("</h1><p class=meta><span><b>").Append(Items.Count).Append("</b> ").Append(Items.Count == 1 ? "file" : "files")
           .Append("</span><span><b>").Append(AppInfo.Fmt(total)).Append("</b> in total</span><span>Link stops in <b>").Append(Left()).Append("</b></span></p><div class=card>");
+        bool bigPreview = Items.Count <= 3;   // 1 to 3 files: a big picture on top; 4 or more: small tiles in the rows
         for (int i = 0; i < Items.Count; i++)
         {
-            var it = Items[i];
-            sb.Append("<div class=row><span class='ic k-").Append(Kind(it.Rel)).Append("'>").Append(Esc(Badge(it.Rel)));
-            if (HasThumb(it.Rel)) sb.Append("<img src='t/").Append(i).Append("' alt='' loading=lazy width=52 height=52>");
-            sb.Append("</span><span class=nm><b title='").Append(Esc(it.Rel)).Append("'>").Append(Esc(it.Rel)).Append("</b><small>").Append(AppInfo.Fmt(it.Size))
+            var it = Items[i]; bool th = HasThumb(it.Rel), big = th && bigPreview;
+            // The picture is a CSS background on a layer ABOVE the type badge. If the picture cannot be made, the layer stays empty and the badge shows: no broken-image icon, no script.
+            if (big) sb.Append("<div class=fx><div class='pv k-").Append(Kind(it.Rel)).Append("'><i>").Append(Esc(Badge(it.Rel))).Append("</i><u style=\"background-image:url('t/").Append(i).Append("?s=l')\"></u></div>");
+            sb.Append("<div class=row>");
+            if (!big)
+            {
+                sb.Append("<span class='ic k-").Append(Kind(it.Rel)).Append("'><i>").Append(Esc(Badge(it.Rel))).Append("</i>");
+                if (th) sb.Append("<u style=\"background-image:url('t/").Append(i).Append("')\"></u>");
+                sb.Append("</span>");
+            }
+            sb.Append("<span class=nm><b title='").Append(Esc(it.Rel)).Append("'>").Append(Esc(it.Rel)).Append("</b><small>").Append(AppInfo.Fmt(it.Size))
               .Append("</small></span><a class=b href='f/").Append(i).Append("'>Download</a></div>");
+            if (big) sb.Append("</div>");
         }
         sb.Append("</div>");
         if (Items.Count > 1) sb.Append("<div class=all><a class='b o' href='zip'>Download all as ZIP</a><span class=hint>One file, made while it downloads. If it breaks, start it again.</span></div>");

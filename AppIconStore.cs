@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.RegularExpressions;
@@ -10,6 +11,7 @@ namespace MoveIt;
 public sealed record AppIconResult(string Path, bool LogoIsLight, int Px = 0);
 
 // Real app logos for the "Auto updater for apps" list. Per app, the first source that works wins:
+//   0. (v3) Store / MSIX apps: the logo PNG named in the package manifest (AppxIcons.cs)
 //   1. the installed app itself: DisplayIcon / the program's .exe / Start Menu shortcut, read with NativeIcon.cs (real icon, up to 128 px, saved as PNG)
 //   2. the winget manifest of the package (IconUrl)
 //   3. the favicon / touch icon of the publisher's own site (taken from the same manifest), a picture of 64 px or more is preferred
@@ -24,7 +26,7 @@ static class AppIconStore
     static readonly Dictionary<string, Task<AppIconResult?>> inflight = new();
     static readonly HttpClient http = MakeHttp();
     static bool pruned;
-    const string CacheVer = "v2_";   // bump to throw away every cached logo and every cached miss
+    const string CacheVer = "v3_";   // bump to throw away every cached logo and every cached miss (v3: Store apps, MSI product icons, winget show)
     const int MaxBytes = 2 * 1024 * 1024;
     static readonly TimeSpan MissTtl = TimeSpan.FromDays(2);
 
@@ -36,6 +38,25 @@ static class AppIconStore
     }
 
     static string Safe(string s) => Regex.Replace(s ?? "", @"[^A-Za-z0-9._+\-]", "_");
+
+    // Diagnostic log: only when the environment variable MOVEIT_ICON_LOG is 1. One line per source tried, written to %LOCALAPPDATA%\MoveIt\icons\log.txt
+    static readonly bool LogOn = Environment.GetEnvironmentVariable("MOVEIT_ICON_LOG") == "1";
+    static readonly object logGate = new();
+    public static void Log(string line)
+    {
+        if (!LogOn) return;
+        try
+        {
+            lock (logGate)
+            {
+                Directory.CreateDirectory(Dir);
+                var f = Path.Combine(Dir, "log.txt");
+                if (File.Exists(f) && new FileInfo(f).Length > 512 * 1024) File.Delete(f);   // never grows without limit
+                File.AppendAllText(f, DateTime.Now.ToString("HH:mm:ss") + "  " + line + Environment.NewLine);
+            }
+        }
+        catch { }
+    }
 
     /// <summary>Logo for one winget package, or null (keep the letter tile). Never throws.</summary>
     public static Task<AppIconResult?> GetAsync(string name, string id, string version)
@@ -60,20 +81,48 @@ static class AppIconStore
             var miss = Path.Combine(Dir, key + ".none");
             if (File.Exists(miss) && DateTime.UtcNow - File.GetLastWriteTimeUtc(miss) < MissTtl) return null;
 
+            var tag = id + " (" + name + ") " + version;
+            Log("--- " + tag);
+
+            // 0. Store / MSIX apps: no uninstall entry, no exe icon, but a logo PNG in the package folder
+            try
+            {
+                var pkgLogo = await Task.Run(() => AppxIcons.Find(name, id));
+                if (pkgLogo != null)
+                {
+                    var bytes = await File.ReadAllBytesAsync(pkgLogo);
+                    var local = await Save(key, bytes);
+                    Log(local != null ? "store app logo: OK " + pkgLogo : "store app logo: found " + pkgLogo + " but Windows could not decode it");
+                    if (local != null) return local;
+                }
+            }
+            catch (Exception ex) { Log("store app logo: error " + ex.Message); }
+
             // 1. the installed app (real icon, 128 px)
-            foreach (var c in await Task.Run(() => AppIconIndex.Candidates(name, id)))
+            var cands = await Task.Run(() => AppIconIndex.Candidates(name, id));
+            Log("installed app: " + cands.Count + " candidate file(s)");
+            foreach (var c in cands)
             {
                 var png = await NativeIcon.PngAsync(c.Path, c.Index);
                 var local = png == null ? null : await Save(key, png);
+                Log("installed app: " + c.Path + "," + c.Index + " -> " + (local != null ? "OK" : png == null ? "no icon inside" : "not a usable picture"));
                 if (local != null) return local;
             }
 
             // 2 + 3. the winget manifest: its icon, then the publisher's site icon. The first picture of 64 px or more wins, otherwise the biggest one found.
             var meta = await Manifest(id, version);
+            Log("manifest: icon=" + (meta.IconUrl ?? "none") + " sites=" + meta.Homes.Count);
+            if (meta.IconUrl == null && meta.Homes.Count == 0)
+            {
+                // the manifest file was not found (other file name, other default language): ask winget itself where the app's site is
+                meta.Homes.AddRange(await WingetHomes(id));
+                Log("winget show: sites=" + string.Join(" ", meta.Homes));
+            }
             var urls = new List<string>();
             if (meta.IconUrl != null) urls.Add(meta.IconUrl);
             foreach (var home in meta.Homes) urls.AddRange(await FaviconCandidates(home));
-            var web = await BestWeb(key, urls.Distinct().Take(8));
+            var web = await BestWeb(key, urls.Distinct().Take(10));
+            Log(web != null ? "web: OK " + web.Path + " (" + web.Px + " px)" : "web: nothing usable in " + urls.Count + " address(es)");
             if (web != null) return web;
             try { File.WriteAllText(miss, DateTime.UtcNow.ToString("o")); } catch { }
             return null;
@@ -89,8 +138,9 @@ static class AppIconStore
         foreach (var url in urls)
         {
             var b = await Download(url);
-            if (b == null || Ext(b) == null) continue;
+            if (b == null || Ext(b) == null) { Log("  " + url + " -> not downloaded / not a picture"); continue; }
             int px = await Pixels(b);
+            Log("  " + url + " -> " + px + " px");
             if (px < 16) continue;                       // a 16 px favicon is better than a letter, but only when nothing bigger exists
             if (px > bestPx) { best = b; bestPx = px; }
             if (bestPx >= 64) break;
@@ -130,14 +180,42 @@ static class AppIconStore
             foreach (var key in new[] { "PackageUrl", "PublisherUrl" })
             {
                 var h = Regex.Match(yaml, @"^\s*" + key + @":\s*['""]?(https://[^\s'""]+)", RegexOptions.Multiline);
-                if (!h.Success || !Uri.TryCreate(h.Groups[1].Value, UriKind.Absolute, out var u)) continue;
-                // a code-hosting page would only give GitHub's own logo, not the app's
-                if (Regex.IsMatch(u.Host, @"(^|\.)(github\.com|gitlab\.com|sourceforge\.net|bitbucket\.org)$", RegexOptions.IgnoreCase)) continue;
-                homes.Add(u.GetLeftPart(UriPartial.Path));
+                if (h.Success) AddHome(homes, h.Groups[1].Value);
             }
         }
         catch { }
         return new Meta(icon, homes);
+    }
+
+    // a code-hosting page would only give GitHub's own logo, not the app's
+    static void AddHome(List<string> homes, string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return;
+        if (Regex.IsMatch(u.Host, @"(^|\.)(github\.com|gitlab\.com|sourceforge\.net|bitbucket\.org)$", RegexOptions.IgnoreCase)) return;
+        var h = u.GetLeftPart(UriPartial.Path);
+        if (!homes.Contains(h)) homes.Add(h);
+    }
+
+    // 'winget show' prints Homepage / Publisher Url / Package Url whatever the manifest's file names are. Hidden window, output read in the background, 25 s limit.
+    static async Task<List<string>> WingetHomes(string id)
+    {
+        var homes = new List<string>();
+        try
+        {
+            if (!Regex.IsMatch(id ?? "", @"^[A-Za-z0-9][A-Za-z0-9._+\-]*$")) return homes;
+            var psi = new ProcessStartInfo("winget") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
+            foreach (var x in new[] { "show", "--id", id!, "--exact", "--source", "winget", "--accept-source-agreements", "--disable-interactivity" }) psi.ArgumentList.Add(x);
+            using var p = Process.Start(psi)!;
+            p.StandardInput.Close();
+            var read = p.StandardOutput.ReadToEndAsync(); var err = p.StandardError.ReadToEndAsync();
+            using var to = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            try { await p.WaitForExitAsync(to.Token); }
+            catch (OperationCanceledException) { try { p.Kill(true); } catch { } return homes; }
+            var text = await read;
+            foreach (Match m in Regex.Matches(text, @"^\s*(Homepage|Publisher Url|Package Url)\s*:\s*(https://\S+)", RegexOptions.Multiline | RegexOptions.IgnoreCase)) AddHome(homes, m.Groups[2].Value);
+        }
+        catch (Exception ex) { Log("winget show failed: " + ex.Message); }
+        return homes;
     }
 
     // ---------- source 3: the publisher's site icon ----------
@@ -162,6 +240,7 @@ static class AppIconStore
                 }
                 list.AddRange(found.OrderBy(x => x.rank).Select(x => x.url).Distinct().Take(2));
             }
+            list.Add(new Uri(page, "/apple-touch-icon.png").ToString());   // usually 180 px
             list.Add(new Uri(page, "/favicon.ico").ToString());
         }
         catch { }
@@ -247,7 +326,8 @@ static class AppIconStore
         try
         {
             foreach (var f in Directory.EnumerateFiles(Dir))
-                if (!Path.GetFileName(f).StartsWith(CacheVer) || DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(60)) TryDelete(f);   // old cache version = old misses too: gone once
+                if (Path.GetFileName(f).Equals("log.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                else if (!Path.GetFileName(f).StartsWith(CacheVer) || DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(60)) TryDelete(f);   // old cache version = old misses too: gone once
         }
         catch { }
     }

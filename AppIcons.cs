@@ -69,6 +69,26 @@ static class AppIconIndex
                 }
                 catch { }
             }
+        // MSI products (Apple Mobile Device Support, drivers ...): the installer keeps each product's icon here, even when the uninstall entry has no DisplayIcon
+        foreach (var (hive, sub) in new[] { (Registry.LocalMachine, @"SOFTWARE\Classes\Installer\Products"), (Registry.CurrentUser, @"SOFTWARE\Microsoft\Installer\Products") })
+        {
+            try
+            {
+                using var root = hive.OpenSubKey(sub); if (root == null) continue;
+                foreach (var sk in root.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using var a = root.OpenSubKey(sk);
+                        var pn = a?.GetValue("ProductName") as string; if (string.IsNullOrWhiteSpace(pn)) continue;
+                        var (icon, idx) = ParseIcon(a!.GetValue("ProductIcon") as string);
+                        if (icon != null) list.Add(new Entry(Clean(pn), icon, idx, null));
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
         // Start Menu shortcuts: the shell shows the icon of the program they point to (also works for apps that are not in the list above)
         foreach (var dir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), Environment.GetFolderPath(Environment.SpecialFolder.StartMenu) })
         {
@@ -122,6 +142,15 @@ static class AppIconIndex
                 if (h.Icon != null) (Uninstaller(h.Icon) ? weak : good).Add((h.Icon, h.IconIndex));
                 if (h.Folder != null) foreach (var exe in ExesIn(h.Folder, key)) good.Add((exe, 0));
             }
-        return good.Concat(weak).Distinct().Take(6).ToList();
+        // last resort: another entry of the same maker ("spacedesk Console" for "spacedesk Windows DRIVER"). First word of the name, 5+ letters,
+        // and never a word that many unrelated apps share (this short list is the only hard-coded part).
+        var vendor = new List<(string, int)>();
+        if (good.Count == 0 && weak.Count == 0)
+        {
+            var word = Clean((appName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "");
+            if (word.Length >= 5 && !new[] { "microsoft", "windows", "google" }.Contains(word))
+                foreach (var h in all.Where(e => e.Icon != null && e.Key.StartsWith(word)).Take(3)) vendor.Add((h.Icon!, h.IconIndex));
+        }
+        return good.Concat(weak).Concat(vendor).Distinct().Take(6).ToList();
     }
 }

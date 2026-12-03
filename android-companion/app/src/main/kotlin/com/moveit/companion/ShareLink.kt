@@ -159,7 +159,8 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
             }
             sub.startsWith("t/") -> {
                 val i = sub.substring(2).toIntOrNull()
-                if (i == null || i !in files.indices) text(out, 404, "Not Found", "Not found.") else serveThumb(out, i, head0)
+                val sz = target.substringAfter('?', "").let { q -> if (q.isEmpty()) "" else if (q == "s=s" || q == "s=l") q.substring(2) else "bad" }   // only s or l are accepted
+                if (i == null || i !in files.indices || sz == "bad") text(out, 404, "Not Found", "Not found.") else serveThumb(out, i, sz == "l", head0)
             }
             sub == "zip" -> if (files.size > 1 && zipOk()) serveZip(out, head0, ip) else text(out, 404, "Not Found", "Not found.")
             else -> text(out, 404, "Not Found", "Not found.")
@@ -303,21 +304,24 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         } catch (e: IOException) { dl.failed = true }
     }
 
-    // ---------------- thumbnails (images only, small JPEG, kept in memory) ----------------
-    private val thumbs = ConcurrentHashMap<Int, ByteArray>()   // an empty array means "no thumbnail for this file"
+    // ---------------- thumbnails (images only, JPEG, kept in memory) ----------------
+    // Two sizes, same as LinkShare.cs: /t/<i> = small (192 px, <= 256 KB) for the tiles, /t/<i>?s=l = large (800 px, <= 400 KB) for the big preview.
+    private val thumbs = ConcurrentHashMap<Int, ByteArray>()   // key = index * 2 + (1 if large); an empty array means "no thumbnail for this file"
     private val thumbGate = Semaphore(2)
 
-    private fun hasThumb(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
+    private fun hasThumb(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
 
-    private fun makeThumb(f: LinkFile): ByteArray {
+    private fun makeThumb(f: LinkFile, large: Boolean): ByteArray {
         val none = ByteArray(0)
+        val target = if (large) 800 else 192
+        val cap = if (large) 400 * 1024 else 256 * 1024
         if (!hasThumb(f.name) || f.size <= 0 || f.size > 60L * 1024 * 1024) return none
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             openAt(f.uri, 0L)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return none
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return none   // e.g. HEIC on an old Android: the page shows the type badge
             var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 384 && bounds.outHeight / (sample * 2) >= 384) sample *= 2
+            while (bounds.outWidth / (sample * 2) >= target * 2 && bounds.outHeight / (sample * 2) >= target * 2) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             val bmp = openAt(f.uri, 0L)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return none
             var rot = 0
@@ -333,26 +337,32 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
             } catch (e: Exception) { }
             val longest = maxOf(bmp.width, bmp.height)
             val m = Matrix()
-            if (longest > 192) { val sc = 192f / longest; m.postScale(sc, sc) }
+            if (longest > target) { val sc = target.toFloat() / longest; m.postScale(sc, sc) }   // never enlarge
             if (rot != 0) m.postRotate(rot.toFloat())
             val scaled = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
             // JPEG has no transparency: paint on white so a transparent PNG does not turn black
             val flat = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888)
             Canvas(flat).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(scaled, 0f, 0f, null) }
-            val bo = ByteArrayOutputStream()
-            flat.compress(Bitmap.CompressFormat.JPEG, 78, bo)
             if (scaled !== bmp) scaled.recycle()
-            bmp.recycle(); flat.recycle()
-            val b = bo.toByteArray()
-            return if (b.size <= 256 * 1024) b else none
-        } catch (e: Throwable) { return none }   // includes out-of-memory on a huge picture: the page then shows the type tile
+            bmp.recycle()
+            var best = none
+            for (q in intArrayOf(80, 65, 50, 35)) {
+                val bo = ByteArrayOutputStream()
+                flat.compress(Bitmap.CompressFormat.JPEG, q, bo)
+                val b = bo.toByteArray()
+                if (b.size <= cap) { best = b; break }
+            }
+            flat.recycle()
+            return best
+        } catch (e: Throwable) { return none }   // includes out-of-memory on a huge picture: the page then shows the type badge
     }
 
-    private fun serveThumb(out: OutputStream, i: Int, headOnly: Boolean) {
-        val cached = thumbs[i]
-        val b: ByteArray = if (cached != null) cached else {
+    private fun serveThumb(out: OutputStream, i: Int, large: Boolean, headOnly: Boolean) {
+        val key = i * 2 + (if (large) 1 else 0)
+        val cached = thumbs[key]
+        val b: ByteArray = if (cached != null && cached.isNotEmpty()) cached else {
             try { thumbGate.acquire() } catch (e: InterruptedException) { return }
-            try { thumbs[i] ?: makeThumb(files[i]).also { thumbs[i] = it } } finally { thumbGate.release() }
+            try { makeThumb(files[i], large).also { if (thumbs.size > 300) thumbs.clear(); thumbs[key] = it } } finally { thumbGate.release() }
         }
         if (b.isEmpty()) { text(out, 404, "Not Found", "Not found."); return }
         head(out, 200, "OK", listOf("Content-Type: image/jpeg", "Content-Length: " + b.size))
@@ -360,7 +370,6 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         out.flush()
     }
 
-    /** zip is hidden when the set is near 4 GB: Android's zip writer is not trusted above that */
     private fun zipOk(): Boolean = totalBytes < 3500L * 1024 * 1024
 
     private class Chunked(val o: OutputStream) : OutputStream() {
@@ -440,12 +449,22 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         val sb = StringBuilder(headHtml("Files from $deviceName"))
         sb.append("<h1>Files from ").append(esc(deviceName)).append("</h1><p class=meta><span><b>").append(files.size).append("</b> ").append(if (files.size == 1) "file" else "files")
             .append("</span><span><b>").append(fmt(totalBytes)).append("</b> in total</span><span>Link stops in <b>").append(left()).append("</b></span></p><div class=card>")
+        val bigPreview = files.size <= 3   // 1 to 3 files: a big picture on top; 4 or more: small tiles in the rows
         for (i in files.indices) {
             val it = files[i]
-            sb.append("<div class=row><span class='ic k-").append(kind(it.rel)).append("'>").append(esc(badge(it.rel)))
-            if (hasThumb(it.name)) sb.append("<img src='t/").append(i).append("' alt='' loading=lazy width=52 height=52>")
-            sb.append("</span><span class=nm><b title='").append(esc(it.rel)).append("'>").append(esc(it.rel)).append("</b><small>").append(fmt(it.size))
+            val th = hasThumb(it.name)
+            val big = th && bigPreview
+            // The picture is a CSS background on a layer ABOVE the type badge. If the picture cannot be made, the layer stays empty and the badge shows: no broken-image icon, no script.
+            if (big) sb.append("<div class=fx><div class='pv k-").append(kind(it.rel)).append("'><i>").append(esc(badge(it.rel))).append("</i><u style=\"background-image:url('t/").append(i).append("?s=l')\"></u></div>")
+            sb.append("<div class=row>")
+            if (!big) {
+                sb.append("<span class='ic k-").append(kind(it.rel)).append("'><i>").append(esc(badge(it.rel))).append("</i>")
+                if (th) sb.append("<u style=\"background-image:url('t/").append(i).append("')\"></u>")
+                sb.append("</span>")
+            }
+            sb.append("<span class=nm><b title='").append(esc(it.rel)).append("'>").append(esc(it.rel)).append("</b><small>").append(fmt(it.size))
                 .append("</small></span><a class=b href='f/").append(i).append("'>Download</a></div>")
+            if (big) sb.append("</div>")
         }
         sb.append("</div>")
         if (files.size > 1 && zipOk()) sb.append("<div class=all><a class='b o' href='zip'>Download all as ZIP</a><span class=hint>One file, made while it downloads. If it breaks, start it again.</span></div>")
@@ -471,7 +490,7 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         const val LOGO = "data:image/png;base64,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"
         const val LOCK_SVG = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='10.5' width='16' height='10' rx='3'/><path d='M8 10.5V8a4 4 0 0 1 8 0v2.5'/></svg>"
         const val OFF_SVG = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M5.6 5.6l12.8 12.8'/></svg>"
-        const val CSS = ":root{color-scheme:light dark;--f:Geist,Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--bg:#f5f6fa;--card:#fff;--line:#e4e7ee;--ink:#0e1016;--dim:#5d6473;--acc:#2563eb;--accT:#fff;--wa:rgba(37,99,235,.20);--wb:rgba(124,58,237,.15);--err:#dc2626;--sh:0 1px 2px rgba(16,24,40,.04),0 8px 28px rgba(16,24,40,.06)}@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#141418;--line:#26262d;--ink:#f4f4f6;--dim:#9a9aa6;--acc:#4f8dff;--accT:#08101f;--wa:rgba(79,141,255,.24);--wb:rgba(139,92,246,.20);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3),0 12px 36px rgba(0,0,0,.35)}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;min-height:100vh;display:flex;justify-content:center;padding:26px 16px 40px;color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 18% 0,var(--wa),transparent 70%),radial-gradient(55% 50% at 85% 0,var(--wb),transparent 70%),var(--bg);background-repeat:no-repeat}main{width:100%;max-width:640px}.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}.top img{width:36px;height:36px;border-radius:10px}.top b{font-size:15px;font-weight:700;letter-spacing:.14em}.top span{margin-left:auto;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px}h1{margin:0 0 8px;font-size:clamp(26px,6vw,34px);line-height:1.15;font-weight:650;letter-spacing:-.03em;overflow-wrap:anywhere}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 22px;color:var(--dim);font-size:14px}.meta b{color:var(--ink);font-weight:600}.card{background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);padding:6px 18px}.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.ic{position:relative;flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:14px;overflow:hidden;background:var(--cs);color:var(--c);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em}.ic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.k-img{--c:#3b82f6;--cs:rgba(59,130,246,.15)}.k-vid{--c:#8b5cf6;--cs:rgba(139,92,246,.15)}.k-aud{--c:#f43f5e;--cs:rgba(244,63,94,.14)}.k-doc{--c:#d97706;--cs:rgba(217,119,6,.15)}.k-zip{--c:#16a34a;--cs:rgba(22,163,74,.15)}.k-oth{--c:#64748b;--cs:rgba(100,116,139,.16)}.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}.nm small{color:var(--dim);font-size:12px}a.b,button.b{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 20px;border:0;border-radius:20px;background:var(--acc);color:var(--accT);font:600 14px/1 var(--f);text-decoration:none;cursor:pointer;white-space:nowrap}a.b:hover,button.b:hover{filter:brightness(1.08)}a.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}.all{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}.hint{color:var(--dim);font-size:12px}.pw{padding:26px 22px}.pw svg{display:block;width:44px;height:44px;margin-bottom:12px;color:var(--acc)}.pw h2{margin:0 0 4px;font-size:20px;font-weight:650;letter-spacing:-.02em}.pw p{margin:0 0 16px;color:var(--dim);font-size:14px}label{display:block;color:var(--dim);font-size:13px;font-weight:600}input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:16px var(--f)}input:focus{outline:2px solid var(--acc);outline-offset:1px}.pw p.e{margin:12px 0 0;color:var(--err);font-size:13px}footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}footer a{color:var(--acc);font-weight:600;text-decoration:none}@media(max-width:420px){.row{gap:11px}.ic{width:46px;height:46px}a.b{padding:0 14px;min-height:38px}}"
+        const val CSS = ":root{color-scheme:light dark;--f:Geist,Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--bg:#f5f6fa;--card:#fff;--line:#e4e7ee;--ink:#0e1016;--dim:#5d6473;--acc:#2563eb;--accT:#fff;--wa:rgba(37,99,235,.20);--wb:rgba(124,58,237,.15);--err:#dc2626;--sh:0 1px 2px rgba(16,24,40,.04),0 8px 28px rgba(16,24,40,.06)}@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#141418;--line:#26262d;--ink:#f4f4f6;--dim:#9a9aa6;--acc:#4f8dff;--accT:#08101f;--wa:rgba(79,141,255,.24);--wb:rgba(139,92,246,.20);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3),0 12px 36px rgba(0,0,0,.35)}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;min-height:100vh;display:flex;justify-content:center;padding:26px 16px 40px;color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 18% 0,var(--wa),transparent 70%),radial-gradient(55% 50% at 85% 0,var(--wb),transparent 70%),var(--bg);background-repeat:no-repeat}main{width:100%;max-width:640px}.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}.top img{width:36px;height:36px;border-radius:10px}.top b{font-size:15px;font-weight:700;letter-spacing:.14em}.top span{margin-left:auto;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px}h1{margin:0 0 8px;font-size:clamp(26px,6vw,34px);line-height:1.15;font-weight:650;letter-spacing:-.03em;overflow-wrap:anywhere}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 22px;color:var(--dim);font-size:14px}.meta b{color:var(--ink);font-weight:600}.card{background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);padding:6px 18px}.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.ic,.pv{position:relative;display:grid;place-items:center;overflow:hidden;background:var(--cs);color:var(--c);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em}.ic{flex:none;width:56px;height:56px;border-radius:14px}.ic i,.pv i{font-style:normal}.ic u,.pv u{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat;text-decoration:none}.pv{width:100%;aspect-ratio:16/10;max-height:320px;margin:14px 0 0;border-radius:18px;font-size:13px}.fx{border-bottom:1px solid var(--line)}.fx:last-child{border-bottom:0}.fx .row{border-bottom:0;padding:12px 0 14px}.k-img{--c:#3b82f6;--cs:rgba(59,130,246,.15)}.k-vid{--c:#8b5cf6;--cs:rgba(139,92,246,.15)}.k-aud{--c:#f43f5e;--cs:rgba(244,63,94,.14)}.k-doc{--c:#d97706;--cs:rgba(217,119,6,.15)}.k-zip{--c:#16a34a;--cs:rgba(22,163,74,.15)}.k-oth{--c:#64748b;--cs:rgba(100,116,139,.16)}.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}.nm small{color:var(--dim);font-size:12px}a.b,button.b{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 20px;border:0;border-radius:20px;background:var(--acc);color:var(--accT);font:600 14px/1 var(--f);text-decoration:none;cursor:pointer;white-space:nowrap}a.b:hover,button.b:hover{filter:brightness(1.08)}a.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}.all{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}.hint{color:var(--dim);font-size:12px}.pw{padding:26px 22px}.pw svg{display:block;width:44px;height:44px;margin-bottom:12px;color:var(--acc)}.pw h2{margin:0 0 4px;font-size:20px;font-weight:650;letter-spacing:-.02em}.pw p{margin:0 0 16px;color:var(--dim);font-size:14px}label{display:block;color:var(--dim);font-size:13px;font-weight:600}input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:16px var(--f)}input:focus{outline:2px solid var(--acc);outline-offset:1px}.pw p.e{margin:12px 0 0;color:var(--err);font-size:13px}footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}footer a{color:var(--acc);font-weight:600;text-decoration:none}@media(max-width:420px){.row{gap:11px}.ic{width:48px;height:48px}a.b{padding:0 14px;min-height:38px}}"
     }
 }
 
@@ -586,7 +605,7 @@ class ShareLinkScreen(private val a: MainActivity) {
                 addView(BigLogoView(a, "link"), android.widget.LinearLayout.LayoutParams(a.dp(44), a.dp(44)).also { it.marginEnd = a.dp(14) })
                 val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
                 col.addView(a.label("Share with a link", 16f, Theme.ink, true))
-                col.addView(a.label("Files go straight from this phone. Nothing is uploaded to a cloud.", 12f, Theme.grey), a.lp(top = 2))
+                col.addView(a.label("Files go straight from this phone. Nothing is uploaded to a cloud.", 12f, Theme.grey), a.lp(top = 4))
                 addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
             }, a.lp(bottom = 12))
             // files: two buttons, the list with a remove button per file, total
@@ -594,24 +613,28 @@ class ShareLinkScreen(private val a: MainActivity) {
                 val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
                 row.addView(a.ghostButton("Choose files") { pickFiles() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
                 row.addView(a.ghostButton("Choose a folder") { pickFolder() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
-                addView(row, a.lp(top = 10))
-                listBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }.also { addView(it, a.lp(top = 6)) }
-                summary = a.label("", 13f, Theme.ink, true).also { addView(it, a.lp(top = 10)) }
+                addView(row, a.lp(top = 12))
+                listBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }.also { addView(it, a.lp(top = 8)) }
+                summary = a.label("", 13f, Theme.ink, true).also { addView(it, a.lp(top = 12)) }
                 clearBtn = a.ghostButton("Clear the list") { picked.clear(); refreshSetup() }.also { addView(it) }
             }, a.lp(bottom = 12))
             addView(a.settingsCard("Link works for", "It stops by itself after this time.") {
-                addView(Segmented(a, listOf("1 hour", "24 hours", "7 days"), expiry) { expiry = it }, a.lp(top = 10))
+                addView(Segmented(a, listOf("1 hour", "24 hours", "7 days"), expiry) { expiry = it }, a.lp(top = 12))
             }, a.lp(bottom = 12))
             addView(a.settingsCard("Password", "Optional. Leave it empty for no password.") {
                 val f = a.field(this, "Password", android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD).also { it.setText(password) }
                 pwField = f
                 var shown = false
                 val toggle = a.label("Show password", 13f, Theme.acc, true).apply {
-                    setPadding(a.dp(2), a.dp(10), a.dp(2), a.dp(4)); isClickable = true
+                    setPadding(a.dp(2), a.dp(12), a.dp(2), a.dp(12)); minHeight = a.dp(44); gravity = android.view.Gravity.CENTER_VERTICAL; isClickable = true
                     setOnClickListener {
                         shown = !shown
-                        f.transformationMethod = if (shown) null else android.text.method.PasswordTransformationMethod.getInstance()
-                        f.setSelection(f.text.length)
+                        // switch the input type (not only the transformation) so the keyboard and the field agree; keep the text, the cursor and the font
+                        val tf = f.typeface; val st = f.selectionStart; val en = f.selectionEnd
+                        f.inputType = android.text.InputType.TYPE_CLASS_TEXT or (if (shown) android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+                        f.typeface = tf
+                        val n = f.text.length
+                        f.setSelection(st.coerceIn(0, n), en.coerceIn(0, n))
                         text = if (shown) "Hide password" else "Show password"
                     }
                 }
@@ -630,7 +653,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         val box = listBox ?: return
         box.removeAllViews()
         for (f in picked.take(30).toList()) {
-            val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(a.dp(12), a.dp(6), a.dp(4), a.dp(6)); background = a.box(Theme.field, Theme.R_BTN, 0) }
+            val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(a.dp(12), a.dp(8), a.dp(4), a.dp(8)); background = a.box(Theme.field, Theme.R_BTN, 0) }
             val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
             col.addView(a.label(f.name.substringAfterLast('/'), 13.5f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
             col.addView(a.label(a.fmtBytes(f.size), 11.5f, Theme.grey))
@@ -639,7 +662,7 @@ class ShareLinkScreen(private val a: MainActivity) {
                 gravity = android.view.Gravity.CENTER; contentDescription = "Remove " + f.name; isClickable = true
                 setOnClickListener { picked.remove(f); refreshSetup() }
             }, android.widget.LinearLayout.LayoutParams(a.dp(44), a.dp(40)))
-            box.addView(row, a.lp(top = 6))
+            box.addView(row, a.lp(top = 8))
         }
         if (picked.size > 30) box.addView(a.label("+ " + (picked.size - 30) + " more files", 12f, Theme.grey), a.lp(top = 8))
     }
@@ -758,13 +781,13 @@ class ShareLinkScreen(private val a: MainActivity) {
                     setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
                     addView(qrImg, android.widget.FrameLayout.LayoutParams(a.dp(188), a.dp(188)))
                 }
-                addView(qrBox, a.lp(w = -2, h = -2, top = 14).also { p -> p.gravity = android.view.Gravity.CENTER_HORIZONTAL })
-                linkV = a.label("", 13f, Theme.ink).also { it.setTextIsSelectable(true); it.typeface = android.graphics.Typeface.MONOSPACE; it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 14)) }
-                statusV = a.label("", 12f, Theme.grey).also { it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 6)) }
+                addView(qrBox, a.lp(w = -2, h = -2, top = 16).also { p -> p.gravity = android.view.Gravity.CENTER_HORIZONTAL })
+                linkV = a.label("", 13f, Theme.ink).also { it.setTextIsSelectable(true); it.typeface = android.graphics.Typeface.MONOSPACE; it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 16)) }
+                statusV = a.label("", 12f, Theme.grey).also { it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 8)) }
                 val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
                 row.addView(a.primaryButton("Copy link") { currentLink()?.let { l -> copyText(l) } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
                 row.addView(a.ghostButton("Share") { currentLink()?.let { l -> try { a.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, l), "Share link")) } catch (e: Exception) { } } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
-                addView(row, a.lp(top = 6))
+                addView(row, a.lp(top = 8))
                 addView(a.ghostButton("Copy direct link") { directLink()?.let { l -> copyText(l) } })
                 retryBtn = a.ghostButton("Try the public link again") { server?.let { startTunnel(it); refreshLive() } }.also { it.visibility = android.view.View.GONE; addView(it) }
             }, a.lp(bottom = 12))
@@ -829,12 +852,12 @@ class ShareLinkScreen(private val a: MainActivity) {
         if (list.isEmpty()) box.addView(a.label("Nobody has downloaded anything yet.", 13f, Theme.grey), a.lp(top = 8))
         for (d in list) {
             val st = if (d.failed) "Stopped" else if (d.done) "Done" else "Downloading"
-            box.addView(a.label(d.name, 14f, Theme.ink), a.lp(top = 10))
+            box.addView(a.label(d.name, 14f, Theme.ink), a.lp(top = 12))
             box.addView(a.label(st + "  •  " + a.fmtBytes(d.sent) + " of " + a.fmtBytes(d.total) + "  •  " + d.who, 12f, if (d.failed) Theme.err else if (d.done) Theme.ok else Theme.grey))
             box.addView(android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 1000; progress = if (d.total > 0) (d.sent * 1000 / d.total).toInt() else 1000
                 progressTintList = android.content.res.ColorStateList.valueOf(Theme.acc); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Theme.track)
-            }, a.lp(h = 6, top = 6))
+            }, a.lp(h = 6, top = 8))
         }
     }
 }

@@ -37,7 +37,27 @@ public sealed partial class MainWindow
     {
         if (on && flow != null) { if (flow.Parent is Border old && old != ToolStage) old.Child = null; ToolStage.Child = flow; ToolStage.Visibility = Visibility.Visible; ToolBody.RequestedTheme = ElementTheme.Dark; }
         else { ToolStage.Child = null; ToolStage.Visibility = Visibility.Collapsed; ToolBody.RequestedTheme = ElementTheme.Default; }
+        ToolBody.Spacing = on && flow != null ? 24 : 14;   // live transfer page: 24 between title, orb block and Close (the normal tool pages keep 14)
         UpdateHeaderStage();
+    }
+
+    // ONE centre column for a live transfer page: the icon (orb) of the particle stage is kept exactly in the middle of an empty spacer element of the page's own layout.
+    // Without this the orb sat in the middle of the WINDOW while the line and the status text sat under the spacer, so the line crossed the orb.
+    // stageHost = the element the ParticleFlow fills (same size), spacer = the empty box above the progress line.
+    static void AnchorOrb(ParticleFlow flow, FrameworkElement stageHost, FrameworkElement spacer)
+    {
+        void Place()
+        {
+            try
+            {
+                if (spacer.Visibility != Visibility.Visible || stageHost.ActualHeight < 10 || spacer.ActualHeight < 10) return;
+                double y = spacer.TransformToVisual(stageHost).TransformPoint(new Windows.Foundation.Point(0, 0)).Y + spacer.ActualHeight / 2;
+                flow.CenterPx = y;
+            }
+            catch { }
+        }
+        spacer.LayoutUpdated += (_, _) => Place();   // runs after every layout pass; Place() does nothing when the value did not change
+        stageHost.SizeChanged += (_, _) => Place();
     }
 
     // shared building blocks for tool pages: a small heading and two columns (no box around the page)

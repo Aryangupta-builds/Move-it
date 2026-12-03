@@ -65,6 +65,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var library: Map<String, List<P2pItem>> = emptyMap()
     private val chosen = HashSet<P2pItem>()
     private var migrate = false
+    private var lastFromPc = false   // the device that sent the last transfer was a Windows laptop (for the logo on the finished screen)
     private var pcDone: ((List<P2pItem>) -> Unit)? = null   // set while files are being chosen for the laptop
     private var pcBack: () -> Unit = { }
 
@@ -83,7 +84,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private fun card(title: String, body: String, fill: LinearLayout.() -> Unit = {}) {
         val c = a.section()
         if (title.isNotEmpty()) c.addView(text(title, 17f, Theme.ink, true))
-        if (body.isNotEmpty()) c.addView(text(body, 13f, Theme.grey))
+        if (body.isNotEmpty()) c.addView(text(body, 13f, Theme.grey).apply { setPadding(0, a.dp(8), 0, 0) })
         c.fill()
         host.addView(c, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
     }
@@ -137,11 +138,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private fun progressCard(from: String? = null, to: String? = null, desc: String = "") {
         if (from != null && to != null) host.addView(a.routeRow(from, to, desc), LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
         card("", "") {
-            val s = text("", 14f, Theme.ink)
+            val s = text("", 14f, Theme.ink).apply { setPadding(0, 0, 0, 0) }
             val b = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; visibility = View.GONE }
-            val l = text("", 12f, Theme.grey)
+            val l = text("", 12f, Theme.grey).apply { setPadding(0, 0, 0, 0) }
             status = s; bar = b; fileLine = l
-            addView(s); addView(b, LinearLayout.LayoutParams(-1, a.dp(12)).also { it.topMargin = a.dp(10) }); addView(l)
+            addView(s); addView(b, LinearLayout.LayoutParams(-1, a.dp(12)).also { it.topMargin = a.dp(12) }); addView(l, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
         }
     }
 
@@ -215,7 +216,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     fun showMenu() {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen("Phone to Phone") { stopAll(); a.showHome() }
-        host.addView(text("Both phones need MOVE IT and must be on the same Wi-Fi, or one phone joins the other's hotspot.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(14)) })
+        host.addView(text("Both phones need MOVE IT and must be on the same Wi-Fi, or one phone joins the other's hotspot.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         card("Move everything (old phone)", "Photos, videos, files, contacts, call history, calendar and apps go to your new phone.") {
             addView(a.primaryButton("This is the OLD phone") { showOldPhone() })
         }
@@ -234,12 +235,12 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     fun showReceive(fromPc: Boolean) {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showMenu() }
-        progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this phone" else "From another phone to this phone")
+        progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this ${a.deviceWord}" else "From another phone to this ${a.deviceWord}")
         val ips = P2p.localIps()
         card(if (fromPc) "On the laptop" else "On the other phone",
             if (fromPc) "Open MOVE IT, click \"Send files to a phone\", then choose \"" + deviceName + "\" or type the address below."
             else "Choose \"" + deviceName + "\" in the list, scan this code, or type the address.") {
-            val line = if (ips.isEmpty()) "This phone is not on a network. Join Wi-Fi or turn on a hotspot, then open this screen again." else "Address: " + ips.joinToString("  or  ")
+            val line = if (ips.isEmpty()) "This ${a.deviceWord} is not on a network. Join Wi-Fi or turn on a hotspot, then open this screen again." else "Address: " + ips.joinToString("  or  ")
             addView(text(line, 15f, Theme.ink, true))
             if (ips.isNotEmpty() && !fromPc) {
                 try {
@@ -248,7 +249,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 } catch (e: Exception) { }
             }
         }
-        if (!fromPc) card("No shared Wi-Fi? Use Wi-Fi Direct", "This phone makes its own direct link. The other phone scans the new QR code and joins it (Android 10 or newer on the sending phone). Not tested on all phones yet.") {
+        if (!fromPc) card("No shared Wi-Fi? Use Wi-Fi Direct", "This ${a.deviceWord} makes its own direct link. The other phone scans the new QR code and joins it (Android 10 or newer on the sending phone). Not tested on all phones yet.") {
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             val st = text("", 13f, Theme.grey)
             addView(a.ghostButton("Start Wi-Fi Direct") {
@@ -280,7 +281,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             installNeed()
         ))
         host.addView(a.dangerButton("Stop receiving") { if (busy) back() else backTo() })
-        status?.text = "Waiting…\nThis phone is visible as \"$deviceName\"."
+        status?.text = "Waiting…\nThis ${a.deviceWord} is visible as \"$deviceName\"."
         val g = gen
         val receiver = P2pReceiver(a.applicationContext, deviceName,
             onRequest = { r, decide -> ui.post { if (g == gen) incoming(r, decide) else decide(false) } },
@@ -314,53 +315,47 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
         // who is sending: logo tile (Windows laptop or Android) + name
         val fromWin = r.fromPc
-        val tileCol = if (fromWin) 0xFF2F7BF5.toInt() else 0xFF22C55E.toInt()
-        box.addView(FrameLayout(a).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((tileCol and 0x00FFFFFF) or 0x26000000) }
-            addView(FrameLayout(a).apply {
-                background = GradientDrawable().apply { cornerRadius = a.dp(16).toFloat(); setColor(tileCol) }
-                addView(GlyphIcon(a, if (fromWin) "windows" else "android").apply { tint = android.graphics.Color.WHITE; eyeColor = tileCol }, FrameLayout.LayoutParams(a.dp(32), a.dp(32), Gravity.CENTER))
-            }, FrameLayout.LayoutParams(a.dp(56), a.dp(56), Gravity.CENTER))
-        }, LinearLayout.LayoutParams(a.dp(88), a.dp(88)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
-        box.addView(text(r.sender, 20f, Theme.ink, true).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(10), 0, 0) })
-        box.addView(text(if (r.migrate) "wants to move everything to this phone" else "wants to send you files", 14f, Theme.grey).apply { gravity = Gravity.CENTER })
+        // the real logo of the other device: Windows four panes or the Android robot (64 dp)
+        box.addView(BigLogoView(a, if (fromWin) "windows" else "android"), LinearLayout.LayoutParams(a.dp(64), a.dp(64)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        box.addView(text(r.sender, 20f, Theme.ink, true).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, 0) })
+        box.addView(text(if (r.migrate) "wants to move everything to this ${a.deviceWord}" else "wants to send you files", 14f, Theme.grey).apply { gravity = Gravity.CENTER })
 
         // three small facts: items, size, code
-        val facts = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, a.dp(14), 0, a.dp(6)) }
+        val facts = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, a.dp(16), 0, a.dp(4)) }
         fun chip(v: String, l: String) = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(a.dp(6), a.dp(10), a.dp(6), a.dp(10))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(a.dp(8), a.dp(12), a.dp(8), a.dp(12))
             background = GradientDrawable().apply { cornerRadius = a.dp(14).toFloat(); setColor(Theme.field) }
             addView(text(v, 17f, Theme.ink, true).apply { gravity = Gravity.CENTER }); addView(text(l, 11f, Theme.grey).apply { gravity = Gravity.CENTER })
         }
         facts.addView(chip(r.count.toString(), "items"), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
-        facts.addView(chip(a.fmtBytes(r.bytes), "total size"), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(3); it.marginEnd = a.dp(3) })
+        facts.addView(chip(a.fmtBytes(r.bytes), "total size"), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6); it.marginEnd = a.dp(6) })
         if (r.code.isNotEmpty()) facts.addView(chip(r.code, "code on both screens"), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
         box.addView(facts)
 
         // what is coming
         val list = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), a.dp(6), a.dp(14), a.dp(6))
+            orientation = LinearLayout.VERTICAL; setPadding(a.dp(16), a.dp(8), a.dp(16), a.dp(8))
             background = GradientDrawable().apply { cornerRadius = a.dp(16).toFloat(); setStroke(a.dp(1), Theme.line) }
         }
         if (r.migrate) {
             for (c in r.cats) list.addView(LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL; setPadding(0, a.dp(7), 0, a.dp(7))
+                orientation = LinearLayout.HORIZONTAL; setPadding(0, a.dp(8), 0, a.dp(8))
                 addView(text(P2pData.title(c.first), 14f, Theme.ink, true), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(text(c.second.toString() + "  \u2022  " + a.fmtBytes(c.third), 13f, Theme.grey))
             })
         } else {
             for (n in r.preview.take(5)) list.addView(LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, a.dp(7), 0, a.dp(7))
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, a.dp(8), 0, a.dp(8))
                 addView(GlyphIcon(a, "folder").apply { tint = Theme.acc }, LinearLayout.LayoutParams(a.dp(18), a.dp(18)).also { it.marginEnd = a.dp(10) })
                 addView(text(n, 14f, Theme.ink).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(0, -2, 1f))
             })
             if (r.count > 5) list.addView(text("and " + (r.count - 5) + " more\u2026", 13f, Theme.grey).apply { setPadding(0, a.dp(4), 0, a.dp(6)) })
         }
-        box.addView(list, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
+        box.addView(list, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(12) })
 
         val free = P2p.freeBytes()
-        if (free >= 0 && r.bytes > free) box.addView(text("Only " + a.fmtBytes(free) + " is free on this phone. It may not all fit.", 13f, 0xFFF59E0B.toInt(), true).apply { setPadding(0, a.dp(10), 0, 0) })
-        box.addView(text(if (r.migrate) "Files go into the same folders as on the old phone. Nothing is deleted or overwritten." else "Saved in Downloads/MOVE IT.", 12f, Theme.grey).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(14)) })
+        if (free >= 0 && r.bytes > free) box.addView(text("Only " + a.fmtBytes(free) + " is free on this ${a.deviceWord}. It may not all fit.", 13f, 0xFFF59E0B.toInt(), true).apply { setPadding(0, a.dp(12), 0, 0) })
+        box.addView(text(if (r.migrate) "Files go into the same folders as on the old phone. Nothing is deleted or overwritten." else "Saved in Downloads/MOVE IT.", 12f, Theme.grey).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(16)) })
 
         // two buttons side by side: Reject (red outline) and Accept (filled)
         val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
@@ -368,10 +363,10 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             this.text = "Reject"; textSize = a.ts(15f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(0xFFDC2626.toInt()); setPadding(0, a.dp(14), 0, a.dp(14))
             background = GradientDrawable().apply { cornerRadius = a.dp(28).toFloat(); setStroke(a.dp(2), 0xFFDC2626.toInt()) }
             isClickable = true; setOnClickListener { if (!answered) { answered = true; dlg.dismiss(); decide(false) } }
-        }, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(8) })
+        }, LinearLayout.LayoutParams(0, a.dp(52), 1f).also { it.marginEnd = a.dp(6) })
         btns.addView(TextView(a).apply {
-            this.text = "Accept"; textSize = a.ts(15f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(android.graphics.Color.WHITE); setPadding(0, a.dp(14), 0, a.dp(14))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF06B6D4.toInt(), Theme.acc)).apply { cornerRadius = a.dp(28).toFloat() }
+            this.text = "Accept"; textSize = a.ts(15f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(Theme.onAcc); setPadding(0, a.dp(14), 0, a.dp(14))
+            background = GradientDrawable().apply { cornerRadius = a.dp(26).toFloat(); setColor(Theme.acc) }   // solid accent, like Windows
             isClickable = true
             setOnClickListener {
                 if (!answered) {
@@ -381,14 +376,14 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                     decide(true)
                 }
             }
-        }, LinearLayout.LayoutParams(0, -2, 1.3f).also { it.marginStart = a.dp(8) })
+        }, LinearLayout.LayoutParams(0, a.dp(52), 1f).also { it.marginStart = a.dp(6) })
         box.addView(btns)
 
         val scroll = android.widget.ScrollView(a).apply { addView(box); isVerticalScrollBarEnabled = false }
         dlg.setContentView(scroll)
         dlg.setCancelable(false)
         dlg.window?.apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)); setGravity(Gravity.BOTTOM); setLayout(-1, -2); setDimAmount(0.6f)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)); setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL); setLayout(minOf(a.dp(640), a.resources.displayMetrics.widthPixels), -2); setDimAmount(0.6f)
             attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
         }
         dlg.show()
@@ -420,6 +415,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             return
         }
         TransferService.finished(a.applicationContext, if (res.kind == 1) "Transfer completed" else "Transfer stopped", "${res.saved} item(s) received")
+        lastFromPc = r?.fromPc == true
         showDone(res, false, full, r?.sender ?: "the other device")
     }
 
@@ -446,23 +442,25 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             badge.scaleX = 0.2f; badge.scaleY = 0.2f; badge.alpha = 0f
             badge.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(520L).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
         } catch (e: Exception) { badge.scaleX = 1f; badge.scaleY = 1f; badge.alpha = 1f }
+        // the other device: real Windows logo for a laptop, the Android robot for a phone / tablet (64 dp)
+        host.addView(BigLogoView(a, if (!sending && lastFromPc) "windows" else "android"), LinearLayout.LayoutParams(a.dp(64), a.dp(64)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(8); it.bottomMargin = a.dp(8) })
         host.addView(text(if (sending) "Sent to $device" else "Received from $device", 16f, Theme.ink, true).apply { gravity = Gravity.CENTER })
         val sub = (if (res.message.isNotEmpty()) res.message + "\n" else "") +
             (if (!sending) (if (full) "Files are in the same folders as on the old phone." else "Saved in Downloads/MOVE IT.") else "")
         if (sub.isNotBlank()) host.addView(text(sub.trim(), 13f, Theme.grey).apply { gravity = Gravity.CENTER })
         // every number below is measured on this phone: counted items, bytes, wall-clock time
         fun tile(value: String, label: String): LinearLayout = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, a.dp(14), 0, a.dp(14))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(12))
             background = GradientDrawable().apply { cornerRadius = a.dp(16).toFloat(); setColor(Theme.field) }
             addView(text(value, 18f, Theme.ink, true).apply { gravity = Gravity.CENTER }); addView(text(label, 12f, Theme.grey).apply { gravity = Gravity.CENTER })
         }
         val avgSpeed = if (res.bytes > 0 && secs >= 1) a.fmtBytes(res.bytes / secs) + "/s" else "\u2014"
         val peakSpeed = if (meterPeak > 0L) a.fmtBytes(meterPeak) + "/s" else "\u2014"
         val grid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        fun line(vararg t: LinearLayout) { val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }; for (x in t) r.addView(x, LinearLayout.LayoutParams(0, -2, 1f).also { it.setMargins(a.dp(4), a.dp(4), a.dp(4), a.dp(4)) }); grid.addView(r) }
+        fun line(vararg t: LinearLayout) { val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }; for (x in t) r.addView(x, LinearLayout.LayoutParams(0, -2, 1f).also { it.setMargins(a.dp(6), a.dp(6), a.dp(6), a.dp(6)) }); grid.addView(r) }
         line(tile(res.saved.toString(), if (sending) "Files sent" else "Files saved"), tile(a.fmtBytes(res.bytes), "Data"), tile(a.fmtTime(secs), "Duration"))
         line(tile(avgSpeed, "Average speed"), tile(peakSpeed, "Peak speed"), tile((res.failed + res.skipped).toString(), "Failed or skipped"))
-        host.addView(grid, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(14); it.bottomMargin = a.dp(6) })
+        host.addView(grid, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(16); it.bottomMargin = a.dp(12) })
         if (res.kind != 1 && full) card("To continue", "Start the same transfer again. Files that already arrived are skipped.")
         // the extra facts are behind a small button, so the normal user sees a calm screen
         val more = StringBuilder()
@@ -471,23 +469,23 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         if (full) more.append("Not moved: SMS, app data and logins (for example chats inside apps), Wi-Fi passwords and phone settings. Sign in to your accounts again on the new phone.\n")
         val moreText = more.toString().trim()
         if (!sending) {
-            if (full && (P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.primaryButton("Install received apps") { showApps() })
+            if (full && (P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.primaryButton("Install received apps") { showApps() }, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
             if (!full) host.addView(a.primaryButton("View received files") {
                 try { a.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) { }
-            })
+            }, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
         }
         // the two follow-up actions share one row, so the screen has a single main button
         val more2 = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         val again = a.ghostButton(if (sending) "Send more files" else "Receive more files") { if (sending) { if (full) showOldPhone() else showSendFiles() } else showReceive(false) }
         val home = a.ghostButton("Back to Home") { stopAll(); a.showHome() }
         more2.addView(again, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
-        more2.addView(home, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+        more2.addView(home, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })   // 12 dp between the two
         host.addView(more2)
         if (!sending && res.kind == 1 && res.saved > 0 && arrivalTarget < host.childCount) arrive(host.getChildAt(arrivalTarget))
         if (moreText.isNotEmpty()) {
             val dv = text(moreText, 12f, Theme.grey).apply { visibility = View.GONE }
             host.addView(TextView(a).apply {
-                this.text = "Details"; textSize = a.ts(13f); setTextColor(Theme.acc); setTypeface(null, Typeface.BOLD); setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10)); isClickable = true
+                this.text = "Details"; textSize = a.ts(13f); setTextColor(Theme.acc); setTypeface(null, Typeface.BOLD); setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12)); isClickable = true
                 setOnClickListener { val on = dv.visibility != View.VISIBLE; dv.visibility = if (on) View.VISIBLE else View.GONE; this.text = if (on) "Hide details" else "Details" }
             }, LinearLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.END })
             host.addView(dv)
@@ -526,7 +524,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         for (d in dirs) {
             val label = try { java.io.File(d, "label.txt").readText() } catch (e: Exception) { d.name }
             val installed = try { a.packageManager.getPackageInfo(d.name, 0); true } catch (e: PackageManager.NameNotFoundException) { false }
-            card(label, if (installed) "Installed on this phone" else "Not installed yet") {
+            card(label, if (installed) "Installed on this ${a.deviceWord}" else "Not installed yet") {
                 if (!installed) addView(a.ghostButton("Install") {
                     val app = a.applicationContext
                     Thread {
@@ -682,7 +680,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             picked.add(P2pItem("other", P2p.cleanName(name), "", size, uri = u))
         }
         refreshPicked()
-        if (left > 0) pickedLine?.text = pickedLine?.text.toString() + "\n$left file(s) skipped: unreadable, still in the cloud (not on this phone), or too many files at once."
+        if (left > 0) pickedLine?.text = pickedLine?.text.toString() + "\n$left file(s) skipped: unreadable, still in the cloud (not on this ${a.deviceWord}), or too many files at once."
     }
 
     private fun showBrowse() {
@@ -704,13 +702,13 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             need("Call history", "Incoming, outgoing and missed calls.", Manifest.permission.READ_CALL_LOG),
             need("Calendar", "Your events.", Manifest.permission.READ_CALENDAR)
         ))
-        host.addView(a.primaryButton("Scan this phone") { scan(true) })
+        host.addView(a.primaryButton("Scan this ${a.deviceWord}") { scan(true) })
         backButton()
     }
 
     private fun scan(full: Boolean) {
         migrate = full
-        screen("Scanning this phone") { leaveSelect(full) }
+        screen("Scanning this ${a.deviceWord}") { leaveSelect(full) }
         progressCard(); backButton()
         status?.text = "Looking for your data…"
         val g = gen
@@ -779,7 +777,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             seg("Essential", 1) { pickOnly(essential) }
             seg("Custom", 2) { chosen.clear(); showSelect(problems) }
             host.addView(bar, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(4) })
-            host.addView(text("Essential: photos, documents, contacts, call history and calendar. Custom: tick the categories you want.", 12f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(10)) })
+            host.addView(text("Essential: photos, documents, contacts, call history and calendar. Custom: tick the categories you want.", 12f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         }
         for ((cat, list) in library) {
             val isData = cat == "contacts" || cat == "calls" || cat == "calendar"
@@ -847,7 +845,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen("Connect") { if (full || library.isNotEmpty() && picked.isEmpty()) showSelect() else showSendFiles() }
         val code = (1000 + java.security.SecureRandom().nextInt(9000)).toString()
         card("Ready to send", "${items.size} item(s), " + a.fmtBytes(items.sumOf { it.size }) + "\nA 4-digit code appears on both phones while connecting. It must be the same.")
-        progressCard("phone", "phone", "From this phone to another phone")
+        progressCard("phone", "phone", "From this ${a.deviceWord} to another phone")
         card("Choose the receiving phone", "") {
             val h = text("On the other phone open Phone to Phone and choose NEW phone or Receive files.", 13f, Theme.grey); hint = h; addView(h)
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; found = box; addView(box)

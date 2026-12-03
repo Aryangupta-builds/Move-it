@@ -250,7 +250,7 @@ details{background:var(--surface);box-shadow:var(--ring-shadow);border-radius:va
 summary{cursor:pointer;font-weight:500;font-size:16px;padding:16px 0;list-style:none;display:flex;justify-content:space-between;gap:14px;min-height:56px;align-items:center}
 summary::-webkit-details-marker{display:none}
 summary:after{content:"+";color:var(--ink2);font-size:22px;line-height:1;transition:transform .2s var(--ease)}
-details[open] summary:after{transform:rotate(45deg)}
+details[open]>summary:after{transform:rotate(45deg)}
 .a{color:var(--ink2);font-size:15.5px;padding:0 0 16px}
 .a p{margin:0 0 10px}
 .a a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
@@ -294,6 +294,40 @@ code{word-break:break-all;font-family:var(--mono);font-size:12px;font-weight:500
 @keyframes hopx{0%{left:0;opacity:0}12%{opacity:1}85%{opacity:1}100%{left:100%;opacity:0}}
 @media(max-width:960px){.cta-top{grid-template-columns:1fr}.cta-trust{grid-template-columns:1fr 1fr}}
 @media(max-width:520px){.cta-routes{grid-template-columns:1fr}.cta-trust{grid-template-columns:1fr}.btns .btn{flex:1 1 100%}}
+
+/* ---------- restructure additions (7-section site): reuse the existing look, only layout glue ---------- */
+/* story: three stages in the existing timeline, wider than the old single column */
+.tl.wide-tl{max-width:none}
+.tl-i .strong{color:var(--ink);font-weight:500}
+.tl-i .prose{max-width:none}
+.tl-i .quote{font-size:clamp(20px,2.2vw,26px)}
+.jmore{margin-top:22px}
+.jmore .tl{padding-top:4px}
+.reality{margin-top:26px}
+
+/* features: 2 x 2 groups with an expandable "more" part */
+.xgrid.duo{grid-template-columns:1fr 1fr}
+@media(max-width:700px){.xgrid.duo{grid-template-columns:1fr}}
+.flist{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.flist li{display:flex;flex-direction:column;gap:2px;padding-left:12px;border-left:2px solid color-mix(in srgb,var(--c) 40%,transparent)}
+.flist strong{font-weight:500;font-size:15.5px;color:var(--ink)}
+.flist span{color:var(--ink2);font-size:14.5px}
+.fmore{background:none;box-shadow:none;border-radius:0;padding:0;margin:16px 0 0;border-top:1px solid var(--ring)}
+.fmore summary{min-height:44px;padding:10px 0;font-size:14px;color:var(--ct)}
+.fmore summary:after{color:var(--ct)}
+.fmore .flist{margin:2px 0 14px}
+.fmore .mini{margin:16px 0 10px}
+.fmore .move-chips{margin-bottom:6px}
+
+/* faq: groups that open to show their questions */
+.faqcat>summary{font-size:17px;font-weight:600}
+.faqcat summary small{margin-left:10px;font-size:13px;font-weight:400;color:var(--muted)}
+.faqcat .qs{padding:0 0 10px}
+.faqcat details{background:var(--bg);box-shadow:var(--ring-shadow);margin-bottom:8px}
+
+/* final download: one column copy, release link */
+.cta-top.solo{grid-template-columns:1fr}
+.cta-req a{color:var(--accent);text-underline-offset:3px}
 
 /* ---------- footer ---------- */
 footer{padding:48px 0 calc(34px + env(safe-area-inset-bottom));color:var(--ink2);font-size:14px;position:relative}

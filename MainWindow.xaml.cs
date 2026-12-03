@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         AndroidScroll.SizeChanged += (_, _) => FitBody(AndroidScroll, AndroidBody);
         ToolScroll.SizeChanged += (_, _) => FitBody(ToolScroll, ToolBody);
+        AnchorOrb(SendParticle, SendStageFull, SendStage);   // the orb sits in the middle of the 280 px spacer, the line and the text are right below it
         try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
         BuildLinkPage(); BuildSharePage();

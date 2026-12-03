@@ -1,5 +1,5 @@
-import { useReveal } from "../hooks.js";
-import { FAQ, STORY, PROBLEM, PLANB, VIBE, JOURNEY, GROWTH, INTRO, MORE, HOW, REALITY, CTA, IOS, FOOT, ISSUES, GH } from "../content.js";
+import { useReveal, RELEASES_URL } from "../hooks.js";
+import { FAQ_GROUPS, STORY, FEATURES, HOW, CTA, FOOT, ISSUES, GH } from "../content.js";
 import * as I from "./Icons.jsx";
 import { WinBtn, AndBtn } from "./Dl.jsx";
 
@@ -22,160 +22,146 @@ function Head({ label, title, lead }) {
   );
 }
 
-// 2. THE STORY BEGINS
+// 2. THE STORY BEHIND MOVE IT: one section, three stages (The Problem, The Idea, The Journey)
 export function Story() {
+  const { problem: P, idea: D, journey: J } = STORY;
   return (
-    <section id="story"><div className="wrap">
-      <Head label={STORY.label} title={STORY.title} lead={STORY.punch} />
-      <div className="two">
-        <Rv className="prose">
-          <p>{STORY.intro}</p>
-          <ul className="chips" aria-label="What I wanted to move">{STORY.things.map((t) => <li key={t}>{t}</li>)}</ul>
-          <p>{STORY.think}</p>
-        </Rv>
-        <Rv className="prose">
-          <ol className="plan" aria-label="The plan">{STORY.plan.map((t) => <li key={t}>{t}</li>)}</ol>
-          <p>{STORY.but}</p>
-          <p className="strong">{STORY.end}</p>
-        </Rv>
-      </div>
-    </div></section>
-  );
-}
-
-// 3. THE PROBLEM
-export function Problem() {
-  return (
-    <section id="problem" className="alt"><div className="wrap">
-      <Head label={PROBLEM.label} title={PROBLEM.title} />
-      <div className="two">
-        <Rv as="ul" className="nots">
-          {PROBLEM.nots.map((t) => <li key={t}><I.Cross className="x" />{t}</li>)}
-        </Rv>
-        <Rv className="prose">
-          <p>{PROBLEM.want}</p>
-          <p className="quote">{PROBLEM.quote}</p>
-          <p>{PROBLEM.how}</p>
-          <p className="strong">{PROBLEM.end}</p>
-        </Rv>
-      </div>
-    </div></section>
-  );
-}
-
-// 4. THE PLOT TWIST
-export function PlanB() {
-  return (
-    <section id="planb"><div className="wrap">
-      <Rv className="twist">
-        <span className="eyebrow">{PLANB.label}</span>
-        <h2>{PLANB.title}</h2>
-        <p className="lead2">{PLANB.lead}</p>
-        <div className="twist-rows">
-          <p>{PLANB.a}</p><p>{PLANB.b}</p><p className="strong">{PLANB.c}</p>
-        </div>
-      </Rv>
-    </div></section>
-  );
-}
-
-// 5. THE VIBE CODING CONFESSION
-export function Vibe() {
-  return (
-    <section id="vibe" className="alt"><div className="wrap">
-      <Head label={VIBE.label} title={VIBE.title} lead={VIBE.yes} />
-      <div className="two">
-        <Rv className="prose">
-          <p>{VIBE.me}</p>
-          <ul className="said">{VIBE.said.map((t) => <li key={t}>{t}</li>)}</ul>
-          <p>{VIBE.then}</p>
-          <p className="strong">{VIBE.flex}</p>
-        </Rv>
-        <Rv className="ba">
-          <figure><figcaption>The Before</figcaption><blockquote>{VIBE.before}</blockquote></figure>
-          <figure className="after"><figcaption>The After</figcaption><blockquote>{VIBE.after}</blockquote></figure>
-          <p className="strong">{VIBE.end}</p>
-        </Rv>
-      </div>
-    </div></section>
-  );
-}
-
-// 6. THE DEVELOPMENT JOURNEY
-export function Journey() {
-  return (
-    <section id="journey"><div className="wrap">
-      <Head label={JOURNEY.label} title={JOURNEY.title} />
-      <ol className="tl">
-        {JOURNEY.steps.map((s) => (
-          <Rv as="li" key={s.n} className="tl-i">
-            <span className="tl-n">{s.n}</span>
-            <div>
-              <h3>{s.t}</h3>
-              {s.p.map((t) => <p key={t}>{t}</p>)}
-              {s.logos && (
-                <div className="logos">
-                  <span><img src="claude-logo.png" alt="Claude logo" width="28" height="28" />Claude</span>
-                  <span><img src="chatgpt-logo.png" alt="ChatGPT logo" width="28" height="28" />ChatGPT</span>
-                </div>
-              )}
+    <section id="story" className="alt"><div className="wrap">
+      <Head label={STORY.label} title={STORY.title} lead={STORY.lead} />
+      <ol className="tl wide-tl">
+        {/* stage 1 */}
+        <Rv as="li" className="tl-i">
+          <span className="tl-n">01</span>
+          <div>
+            <h3>{P.title}</h3>
+            <div className="two">
+              <div className="prose">
+                <p>{P.intro}</p>
+                <ul className="chips" aria-label="What I wanted to move">{P.things.map((t) => <li key={t}>{t}</li>)}</ul>
+                <p>{P.think}</p>
+                <ol className="plan" aria-label="The plan">{P.plan.map((t) => <li key={t}>{t}</li>)}</ol>
+                <p>{P.but}</p>
+              </div>
+              <div className="prose">
+                <ul className="nots">{P.nots.map((t) => <li key={t}><I.Cross className="x" />{t}</li>)}</ul>
+                <p>{P.want}</p>
+                <div className="quote">{P.quote}</div>
+                <p>{P.how}</p>
+                <p className="strong">{P.end}</p>
+              </div>
             </div>
-          </Rv>
-        ))}
+          </div>
+        </Rv>
+        {/* stage 2 */}
+        <Rv as="li" className="tl-i">
+          <span className="tl-n">02</span>
+          <div>
+            <h3>{D.title}</h3>
+            <div className="two">
+              <div className="prose">
+                <div className="quote">{D.head}</div>
+                <p>{D.lead}</p>
+                <p>{D.quote[0]}</p>
+                <p>{D.quote[1]}</p>
+              </div>
+              <div className="prose">
+                <p>{D.a}</p>
+                <p>{D.b}</p>
+                <p className="strong">{D.c}</p>
+              </div>
+            </div>
+          </div>
+        </Rv>
+        {/* stage 3 */}
+        <Rv as="li" className="tl-i">
+          <span className="tl-n">03</span>
+          <div>
+            <h3>{J.title}</h3>
+            <div className="two">
+              <div className="prose">
+                <div className="quote">{J.head}</div>
+                <p>{J.yes}</p>
+                <p>{J.me}</p>
+                <ul className="said">{J.said.map((t) => <li key={t}>{t}</li>)}</ul>
+                <p>{J.then}</p>
+                <p className="strong">{J.flex}</p>
+              </div>
+              <div className="ba">
+                <figure><figcaption>The Before</figcaption><blockquote>{J.before}</blockquote></figure>
+                <figure className="after"><figcaption>The After</figcaption><blockquote>{J.after}</blockquote></figure>
+                <p className="strong">{J.end}</p>
+              </div>
+            </div>
+            <details className="jmore">
+              <summary>{J.moreLabel}</summary>
+              <ol className="tl wide-tl">
+                {J.steps.map((s, i) => (
+                  <li key={s.t} className="tl-i">
+                    <span className="tl-n">0{i + 1}</span>
+                    <div>
+                      <h3>{s.t}</h3>
+                      {s.p.map((t) => <p key={t}>{t}</p>)}
+                      {s.logos && (
+                        <div className="logos">
+                          <span><img src="claude-logo.png" alt="Claude logo" width="28" height="28" />Claude</span>
+                          <span><img src="chatgpt-logo.png" alt="ChatGPT logo" width="28" height="28" />ChatGPT</span>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </details>
+            <div className="prose reality">
+              <div className="quote">{J.reality.title}</div>
+              <p>{J.reality.body}</p>
+              <p>{J.reality.a}</p>
+              <p className="strong">{J.reality.b}</p>
+            </div>
+          </div>
+        </Rv>
       </ol>
     </div></section>
   );
 }
 
-// 6b. THE APP GREW: from a transfer tool to the whole new-laptop checklist
-export function Growth() {
+// 3. EVERYTHING MOVE IT CAN DO: four groups, key features visible, the rest inside an expandable part of each card
+export function Features() {
   return (
-    <section id="growth" className="alt"><div className="wrap">
-      <Head label={GROWTH.label} title={GROWTH.title} lead={GROWTH.lead} />
-      <div className="xgrid four">
-        {GROWTH.steps.map(([ic, tag, t, p], i) => {
-          const Ic = I[ic];
-          return <Rv key={t} className={"xfeat" + ac(i)}><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
+    <section id="features"><div className="wrap">
+      <Head label={FEATURES.label} title={FEATURES.title} lead={FEATURES.lead} />
+      <div className="xgrid duo">
+        {FEATURES.groups.map((g, i) => {
+          const Ic = I[g.icon];
+          return (
+            <Rv key={g.title} className={"xfeat" + ac(i)}>
+              <div className="xtop"><Ic className="ico" /><span className="tag">{g.tag}</span></div>
+              <h3>{g.title}</h3>
+              <ul className="flist">{g.main.map(([t, p]) => <li key={t}><strong>{t}</strong><span>{p}</span></li>)}</ul>
+              {g.more.length > 0 && (
+                <details className="fmore">
+                  <summary>{g.more.length} more in this group</summary>
+                  <ul className="flist">{g.more.map(([t, p]) => <li key={t}><strong>{t}</strong><span>{p}</span></li>)}</ul>
+                  {g.chips && (
+                    <>
+                      <h4 className="mini">{g.chipsTitle}</h4>
+                      <ul className="move-chips">{g.chips.map((m, k) => <li key={m} className={ac(k).trim()}>{m}</li>)}</ul>
+                    </>
+                  )}
+                </details>
+              )}
+            </Rv>
+          );
         })}
-      </div>
-      <Rv className="growth-end">
-        <p>{GROWTH.punch}</p>
-        <p className="strong">{GROWTH.end}</p>
-      </Rv>
-    </div></section>
-  );
-}
-
-// 7. INTRODUCING MOVE IT
-export function Intro() {
-  return (
-    <section id="features" className="alt"><div className="wrap">
-      <Head label={INTRO.label} title={INTRO.title} lead={INTRO.lead} />
-      <Rv as="p" className="body-md wide">{INTRO.body}</Rv>
-      <h3 className="keys">{INTRO.keyLabel}</h3>
-      <div className="feats">
-        {INTRO.features.map(([ic, t, p], i) => {
-          const Ic = I[ic];
-          return <Rv key={t} className={"feat" + ac(i)}><Ic className="ico" /><h3>{t}</h3><p>{p}</p></Rv>;
-        })}
-      </div>
-      <div className="more">
-        <Head label={MORE.label} title={MORE.title} lead={MORE.lead} />
-        <div className="xgrid">
-          {MORE.items.map(([ic, tag, t, p], i) => {
-            const Ic = I[ic];
-            return <Rv key={t} className={"xfeat" + ac(i)}><div className="xtop"><Ic className="ico" /><span className="tag">{tag}</span></div><h3>{t}</h3><p>{p}</p></Rv>;
-          })}
-        </div>
       </div>
     </div></section>
   );
 }
 
-// 8. HOW IT WORKS
+// 4. HOW IT WORKS
 export function How() {
   return (
-    <section id="how"><div className="wrap">
+    <section id="how" className="alt"><div className="wrap">
       <Head label={HOW.label} title={HOW.title} />
       <ol className="steps">
         {HOW.steps.map(([ic, t, p], i) => {
@@ -188,32 +174,24 @@ export function How() {
   );
 }
 
-// 9. A LITTLE REALITY CHECK
-export function Reality() {
-  return (
-    <section id="reality" className="alt"><div className="wrap">
-      <Rv className="center">
-        <span className="eyebrow">{REALITY.label}</span>
-        <h2>{REALITY.title}</h2>
-        <p className="lead2">{REALITY.body}</p>
-        <p>{REALITY.a}</p>
-        <p className="strong">{REALITY.b}</p>
-      </Rv>
-    </div></section>
-  );
-}
-
-// FAQ (kept from the old site; anchor #faq)
+// 5. FAQ: 8 questions in 4 expandable groups (anchor #faq)
 export function Faq({ apk }) {
   const sha = apk.sha256 || (apk.failed ? "not available yet" : "loading\u2026");
   return (
     <section id="faq"><div className="wrap">
       <Head label="Questions" title="Questions people actually ask" />
       <div className="faq">
-        {FAQ.map((f) => (
-          <details key={f.q}>
-            <summary dangerouslySetInnerHTML={{ __html: f.q }} />
-            <div className="a" dangerouslySetInnerHTML={{ __html: f.a.replace("{{SHA}}", sha) }} />
+        {FAQ_GROUPS.map((g) => (
+          <details key={g.name} className="faqcat">
+            <summary><span>{g.name}<small>{g.items.length} questions</small></span></summary>
+            <div className="qs">
+              {g.items.map((f) => (
+                <details key={f.q}>
+                  <summary dangerouslySetInnerHTML={{ __html: f.q }} />
+                  <div className="a" dangerouslySetInnerHTML={{ __html: f.a.replace("{{SHA}}", sha) }} />
+                </details>
+              ))}
+            </div>
           </details>
         ))}
       </div>
@@ -221,12 +199,12 @@ export function Faq({ apk }) {
   );
 }
 
-// 10. FINAL CALL TO ACTION: "it moves anything" - every direction it can move, what it moves, then the download buttons
+// 6. FINAL DOWNLOAD: short call to action, both downloads, supported platforms
 export function FinalCta({ apk }) {
   return (
     <section id="download"><div className="wrap">
       <Rv className="cta-box">
-        <div className="cta-top">
+        <div className="cta-top solo">
           <div className="cta-copy">
             <span className="eyebrow">{CTA.label}</span>
             <h2>{CTA.title}</h2>
@@ -235,28 +213,8 @@ export function FinalCta({ apk }) {
               <WinBtn />
               <AndBtn apk={apk} cls="outline" label={"Android companion" + (apk.version ? " " + apk.version : "")} />
             </div>
-            <p className="cta-req">{CTA.req}</p>
-            <p className="ios-note">{IOS.note}</p>
+            <p className="cta-req">{CTA.req} &middot; <a href={RELEASES_URL}>All releases</a></p>
           </div>
-          <div className="routes-box">
-            <h3 className="mini">{CTA.routesTitle}</h3>
-            <ul className="cta-routes">
-              {CTA.routes.map(([a, b, t, p], i) => {
-                const A = I[a], B = I[b];
-                return (
-                  <li key={t} className={"croute" + ac(i)} style={{ "--d": (i * 0.35) + "s" }}>
-                    <div className="cr-pair" aria-hidden="true"><span className="cr-node"><A /></span><span className="cr-path"><i /></span><span className="cr-node"><B /></span></div>
-                    <strong>{t}</strong>
-                    <span>{p}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        </div>
-        <div className="cta-moves">
-          <h3 className="mini">{CTA.movesTitle}</h3>
-          <ul className="move-chips">{CTA.moves.map((m, i) => <li key={m} className={ac(i).trim()}>{m}</li>)}</ul>
         </div>
         <ul className="cta-trust">
           {CTA.trust.map(([ic, t], i) => { const Ic = I[ic]; return <li key={t} className={ac(i).trim()}><Ic />{t}</li>; })}
@@ -267,14 +225,14 @@ export function FinalCta({ apk }) {
   );
 }
 
-// 11. FOOTER
+// 7. FOOTER
 export function Footer() {
   return (
     <footer><div className="wrap">
       <div className="foot">
         <div className="foot-brand"><a className="brand" href="#home"><img src="logo.png" alt="" width="28" height="28" />MOVE IT</a><p>{FOOT.tag}</p></div>
-        <nav aria-label="Explore"><h4>Explore</h4><ul><li><a href="#home">Home</a></li><li><a href="#features">Features</a></li><li><a href="#how">How It Works</a></li><li><a href="#story">My Story</a></li></ul></nav>
-        <nav aria-label="Support"><h4>Support</h4><ul><li><a href={ISSUES}>Help</a></li><li><a href={ISSUES}>Contact</a></li><li><a href="#faq">FAQ</a></li></ul></nav>
+        <nav aria-label="Explore"><h4>Explore</h4><ul><li><a href="#story">About</a></li><li><a href="#features">Features</a></li><li><a href="#how">How It Works</a></li></ul></nav>
+        <nav aria-label="Support"><h4>Support</h4><ul><li><a href="#faq">FAQ</a></li><li><a href={ISSUES}>Help &amp; contact</a></li></ul></nav>
         <nav aria-label="Legal"><h4>Legal</h4><ul><li><a href="privacy.html">Privacy Policy</a></li><li><a href="terms.html">Terms of Use</a></li><li><a href={GH}>GitHub</a></li></ul></nav>
       </div>
       <p className="last">{FOOT.last}</p>

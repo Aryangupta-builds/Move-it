@@ -414,7 +414,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); cols.Children.Add(left); cols.Children.Add(right);
             // while files go to the phone the same particle stage as laptop transfers is shown (real progress only)
             var stage = new ParticleFlow { Outgoing = true, CenterFraction = 0.5 };
-            var stageBox = new Border { Height = 300, CornerRadius = new CornerRadius(0), Visibility = Visibility.Collapsed, Background = null, IsHitTestVisible = false };   // empty spacer; the stage itself fills the whole window behind (ToolStageShow)
+            var stageBox = new Border { Height = 240, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(0), Visibility = Visibility.Collapsed, Background = null, IsHitTestVisible = false };   // empty spacer; the stage itself fills the whole window behind (ToolStageShow)
             var panel = new StackPanel { Spacing = 14, AllowDrop = true, MinHeight = 420, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
             panel.DragOver += (_, ev) => { if (sending == null && ev.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) { ev.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy; ev.DragUIOverride.Caption = "Add to the files to send"; } };
             panel.Drop += async (_, ev) =>
@@ -442,7 +442,13 @@ public sealed partial class MainWindow
             headText.Children.Add(new TextBlock { Text = "Phone or tablet with the MOVE IT app, over Wi-Fi or a USB cable", Style = Sty("MiCaption"), Opacity = 0.75 });
             headRow.Children.Add(headText);
             panel.Children.Add(headRow);
-            panel.Children.Add(cols); panel.Children.Add(stageBox); panel.Children.Add(bar); panel.Children.Add(status);
+            // one centred column while sending: [orb in the empty box] -> [line] -> [status text], all centred, max 560 wide. The title above and Close below are centred by the page.
+            status.TextAlignment = TextAlignment.Center; status.HorizontalAlignment = HorizontalAlignment.Stretch;
+            bar.HorizontalAlignment = HorizontalAlignment.Stretch;
+            var below = new StackPanel { MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 12 };
+            below.Children.Add(bar); below.Children.Add(status);
+            panel.Children.Add(cols); panel.Children.Add(stageBox); panel.Children.Add(below);
+            AnchorOrb(stage, ToolStage, stageBox);
 
             async Task Send(PhoneFound phone)
             {

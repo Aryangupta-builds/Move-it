@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -135,12 +136,144 @@ public sealed partial class MainWindow
         return await read;
     }
 
+    // ---------- running one update in the background (no console window) ----------
+    // winget runs hidden (CreateNoWindow, no shell), its output is read live and turned into "Downloading 45%" / "Installing..." for the row.
+    // winget prints progress bars with backspaces and carriage returns, so the text is cut at \r and \n, \b erases one character and control codes are removed.
+    static bool wingetTermsOk;   // the user said "Continue" once in this session; never stored
+
+    async Task<bool> EnsureWingetTerms()
+    {
+        if (wingetTermsOk) return true;
+        if (!await Confirm("Install updates with winget?", "winget will install updates from its official source. By continuing you accept the package licence terms shown by each publisher. Windows may ask for permission during an install. Continue?", "Continue", "Cancel")) return false;
+        wingetTermsOk = true; return true;
+    }
+
+    static readonly Regex AnsiRe = new(@"\x1B\[[0-9;?]*[ -/]*[@-~]", RegexOptions.Compiled);
+    static readonly Regex SizeRe = new(@"(\d+(?:[.,]\d+)?)\s*(B|KB|MB|GB)\s*/\s*(\d+(?:[.,]\d+)?)\s*(B|KB|MB|GB)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    static readonly Regex PctRe = new(@"(?<!\d)(\d{1,3})\s*%", RegexOptions.Compiled);
+
+    static double ToBytes(string n, string unit)
+    {
+        double v = double.Parse(n.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture);
+        return unit.ToUpperInvariant() switch { "KB" => v * 1024, "MB" => v * 1024 * 1024, "GB" => v * 1024 * 1024 * 1024, _ => v };
+    }
+
+    // reads a stream and calls onLine for every finished line (a line ends at \r or \n)
+    static async Task PumpLines(StreamReader rd, Action<string> onLine)
+    {
+        var buf = new char[512]; var sb = new StringBuilder();
+        void Flush()
+        {
+            if (sb.Length == 0) return;
+            var line = AnsiRe.Replace(sb.ToString(), "");
+            sb.Clear();
+            line = new string(line.Where(c => c >= ' ' || c == '\t').ToArray());
+            if (line.Trim().Length > 0) onLine(line);
+        }
+        while (true)
+        {
+            int n = await rd.ReadAsync(buf, 0, buf.Length);   // no ConfigureAwait(false): the code after it runs on the UI thread, so row updates are safe
+            if (n <= 0) break;
+            for (int i = 0; i < n; i++)
+            {
+                char c = buf[i];
+                if (c == '\r' || c == '\n') Flush();
+                else if (c == '\b') { if (sb.Length > 0) sb.Length--; }
+                else sb.Append(c);
+            }
+        }
+        Flush();
+    }
+
+    /// <summary>Runs "winget upgrade" for one package in the background. report(text, fraction): fraction 0..1 while a real percentage is known, otherwise null.
+    /// Throws OperationCanceledException when ct is cancelled (the process tree is killed), Win32Exception when winget is not installed.</summary>
+    static async Task<(bool Ok, string Message)> RunWingetUpdate(string id, CancellationToken ct, Action<string, double?> report)
+    {
+        var psi = new ProcessStartInfo("winget")
+        {
+            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+        };
+        // --accept-package-agreements is only passed after the user pressed "Continue" in EnsureWingetTerms
+        foreach (var x in new[] { "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements" }) psi.ArgumentList.Add(x);
+        using var p = Process.Start(psi)!;
+        p.StandardInput.Close();
+        using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });   // true = the installer winget started is stopped too
+
+        var seen = new List<string>(); string phase = "start", lastText = ""; double? frac = null;
+        void Line(string raw)
+        {
+            var l = raw.Trim(); if (l.Length < 2) return;   // a lone spinner character
+            seen.Add(l); if (seen.Count > 60) seen.RemoveAt(0);
+            bool Has(string t) => l.Contains(t, StringComparison.OrdinalIgnoreCase);
+            if (Has("Starting package install") || l.StartsWith("Installing", StringComparison.OrdinalIgnoreCase)) { phase = "install"; frac = null; }
+            else if (Has("Successfully verified installer hash")) { phase = "verify"; frac = null; }
+            else if (Has("Downloading") && phase == "start") { phase = "dl"; frac = 0; }
+            var m = SizeRe.Match(l);
+            if (m.Success && phase != "install")
+            {
+                double cur = ToBytes(m.Groups[1].Value, m.Groups[2].Value), tot = ToBytes(m.Groups[3].Value, m.Groups[4].Value);
+                if (tot > 0) { phase = "dl"; frac = Math.Min(1, cur / tot); }
+            }
+            else
+            {
+                var pm = PctRe.Match(l);
+                if (pm.Success && phase == "dl" && int.TryParse(pm.Groups[1].Value, out var pc) && pc <= 100) frac = pc / 100.0;
+            }
+            string text = phase switch
+            {
+                "dl" => frac is double f ? $"Downloading {(int)Math.Round(f * 100)}%" : "Downloading...",
+                "verify" => "Checking the download...",
+                "install" => "Installing... Windows may ask for permission",
+                _ => "Starting..."
+            };
+            if (text == lastText) return;   // do not touch the UI for the same text again
+            lastText = text; report(text, phase == "dl" ? frac : null);
+        }
+
+        await Task.WhenAll(PumpLines(p.StandardOutput, Line), PumpLines(p.StandardError, Line));
+        await p.WaitForExitAsync();
+        ct.ThrowIfCancellationRequested();
+        return WingetOutcome(p.ExitCode, seen);
+    }
+
+    // winget's exit codes (its published return-code list, as HRESULT numbers) and its last lines -> one short sentence in plain English
+    static (bool Ok, string Message) WingetOutcome(int code, List<string> seen)
+    {
+        if (code == 0) return (true, "Updated");
+        uint u = unchecked((uint)code);
+        var text = string.Join("\n", seen);
+        bool Has(string t) => text.Contains(t, StringComparison.OrdinalIgnoreCase);
+        if (Has("exit code: 1223") || Has("exit code: 1602") || Has("cancelled by the user") || Has("canceled by the user") || u == 0x8A15010Cu)
+            return (false, "Windows permission was cancelled. Press Try again and choose Yes.");
+        switch (u)
+        {
+            case 0x8A15002Bu: case 0x8A15010Du: return (true, "Already up to date");
+            case 0x8A150109u: case 0x8A15010Au: case 0x8A15010Bu: return (true, "Updated. Restart Windows to finish.");
+            case 0x8A150101u: case 0x8A150103u: case 0x8A150111u: return (false, "The app is running. Close it, then press Try again.");
+            case 0x8A150107u: return (false, "No internet connection. Check your network, then press Try again.");
+            case 0x8A150011u: return (false, "The download did not match its safety check, so it was not installed. Try again later.");
+            case 0x8A150105u: return (false, "Not enough free disk space for this update.");
+            case 0x8A15010Fu: return (false, "A rule on this PC blocks this install.");
+            case 0x8A150010u: return (false, "winget has no installer for this app on this PC.");
+        }
+        if (Has("exit code: 1618")) return (false, "Another install is running. Wait a minute, then press Try again.");
+        if (Has("hash does not match") || Has("hash mismatch")) return (false, "The download did not match its safety check, so it was not installed. Try again later.");
+        if (Has("administrator")) return (false, "This update needs permission. Press Try again and choose Yes when Windows asks.");
+        if (Has("internet connection") || Has("could not be resolved") || Has("no network")) return (false, "No internet connection. Check your network, then press Try again.");
+        if (Has("is running") || Has("in use")) return (false, "The app is running. Close it, then press Try again.");
+        var last = seen.LastOrDefault(l => l.Length > 3 && !l.StartsWith("Found ", StringComparison.OrdinalIgnoreCase)) ?? "";
+        if (last.Length > 110) last = last.Substring(0, 110) + "...";
+        return (false, $"winget could not finish (code 0x{u:X8}). {last}".Trim());
+    }
+
     async void AppUpdates_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         if (dialogOpen) return;
         dialogOpen = true;
         var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        CancellationTokenSource? work = null;
+        CancellationTokenSource? work = null, running = null;   // work = the scan, running = the update that is running now
         DispatcherTimer? lines = null;
         TextBlock Title(string t) => new() { Text = t, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
 
@@ -165,7 +298,7 @@ public sealed partial class MainWindow
             p.Children.Add(UpdateScanAnim()); p.Children.Add(Title("Scanning for outdated apps")); p.Children.Add(new ProgressBar { IsIndeterminate = true }); p.Children.Add(status); p.Children.Add(cancel);
             stage.Content = p; lines.Start();
             string output;
-            try { output = await RunWinget(ct, "upgrade", "--source", "winget"); }
+            try { output = await RunWinget(ct, "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"); }
             catch (OperationCanceledException) { return; }
             catch (System.ComponentModel.Win32Exception) { lines.Stop(); ShowMessage("winget was not found", "Install 'App Installer' from the Microsoft Store, then scan again."); return; }
             catch (Exception ex) { lines.Stop(); ShowMessage("The scan could not finish", ex.Message); return; }
@@ -187,13 +320,13 @@ public sealed partial class MainWindow
                 p.Children.Add(rescan); stage.Content = p; return;
             }
             p.Children.Add(Title($"{list.Count} app update(s) available"));
-            p.Children.Add(Caption("Tick the apps you want to update, then press the button. winget installs them from its official source."));
+            p.Children.Add(Caption("Tick the apps you want to update, then press the button. winget installs them from its official source. Windows may ask for permission."));
             var rowsUi = new List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)>();
             var selectAll = new CheckBox { Content = "Select all", IsChecked = true };
             var go = new Button { HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true);
             var overall = new ProgressBar { Minimum = 0, Maximum = list.Count, Value = 0, Visibility = Visibility.Collapsed };
             var overallText = new TextBlock { Style = (Style)Application.Current.Resources["MiCaption"], HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
-            bool busy = false, syncing = false;
+            bool busy = false, syncing = false, stopQueue = false; Button? activeBtn = null;
             void Refresh()
             {
                 int n = rowsUi.Count(r => r.cb.IsChecked == true && r.b.IsEnabled);
@@ -201,20 +334,27 @@ public sealed partial class MainWindow
             }
             async Task<bool> UpdateOne((CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb) r)
             {
-                r.b.IsEnabled = false; r.cb.IsEnabled = false; r.pb.Visibility = Visibility.Visible; r.pb.IsIndeterminate = true;
-                r.st.Text = "Updating... follow any prompt that opens";
-                bool ok = false;
+                // everything runs in the background: no console window. The row shows the live state, the button becomes "Cancel".
+                r.cb.IsEnabled = false; r.pb.Visibility = Visibility.Visible; r.pb.IsIndeterminate = true; r.pb.Maximum = 1; r.pb.Value = 0;
+                r.st.Text = "Starting..."; r.b.Content = "Cancel"; r.b.IsEnabled = true; activeBtn = r.b;
+                var my = new CancellationTokenSource(); running = my;
+                bool ok = false, cancelled = false; string msg;
                 try
                 {
-                    var run = new ProcessStartInfo("winget") { UseShellExecute = false };
-                    foreach (var x in new[] { "upgrade", "--id", r.a.Id, "--exact", "--source", "winget" }) run.ArgumentList.Add(x);
-                    using var u = Process.Start(run)!; await u.WaitForExitAsync();
-                    ok = u.ExitCode == 0;
-                    r.st.Text = ok ? "Updated" : $"Not completed (code {u.ExitCode})";
+                    var res = await RunWingetUpdate(r.a.Id, my.Token, (text, frac) =>
+                    {
+                        r.st.Text = text;
+                        if (frac is double f) { r.pb.IsIndeterminate = false; r.pb.Value = Math.Clamp(f, 0, 1); } else r.pb.IsIndeterminate = true;
+                    });
+                    ok = res.Ok; msg = res.Message;
                 }
-                catch (Exception ex) { r.st.Text = ex.Message; }
-                r.pb.IsIndeterminate = false; r.pb.Maximum = 1; r.pb.Value = ok ? 1 : 0;
-                r.b.Content = ok ? "Done" : "Try again"; r.b.IsEnabled = !ok; r.cb.IsEnabled = !ok; if (ok) r.cb.IsChecked = false;
+                catch (OperationCanceledException) { cancelled = true; stopQueue = true; msg = "Cancelled"; }
+                catch (System.ComponentModel.Win32Exception) { stopQueue = true; msg = "winget was not found. Install 'App Installer' from the Microsoft Store."; }
+                catch (Exception ex) { msg = ex.Message; }
+                running = null; activeBtn = null; my.Dispose();
+                r.st.Text = msg;
+                r.pb.IsIndeterminate = false; r.pb.Value = ok ? 1 : 0;
+                r.b.Content = ok ? "Done" : cancelled ? "Update" : "Try again"; r.b.IsEnabled = !ok; r.cb.IsEnabled = !ok; if (ok) r.cb.IsChecked = false;
                 return ok;
             }
             foreach (var a in list)
@@ -233,7 +373,12 @@ public sealed partial class MainWindow
                 Grid.SetColumn(b, 3); row.Children.Add(b);
                 var r = (cb, b, a, st, pb); rowsUi.Add(r);
                 cb.Checked += (_, _) => { if (!syncing) Refresh(); }; cb.Unchecked += (_, _) => { if (!syncing) { syncing = true; selectAll.IsChecked = false; syncing = false; Refresh(); } };
-                b.Click += async (_, _) => { if (busy) return; busy = true; Refresh(); await UpdateOne(r); busy = false; Refresh(); };
+                b.Click += async (_, _) =>
+                {
+                    if (busy) { if (ReferenceEquals(activeBtn, b)) running?.Cancel(); return; }   // while this row updates, its button is "Cancel"
+                    if (!await EnsureWingetTerms()) return;
+                    busy = true; stopQueue = false; Refresh(); await UpdateOne(r); busy = false; Refresh();
+                };
                 p.Children.Add(row);
             }
             selectAll.Checked += (_, _) => { if (syncing) return; syncing = true; foreach (var r in rowsUi) if (r.cb.IsEnabled) r.cb.IsChecked = true; syncing = false; Refresh(); };
@@ -243,12 +388,16 @@ public sealed partial class MainWindow
                 if (busy) return;
                 var todo = rowsUi.Where(r => r.cb.IsChecked == true && r.b.IsEnabled).ToList();
                 if (todo.Count == 0) return;
-                if (!await Confirm("Update the selected apps?", $"winget will update {todo.Count} app(s) one after the other from its official source. Some may ask you for permission.", "Update", "Cancel")) return;
-                busy = true; Refresh();
+                if (!await EnsureWingetTerms()) return;   // asked once per session; no second question
+                busy = true; stopQueue = false; Refresh();
                 overall.Maximum = todo.Count; overall.Value = 0; overall.Visibility = Visibility.Visible; overallText.Visibility = Visibility.Visible;
                 int done = 0, ok = 0;
-                foreach (var r in todo) { overallText.Text = $"Updating {r.a.Name}  ({done + 1} of {todo.Count})"; if (await UpdateOne(r)) ok++; done++; overall.Value = done; }
-                overallText.Text = $"Finished: {ok} of {todo.Count} app(s) updated.";
+                foreach (var r in todo)
+                {
+                    if (stopQueue) break;   // Cancel pressed (or winget missing): the rest stays untouched
+                    overallText.Text = $"Updating {r.a.Name}  ({done + 1} of {todo.Count})"; if (await UpdateOne(r)) ok++; done++; overall.Value = done;
+                }
+                overallText.Text = (stopQueue ? "Stopped: " : "Finished: ") + $"{ok} of {todo.Count} app(s) updated.";
                 busy = false; Refresh();
             };
             var scanAgain = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scanAgain); scanAgain.Click += (_, _) => Scan();
@@ -260,7 +409,7 @@ public sealed partial class MainWindow
 
         try
         {
-            await ShowToolPage("Auto updater for apps", stage, Scan, () => { lines?.Stop(); work?.Cancel(); });
+            await ShowToolPage("Auto updater for apps", stage, Scan, () => { lines?.Stop(); work?.Cancel(); running?.Cancel(); });
         }
         finally { dialogOpen = false; }
     });

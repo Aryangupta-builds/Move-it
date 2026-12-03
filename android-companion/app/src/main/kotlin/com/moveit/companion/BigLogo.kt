@@ -13,7 +13,7 @@ import kotlin.math.sin
 /**
  * The big device logos of the Windows "Send to which device?" cards, drawn in code (no image files):
  * "windows" = four panes that pulse one after the other, "android" = the robot with wiggling antennas and blinking eyes
- * (same keyframes as LogoAnim.cs, 4 s per round), "link" = two chain links, "usb" = a USB-C plug on a cable.
+ * (same keyframes as LogoAnim.cs, 4 s per round), "link" = two chain links, "usb" = the Windows USB cable logo.
  * Animations stop with "remove animations" and while the view is not on screen.
  */
 class BigLogoView(c: Context, private val kind: String) : View(c) {
@@ -87,15 +87,18 @@ class BigLogoView(c: Context, private val kind: String) : View(c) {
         g.restore()
     }
 
+    /** the USB cable logo of the Windows "Wireless or Cable?" cards (LinkChoiceUi.LinkLogo), same 24 x 24 shapes, same green */
     private fun usb(g: Canvas) {
-        p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.color = Theme.TILE_VIOLET; p.strokeCap = Paint.Cap.ROUND
-        g.drawRoundRect(RectF(33f, 8f, 67f, 40f), 9f, 9f, p)
-        p.style = Paint.Style.FILL
-        g.drawRoundRect(RectF(42f, 17f, 58f, 25f), 3f, 3f, p)
-        p.style = Paint.Style.STROKE
-        val cord = Path().apply { moveTo(50f, 40f); cubicTo(50f, 62f, 24f, 56f, 24f, 78f); cubicTo(24f, 88f, 40f, 90f, 50f, 90f) }
-        g.drawPath(cord, p)
-        p.style = Paint.Style.FILL
-        g.drawCircle(58f, 90f, 5f, p)
+        val green = 0xFF3DDC84.toInt()
+        g.save(); g.scale(100f / 24f, 100f / 24f)
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.color = green; p.strokeWidth = 1.8f
+        g.drawPath(Path().apply { moveTo(8.5f, 8f); lineTo(8.5f, 2f); lineTo(15.5f, 2f); lineTo(15.5f, 8f) }, p)
+        p.style = Paint.Style.FILL; p.color = 0xFF000000.toInt()
+        g.drawRect(10f, 4f, 11.4f, 5.8f, p); g.drawRect(12.6f, 4f, 14f, 5.8f, p)
+        p.color = green
+        g.drawPath(Path().apply { moveTo(6f, 8f); lineTo(18f, 8f); lineTo(18f, 13f); quadTo(18f, 16f, 15f, 16f); lineTo(9f, 16f); quadTo(6f, 16f, 6f, 13f); close() }, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2.2f
+        g.drawPath(Path().apply { moveTo(12f, 16f); lineTo(12f, 18f); cubicTo(12f, 22.5f, 19f, 22.5f, 21f, 20f) }, p)
+        g.restore()
     }
 }
