@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The MOVE IT installer window (BlueStacks-style): borderless dark window, one big Install button, "Customize" panel, live progress.
+       It carries the normal Inno Setup installer (MOVE-IT-Setup-inner.exe) inside and runs it silently, so shortcuts, firewall rule,
+       uninstaller etc. stay exactly as installer.iss defines them. Build with Setup\build-setup.ps1. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MOVE-IT-Setup</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Assets\logo.ico</ApplicationIcon>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="..\Assets\logo.png" Link="logo.png" />
+    <EmbeddedResource Include="inner\MOVE-IT-Setup-inner.exe" LogicalName="inner.exe" />
+  </ItemGroup>
+</Project>

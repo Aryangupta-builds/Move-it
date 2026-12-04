@@ -757,7 +757,12 @@
                       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                       <Grid Width="40" Height="40" VerticalAlignment="Center">
                         <Ellipse Fill="{x:Bind StatusBrush}" Opacity="0.18"/>
-                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{x:Bind ArrowVis}"/>
+                        <Image Source="ms-appx:///Assets/android-logo.png" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{x:Bind AndroidVis}"/>
+                        <Grid Width="18" Height="18" RowSpacing="2" ColumnSpacing="2" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{x:Bind WinVis}">
+                          <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                          <Rectangle Fill="#FF0078D4"/><Rectangle Grid.Column="1" Fill="#FF0078D4"/><Rectangle Grid.Row="1" Fill="#FF0078D4"/><Rectangle Grid.Row="1" Grid.Column="1" Fill="#FF0078D4"/>
+                        </Grid>
                       </Grid>
                       <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>

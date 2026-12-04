@@ -86,7 +86,27 @@ public sealed partial class MainWindow
                 tx.Children.Add(Caption(string.Join("  •  ", new[] { d.Maker, d.Version.Length > 0 ? "driver " + d.Version : "", d.Date }.Where(x => x.Length > 0))));
                 tx.Children.Add(Caption("Newer driver: " + src.Label));
                 Grid.SetColumn(tx, 1); row.Children.Add(tx);
-                var open = new Button { Content = "Open", VerticalAlignment = VerticalAlignment.Center }; ToolStyle(open); open.Click += async (_, _) => { try { await Windows.System.Launcher.LaunchUriAsync(new Uri(src.Url)); } catch { } };
+                var gpu = GpuApps.For(d);
+                var open = new Button { Content = gpu != null && gpu.WingetId.Length > 0 ? "Get " + gpu.Name : "Open", VerticalAlignment = VerticalAlignment.Center }; ToolStyle(open, gpu != null && gpu.WingetId.Length > 0);
+                var status = tx.Children[tx.Children.Count - 1] as TextBlock;
+                open.Click += async (_, _) =>
+                {
+                    if (gpu == null || gpu.WingetId.Length == 0) { try { await Windows.System.Launcher.LaunchUriAsync(new Uri(src.Url)); } catch { } return; }
+                    open.IsEnabled = false; open.Content = "Downloading..."; if (status != null) status.Text = "Downloading the official " + gpu.Name + " from the maker. Windows may ask for permission.";
+                    (bool Ok, string Msg) r;
+                    try { r = await GpuApps.InstallAsync(gpu, CancellationToken.None); } catch { open.IsEnabled = true; open.Content = "Get " + gpu.Name; return; }
+                    if (r.Ok)
+                    {
+                        open.Content = "Installed";
+                        if (status != null) status.Text = gpu.Name + " is ready. Finish its one-time setup now; after that it updates your graphics driver by itself.";
+                        Toasts.Notify(gpu.Name + " installed", "Finish the one-time setup in the " + gpu.Name + " window. After that it keeps your graphics driver updated.");
+                    }
+                    else
+                    {
+                        open.IsEnabled = true; open.Content = "Open official page"; if (status != null) status.Text = r.Msg + " Tap to open the official page.";
+                        gpu = null;   // next tap opens the official page
+                    }
+                };
                 Grid.SetColumn(open, 2); row.Children.Add(open); p.Children.Add(row);
             }
             var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back, true); back.Click += (_, _) => Intro(); p.Children.Add(back);

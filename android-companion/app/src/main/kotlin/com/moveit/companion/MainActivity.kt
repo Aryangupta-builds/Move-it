@@ -248,7 +248,7 @@ class MainActivity : Activity() {
         bar.addView(back, LinearLayout.LayoutParams(-2, -2).also { it.marginEnd = dp(12) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         val right = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        right.addView(headerIconButton("more", "More") { homeMenu() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
+        right.addView(headerIconButton("more", "More") { showSettings() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
         headRight = right; bar.addView(right)
         head.addView(bar)
         titleV = TextView(this).apply { textSize = ts(26f); setTypeface(null, Typeface.BOLD); setTextColor(WHITE); setPadding(dp(2), dp(18), 0, 0); visibility = View.GONE }
@@ -425,7 +425,7 @@ class MainActivity : Activity() {
         pillV?.visibility = View.VISIBLE; stepsView.visibility = View.VISIBLE; showScan(connected); updateNav(-1)
         headView?.visibility = View.VISIBLE; backPill?.visibility = View.VISIBLE; headRight?.visibility = View.GONE
         titleV?.text = when (n) { 0 -> "Send files to a Windows laptop"; 1 -> "Connect with a USB cable"; else -> "Pair with the laptop" }; titleV?.visibility = View.VISIBLE
-        backAction = if (n == 0) ({ chooseSend() }) else ({ showStage(0) })
+        backAction = { chooseSend() }
         if (n == 0) { pickMode = false; browsePick = false }
         c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
         c3v.visibility = if (n == 1) View.VISIBLE else View.GONE
@@ -530,7 +530,6 @@ class MainActivity : Activity() {
     }
 
     // the other screens are behind the three-dot menu (top right), like in the phone-switch apps; there is no bottom bar
-    private fun homeMenu() = showSheet("More", "", listOf(Triple("Settings", false, { showSettings() })))
 
     // Home = the Windows Home page: logo + "Transfer your data" + info chip on the left, the two big cards (Send / Receive) on the right.
     // On a tablet on its side the two columns stand side by side; on a phone everything is stacked and centred.
@@ -595,8 +594,7 @@ class MainActivity : Activity() {
             addView(label("Send to which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
             addView(label("Choose the device that receives from this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
             val row = AdaptiveRow(this@MainActivity, 1000, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { setMode(false); showStage(0) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "usb"), 76, "USB cable", "Works without Wi-Fi. A USB data cable carries the files.") { setMode(true); showStage(1) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { chooseMode(false) })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Over Wi-Fi, on the same network.") { p2p.showMenu() })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
             addView(row, lp())
@@ -672,7 +670,7 @@ class MainActivity : Activity() {
             d.addView(section().apply {
                 addView(TextView(this@MainActivity).apply { text = "No laptop connected yet"; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
                 addView(TextView(this@MainActivity).apply { text = "Open MOVE IT on your Windows laptop, then connect once. It is remembered here."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
-                addView(primaryButton("Connect a laptop") { showStage(0) })
+                addView(primaryButton("Connect a laptop") { chooseMode(false) })
             })
             return
         }
@@ -695,14 +693,13 @@ class MainActivity : Activity() {
         if (PairedLaptops.list(this).size > 2) d.addView(ghostButton("All devices") { showDevices() })
     }
 
-    // Quick actions in [cols] columns: History, Phone to phone, USB cable, Save / restore texts, Settings. Each one is an existing feature.
+    // Quick actions in [cols] columns: History, Phone to phone, Save / restore texts, Settings. Each one is an existing feature.
     private fun drawQuick(cols: Int) {
         val q = homeQuick ?: return
         q.removeAllViews()
         val items = listOf<Pair<String, () -> Unit>>(
             "Transfer history" to { showHistory() },
             "Phone to phone" to { p2p.showMenu() },
-            "USB cable transfer" to { setMode(true); showStage(0) },
             "Save text messages" to { saveSmsCopy() },
             "Restore text messages" to { smsRestoreStart() },
             "Settings" to { showSettings() }
@@ -746,9 +743,8 @@ class MainActivity : Activity() {
         for (c in list) cards.addView(c, if (wide) LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(7); it.marginEnd = dp(7) } else LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
         t.addView(cards, LinearLayout.LayoutParams(-1, -2))
         val conn = section()
-        conn.addView(sectionHead("Connection to a laptop", "Wireless works on the same Wi-Fi. A USB cable works without Wi-Fi."))
-        conn.addView(ghostButton("Wireless transfer") { setMode(false); showStage(0) })
-        conn.addView(ghostButton("USB cable transfer") { setMode(true); showStage(0) })
+        conn.addView(sectionHead("Connection to a laptop", "Works over Wi-Fi, on the same network."))
+        conn.addView(ghostButton("Wireless transfer") { chooseMode(false) })
         conn.addView(ghostButton("Choose by category (photos, videos…)") { pickMode = true; browsePick = true; showStage(2) })
         t.addView(conn, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(6); it.bottomMargin = dp(12) })
         val recent = TransferHistory.list(this).take(3)
@@ -789,7 +785,7 @@ class MainActivity : Activity() {
             d.addView(section().apply {
                 addView(TextView(this@MainActivity).apply { text = "No laptops yet"; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
                 addView(TextView(this@MainActivity).apply { text = "A laptop you connect to is remembered here, so you can find it again quickly."; textSize = ts(13f); setTextColor(GREY); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(12)) })
-                addView(primaryButton("Find a laptop") { showStage(0) })
+                addView(primaryButton("Find a laptop") { chooseMode(false) })
             })
         } else {
             val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
@@ -889,7 +885,8 @@ class MainActivity : Activity() {
             else -> "home" to 0xFF2F7BF5.toInt()
         }
         val tile = FrameLayout(this).apply { background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(colour) } }
-        tile.addView(GlyphIcon(this, kind).apply { tint = Color.WHITE }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        if (kind == "windows") tile.addView(BigLogoView(this, "windows"), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))   // the current Windows logo, not the old glyph
+        else tile.addView(GlyphIcon(this, kind).apply { tint = Color.WHITE }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@MainActivity).apply { text = title; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
@@ -1337,7 +1334,7 @@ class MainActivity : Activity() {
             tunedParts = if (a <= 0 && b <= 0 && c <= 0) 4 else if (c > b * 1.15 && c > a) 8 else if (b > a * 1.15) 4 else 1
             fun mb(k: Int) = "%.1f MB/s".format(k / 1024.0)
             val best = maxOf(a, maxOf(b, c))
-            val advice = (if (best in 1..10239) "Link is under 10 MB/s. For top speed use the 5 GHz Wi-Fi, the USB cable, or this phone's hotspot." else "") + wifiHint().let { if (it.isEmpty()) "" else (if (best in 1..10239) "\n" else "") + it }
+            val advice = (if (best in 1..10239) "Link is under 10 MB/s. For top speed use the 5 GHz Wi-Fi or this phone's hotspot." else "") + wifiHint().let { if (it.isEmpty()) "" else (if (best in 1..10239) "\n" else "") + it }
             val live = if (best > 0) "Speed test: up to ${mb(best)} (${if (tunedParts <= 1) "1 connection" else "$tunedParts connections"} work best)." + (if (advice.isEmpty()) "" else "\n$advice") else ""
             if (live.isNotEmpty()) ui.post { if (connected && !uploading && status.text.startsWith("Connected")) status.text = status.text.toString().substringBefore("\n\u26A1") + "\n\u26A1 " + live }
             linkLine = if (best > 0) "Link test: up to ${mb(best)}  •  " + (if (tunedParts <= 1) "1 connection works best" else "$tunedParts connections work best") + (if (advice.isEmpty()) "" else "\n$advice") else "Link test: no result"
@@ -1945,8 +1942,9 @@ class MainActivity : Activity() {
         TransferHistory.add(applicationContext, if (kind == K_OK) "Completed" else if (kind == K_CANCEL) "Cancelled" else "Failed", title, laptopName, lines.take(4).joinToString("\n") + (if (details.isNotBlank()) "\n" + details else ""))
         if (kind == K_OK || kind == K_PROBLEM) TransferService.finished(applicationContext, title, lines.firstOrNull() ?: "")
         ui.removeCallbacks(dimRun); setDim(false); doneKind = kind; phase = 3; openOverlay()
-        fx(if (kind == K_OK) AuroraView.OK else if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
-        panel.addView(ring(if (kind == K_OK) RingView.DONE else RingView.ERROR), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(20) })
+        fx(if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
+        // completed: a plain green tick that draws itself (no particles); problems / cancelled keep the cross ring
+        panel.addView(if (kind == K_OK) TickView(this, GREEN) else ring(RingView.ERROR), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(20) })
         panel.addView(heading(title, if (kind == K_OK) GREEN else if (kind == K_CANCEL) AMBER else RED))
         panel.addView(BigLogoView(this, "windows"), LinearLayout.LayoutParams(dp(64), dp(64)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(16); it.bottomMargin = dp(8) })   // the laptop that received
         for (t in lines) panel.addView(cLabel(t, 14f, if (t == lines.first()) WHITE else GREY), LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(8) })
@@ -1973,7 +1971,7 @@ class MainActivity : Activity() {
         val host = overlayScreen.parent as? FrameLayout
         val reduced = try { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (e: Exception) { false }
         var started = false
-        if (!dusting && phase == 2 && (kind == K_OK || kind == K_CANCEL) && host != null && overlayScreen.visibility == View.VISIBLE && !reduced) {
+        if (!dusting && phase == 2 && kind == K_CANCEL && host != null && overlayScreen.visibility == View.VISIBLE && !reduced) {
             dusting = true
             var fired = false
             val finish: () -> Unit = {
@@ -2397,7 +2395,7 @@ class MainActivity : Activity() {
             val t = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(14), dp(14), dp(14))
                 background = ripple(GradientDrawable().apply { cornerRadius = dp(Theme.R_BTN).toFloat(); setColor(Theme.field); setStroke(dp(if (n.ready) 2 else 1), if (n.ready) ACC else LINE) })
-                addView(GlyphIcon(this@MainActivity, "windows").apply { tint = if (n.ready) Theme.acc else Theme.hint }, LinearLayout.LayoutParams(dp(24), dp(24)).also { it.marginEnd = dp(14) })
+                addView(BigLogoView(this@MainActivity, "windows").apply { alpha = if (n.ready) 1f else 0.45f }, LinearLayout.LayoutParams(dp(26), dp(26)).also { it.marginEnd = dp(14) })
                 val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
                 col.addView(TextView(this@MainActivity).apply { text = n.name; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
                 col.addView(TextView(this@MainActivity).apply { text = if (n.ready) "Ready to receive  •  tap to send files" else "Open Receive on this laptop first"; textSize = ts(12f); setTextColor(GREY) })

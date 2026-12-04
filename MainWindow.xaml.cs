@@ -1169,7 +1169,7 @@ public sealed partial class MainWindow : Window
             if (ev.Files?.Any(x => x.Name.StartsWith("MoveIt-Clipboard")) == true) msg += $"\nClipboard text received from {peerName}. The text is in the saved MoveIt-Clipboard file.";
             details = "Choose where to save the files…";
             RxSize.Text = Fmt(size); RxFile.Text = name; RxFormat.Text = fmt;
-            HistoryStore.Add(new HistoryEntry(DateTime.Now, "Received", peerName == "" ? "Device" : peerName, files.Count, size, hist));
+            HistoryStore.Add(new HistoryEntry(DateTime.Now, "Received", peerName == "" ? "Device" : peerName, files.Count, size, hist, peerType));
             SetRxState("Complete"); RxStatus.Text = "Complete";
             RxAgainBtn.Content = "Receive more";
             _ = OfferClipboardThen(files, st, peerName, () => SaveReceivedAsync(files.Count, st, gen));   // asks where to save, then moves the files there
@@ -1183,7 +1183,7 @@ public sealed partial class MainWindow : Window
             msg = ev.Message + (was ? $"\nAt stop: {RxFile.Text}  •  {RxStat.Text}" : ""); RxStatus.Text = title;
             RxAgainBtn.Content = "Try again";
             if (was || ev.State != RxState.Failed || !rxFatal)
-                HistoryStore.Add(new HistoryEntry(DateTime.Now, "Received", peerName == "" ? "Device" : peerName, 0, rxTotal, hist));
+                HistoryStore.Add(new HistoryEntry(DateTime.Now, "Received", peerName == "" ? "Device" : peerName, 0, rxTotal, hist, peerType));
             _ = FlushAfterStopAsync(st, gen);   // finished files go to the default save folder
         }
         if (was)

@@ -30,4 +30,12 @@
     <Content Include="Assets\**" Exclude="Assets\wizard*.bmp" CopyToOutputDirectory="PreserveNewest" />   <!-- wizard images are only for the installer (installer.iss), not for the app -->
     <Content Include="Companion\**" CopyToOutputDirectory="PreserveNewest" />   <!-- MoveIt-Companion.apk (optional, from the android-companion workflow) -->
   </ItemGroup>
+  <!-- the custom setup window (Setup\) and the website / android folders are separate projects: keep them out of this build -->
+  <ItemGroup>
+    <Compile Remove="Setup\**" />
+    <Page Remove="Setup\**" />
+    <ApplicationDefinition Remove="Setup\**" />
+    <EmbeddedResource Remove="Setup\**" />
+    <None Remove="Setup\**" />
+  </ItemGroup>
 </Project>

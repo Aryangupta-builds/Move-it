@@ -247,7 +247,34 @@ public sealed partial class MainWindow
             lastText = text; report(text, phase == "dl" ? frac : null);
         }
 
-        await Task.WhenAll(PumpLines(p.StandardOutput, Line), PumpLines(p.StandardError, Line));
+        // winget sometimes prints nothing while it downloads (output is redirected). Its download folder still grows, so watch that:
+        // the row then says "Downloading 12.4 MB" instead of sitting on "Starting..." for minutes.
+        using var beat = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "WinGet");
+            while (!beat.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(1000, beat.Token);
+                    if (phase == "install" || phase == "verify") continue;
+                    long bytes = 0;
+                    if (Directory.Exists(root))
+                        foreach (var d in Directory.EnumerateDirectories(root, id + "*"))
+                            foreach (var f in new DirectoryInfo(d).EnumerateFiles("*", SearchOption.AllDirectories)) bytes += f.Length;
+                    if (bytes > 0 && phase != "install" && phase != "verify")
+                    {
+                        phase = "dl"; var t = $"Downloading {bytes / 1048576.0:0.0} MB";
+                        if (frac == null && t != lastText) { lastText = t; report(t, null); }
+                    }
+                }
+                catch (OperationCanceledException) { break; }
+                catch { }
+            }
+        });
+        try { await Task.WhenAll(PumpLines(p.StandardOutput, Line), PumpLines(p.StandardError, Line)); }
+        finally { beat.Cancel(); }
         await p.WaitForExitAsync();
         ct.ThrowIfCancellationRequested();
         UpdLog("exit code " + p.ExitCode);
@@ -353,6 +380,7 @@ public sealed partial class MainWindow
                 // everything runs in the background: no console window. The row shows the live state, the button becomes "Cancel".
                 r.cb.IsEnabled = false; r.pb.Visibility = Visibility.Visible; r.pb.IsIndeterminate = true; r.pb.Maximum = 1; r.pb.Value = 0;
                 r.st.Text = "Starting..."; r.b.Content = "Cancel"; r.b.IsEnabled = true; activeBtn = r.b;
+                Toasts.Progress("Updating " + r.a.Name, 0, "", "Starting...");
                 var my = new CancellationTokenSource(); running = my;
                 bool ok = false, cancelled = false; string msg;
                 try
@@ -360,6 +388,7 @@ public sealed partial class MainWindow
                     var res = await RunWingetUpdate(r.a.Id, my.Token, (text, frac) =>
                     {
                         r.st.Text = text;
+                        Toasts.Progress("Updating " + r.a.Name, frac ?? 0, frac is double pf ? (int)Math.Round(pf * 100) + "%" : "", text);
                         if (frac is double f) { r.pb.IsIndeterminate = false; r.pb.Value = Math.Clamp(f, 0, 1); } else r.pb.IsIndeterminate = true;
                     });
                     ok = res.Ok; msg = res.Message;
@@ -377,7 +406,8 @@ public sealed partial class MainWindow
                 r.st.Text = msg;
                 r.pb.IsIndeterminate = false; r.pb.Value = ok ? 1 : 0;
                 r.b.Content = ok ? "Done" : cancelled ? "Update" : "Try again"; r.b.IsEnabled = !ok; r.cb.IsEnabled = !ok; if (ok) r.cb.IsChecked = false;
-                if (ok) Toasts.Notify("App updated", r.a.Name + " is up to date.");
+                if (ok) Toasts.Done("App updated", r.a.Name + " is up to date.");
+                else { Toasts.Done("Update stopped", r.a.Name + ": " + msg); if (!cancelled) Toasts.Notify("Update failed", r.a.Name + ": " + msg); }
                 return ok;
             }
             foreach (var a in list)

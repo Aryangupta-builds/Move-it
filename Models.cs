@@ -49,7 +49,7 @@ public sealed class SendItem
     public string Glyph => Folder ? "\uE8B7" : "\uE8A5";
 }
 
-public record HistoryEntry(DateTime Time, string Direction, string Device, int Files, long Size, string Status);
+public record HistoryEntry(DateTime Time, string Direction, string Device, int Files, long Size, string Status, string Kind = "");   // Kind = what the other device is: "Laptop" (Windows), "Phone" / "Tablet" (Android), "" = unknown
 
 // Display model for the History page
 public sealed class HistoryRow
@@ -60,6 +60,10 @@ public sealed class HistoryRow
     public string Sub { get; init; } = "";
     public string Status { get; init; } = "";
     public Brush StatusBrush { get; init; } = null!;
+    // Received rows show WHERE the files came from instead of the plain arrow: Android logo for a phone / tablet, Windows logo for a computer
+    public Microsoft.UI.Xaml.Visibility ArrowVis { get; init; } = Microsoft.UI.Xaml.Visibility.Visible;
+    public Microsoft.UI.Xaml.Visibility AndroidVis { get; init; } = Microsoft.UI.Xaml.Visibility.Collapsed;
+    public Microsoft.UI.Xaml.Visibility WinVis { get; init; } = Microsoft.UI.Xaml.Visibility.Collapsed;
 
     public static HistoryRow From(HistoryEntry e)
     {
@@ -67,13 +71,18 @@ public sealed class HistoryRow
                 : e.Status == "Cancelled" || e.Status == "Partial" ? Windows.UI.Color.FromArgb(255, 245, 158, 11)
                 : Windows.UI.Color.FromArgb(255, 239, 68, 68);
         bool sent = e.Direction == "Sent";
+        var k = (e.Kind ?? "").ToLowerInvariant();
+        bool droid = !sent && (k == "phone" || k == "tablet" || k == "android"), win = !sent && (k == "laptop" || k == "windows" || k == "pc");
         return new HistoryRow
         {
             Time = e.Time,
             Glyph = sent ? "\uE898" : "\uE896",
             Title = sent ? $"Sent to {e.Device}" : $"Received from {e.Device}",
             Sub = $"{e.Time:d MMM yyyy, h:mm tt}  •  {e.Files} file{(e.Files == 1 ? "" : "s")}  •  {AppInfo.Fmt(e.Size)}",
-            Status = e.Status, StatusBrush = new SolidColorBrush(col)
+            Status = e.Status, StatusBrush = new SolidColorBrush(col),
+            ArrowVis = droid || win ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible,
+            AndroidVis = droid ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed,
+            WinVis = win ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed
         };
     }
 }

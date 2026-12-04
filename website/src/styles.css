@@ -353,3 +353,17 @@ footer:before{content:"";position:absolute;top:0;left:0;right:0;height:1px;backg
 
 @media(min-width:1600px){:root{--max:1360px}body{font-size:17px}}
 @media(min-width:2200px){:root{--max:1640px}body{font-size:19px}}
+
+/* ---------- download buttons: big, centred, thumb-friendly on phone + tablet ---------- */
+.hero-c .btns{width:100%;justify-content:center;align-items:center;margin-left:auto;margin-right:auto}
+.hero-c .btns .btn{flex:0 0 auto;margin:0 auto}
+.hero-c .btns .btn.primary{box-shadow:0 8px 28px color-mix(in srgb,var(--accent) 35%,transparent),0 1px 2px rgba(0,0,0,.2)}
+@media(max-width:1024px){
+  .hero-c .btns{flex-direction:column;gap:14px;margin-top:32px}
+  .hero-c .btns .btn{width:min(100%,460px);height:68px;font-size:19px;padding:0 28px}
+  .hero-c .btns .btn svg{width:26px;height:26px}
+  .topbar nav a.cta{height:48px;font-size:16px}
+}
+@media(max-width:520px){
+  .hero-c .btns .btn{width:100%;height:64px;font-size:18px}
+}

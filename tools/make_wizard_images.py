@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "Assets")
-BG = (16, 17, 20)                      # #101114, same flat page colour as the app
+BG = (11, 11, 16)                      # #0B0B10, same near-black as the installer window (installer.iss BgColor)
 BLUE, VIOLET, ROSE = (59, 130, 246), (139, 92, 246), (244, 63, 94)
 
 LARGE = {100: (164, 314), 125: (192, 386), 150: (246, 459), 200: (328, 604)}

@@ -33,10 +33,13 @@ PrivilegesRequiredOverridesAllowed=dialog commandline
 UsedUserAreasWarning=no
 CloseApplications=yes
 WizardStyle=modern
+; the tasks page leads straight to the Install button (no extra "ready" page), like a game / emulator setup
+DisableReadyPage=yes
+WizardSizePercent=120,110
 
 [Messages]
-WelcomeLabel1=Move everything between any device.
-WelcomeLabel2=MOVE IT sends files, photos and whole folders straight between your laptop, PC and phone.%n%nSetup takes about a minute. Click Next to continue.
+WelcomeLabel1=MOVE IT
+WelcomeLabel2=Move everything between any device.%n%nFiles, photos and whole folders go straight between your laptop, PC and phone. No cloud, no account.%n%nSetup takes about a minute.
 WizardSelectTasks=Make it yours
 SelectTasksDesc=Pick what setup should add.
 SelectTasksLabel2=Tick the boxes you want. You can change all of this later in Windows.
@@ -107,6 +110,8 @@ begin
   Hd.Top := Top;
   Hd.AutoSize := True;
   Hd.Font.Style := [fsBold];
+  Hd.Font.Size := 11;
+  Hd.Font.Color := $FFFFFF;
   Hd.Caption := Head;
 
   Tx := TNewStaticText.Create(Page);
@@ -117,16 +122,69 @@ begin
   Tx.WordWrap := True;
   Tx.Width := Page.SurfaceWidth - ScaleX(30);
   Tx.Height := ScaleY(32);
+  Tx.Font.Color := $B5A9A1;
   Tx.Caption := Body;
 
   Result := Top + ScaleY(54);
 end;
 
+{ ---------- dark "launcher" look: near-black window, big white headings, blue accent (like the BlueStacks / game-launcher setups) ---------- }
+const
+  BgColor = $100B0B;      { #0B0B10 }
+  CardColor = $1E1814;    { #14181E }
+  TextColor = $FFFFFF;
+  MutedColor = $B5A9A1;   { #A1A9B5 }
+
+procedure DarkLabel(L: TNewStaticText; Size: Integer; Bold: Boolean; Col: TColor);
+begin
+  L.Font.Color := Col;
+  L.Font.Size := Size;
+  if Bold then L.Font.Style := [fsBold];
+end;
+
+procedure ApplyDarkTheme;
+begin
+  WizardForm.Color := BgColor;
+  WizardForm.InnerPage.Color := BgColor;
+  WizardForm.MainPanel.Color := BgColor;
+  WizardForm.Bevel.Visible := False;
+  WizardForm.Bevel1.Visible := False;
+  WizardForm.PageNameLabel.Font.Color := TextColor;
+  WizardForm.PageNameLabel.Font.Size := 14;
+  WizardForm.PageDescriptionLabel.Font.Color := MutedColor;
+  { welcome + finish: huge title, muted body }
+  DarkLabel(WizardForm.WelcomeLabel1, 30, True, TextColor);
+  WizardForm.WelcomeLabel1.Height := ScaleY(56);
+  WizardForm.WelcomeLabel2.Font.Color := MutedColor;
+  WizardForm.WelcomeLabel2.Font.Size := 11;
+  DarkLabel(WizardForm.FinishedHeadingLabel, 26, True, TextColor);
+  WizardForm.FinishedHeadingLabel.Height := ScaleY(50);
+  WizardForm.FinishedLabel.Font.Color := MutedColor;
+  WizardForm.FinishedLabel.Font.Size := 11;
+  { lists and progress texts }
+  WizardForm.TasksList.Color := CardColor;
+  WizardForm.TasksList.Font.Color := TextColor;
+  WizardForm.TasksList.Font.Size := 10;
+  WizardForm.SelectTasksLabel.Font.Color := MutedColor;
+  WizardForm.RunList.Color := BgColor;
+  WizardForm.RunList.Font.Color := TextColor;
+  WizardForm.RunList.Font.Size := 10;
+  WizardForm.StatusLabel.Font.Color := TextColor;
+  WizardForm.StatusLabel.Font.Size := 12;
+  WizardForm.FilenameLabel.Font.Color := MutedColor;
+  { bigger buttons, the main one stands out }
+  WizardForm.NextButton.Height := ScaleY(34);
+  WizardForm.NextButton.Width := ScaleX(120);
+  WizardForm.NextButton.Font.Style := [fsBold];
+  WizardForm.NextButton.Font.Size := 10;
+end;
+
 procedure InitializeWizard;
 var Y: Integer; Foot: TNewStaticText;
 begin
+  ApplyDarkTheme;
   { page 2: what setup will do (replaces the old plain information text box; same facts as install-notes.txt) }
-  FactsPage := CreateCustomPage(wpWelcome, 'What setup will do', 'Four quick things to know before you install.');
+  FactsPage := CreateCustomPage(wpWelcome, 'Before you install', 'Four quick things to know.');
   Y := 0;
   Y := AddFact(FactsPage, Y, #$2194, 'Direct transfers', 'Files go straight between your devices on your local network.');
   Y := AddFact(FactsPage, Y, #$25C6, 'Firewall', 'An administrator install adds a Windows Firewall rule for private networks. An "Only for me" install adds none: allow access when Windows asks.');
@@ -141,7 +199,7 @@ begin
   Foot.WordWrap := True;
   Foot.Width := FactsPage.SurfaceWidth;
   Foot.Height := ScaleY(34);
-  Foot.Font.Color := clGrayText;
+  Foot.Font.Color := $B5A9A1;
   Foot.Caption := 'Good to know: this installer is not code-signed, so Windows SmartScreen may show a warning. Choose "More info", then "Run anyway".';
 
   { finish page: link to report a problem }
