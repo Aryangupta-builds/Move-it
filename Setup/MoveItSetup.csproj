@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The MOVE IT installer window (BlueStacks-style): borderless dark window, one big Install button, "Customize" panel, live progress.
-       It carries the normal Inno Setup installer (MOVE-IT-Setup-inner.exe) inside and runs it silently, so shortcuts, firewall rule,
-       uninstaller etc. stay exactly as installer.iss defines them. Build with Setup\build-setup.ps1. -->
+  <!-- The MOVE IT installer / uninstaller window: borderless dark window, animated hero, one big Install button, "Customize" panel, live progress.
+       It carries the normal Inno Setup installer (inner\MOVE-IT-Setup-inner.exe) and runs it silently, so shortcuts, firewall rule and the
+       uninstaller engine stay exactly as installer.iss defines them. Build with Setup\build-setup.ps1 (or the GitHub workflow). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
@@ -9,14 +9,25 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MOVE-IT-Setup</AssemblyName>
+    <RootNamespace>MoveItSetup</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\Assets\logo.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <Version>1.4.0</Version>
+    <Product>MOVE IT</Product>
+    <Company>Aryan Gupta</Company>
+    <AssemblyTitle>MOVE IT Setup</AssemblyTitle>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="..\Assets\logo.png" Link="logo.png" />
     <EmbeddedResource Include="inner\MOVE-IT-Setup-inner.exe" LogicalName="inner.exe" />
+    <EmbeddedResource Include="inner\size.txt" LogicalName="size.txt" />
+    <EmbeddedResource Include="inner\version.txt" LogicalName="version.txt" />
   </ItemGroup>
 </Project>

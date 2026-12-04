@@ -1,102 +1,503 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 
 namespace MoveItSetup;
 
+// MOVE IT installer + uninstaller window. Logic only; the look is in MainWindow.xaml (x:Name contract in CONTINUATION-PROMPT.md).
+//   MOVE-IT-Setup.exe                        install  (runs the embedded Inno installer silently and shows REAL progress)
+//   MOVE-IT-Uninstall.exe --uninstall        branded uninstall (copy of this exe, registered as the Windows "Uninstall" command)
+//   MOVE-IT-Setup.exe --shot <dir>           saves a PNG of every page (used by the GitHub workflow to check the look)
 public partial class MainWindow : Window
 {
+    const string UninstKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MoveIt_is1";   // Inno: AppId "MoveIt" + "_is1"
+    const string UninstName = "MOVE-IT-Uninstall.exe";
+    const double W = 960, H = 560;   // card size (particles live inside it)
+
+    enum Mode { Install, Uninstall }
+    Mode mode = Mode.Install;
     string installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MOVE IT");
-    bool installing;
-    double pct;   // 0..100 shown
-    DispatcherTimer? tick;
+    string? shotDir, tmpSelf;
+    bool busy, forceClose, progressVisible;
     Process? proc;
+    FrameworkElement cur;
+    readonly FrameworkElement[] pages;
+    TaskCompletionSource<bool>? askTcs;
+
+    // progress
+    double target, shown;
+    long totalBytes;
+    readonly Dictionary<string, long> files = new(StringComparer.OrdinalIgnoreCase);
+    int lastPct = -1;
+
+    // animation loop
+    sealed class Dot { public System.Windows.Shapes.Ellipse E = null!; public double X, Y, V, Ph, Amp; }
+    readonly List<Dot> dots = new();
+    readonly Random rnd = new();
+    TimeSpan lastRender;
+    double t, speed = 1, speedTarget = 1, ringA, ringB;
 
     public MainWindow()
     {
+        var args = Environment.GetCommandLineArgs();
+        string? Arg(string name) { int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase)); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+        bool unin = args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase));
+        shotDir = Arg("--shot");
+        string? tmpDir = Arg("--tmp");
+        string? found = FindInstallDir();
+        if (found != null && Directory.Exists(found)) installDir = found;
+
+        // uninstall started from inside the install folder: run from a temp copy so the folder (and this exe) can be deleted
+        if (unin && shotDir == null && tmpDir == null)
+        {
+            string? selfDir = Path.GetDirectoryName(Environment.ProcessPath);
+            if (selfDir != null && string.Equals(selfDir.TrimEnd('\\'), installDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    string tmp = Path.Combine(Path.GetTempPath(), "MoveIt-uninstall-" + Guid.NewGuid().ToString("N")[..8] + ".exe");
+                    File.Copy(Environment.ProcessPath!, tmp, true);
+                    Process.Start(new ProcessStartInfo(tmp) { UseShellExecute = false, Arguments = "--uninstall --tmp \"" + installDir.TrimEnd('\\') + "\"" });
+                    Environment.Exit(0);
+                }
+                catch { /* fall through: run from here */ }
+            }
+        }
+        if (tmpDir != null) { installDir = tmpDir; tmpSelf = Environment.ProcessPath; }
+
         InitializeComponent();
-        PathBox.Text = installDir; RefreshSpace();
-        MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed && e.GetPosition(this).Y < 70) { try { DragMove(); } catch { } } };
-        // the logo breathes slowly
-        var a = new DoubleAnimation(1, 1.06, TimeSpan.FromSeconds(2.2)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() };
-        LogoScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, a); LogoScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, a);
+        pages = new FrameworkElement[] { PageStart, PageCustom, PageProgress, PageDone, PageUConfirm };
+        foreach (var p in pages) { p.RenderTransform = new TranslateTransform(); p.Visibility = Visibility.Collapsed; }
+        Shimmer.RenderTransform = new TranslateTransform();
+        if (unin) mode = Mode.Uninstall;
+        cur = mode == Mode.Uninstall ? PageUConfirm : PageStart;
+        cur.Visibility = Visibility.Visible;
+
+        LoadResources();
+        PathBox.Text = installDir;
+        PathBox.TextChanged += (_, _) => { PathHint.Text = "Installs to  " + PathBox.Text; RefreshSpace(); };
+        PathHint.Text = "Installs to  " + installDir;
+        RefreshSpace();
+        ConfirmNo.Content = "Cancel"; ConfirmYes.Content = "OK";
+
+        TitleBar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } } };
+        Card.SizeChanged += (_, _) => Card.Clip = new RectangleGeometry(new Rect(0, 0, Card.ActualWidth, Card.ActualHeight), 22, 22);
+        Loaded += OnLoaded;
+        Closing += OnClosing;
+        Closed += OnClosed;
     }
+
+    // ---------------------------------------------------------------- start-up
+    void OnLoaded(object? s, RoutedEventArgs e)
+    {
+        for (int i = 0; i < 70; i++)
+        {
+            double sz = 1.5 + rnd.NextDouble() * 2.8;
+            var d = new Dot
+            {
+                E = new System.Windows.Shapes.Ellipse { Width = sz, Height = sz, Fill = new SolidColorBrush(Color.FromArgb((byte)(40 + rnd.Next(120)), 160, 210, 255)) },
+                X = rnd.NextDouble() * W, Y = rnd.NextDouble() * H, V = 8 + rnd.NextDouble() * 26, Ph = rnd.NextDouble() * 6.28, Amp = 4 + rnd.NextDouble() * 14
+            };
+            ParticleCanvas.Children.Add(d.E); dots.Add(d);
+        }
+        CompositionTarget.Rendering += OnFrame;
+
+        // one intro moment: the card fades in, the logo pops
+        Card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(450)));
+        var cs = new DoubleAnimation(.965, 1, TimeSpan.FromMilliseconds(550)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        CardScale.BeginAnimation(ScaleTransform.ScaleXProperty, cs); CardScale.BeginAnimation(ScaleTransform.ScaleYProperty, cs);
+        var pop = new DoubleAnimation(.45, 1, TimeSpan.FromMilliseconds(900)) { BeginTime = TimeSpan.FromMilliseconds(150), EasingFunction = new ElasticEase { EasingMode = EasingMode.EaseOut, Oscillations = 1, Springiness = 5 } };
+        IntroScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop); IntroScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+
+        if (shotDir != null) _ = RunShots(shotDir);
+    }
+
+    void OnClosed(object? s, EventArgs e)
+    {
+        CompositionTarget.Rendering -= OnFrame;
+        if (tmpSelf != null)   // the temp copy of the uninstaller deletes itself after it exits
+        {
+            try { Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 >nul & del /f /q \"" + tmpSelf + "\"") { CreateNoWindow = true, UseShellExecute = false }); } catch { }
+        }
+    }
+
+    void LoadResources()
+    {
+        try { using var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("version.txt"); if (r != null) { using var sr = new StreamReader(r); VerTxt.Text = "v" + sr.ReadToEnd().Trim(); } } catch { }
+        try
+        {
+            using var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("size.txt");
+            if (r == null) return;
+            using var sr = new StreamReader(r);
+            long.TryParse(sr.ReadLine()?.Trim(), out totalBytes);
+            string? ln;
+            while ((ln = sr.ReadLine()) != null)
+            {
+                int bar = ln.IndexOf('|');
+                if (bar > 0 && long.TryParse(ln[..bar], out var sz)) files[ln[(bar + 1)..].Trim()] = sz;
+            }
+        }
+        catch { }
+    }
+
+    static string? FindInstallDir()
+    {
+        try { using var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(UninstKey); return (k?.GetValue("InstallLocation") as string)?.TrimEnd('\\'); }
+        catch { return null; }
+    }
+
+    // ---------------------------------------------------------------- the one animation loop
+    void OnFrame(object? s, EventArgs e)
+    {
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        double dt = (now - lastRender).TotalSeconds; lastRender = now;
+        if (dt <= 0 || dt > .25) dt = .016;
+        t += dt;
+        speed += (speedTarget - speed) * Math.Min(1, dt * 2);
+        ringA += dt * 42 * speed; ringB -= dt * 12 * speed;
+        RingRot.Angle = ringA % 360; Ring2Rot.Angle = ringB % 360;
+        double br = 1 + .03 * Math.Sin(t * 1.6);
+        LogoScale.ScaleX = br; LogoScale.ScaleY = br;
+        HaloGlow.Opacity = .72 + .28 * Math.Sin(t * 1.5);
+        InstGlow.Opacity = .42 + .22 * Math.Sin(t * 2.2);
+        Blob1T.X = 70 * Math.Sin(t * .23); Blob1T.Y = 50 * Math.Cos(t * .19);
+        Blob2T.X = -80 * Math.Cos(t * .17); Blob2T.Y = -60 * Math.Sin(t * .21);
+        Blob3T.X = 60 * Math.Sin(t * .13 + 1); Blob3T.Y = 40 * Math.Cos(t * .11);
+        foreach (var d in dots)
+        {
+            d.Y -= d.V * speed * dt;
+            if (d.Y < -10) { d.Y = H + 10; d.X = rnd.NextDouble() * W; }
+            System.Windows.Controls.Canvas.SetLeft(d.E, d.X + Math.Sin(t * .6 + d.Ph) * d.Amp);
+            System.Windows.Controls.Canvas.SetTop(d.E, d.Y);
+        }
+        if (progressVisible)
+        {
+            shown += (target - shown) * Math.Min(1, dt * 4);
+            if (Math.Abs(target - shown) < .02) shown = target;
+            int p = (int)shown;
+            if (p != lastPct) { lastPct = p; PctTxt.Text = p.ToString(); }
+            double tw = Track.ActualWidth, fw = tw * shown / 100.0;
+            Fill.Width = fw;
+            ((TranslateTransform)Shimmer.RenderTransform).X = (t % 1.8) / 1.8 * (fw + 90) - 90;
+        }
+    }
+
+    // ---------------------------------------------------------------- page transitions
+    async Task Go(FrameworkElement next)
+    {
+        if (cur == next) return;
+        var old = cur; cur = next;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        old.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(150)));
+        ((TranslateTransform)old.RenderTransform).BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, -22, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+        await Task.Delay(150);
+        old.Visibility = Visibility.Collapsed;
+        next.Visibility = Visibility.Visible;
+        next.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)));
+        ((TranslateTransform)next.RenderTransform).BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(30, 0, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
+    }
+
+    // ---------------------------------------------------------------- in-window dialog (no white Windows message boxes)
+    Task<bool> Ask(string title, string text, string yes, string no)
+    {
+        ConfirmTitle.Text = title; ConfirmText.Text = text; ConfirmYes.Content = yes; ConfirmNo.Content = no;
+        ConfirmLayer.Visibility = Visibility.Visible;
+        ConfirmLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+        askTcs = new TaskCompletionSource<bool>();
+        return askTcs.Task;
+    }
+    void Answer(bool v) { ConfirmLayer.Visibility = Visibility.Collapsed; askTcs?.TrySetResult(v); askTcs = null; }
+    void ConfirmYes_Click(object s, RoutedEventArgs e) => Answer(true);
+    void ConfirmNo_Click(object s, RoutedEventArgs e) => Answer(false);
+
+    async void OnClosing(object? s, CancelEventArgs e)
+    {
+        if (!busy || forceClose) return;
+        e.Cancel = true;
+        if (askTcs != null) return;
+        bool inst = mode == Mode.Install;
+        if (await Ask(inst ? "Stop setup?" : "Stop removing?", inst ? "MOVE IT is not fully installed yet. Stop now?" : "MOVE IT is only partly removed. Stop now?", "Stop", "Keep going"))
+        {
+            try { if (proc is { HasExited: false }) proc.Kill(true); } catch { }
+            forceClose = true; Close();
+        }
+    }
+
+    // ---------------------------------------------------------------- simple handlers
+    void Min_Click(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    void Close_Click(object s, RoutedEventArgs e) => Close();
+    void Keep_Click(object s, RoutedEventArgs e) => Close();
+    async void Cust_Click(object s, RoutedEventArgs e) { RefreshSpace(); await Go(PageCustom); }
+    async void Back_Click(object s, RoutedEventArgs e) => await Go(PageStart);
 
     void RefreshSpace()
     {
-        try { var root = Path.GetPathRoot(PathBox.Text); if (root != null) SpaceTxt.Text = $"Needs about 250 MB.  Free on {root}: {new DriveInfo(root).AvailableFreeSpace / 1073741824.0:0.0} GB"; } catch { SpaceTxt.Text = ""; }
-    }
-
-    void Cust_Click(object s, RoutedEventArgs e)
-    {
-        bool open = CustPanel.Visibility != Visibility.Visible;
-        CustPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed; CustBtn.Content = open ? "Hide options" : "Customize installation"; RefreshSpace();
+        try { var root = Path.GetPathRoot(PathBox.Text.Trim().Trim('"')); if (!string.IsNullOrEmpty(root)) SpaceTxt.Text = $"Needs about {Math.Max(1, totalBytes / 1048576)} MB.  Free on {root} {new DriveInfo(root).AvailableFreeSpace / 1073741824.0:0.0} GB"; } catch { SpaceTxt.Text = ""; }
     }
 
     void Browse_Click(object s, RoutedEventArgs e)
     {
-        var d = new Microsoft.Win32.OpenFolderDialog { Title = "Choose where to install MOVE IT", InitialDirectory = PathBox.Text };
-        if (d.ShowDialog() == true) { PathBox.Text = Path.Combine(d.FolderName, Path.GetFileName(d.FolderName).Equals("MOVE IT", StringComparison.OrdinalIgnoreCase) ? "" : "MOVE IT"); RefreshSpace(); }
+        var d = new OpenFolderDialog { Title = "Choose where to install MOVE IT", InitialDirectory = PathBox.Text };
+        if (d.ShowDialog() == true) PathBox.Text = d.FolderName.EndsWith("MOVE IT", StringComparison.OrdinalIgnoreCase) ? d.FolderName : Path.Combine(d.FolderName, "MOVE IT");
     }
 
-    void Close_Click(object s, RoutedEventArgs e)
+    void Launch_Click(object s, RoutedEventArgs e)
     {
-        if (installing && MessageBox.Show("Setup is still running. Stop it now?", "MOVE IT Setup", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        try { if (proc is { HasExited: false }) proc.Kill(true); } catch { }
+        // explorer.exe starts it with the normal (not administrator) token
+        try { var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false }; psi.ArgumentList.Add(Path.Combine(installDir, "MoveIt.exe")); Process.Start(psi); } catch { }
         Close();
     }
 
-    async void Install_Click(object s, RoutedEventArgs e)
+    // ---------------------------------------------------------------- INSTALL
+    async void Install_Click(object s, RoutedEventArgs e) => await StartInstall();
+
+    async Task StartInstall()
     {
-        installDir = PathBox.Text.Trim().Trim('"');
-        if (installDir.Length < 4 || !Path.IsPathRooted(installDir)) { MessageBox.Show("Choose a full folder path, like C:\\Program Files\\MOVE IT.", "MOVE IT Setup"); return; }
-        installing = true; PageStart.Visibility = Visibility.Collapsed; PageProgress.Visibility = Visibility.Visible;
-        var tasks = new List<string>(); if (DeskChk.IsChecked == true) tasks.Add("desktopicon"); if (MenuChk.IsChecked == true) tasks.Add("startmenu"); if (StartChk.IsChecked == true) tasks.Add("startup");
-        string exe = Path.Combine(Path.GetTempPath(), "MoveIt-setup-" + Guid.NewGuid().ToString("N") + ".exe");
-        string[] msgs = { "Getting things ready…", "Copying MOVE IT…", "Setting up shortcuts…", "Adding the firewall rule…", "Almost done…" };
-        // Inno's silent mode reports no percentage, so the bar follows a smooth curve that never passes 94% until Inno really exits
-        var started = DateTime.Now;
-        tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
-        tick.Tick += (_, _) => { double t = (DateTime.Now - started).TotalSeconds; pct = 94 * (1 - Math.Exp(-t / 14)); Show(pct, msgs[Math.Min(msgs.Length - 1, (int)(pct / 20))]); };
-        tick.Start();
-        int code;
+        string dir = PathBox.Text.Trim().Trim('"').TrimEnd('\\');
+        if (dir.Length < 4 || !Path.IsPathRooted(dir) || dir.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            PathErr.Text = "Type a full folder path, like C:\\Program Files\\MOVE IT"; PathErr.Visibility = Visibility.Visible;
+            await Go(PageCustom); return;
+        }
+        PathErr.Visibility = Visibility.Collapsed;
+        installDir = dir; mode = Mode.Install;
+        var tasks = new List<string>();
+        if (DeskChk.IsChecked == true) tasks.Add("desktopicon");
+        if (MenuChk.IsChecked == true) tasks.Add("startmenu");
+        if (StartChk.IsChecked == true) tasks.Add("startup");
+
+        busy = true; target = 0; shown = 0; lastPct = -1; speedTarget = 3.2;
+        ProgLabel.Text = "Installing MOVE IT"; StatusTxt.Text = "Getting things ready…"; DetailTxt.Text = "";
+        progressVisible = true;
+        await Go(PageProgress);
+
+        string tmp = Path.Combine(Path.GetTempPath(), "MoveIt-setup-" + Guid.NewGuid().ToString("N"));
+        string exe = tmp + ".exe", log = tmp + ".log";
+        bool fresh = !Directory.Exists(installDir) || await Task.Run(() => DirSize(installDir)) == 0;
+        int code = -1; string? err = null;
+        using var cts = new CancellationTokenSource();
+        Task? poll = null;
         try
         {
             using (var rs = Assembly.GetExecutingAssembly().GetManifestResourceStream("inner.exe") ?? throw new FileNotFoundException("Setup files are missing from this installer."))
             using (var fs = File.Create(exe)) await rs.CopyToAsync(fs);
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (var a in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CLOSEAPPLICATIONS", "/DIR=" + installDir, "/TASKS=" + string.Join(",", tasks) }) psi.ArgumentList.Add(a);
-            proc = Process.Start(psi)!; await proc.WaitForExitAsync(); code = proc.ExitCode;
+            foreach (var a in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CLOSEAPPLICATIONS", "/LOG=" + log, "/DIR=" + installDir, "/TASKS=" + string.Join(",", tasks) }) psi.ArgumentList.Add(a);
+            poll = PollInstall(log, fresh, cts.Token);
+            proc = Process.Start(psi)!;
+            await proc.WaitForExitAsync(); code = proc.ExitCode;
         }
-        catch (Exception ex) { code = -1; DoneText.Text = ex.Message; }
-        finally { try { File.Delete(exe); } catch { } }
-        tick.Stop(); installing = false;
+        catch (Exception ex) { err = ex.Message; }
+        finally
+        {
+            cts.Cancel();
+            try { if (poll != null) await poll; } catch { }
+            try { File.Delete(exe); } catch { }
+        }
+
         if (code == 0)
         {
-            Show(100, "Done"); await Task.Delay(500);
-            PageProgress.Visibility = Visibility.Collapsed; PageDone.Visibility = Visibility.Visible;
+            StatusTxt.Text = "Finishing up…";
+            try { await Task.Run(PostInstall); } catch { /* the app works without the branded uninstaller; Windows falls back to Inno's */ }
+            target = 100; await WaitShown(99.5, 1800); StatusTxt.Text = "Done"; await Task.Delay(300);
+            try { File.Delete(log); } catch { }
+            busy = false; speedTarget = 1.4; progressVisible = false;
+            SetDone(true, "MOVE IT is ready", "Installed. Open it now and send your first file.");
         }
         else
         {
-            if (code != -1) DoneText.Text = "Setup stopped (code " + code + "). Close any other installer, then run Setup again.";
-            DoneHead.Text = "Setup did not finish"; LaunchBtn.Visibility = Visibility.Collapsed;
-            PageProgress.Visibility = Visibility.Collapsed; PageDone.Visibility = Visibility.Visible;
+            busy = false; speedTarget = 1; progressVisible = false;
+            SetDone(false, "Setup did not finish", err ?? $"Setup stopped (code {code}). Close any other installer and run Setup again.\nLog: {log}");
+        }
+        await Go(PageDone); PlayTick(code == 0);
+    }
+
+    // real progress: Inno's own log says which file it is installing; the size of the install folder grows the same way
+    async Task PollInstall(string logPath, bool fresh, CancellationToken ct)
+    {
+        long pos = 0, doneBytes = 0; string carry = ""; string? statusNow = null;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string prefix = installDir.TrimEnd('\\') + "\\";
+        var sw = Stopwatch.StartNew();
+
+        void Parse(string line)
+        {
+            const string DF = "Dest filename:";
+            int i = line.IndexOf(DF, StringComparison.OrdinalIgnoreCase);
+            if (i >= 0)
+            {
+                string p = line[(i + DF.Length)..].Trim();
+                if (p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && files.TryGetValue(p[prefix.Length..], out var sz) && seen.Add(p[prefix.Length..])) doneBytes += sz;
+                statusNow = "Copying MOVE IT…";
+            }
+            else if (line.Contains("-- Icons entry --")) statusNow = "Creating shortcuts…";
+            else if (line.Contains("-- Run entry --") || line.Contains("-- Registry entry --")) statusNow = "Finishing up…";
+        }
+
+        void Sample()
+        {
+            try
+            {
+                if (!File.Exists(logPath)) return;
+                using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (fs.Length <= pos) return;
+                fs.Seek(pos, SeekOrigin.Begin);
+                var buf = new byte[fs.Length - pos]; int n = fs.Read(buf, 0, buf.Length); pos += n;
+                carry += Encoding.UTF8.GetString(buf, 0, n);
+                int nl;
+                while ((nl = carry.IndexOf('\n')) >= 0) { string line = carry[..nl].Trim(); carry = carry[(nl + 1)..]; Parse(line); }
+            }
+            catch { }
+        }
+
+        while (!ct.IsCancellationRequested)
+        {
+            long dirB = 0;
+            await Task.Run(() => { Sample(); if (fresh) dirB = DirSize(installDir); });
+            double frac = totalBytes > 0 ? Math.Clamp(Math.Max(doneBytes, dirB) / (double)totalBytes, 0, 1) : 0;
+            double pct = 4 + frac * 90;
+            if (frac == 0) pct = 4 + Math.Min(8, sw.Elapsed.TotalSeconds * .8);   // no signal yet: creep a little so it never looks frozen
+            if (frac >= .995) pct = 96;
+            if (pct > target) target = Math.Min(pct, 99);
+            if (statusNow != null) StatusTxt.Text = statusNow;
+            if (totalBytes > 0) DetailTxt.Text = $"{frac * totalBytes / 1048576:0} MB of {totalBytes / 1048576:0} MB";
+            try { await Task.Delay(250, ct); } catch (OperationCanceledException) { break; }
         }
     }
 
-    void Show(double p, string text)
+    // after Inno: keep a copy of this window as the uninstaller and make Windows' "Uninstall" button use it
+    void PostInstall()
     {
-        PctTxt.Text = (int)p + "%"; StatusTxt.Text = text;
-        if (Fill.Parent is FrameworkElement host && host.ActualWidth > 0) Fill.Width = host.ActualWidth * p / 100.0;
+        string self = Environment.ProcessPath ?? throw new InvalidOperationException();
+        string dst = Path.Combine(installDir, UninstName);
+        File.Copy(self, dst, true);
+        using var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(UninstKey, true);
+        k?.SetValue("UninstallString", "\"" + dst + "\" --uninstall");
     }
 
-    void Launch_Click(object s, RoutedEventArgs e)
+    // ---------------------------------------------------------------- UNINSTALL
+    async void Uninstall_Click(object s, RoutedEventArgs e)
     {
-        try { Process.Start(new ProcessStartInfo(Path.Combine(installDir, "MoveIt.exe")) { UseShellExecute = true, WorkingDirectory = installDir }); } catch { }
-        Close();
+        busy = true; mode = Mode.Uninstall; target = 0; shown = 0; lastPct = -1; speedTarget = 3.2;
+        ProgLabel.Text = "Removing MOVE IT"; StatusTxt.Text = "Closing MOVE IT…"; DetailTxt.Text = "";
+        progressVisible = true;
+        await Go(PageProgress);
+        string? err = null; string unins = Path.Combine(installDir, "unins000.exe");
+        try
+        {
+            await Task.Run(() => { foreach (var p in Process.GetProcessesByName("MoveIt")) { try { p.Kill(true); p.WaitForExit(4000); } catch { } } });
+            if (!File.Exists(unins)) throw new FileNotFoundException("The MOVE IT uninstaller was not found in " + installDir);
+            long initial = Math.Max(1, await Task.Run(() => DirSize(installDir)));
+            var psi = new ProcessStartInfo(unins) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var a in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" }) psi.ArgumentList.Add(a);
+            proc = Process.Start(psi)!;
+            StatusTxt.Text = "Removing files…";
+            var p0 = proc;
+            var waitTask = Task.Run(async () =>
+            {
+                await p0.WaitForExitAsync();   // Inno's uninstaller re-launches itself from %TEMP%: also wait until the engine file is gone
+                var w = Stopwatch.StartNew();
+                while (File.Exists(unins) && w.Elapsed.TotalSeconds < 30) await Task.Delay(200);
+            });
+            while (!waitTask.IsCompleted)
+            {
+                long left = await Task.Run(() => DirSize(installDir));
+                target = Math.Max(target, Math.Min(95, 5 + (1.0 - (double)left / initial) * 90));
+                DetailTxt.Text = $"{Math.Max(0, initial - left) / 1048576:0} MB of {initial / 1048576:0} MB removed";
+                await Task.Delay(250);
+            }
+            await waitTask;
+            if (File.Exists(unins)) throw new IOException("Windows could not remove everything. Close MOVE IT and try again.");
+
+            StatusTxt.Text = "Cleaning up…";
+            await Task.Run(() =>
+            {
+                if (DelChk.IsChecked == true)
+                {
+                    string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt");
+                    foreach (var f in new[] { "settings.json", "history.json", "crash.log" }) { try { File.Delete(Path.Combine(d, f)); } catch { } }
+                    try { if (Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { }   // received files in Incoming are never touched
+                }
+                try { File.Delete(Path.Combine(installDir, UninstName)); } catch { }   // (only when this is not the running copy)
+                try { if (Directory.Exists(installDir) && !Directory.EnumerateFileSystemEntries(installDir).Any()) Directory.Delete(installDir); } catch { }
+            });
+        }
+        catch (Exception ex) { err = ex.Message; }
+
+        if (err == null)
+        {
+            target = 100; await WaitShown(99.5, 1500); await Task.Delay(300);
+            busy = false; speedTarget = 1.4; progressVisible = false;
+            SetDone(true, "MOVE IT removed", "It is gone from this PC. Thanks for trying it.");
+        }
+        else { busy = false; speedTarget = 1; progressVisible = false; SetDone(false, "Could not remove MOVE IT", err); }
+        await Go(PageDone); PlayTick(err == null);
+    }
+
+    // ---------------------------------------------------------------- done page
+    void SetDone(bool ok, string head, string text)
+    {
+        DoneHead.Text = head; DoneText.Text = text;
+        LaunchBtn.Visibility = ok && mode == Mode.Install ? Visibility.Visible : Visibility.Collapsed;
+        TickPath.Data = Geometry.Parse(ok ? "M 30,54 L 46,70 L 76,34" : "M 36,36 L 68,68 M 68,36 L 36,68");
+        TickPath.Stroke = new SolidColorBrush(ok ? Color.FromRgb(0x22, 0xD3, 0xEE) : Color.FromRgb(0xFB, 0x71, 0x85));
+        TickRing.Stroke = ok ? (Brush)FindResource("AccentGrad") : (Brush)FindResource("DangerGrad");
+    }
+
+    void PlayTick(bool ok)
+    {
+        var st = new ScaleTransform(.4, .4); TickRing.RenderTransform = st;
+        var pop = new DoubleAnimation(.4, 1, TimeSpan.FromMilliseconds(520)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = .6 } };
+        st.BeginAnimation(ScaleTransform.ScaleXProperty, pop); st.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        TickPath.StrokeDashOffset = 14;   // hidden until the animation draws it
+        TickPath.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(520)) { BeginTime = TimeSpan.FromMilliseconds(250), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    async Task WaitShown(double v, int maxMs)
+    {
+        var sw = Stopwatch.StartNew();
+        while (shown < v && sw.ElapsedMilliseconds < maxMs) await Task.Delay(30);
+    }
+
+    static long DirSize(string d)
+    {
+        long n = 0;
+        try { foreach (var f in new DirectoryInfo(d).EnumerateFiles("*", SearchOption.AllDirectories)) { try { n += f.Length; } catch { } } } catch { }
+        return n;
+    }
+
+    // ---------------------------------------------------------------- --shot <dir>: PNG of every page (the GitHub workflow uploads them)
+    async Task RunShots(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            await Task.Delay(2600); Snap(dir, "1-start");
+            RefreshSpace(); await Go(PageCustom); await Task.Delay(800); Snap(dir, "2-customize");
+            target = 63; shown = 63; lastPct = -1; speedTarget = 3.2; ProgLabel.Text = "Installing MOVE IT"; StatusTxt.Text = "Copying MOVE IT…"; DetailTxt.Text = "154 MB of 245 MB";
+            progressVisible = true; await Go(PageProgress); await Task.Delay(1100); Snap(dir, "3-progress");
+            progressVisible = false; speedTarget = 1.4; SetDone(true, "MOVE IT is ready", "Installed. Open it now and send your first file.");
+            await Go(PageDone); PlayTick(true); await Task.Delay(1300); Snap(dir, "4-done");
+            mode = Mode.Uninstall; await Go(PageUConfirm); await Task.Delay(700); Snap(dir, "5-uninstall");
+        }
+        catch (Exception ex) { try { File.WriteAllText(Path.Combine(dir, "error.txt"), ex.ToString()); } catch { } }
+        forceClose = true; Application.Current.Shutdown();
+    }
+
+    void Snap(string dir, string name)
+    {
+        Root.UpdateLayout();
+        var rtb = new RenderTargetBitmap((int)Root.ActualWidth, (int)Root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(Root);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+        using var fs = File.Create(Path.Combine(dir, name + ".png")); enc.Save(fs);
     }
 }

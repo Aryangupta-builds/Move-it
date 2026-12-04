@@ -222,6 +222,15 @@ begin
     ReportLink.Top := WizardForm.RunList.Top + WizardForm.RunList.Height + ScaleY(10);
 end;
 
+{ fallback only: if someone runs unins000.exe directly (the normal Uninstall button opens the custom MOVE IT window instead), keep Inno's own uninstall window dark too }
+procedure InitializeUninstallProgressForm;
+begin
+  UninstallProgressForm.Color := BgColor;
+  UninstallProgressForm.InnerPage.Color := BgColor;
+  UninstallProgressForm.StatusLabel.Font.Color := TextColor;
+  UninstallProgressForm.StatusLabel.Font.Size := 11;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var D: String;
 begin

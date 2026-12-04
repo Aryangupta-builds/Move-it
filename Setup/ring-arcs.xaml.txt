@@ -1,0 +1,7 @@
+<Path Stroke="#0F22D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 125.0,3.0 A 122,122 0 0 1 218.5,46.6"/>
+              <Path Stroke="#2322D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 218.5,46.6 A 122,122 0 0 1 245.1,146.2"/>
+              <Path Stroke="#4722D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 245.1,146.2 A 122,122 0 0 1 195.0,224.9"/>
+              <Path Stroke="#7F22D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 195.0,224.9 A 122,122 0 0 1 103.8,245.1"/>
+              <Path Stroke="#C622D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 103.8,245.1 A 122,122 0 0 1 38.7,211.3"/>
+              <Path Stroke="#FF22D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 38.7,211.3 A 122,122 0 0 1 7.2,156.6"/>
+              <Ellipse Width="9" Height="9" Fill="White" Canvas.Left="2.7" Canvas.Top="152.1"><Ellipse.Effect><DropShadowEffect Color="#22D3EE" BlurRadius="14" ShadowDepth="0" Opacity="1"/></Ellipse.Effect></Ellipse>
