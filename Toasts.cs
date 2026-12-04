@@ -71,7 +71,7 @@ public static class Toasts
     // a plain notification that does not need a progress notification before it (used by the automatic updates)
     public static void Notify(string title, string text)
     {
-        if (!ok) return;
+        if (!ok || !DoneOn) return;   // same switch as "transfer finished" (Settings > Notifications)
         try { AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText(title).AddText(text).BuildNotification()); } catch { }
     }
 }

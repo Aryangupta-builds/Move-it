@@ -224,8 +224,31 @@ public static class FolderIcons
     }
 }
 
-// Sort the files directly inside a folder into sub-folders. Nothing is deleted; every move can be undone.
+// Sort the files of a folder into sub-folders. Nothing is deleted except sub-folders that are EMPTY after the move (and only if the person allowed it);
+// every move is written to a journal of that folder, so "Undo sorting" works after a restart, after the background sorter and after several sorts.
 public record OrgMove(string From, string To);
+
+// What to do with sub-folders that already exist: IncludeSub = also sort the files inside them. Existing = keep | merge | ask.
+public sealed record OrgOptions(bool IncludeSub = false, string Existing = "keep");
+
+public sealed class OrgPlan
+{
+    public List<OrgMove> Moves = new();
+    public List<string> NewDirs = new();        // sorted folders that do not exist yet (MOVE IT will create them)
+    public List<string> EmptyDirs = new();      // existing folders that are empty after the move (deleted only if the options say so)
+}
+
+public sealed class OrgJournal
+{
+    public string Folder { get; set; } = "";
+    public List<OrgMove> Moves { get; set; } = new();          // newest last
+    public List<string> Created { get; set; } = new();         // sub-folders that MOVE IT made (only these may be removed again)
+    public long TotalMoved { get; set; }                        // files moved so far (all time, not bounded)
+    public DateTime? LastSorted { get; set; }
+    public bool AskedSub { get; set; }                          // "remember my choice for this folder"
+    public bool IncludeSub { get; set; }
+    public string Existing { get; set; } = "keep";
+}
 
 public static class FolderOrganizer
 {
@@ -239,6 +262,7 @@ public static class FolderOrganizer
         ["Programs"] = new[] { "exe", "msi", "apk", "bat" },
     };
     public const string SampleRules = "Big videos = .mp4 .mkv >500MB\nInvoices = .pdf name:invoice\nTiny files = <10KB";
+    const int MaxJournalMoves = 20000;
     static string Dir(string name) => new string(name.Where(c => !Path.GetInvalidFileNameChars().Contains(c)).ToArray()).Trim().TrimEnd('.');
 
     sealed class Rule { public string Folder = ""; public List<string> Ext = new(), Name = new(); public List<(bool more, long bytes)> Size = new(); }
@@ -281,14 +305,97 @@ public static class FolderOrganizer
         return null;
     }
 
-    // mode: type | size | date | custom
-    public static List<OrgMove> Plan(string root, string mode, string rulesText, out string? error)
+    // ---------------- journal (one file per folder, atomic write) ----------------
+    static string JournalDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "organize");
+    static readonly object jGate = new();
+    static string Norm(string f) { try { return Path.GetFullPath(f).TrimEnd('\\', '/'); } catch { return f; } }
+    static string JournalPath(string folder)
     {
-        error = null; var moves = new List<OrgMove>();
+        var h = System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(Norm(folder).ToLowerInvariant()));
+        return Path.Combine(JournalDir, Convert.ToHexString(h)[..16] + ".json");
+    }
+    public static OrgJournal LoadJournal(string folder)
+    {
+        lock (jGate)
+        {
+            try { var p = JournalPath(folder); if (File.Exists(p)) { var j = JsonSerializer.Deserialize<OrgJournal>(File.ReadAllText(p)); if (j != null) { j.Folder = Norm(folder); return j; } } } catch { }
+            return new OrgJournal { Folder = Norm(folder) };
+        }
+    }
+    static void SaveJournal(OrgJournal j)
+    {
+        lock (jGate)
+        {
+            try
+            {
+                Directory.CreateDirectory(JournalDir);
+                if (j.Moves.Count > MaxJournalMoves) j.Moves.RemoveRange(0, j.Moves.Count - MaxJournalMoves);   // bounded size: the oldest entries go first
+                var p = JournalPath(j.Folder); var tmp = p + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(j)); File.Move(tmp, p, true);                  // write + replace = never a half-written journal
+            }
+            catch { }
+        }
+    }
+    public static void SaveChoice(string folder, OrgOptions o) { var j = LoadJournal(folder); j.AskedSub = true; j.IncludeSub = o.IncludeSub; j.Existing = o.Existing; SaveJournal(j); }
+    public static OrgOptions? SavedChoice(string folder) { var j = LoadJournal(folder); return j.AskedSub ? new OrgOptions(j.IncludeSub, j.Existing) : null; }
+    public static bool HasUndo(string folder) => LoadJournal(folder).Moves.Count > 0;
+    public static (long total, DateTime? last, int undoable) Stats(string folder) { var j = LoadJournal(folder); return (j.TotalMoved, j.LastSorted, j.Moves.Count); }
+
+    // ---------------- planning ----------------
+    // sub-folders of root that already exist and are the person's own (not made by MOVE IT, not hidden / system / link / protected)
+    static bool OwnSubDir(string dir, HashSet<string> created)
+    {
+        try
+        {
+            var di = new DirectoryInfo(dir);
+            if ((di.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0) return false;
+            if (di.Name.StartsWith(".", StringComparison.Ordinal)) return false;
+            if (created.Contains(Norm(dir).ToLowerInvariant())) return false;
+            if (StorageManagerEngine.IsProtected(dir)) return false;
+            return true;
+        }
+        catch { return false; }
+    }
+    static HashSet<string> CreatedSet(OrgJournal j) => new(j.Created.Select(x => Norm(x).ToLowerInvariant()));
+
+    public static List<string> ExistingSubFolders(string root)
+    {
+        var created = CreatedSet(LoadJournal(root));
+        try { return Directory.EnumerateDirectories(root).Where(d => OwnSubDir(d, created)).ToList(); } catch { return new(); }
+    }
+
+    // mode: type | size | date | custom
+    public static List<OrgMove> Plan(string root, string mode, string rulesText, out string? error) => PlanFull(root, mode, rulesText, new OrgOptions(), out error).Moves;
+
+    public static OrgPlan PlanFull(string root, string mode, string rulesText, OrgOptions opt, out string? error)
+    {
+        error = null; var plan = new OrgPlan();
         var rules = mode == "custom" ? ParseRules(rulesText, out error) : new List<Rule>();
-        if (error != null) return moves;
-        if (mode == "custom" && rules.Count == 0) { error = "Write at least one rule."; return moves; }
-        foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.TopDirectoryOnly))
+        if (error != null) return plan;
+        if (mode == "custom" && rules.Count == 0) { error = "Write at least one rule."; return plan; }
+        var created = CreatedSet(LoadJournal(root));
+
+        var files = new List<string>(); var visited = new List<string>();   // visited = own sub-folders that were entered (candidates for deleting)
+        try { files.AddRange(Directory.EnumerateFiles(root, "*", SearchOption.TopDirectoryOnly)); } catch (Exception ex) { error = ex.Message; return plan; }
+        if (opt.IncludeSub)
+        {
+            void Walk(string dir, int depth)
+            {
+                if (depth > 8) return;
+                IEnumerable<string> subs; try { subs = Directory.EnumerateDirectories(dir).ToList(); } catch { return; }
+                foreach (var d in subs)
+                {
+                    if (!OwnSubDir(d, created)) continue;     // never MOVE IT's own folders, never hidden / system / app folders
+                    visited.Add(d);
+                    try { files.AddRange(Directory.EnumerateFiles(d, "*", SearchOption.TopDirectoryOnly)); } catch { }
+                    Walk(d, depth + 1);
+                }
+            }
+            Walk(root, 1);
+        }
+
+        var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in files)
         {
             var f = new FileInfo(path); var n = f.Name;
             if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || n.StartsWith(".moveit", StringComparison.OrdinalIgnoreCase) || n.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
@@ -299,58 +406,139 @@ public static class FolderOrganizer
                 "date" => f.LastWriteTime.ToString("yyyy-MM"),
                 _ => ByRule(rules, f)
             };
-            if (sub != null) moves.Add(new OrgMove(path, Path.Combine(root, sub, n)));
+            if (sub == null) continue;
+            var target = Path.Combine(root, sub);
+            if (string.Equals(Norm(Path.GetDirectoryName(path)!), Norm(target), StringComparison.OrdinalIgnoreCase)) continue;   // already in the right folder
+            plan.Moves.Add(new OrgMove(path, Path.Combine(target, n)));
+            if (!Directory.Exists(target) && seenTargets.Add(target)) plan.NewDirs.Add(target);
         }
-        return moves;
+
+        // folders that would be empty after the move (deepest first): every child is a moved file or a folder that is deleted too
+        if (opt.IncludeSub && opt.Existing != "keep")
+        {
+            var moved = new HashSet<string>(plan.Moves.Select(m => m.From), StringComparer.OrdinalIgnoreCase);
+            var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in visited.OrderByDescending(x => x.Length))
+            {
+                try
+                {
+                    bool empty = Directory.EnumerateFileSystemEntries(d).All(e => moved.Contains(e) || gone.Contains(e));
+                    if (empty) { gone.Add(d); plan.EmptyDirs.Add(d); }
+                }
+                catch { }
+            }
+        }
+        return plan;
     }
 
-    static string UndoFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "organize_undo.json");
+    // ---------------- apply ----------------
     static string Unique(string to)
     {
-        if (!File.Exists(to)) return to;
+        if (!File.Exists(to) && !Directory.Exists(to)) return to;
         var dir = Path.GetDirectoryName(to)!; var nm = Path.GetFileNameWithoutExtension(to); var ex = Path.GetExtension(to);
-        for (int i = 2; ; i++) { var c = Path.Combine(dir, $"{nm} ({i}){ex}"); if (!File.Exists(c)) return c; }
+        for (int i = 2; ; i++) { var c = Path.Combine(dir, $"{nm} ({i}){ex}"); if (!File.Exists(c) && !Directory.Exists(c)) return c; }
     }
 
-    public static (int moved, List<string> errors) Apply(List<OrgMove> plan)
+    // Moves the files, writes them to the journal of the folder and (only when allowed) deletes the folders that are empty now.
+    // Never overwrites, never deletes a folder that still holds anything.
+    public static (int moved, List<string> errors, int deletedDirs) Apply(string root, OrgPlan plan, bool deleteEmpty)
     {
-        var done = new List<OrgMove>(); var errors = new List<string>();
-        foreach (var m in plan)
-        {
-            try { Directory.CreateDirectory(Path.GetDirectoryName(m.To)!); var to = Unique(m.To); File.Move(m.From, to); done.Add(new OrgMove(m.From, to)); }
-            catch (Exception ex) { errors.Add(Path.GetFileName(m.From) + ": " + ex.Message); }
-        }
-        try { Directory.CreateDirectory(Path.GetDirectoryName(UndoFile)!); File.WriteAllText(UndoFile, JsonSerializer.Serialize(done)); } catch { }
-        return (done.Count, errors);
-    }
-
-    // for the background sorter: same moves, but it does not replace the "Undo the last sorting" record
-    public static int ApplyQuiet(List<OrgMove> plan)
-    {
-        int n = 0;
-        foreach (var m in plan)
-        { try { Directory.CreateDirectory(Path.GetDirectoryName(m.To)!); File.Move(m.From, Unique(m.To)); n++; } catch { } }
-        return n;
-    }
-
-    public static bool HasUndo => File.Exists(UndoFile);
-
-    public static (int back, List<string> errors) Undo()
-    {
-        var errors = new List<string>(); int back = 0;
-        List<OrgMove> l; try { l = JsonSerializer.Deserialize<List<OrgMove>>(File.ReadAllText(UndoFile)) ?? new(); } catch { return (0, new List<string> { "Nothing to undo." }); }
-        foreach (var m in l)
+        var done = new List<OrgMove>(); var errors = new List<string>(); var made = new List<string>();
+        foreach (var m in plan.Moves)
         {
             try
             {
-                if (!File.Exists(m.To)) { errors.Add(Path.GetFileName(m.To) + ": not there any more"); continue; }
-                if (File.Exists(m.From)) { errors.Add(Path.GetFileName(m.From) + ": a file with that name is already in the folder"); continue; }
-                File.Move(m.To, m.From); back++;
-                var d = Path.GetDirectoryName(m.To)!; if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d);
+                var dir = Path.GetDirectoryName(m.To)!;
+                if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); made.Add(dir); }
+                var to = Unique(m.To); File.Move(m.From, to); done.Add(new OrgMove(m.From, to));
             }
-            catch (Exception ex) { errors.Add(Path.GetFileName(m.To) + ": " + ex.Message); }
+            catch (Exception ex) { errors.Add(Path.GetFileName(m.From) + ": " + ex.Message); }
         }
-        if (errors.Count == 0) { try { File.Delete(UndoFile); } catch { } }
+        int del = 0;
+        if (deleteEmpty)
+            foreach (var d in plan.EmptyDirs.OrderByDescending(x => x.Length))
+                try { if (Directory.Exists(d) && !Directory.EnumerateFileSystemEntries(d).Any()) { Directory.Delete(d); del++; } } catch { }
+        if (done.Count > 0 || made.Count > 0) Record(root, done, made);
+        return (done.Count, errors, del);
+    }
+
+    public static (int moved, List<string> errors, int deletedDirs) Apply(string root, List<OrgMove> moves) => Apply(root, new OrgPlan { Moves = moves }, false);
+
+    // background sorter: same moves, same journal (so "Undo sorting" also covers files that were sorted while the person was away)
+    public static int ApplyQuiet(string root, List<OrgMove> plan) => Apply(root, new OrgPlan { Moves = plan }, false).moved;
+
+    static void Record(string root, List<OrgMove> done, List<string> made)
+    {
+        lock (jGate)
+        {
+            var j = LoadJournal(root);
+            j.Moves.AddRange(done); j.TotalMoved += done.Count; if (done.Count > 0) j.LastSorted = DateTime.Now;
+            foreach (var d in made) if (!j.Created.Contains(d, StringComparer.OrdinalIgnoreCase)) j.Created.Add(d);
+            SaveJournal(j);
+        }
+    }
+
+    // ---------------- undo ----------------
+    // Puts every recorded file back (newest first). A name that is taken gets "(2)" - nothing is overwritten.
+    // Removes only sub-folders that MOVE IT created and that are empty now.
+    public static (int back, List<string> errors) Undo(string root)
+    {
+        var errors = new List<string>(); int back = 0;
+        var j = LoadJournal(root);
+        if (j.Moves.Count == 0) return (0, new List<string> { "Nothing to undo for this folder." });
+        var left = new List<OrgMove>();
+        for (int i = j.Moves.Count - 1; i >= 0; i--)
+        {
+            var m = j.Moves[i];
+            try
+            {
+                if (!File.Exists(m.To)) { errors.Add(Path.GetFileName(m.To) + ": not there any more (moved or deleted)"); continue; }   // nothing more to do for this entry
+                var dir = Path.GetDirectoryName(m.From)!; if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.Move(m.To, Unique(m.From)); back++;
+            }
+            catch (Exception ex) { errors.Add(Path.GetFileName(m.To) + ": " + ex.Message); left.Add(m); }   // stays in the journal, so Undo can be tried again
+        }
+        j.Moves = left; left.Reverse();
+        RemoveEmptyCreated(j);
+        SaveJournal(j);
         return (back, errors);
+    }
+
+    // Move EVERYTHING that is inside the sub-folders MOVE IT made back into the main folder, then remove those folders if they are empty.
+    public static (int back, List<string> errors) UnsortAll(string root)
+    {
+        var errors = new List<string>(); int back = 0;
+        var j = LoadJournal(root);
+        foreach (var d in j.Created.Where(Directory.Exists).OrderByDescending(x => x.Length).ToList())
+        {
+            IEnumerable<string> files; try { files = Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).ToList(); } catch (Exception ex) { errors.Add(Path.GetFileName(d) + ": " + ex.Message); continue; }
+            foreach (var f in files)
+            {
+                try
+                {
+                    var name = Path.GetFileName(f);
+                    if ((File.GetAttributes(f) & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;   // never touch hidden / system files
+                    File.Move(f, Unique(Path.Combine(root, name))); back++;
+                }
+                catch (Exception ex) { errors.Add(Path.GetFileName(f) + ": " + ex.Message); }
+            }
+        }
+        j.Moves.Clear();
+        RemoveEmptyCreated(j);
+        SaveJournal(j);
+        return (back, errors);
+    }
+
+    static void RemoveEmptyCreated(OrgJournal j)
+    {
+        foreach (var d in j.Created.OrderByDescending(x => x.Length).ToList())
+        {
+            try
+            {
+                if (!Directory.Exists(d)) { j.Created.Remove(d); continue; }
+                if (!Directory.EnumerateFileSystemEntries(d).Any()) { Directory.Delete(d); j.Created.Remove(d); }
+            }
+            catch { }
+        }
     }
 }

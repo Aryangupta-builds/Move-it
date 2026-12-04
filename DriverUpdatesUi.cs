@@ -54,6 +54,42 @@ public sealed partial class MainWindow
             p.Children.Add(StepAnim.Step(3, "\uE896", StepAnim.Green, "slide", "Install", "Windows asks once for administrator permission. Some drivers need a restart afterwards."));
             var go = new Button { Content = "Scan for driver updates", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true); go.Click += (_, _) => Scan();
             p.Children.Add(go);
+            var dev = new Button { Content = "My devices and where their drivers come from", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(dev); dev.Click += (_, _) => Devices();
+            p.Children.Add(dev);
+            Show(p);
+        }
+
+        // graphics card, keyboard, mouse, sound, network...: driver version and the official place for a newer driver (opens in the browser, nothing is installed)
+        async void Devices()
+        {
+            work?.Cancel(); work = new CancellationTokenSource(); var ct = work.Token;
+            var wait = Page(460); wait.Children.Add(Title("Reading your devices")); wait.Children.Add(new ProgressBar { IsIndeterminate = true });
+            var cb = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(cb); cb.Click += (_, _) => { work?.Cancel(); Intro(); }; wait.Children.Add(cb);
+            Show(wait);
+            List<DeviceDriver> list;
+            try { list = await DriverDevices.ReadAsync(ct); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { if (!closed) Message("The device list could not be read", ex.Message); return; }
+            if (closed || ct.IsCancellationRequested) return;
+            var p = Page();
+            p.Children.Add(Title("My devices"));
+            var note = Caption((DriverDevices.Pc.Length > 0 ? DriverDevices.Pc + ". " : "") + "Graphics card drivers (NVIDIA, AMD, Intel) come from the maker of the card, not from Windows Update. Tap \"Open\" to go to the official page. MOVE IT never installs a driver from this list."); note.TextAlignment = TextAlignment.Center; p.Children.Add(note);
+            if (list.Count == 0) p.Children.Add(Caption("No devices were found."));
+            foreach (var d in list)
+            {
+                var src = DriverDevices.SourceFor(d);
+                var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(new FontIcon { Glyph = DriverIconGlyph(d.Class), FontSize = 22, VerticalAlignment = VerticalAlignment.Center });
+                var tx = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+                tx.Children.Add(new TextBlock { Text = d.Name, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                tx.Children.Add(Caption(string.Join("  •  ", new[] { d.Maker, d.Version.Length > 0 ? "driver " + d.Version : "", d.Date }.Where(x => x.Length > 0))));
+                tx.Children.Add(Caption("Newer driver: " + src.Label));
+                Grid.SetColumn(tx, 1); row.Children.Add(tx);
+                var open = new Button { Content = "Open", VerticalAlignment = VerticalAlignment.Center }; ToolStyle(open); open.Click += async (_, _) => { try { await Windows.System.Launcher.LaunchUriAsync(new Uri(src.Url)); } catch { } };
+                Grid.SetColumn(open, 2); row.Children.Add(open); p.Children.Add(row);
+            }
+            var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back, true); back.Click += (_, _) => Intro(); p.Children.Add(back);
             Show(p);
         }
 

@@ -18,8 +18,22 @@ public class WebShare
     void Report(Batch b, int uid, long got, long batchTotal, string name, int idx, int count)
     {
         long sum; lock (gate) { if (got >= 0) live[uid] = got; sum = b.Done; foreach (var v in live.Values) sum += v; }
+        lastTotal = batchTotal; lastName = name; lastIdx = idx; lastCount = count;
+        RxLog.Write("WebShare.Report", $"uid={uid} got={got} sum={sum} total={batchTotal} file={idx}/{count} name={name}");
         prog(new(sum, batchTotal, 0, name, idx, count));
     }
+
+    // What the PC has really received so far (used by the receive screen as a backup poll, so the screen never depends on one event arriving)
+    public Prog? Snapshot()
+    {
+        lock (gate)
+        {
+            if (curBatch == null || !batches.TryGetValue(curBatch, out var b)) return null;
+            long sum = b.Done; foreach (var v in live.Values) sum += v;
+            return new Prog(sum, Math.Max(lastTotal, sum), 0, lastName, lastIdx, lastCount);
+        }
+    }
+    long lastTotal; string lastName = ""; int lastIdx, lastCount;
 
     readonly string code, dest, devName;
     readonly Action<RxEvent> raise; readonly Action<Prog> prog;

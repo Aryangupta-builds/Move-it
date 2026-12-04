@@ -144,8 +144,21 @@ public sealed partial class MainWindow
     async Task<bool> EnsureWingetTerms()
     {
         if (wingetTermsOk) return true;
-        if (!await Confirm("Install updates with winget?", "winget will install updates from its official source. By continuing you accept the package licence terms shown by each publisher. Windows may ask for permission during an install. Continue?", "Continue", "Cancel")) return false;
+        if (!await AskOnToolPage("Install updates with winget?", "winget will install updates from its official source. By continuing you accept the package licence terms shown by each publisher. Windows may ask for permission during an install. Continue?", "Continue", "Cancel")) return false;
         wingetTermsOk = true; return true;
+    }
+
+    // Optional log for support: set the environment variable MOVEIT_UPDATE_LOG=1, then look at %LOCALAPPDATA%\MoveIt\update-log.txt
+    static readonly object logGate = new();
+    static void UpdLog(string text)
+    {
+        try
+        {
+            if (Environment.GetEnvironmentVariable("MOVEIT_UPDATE_LOG") != "1") return;
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt"); Directory.CreateDirectory(dir);
+            lock (logGate) File.AppendAllText(Path.Combine(dir, "update-log.txt"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + Environment.NewLine);
+        }
+        catch { }
     }
 
     static readonly Regex AnsiRe = new(@"\x1B\[[0-9;?]*[ -/]*[@-~]", RegexOptions.Compiled);
@@ -197,6 +210,7 @@ public sealed partial class MainWindow
         };
         // --accept-package-agreements is only passed after the user pressed "Continue" in EnsureWingetTerms
         foreach (var x in new[] { "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements" }) psi.ArgumentList.Add(x);
+        UpdLog("start winget upgrade --id " + id);
         using var p = Process.Start(psi)!;
         p.StandardInput.Close();
         using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });   // true = the installer winget started is stopped too
@@ -205,6 +219,7 @@ public sealed partial class MainWindow
         void Line(string raw)
         {
             var l = raw.Trim(); if (l.Length < 2) return;   // a lone spinner character
+            UpdLog("  | " + l);
             seen.Add(l); if (seen.Count > 60) seen.RemoveAt(0);
             bool Has(string t) => l.Contains(t, StringComparison.OrdinalIgnoreCase);
             if (Has("Starting package install") || l.StartsWith("Installing", StringComparison.OrdinalIgnoreCase)) { phase = "install"; frac = null; }
@@ -235,6 +250,7 @@ public sealed partial class MainWindow
         await Task.WhenAll(PumpLines(p.StandardOutput, Line), PumpLines(p.StandardError, Line));
         await p.WaitForExitAsync();
         ct.ThrowIfCancellationRequested();
+        UpdLog("exit code " + p.ExitCode);
         return WingetOutcome(p.ExitCode, seen);
     }
 
@@ -349,12 +365,19 @@ public sealed partial class MainWindow
                     ok = res.Ok; msg = res.Message;
                 }
                 catch (OperationCanceledException) { cancelled = true; stopQueue = true; msg = "Cancelled"; }
-                catch (System.ComponentModel.Win32Exception) { stopQueue = true; msg = "winget was not found. Install 'App Installer' from the Microsoft Store."; }
-                catch (Exception ex) { msg = ex.Message; }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    stopQueue = true; msg = "winget was not found on this PC. Install 'App Installer' from the Microsoft Store.";
+                    if (r.pb.Parent is StackPanel rowPanel && !rowPanel.Children.OfType<HyperlinkButton>().Any())
+                        rowPanel.Children.Add(new HyperlinkButton { Content = "Open App Installer in the Microsoft Store", NavigateUri = new Uri("https://apps.microsoft.com/detail/9nblggh4nns1"), Padding = new Thickness(0) });
+                    UpdLog("winget not found");
+                }
+                catch (Exception ex) { msg = "Update could not start: " + ex.Message; UpdLog("error: " + ex); }
                 running = null; activeBtn = null; my.Dispose();
                 r.st.Text = msg;
                 r.pb.IsIndeterminate = false; r.pb.Value = ok ? 1 : 0;
                 r.b.Content = ok ? "Done" : cancelled ? "Update" : "Try again"; r.b.IsEnabled = !ok; r.cb.IsEnabled = !ok; if (ok) r.cb.IsChecked = false;
+                if (ok) Toasts.Notify("App updated", r.a.Name + " is up to date.");
                 return ok;
             }
             foreach (var a in list)
@@ -376,8 +399,16 @@ public sealed partial class MainWindow
                 b.Click += async (_, _) =>
                 {
                     if (busy) { if (ReferenceEquals(activeBtn, b)) running?.Cancel(); return; }   // while this row updates, its button is "Cancel"
-                    if (!await EnsureWingetTerms()) return;
-                    busy = true; stopQueue = false; Refresh(); await UpdateOne(r); busy = false; Refresh();
+                    busy = true; stopQueue = false;
+                    st.Text = "Starting..."; pb.Visibility = Visibility.Visible; pb.IsIndeterminate = true; b.IsEnabled = false;   // feedback at once, before any question
+                    Refresh();
+                    try
+                    {
+                        if (!await EnsureWingetTerms()) { st.Text = "Not started. Press Update when you are ready."; pb.Visibility = Visibility.Collapsed; b.IsEnabled = true; return; }
+                        await UpdateOne(r);
+                    }
+                    catch (Exception ex) { UpdLog("click error: " + ex); st.Text = "Update could not start: " + ex.Message; pb.Visibility = Visibility.Collapsed; b.Content = "Try again"; b.IsEnabled = true; cb.IsEnabled = true; }
+                    finally { busy = false; Refresh(); }
                 };
                 p.Children.Add(row);
             }
@@ -388,16 +419,20 @@ public sealed partial class MainWindow
                 if (busy) return;
                 var todo = rowsUi.Where(r => r.cb.IsChecked == true && r.b.IsEnabled).ToList();
                 if (todo.Count == 0) return;
-                if (!await EnsureWingetTerms()) return;   // asked once per session; no second question
-                busy = true; stopQueue = false; Refresh();
+                busy = true; stopQueue = false; Refresh(); overallText.Text = "Starting..."; overallText.Visibility = Visibility.Visible;
+                bool agreed; try { agreed = await EnsureWingetTerms(); } catch (Exception ex) { UpdLog("terms error: " + ex); agreed = false; overallText.Text = "Could not ask for permission: " + ex.Message; }
+                if (!agreed) { busy = false; Refresh(); if (overallText.Text == "Starting...") overallText.Text = "Not started."; return; }   // asked once per session; no second question
                 overall.Maximum = todo.Count; overall.Value = 0; overall.Visibility = Visibility.Visible; overallText.Visibility = Visibility.Visible;
                 int done = 0, ok = 0;
                 foreach (var r in todo)
                 {
                     if (stopQueue) break;   // Cancel pressed (or winget missing): the rest stays untouched
-                    overallText.Text = $"Updating {r.a.Name}  ({done + 1} of {todo.Count})"; if (await UpdateOne(r)) ok++; done++; overall.Value = done;
+                    overallText.Text = $"Updating {r.a.Name}  ({done + 1} of {todo.Count})";
+                    try { if (await UpdateOne(r)) ok++; } catch (Exception ex) { UpdLog("queue error: " + ex); }
+                    done++; overall.Value = done;
                 }
                 overallText.Text = (stopQueue ? "Stopped: " : "Finished: ") + $"{ok} of {todo.Count} app(s) updated.";
+                Toasts.Notify(stopQueue ? "App updates stopped" : "App updates finished", $"{ok} of {todo.Count} app(s) updated.");
                 busy = false; Refresh();
             };
             var scanAgain = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scanAgain); scanAgain.Click += (_, _) => Scan();

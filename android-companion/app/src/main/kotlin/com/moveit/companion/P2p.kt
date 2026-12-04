@@ -141,7 +141,7 @@ class P2pRequest(
     val sender: String, val fromPc: Boolean, val migrate: Boolean, val code: String, val count: Int, val bytes: Long,
     val cats: List<Triple<String, Int, Long>>, val preview: List<String>, val session: String
 )
-class P2pProgress(val done: Long, val total: Long, val file: String, val index: Int, val count: Int)
+class P2pProgress(val done: Long, val total: Long, val file: String, val index: Int, val count: Int, val cat: String = "")
 
 /** kind: 1 finished, 2 failed, 3 rejected or cancelled */
 class P2pResult(
@@ -157,7 +157,8 @@ class P2pReceiver(
     private val refusal: (P2pRequest) -> String?,
     private val onResume: (P2pRequest) -> Unit,
     private val onProgress: (P2pProgress) -> Unit,
-    private val onFinish: (P2pRequest?, P2pResult) -> Unit
+    private val onFinish: (P2pRequest?, P2pResult) -> Unit,
+    private val onRole: (String, String) -> Unit = { _, _ -> }   // the other phone says "I am the old / new phone": this screen switches by itself
 ) {
     @Volatile private var allowed = ""   // the migration the person accepted on this screen (it may reconnect)
     private val running = AtomicBoolean(false)
@@ -171,6 +172,7 @@ class P2pReceiver(
         if (!running.compareAndSet(false, true)) return
         try {
             val ss = ServerSocket()
+            try { ss.receiveBufferSize = 1 shl 20 } catch (e: Exception) { }   // big TCP window = more speed on fast Wi-Fi (must be set before bind)
             ss.reuseAddress = true
             ss.bind(InetSocketAddress(P2p.TCP_PORT))
             server = ss
@@ -238,7 +240,7 @@ class P2pReceiver(
         fun flushScan() { if (scan.isNotEmpty()) { MediaScannerConnection.scanFile(ctx, scan.toTypedArray(), null, null); scan.clear() } }
         try {
             c.soTimeout = 15000; c.tcpNoDelay = true
-            val rawIn = c.getInputStream().buffered(1 shl 16)
+            val rawIn = c.getInputStream().buffered(1 shl 18)
             val rawOut = c.getOutputStream().buffered(1 shl 12)
             val hin = DataInputStream(rawIn)
             val magic = ByteArray(4); hin.readFully(magic)
@@ -250,7 +252,14 @@ class P2pReceiver(
             val keys = P2pCrypto.derive(pair, Base64.decode(theirs.getString("pub"), Base64.NO_WRAP), false)
             val din = DataInputStream(SecureIn(rawIn, keys.recv))
             val dout = DataOutputStream(SecureOut(rawOut, keys.send))
-            val r = parseRequest(P2p.readFrame(din) ?: return, keys.code)
+            val hdr = P2p.readFrame(din) ?: return
+            if (hdr.optString("kind") == "role") {   // a tiny message, no files: only used by "Complete migration" to pick the roles on both phones
+                val role = hdr.optString("role")
+                if (role == "old" || role == "new") onRole(hdr.optString("name", "Another phone").take(60), role)
+                P2p.writeFrame(dout, JSONObject().put("ok", true)); dout.flush()
+                return
+            }
+            val r = parseRequest(hdr, keys.code)
             req = r
             var why = refusal(r)
             val resumed = r.migrate && r.session.isNotEmpty() && r.session == allowed
@@ -320,7 +329,7 @@ class P2pReceiver(
                             catch (e: Exception) { if (isFull(e)) throw e; broken = e }
                         }
                         val now = System.currentTimeMillis()
-                        if (now - lastTick > 250) { lastTick = now; onProgress(P2pProgress(done, r.bytes, name, index, r.count)) }
+                        if (now - lastTick > 250) { lastTick = now; onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat)) }
                     }
                 } catch (e: Exception) { sink?.finish?.invoke(false); throw e }
                 if (!complete || broken != null) {
@@ -331,7 +340,7 @@ class P2pReceiver(
                 try {
                     if (mem != null) {
                         val data = mem.toByteArray()
-                        onProgress(P2pProgress(done, r.bytes, "Adding $name…", index, r.count))
+                        onProgress(P2pProgress(done, r.bytes, "Adding $name…", index, r.count, cat))
                         note(when (cat) { "contacts" -> P2pData.importContacts(ctx, data); "calls" -> P2pData.importCalls(ctx, data); else -> P2pData.importCalendar(ctx, data) })
                     } else {
                         sink?.stream?.flush(); sink?.finish?.invoke(true)
@@ -448,6 +457,24 @@ class P2pReceiver(
 object P2pSender {
     private const val RETRIES = 12
 
+    /** Tells a waiting phone which role this phone took ("old" or "new"). Same encrypted handshake as a transfer. Blocking, throws on failure. */
+    fun sendRole(ip: String, port: Int, myName: String, role: String) {
+        val s = Socket()
+        try {
+            s.connect(InetSocketAddress(ip, port), 4000); s.tcpNoDelay = true; s.soTimeout = 8000
+            val rawOut = s.getOutputStream().buffered(1 shl 12); val rawIn = s.getInputStream().buffered(1 shl 12)
+            val hout = DataOutputStream(rawOut)
+            val pair = P2pCrypto.newPair()
+            hout.write(P2p.MAGIC)
+            P2p.writeFrame(hout, JSONObject().put("pub", Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP))); hout.flush()
+            val theirs = P2p.readFrame(DataInputStream(rawIn)) ?: throw IOException("no answer")
+            val keys = P2pCrypto.derive(pair, Base64.decode(theirs.getString("pub"), Base64.NO_WRAP), true)
+            val dout = DataOutputStream(SecureOut(rawOut, keys.send)); val din = DataInputStream(SecureIn(rawIn, keys.recv))
+            P2p.writeFrame(dout, JSONObject().put("kind", "role").put("name", myName).put("role", role)); dout.flush()
+            P2p.readFrame(din)
+        } finally { try { s.close() } catch (e: Exception) { } }
+    }
+
     /** Sends, and for a migration reconnects by itself when the connection breaks after the other phone accepted. Blocking. */
     fun sendWithRetry(
         ctx: Context, ip: String, port: Int, myName: String, migrate: Boolean, code: String, items: List<P2pItem>, cancel: AtomicBoolean,
@@ -482,9 +509,10 @@ object P2pSender {
         try {
             if (cancel.get()) throw IOException("Cancelled")
             sock(s)
+            try { s.sendBufferSize = 1 shl 20; s.receiveBufferSize = 1 shl 18 } catch (e: Exception) { }   // before connect: big TCP window
             s.connect(InetSocketAddress(ip, port), 6000)
             s.tcpNoDelay = true; s.soTimeout = 75000
-            val rawOut = s.getOutputStream().buffered(1 shl 16)
+            val rawOut = s.getOutputStream().buffered(1 shl 18)
             val rawIn = s.getInputStream().buffered(1 shl 12)
             val hout = DataOutputStream(rawOut)
             val pair = P2pCrypto.newPair()
@@ -536,7 +564,7 @@ object P2pSender {
                         dout.writeInt(n); dout.write(buf, 0, n); left -= n; done += n
                         digest.update(buf, 0, n)
                         val now = System.currentTimeMillis()
-                        if (now - lastTick > 250) { lastTick = now; progress(P2pProgress(done, total, f.name, i + 1, items.size)) }
+                        if (now - lastTick > 250) { lastTick = now; progress(P2pProgress(done, total, f.name, i + 1, items.size, f.cat)) }
                     }
                 } finally { try { input?.close() } catch (e: Exception) { } }
                 if (input != null && left == 0L) { dout.writeInt(0); dout.write(digest.digest()); sent++; sentBytes += f.size }

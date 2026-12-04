@@ -186,12 +186,15 @@ internal fun MainActivity.headerIconButton(kind: String, desc: String, click: ()
  */
 internal fun MainActivity.winBigCard(icon: View, iconDp: Int, title: String, caption: String, titleSp: Float = 18f, click: () -> Unit): LinearLayout {
     val bg = box(Theme.card, Theme.R_BIG)
+    val big = tablet                                   // tablets: icon about 1.5x (max 112 dp), title 22 sp, caption 15 sp, padding 28 dp
+    val ic = if (big) minOf((iconDp * 1.5f).toInt(), 112) else iconDp
+    val pad = if (big) 28 else 18
     return LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(18), dp(20), dp(18), dp(20))
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(pad), dp(if (big) 28 else 20), dp(pad), dp(if (big) 28 else 20))
         background = rip(bg)
-        addView(icon, lp(iconDp, iconDp, bottom = 14).also { it.gravity = Gravity.CENTER_HORIZONTAL })
-        addView(label(title, titleSp, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp())
-        if (caption.isNotEmpty()) addView(label(caption, 12f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 6))
+        addView(icon, lp(ic, ic, bottom = if (big) 20 else 14).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        addView(label(title, if (big) maxOf(titleSp * 1.2f, 22f) else titleSp, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp())
+        if (caption.isNotEmpty()) addView(label(caption, if (big) 15f else 12f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = if (big) 8 else 6))
         isClickable = true; contentDescription = title
         setOnClickListener { click() }
         val reduced = reducedMotion(this@winBigCard)
@@ -207,8 +210,8 @@ internal fun MainActivity.winBigCard(icon: View, iconDp: Int, title: String, cap
 
 /** the coloured rounded tile with a white glyph (Windows: 56 x 56, radius 16) used by the Home cards */
 internal fun MainActivity.tileIcon(kind: String, tile: Int): View = FrameLayout(this).apply {
-    background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(tile) }
-    addView(GlyphIcon(this@tileIcon, kind).apply { tint = Color.WHITE }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+    background = GradientDrawable().apply { cornerRadius = dp(if (tablet) 24 else 16).toFloat(); setColor(tile) }
+    addView(GlyphIcon(this@tileIcon, kind).apply { tint = Color.WHITE }, FrameLayout.LayoutParams(dp(if (tablet) 40 else 28), dp(if (tablet) 40 else 28), Gravity.CENTER))
 }
 
 /** the cards grow in one after the other (skipped with "remove animations") */

@@ -45,24 +45,23 @@ class BigLogoView(c: Context, private val kind: String) : View(c) {
         when (kind) {
             "windows" -> windows(g, t)
             "android" -> android(g, t)
-            "link" -> link(g)
+            "link" -> link(g, t)
             else -> usb(g)
         }
         g.restore()
-        if (!reduced && (kind == "windows" || kind == "android") && isShown) postInvalidateDelayed(33L)
+        if (!reduced && (kind == "windows" || kind == "android" || kind == "link") && isShown) postInvalidateDelayed(33L)
     }
 
     private fun windows(g: Canvas, t: Float) {
+        // the whole four-pane logo breathes as ONE piece (same keyframes as LogoAnim.Windows on the laptop)
         val s = 100f / 88f
+        val sc = key(t, 0f to 1f, 1.4f to 1.1f, 2.8f to 1f, loop to 1f)
+        val op = key(t, 0f to 0.9f, 1.4f to 1f, 2.8f to 0.9f, loop to 0.9f)
         val xs = floatArrayOf(4f, 46f, 4f, 46f); val ys = floatArrayOf(4f, 4f, 46f, 46f)
-        for (i in 0..3) {
-            val b = 0.3f + i * 0.25f
-            val sc = key(t, 0f to 1f, b to 1f, (b + 0.3f) to 0.84f, (b + 0.7f) to 1f, loop to 1f)
-            val op = key(t, 0f to 1f, b to 1f, (b + 0.3f) to 0.6f, (b + 0.7f) to 1f, loop to 1f)
-            p.style = Paint.Style.FILL; p.color = 0xFF0078D4.toInt(); p.alpha = (op * 255).toInt()
-            val cx = (xs[i] + 19f) * s; val cy = (ys[i] + 19f) * s; val hs = 19f * s * sc
-            g.drawRect(cx - hs, cy - hs, cx + hs, cy + hs, p)
-        }
+        g.save(); g.scale(sc, sc, 50f, 50f)
+        p.style = Paint.Style.FILL; p.color = 0xFF0078D4.toInt(); p.alpha = (op * 255).toInt()
+        for (i in 0..3) g.drawRect(xs[i] * s, ys[i] * s, (xs[i] + 38f) * s, (ys[i] + 38f) * s, p)
+        g.restore()
     }
 
     private fun android(g: Canvas, t: Float) {
@@ -79,11 +78,21 @@ class BigLogoView(c: Context, private val kind: String) : View(c) {
         for (cx in floatArrayOf(36.5f, 63.5f)) g.drawOval(RectF(cx - 4.5f, 56.5f - 4.5f * blink, cx + 4.5f, 56.5f + 4.5f * blink), p)
     }
 
-    private fun link(g: Canvas) {
-        p.style = Paint.Style.STROKE; p.strokeWidth = 8f; p.color = Theme.TILE_BLUE; p.strokeCap = Paint.Cap.ROUND
+    // two chain links with a blue-to-violet gradient and a soft glow; they slide together and apart slowly (a "live" link)
+    private fun link(g: Canvas, t: Float) {
+        val k = if (reduced) 0f else key(t, 0f to 0f, 1.5f to 1f, 3f to 0f, loop to 0f)
+        val dx = 4f - 5f * k
+        val sh = android.graphics.LinearGradient(0f, 100f, 100f, 0f, 0xFF3B82F6.toInt(), 0xFF8B5CF6.toInt(), android.graphics.Shader.TileMode.CLAMP)
         g.save(); g.rotate(-45f, 50f, 50f)
-        g.drawRoundRect(RectF(8f, 37f, 58f, 63f), 13f, 13f, p)
-        g.drawRoundRect(RectF(42f, 37f, 92f, 63f), 13f, 13f, p)
+        val l1 = RectF(8f - dx, 36f, 58f - dx, 64f); val l2 = RectF(42f + dx, 36f, 92f + dx, 64f)
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.shader = null
+        for ((w, a) in listOf(20f to 24, 14f to 40)) {   // glow: wider, see-through strokes under the real one
+            p.strokeWidth = w; p.color = 0xFF8B5CF6.toInt(); p.alpha = a
+            g.drawRoundRect(l1, 14f, 14f, p); g.drawRoundRect(l2, 14f, 14f, p)
+        }
+        p.shader = sh; p.strokeWidth = 9f; p.alpha = 255
+        g.drawRoundRect(l1, 14f, 14f, p); g.drawRoundRect(l2, 14f, 14f, p)
+        p.shader = null
         g.restore()
     }
 

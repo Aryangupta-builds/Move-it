@@ -96,7 +96,7 @@ class MainActivity : Activity() {
     private var lastPct = -1
     private var lastAt = 0L
     private var lastStage = ""
-    private val tablet by lazy { resources.configuration.smallestScreenWidthDp >= 600 }
+    internal val tablet by lazy { resources.configuration.smallestScreenWidthDp >= 600 }
     private lateinit var status: TextView
     private lateinit var statusDot: View
     private lateinit var stepsView: StepsView
@@ -246,15 +246,8 @@ class MainActivity : Activity() {
         }
         backPill = back
         bar.addView(back, LinearLayout.LayoutParams(-2, -2).also { it.marginEnd = dp(12) })
-        bar.addView(logoMark(26), LinearLayout.LayoutParams(dp(26), dp(26)).also { it.marginEnd = dp(8) })
-        bar.addView(TextView(this).apply { text = "MoveIt"; textSize = ts(15f); setTypeface(null, Typeface.BOLD); setTextColor(WHITE) })
-        bar.addView(TextView(this).apply {
-            text = Theme.VERSION; textSize = ts(11f); setTextColor(GREY); setPadding(dp(8), dp(3), dp(8), dp(3)); background = box(Theme.field, Theme.R_CHIP, 0)
-        }, LinearLayout.LayoutParams(-2, -2).also { it.marginStart = dp(8) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         val right = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        right.addView(headerIconButton("history", "History") { showHistory() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
-        right.addView(headerIconButton("settings", "Settings") { showSettings() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
         right.addView(headerIconButton("more", "More") { homeMenu() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
         headRight = right; bar.addView(right)
         head.addView(bar)
@@ -302,13 +295,18 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(24), dp(24)).also { it.marginEnd = dp(12) })
             addView(TextView(this@MainActivity).apply { text = t; textSize = ts(14f); setTextColor(WHITE) }, LinearLayout.LayoutParams(0, -2, 1f))
         })
+        devState = TextView(this).apply { textSize = ts(13f); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(12), 0, 0) }
+        c3.addView(devState)
         guide(1, "Connect the phone to the laptop with a USB data cable. A charge-only cable will not work.")
-        guide(2, "Turn on USB debugging. First open Settings > About phone and tap Build number 7 times. Then open Settings > System > Developer options and turn on USB debugging.")
-        guide(3, "If the phone asks \"Allow USB debugging?\", tap Allow.")
-        guide(4, "Turn on USB tethering (Settings > Hotspot & tethering > USB tethering). This is the setting that carries the files. It may use mobile data, so turn it off if needed.")
-        guide(5, "On the laptop choose Cable.")
+        guide(2, "Turn on Developer options (only once). Tap \"Open About phone\" below. On Samsung: About phone > Software information. Tap \"Build number\" 7 times. Type your PIN or pattern if asked. You will see \"You are now a developer\".")
+        guide(3, "Open Developer options and switch it ON. Samsung: Settings, scroll to the very bottom, Developer options. Other phones: Settings > System > Developer options. Then turn on \"USB debugging\" and tap OK.")
+        guide(4, "If the phone asks \"Allow USB debugging?\", tap Allow (tick \"Always allow from this computer\").")
+        guide(5, "Turn on USB tethering (Settings > Hotspot & tethering > USB tethering). This is the setting that carries the files. It may use mobile data, so turn it off if needed.")
+        guide(6, "On the laptop choose Cable.")
+        c3.addView(ghostButton("Open About phone (Build number)") { openAboutPhone() })
         c3.addView(ghostButton("Open Developer options") { openDevSettings() })
         c3.addView(ghostButton("Open USB tethering settings") { openTetherSettings() })
+        refreshDevState()
         c3.addView(primaryButton("Done, continue") { showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
         c3.addView(ghostButton("Back") { showStage(0) })
         c3v = c3
@@ -447,7 +445,7 @@ class MainActivity : Activity() {
     /** A full page with the Windows header (Back pill + big title). [build] fills the page; [back] is what Back does. */
     internal fun showPage(title: String, back: () -> Unit, wide: Boolean = false, build: LinearLayout.() -> Unit) {
         val p = pageV ?: return
-        p.removeAllViews()
+        p.removeAllViews(); p.gravity = Gravity.TOP; p.minimumHeight = 0
         hideMainViews()
         pageWide = wide; applyPageWidth()
         p.visibility = View.VISIBLE
@@ -532,8 +530,7 @@ class MainActivity : Activity() {
     }
 
     // the other screens are behind the three-dot menu (top right), like in the phone-switch apps; there is no bottom bar
-    private fun homeMenu() = showSheet("More", "", listOf(
-        Triple("Transfers", false, { showTransfers() }), Triple("Devices", false, { showDevices() })))
+    private fun homeMenu() = showSheet("More", "", listOf(Triple("Settings", false, { showSettings() })))
 
     // Home = the Windows Home page: logo + "Transfer your data" + info chip on the left, the two big cards (Send / Receive) on the right.
     // On a tablet on its side the two columns stand side by side; on a phone everything is stacked and centred.
@@ -559,12 +556,12 @@ class MainActivity : Activity() {
         val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val send = winBigCard(tileIcon("upload", Theme.TILE_BLUE), 56, "Send from this $who", "", 15f) { chooseSend() }
         val recv = winBigCard(tileIcon("download", Theme.TILE_GREEN), 56, "Receive on this $who", "", 15f) { chooseReceive() }
-        send.minimumHeight = dp(150); recv.minimumHeight = dp(150)
+        send.minimumHeight = dp(if (tablet) 210 else 150); recv.minimumHeight = dp(if (tablet) 210 else 150)
         cards.addView(send, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
         cards.addView(recv, LinearLayout.LayoutParams(-1, -2))
         homeCards = cards
 
-        val row = AdaptiveRow(this, 840, 40)
+        val row = AdaptiveRow(this, 840, if (tablet) 56 else 40)
         row.addView(left); row.addView(cards)
         row.onMode = { hz ->
             left.gravity = if (hz) (Gravity.CENTER_VERTICAL or Gravity.START) else Gravity.CENTER_HORIZONTAL
@@ -575,8 +572,18 @@ class MainActivity : Activity() {
             (chip.layoutParams as LinearLayout.LayoutParams).gravity = if (hz) Gravity.START else Gravity.CENTER_HORIZONTAL
             if (!hz) (left.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(28)
         }
-        v.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(if (tablet) 48 else 24) })
+        if (tablet) {   // hero + cards stand in the middle of the free area, the hero is centred against the two cards
+            v.gravity = Gravity.CENTER
+            v.minimumHeight = (resources.displayMetrics.heightPixels - dp(190)).coerceAtLeast(dp(420))
+        }
+        v.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(if (tablet) 0 else 24) })
         return v
+    }
+
+    // tablets: the block of a chooser page sits in the middle of the free area under the header (vertically and, because the column is centred, horizontally)
+    private fun LinearLayout.centreOnTablet() {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = (resources.displayMetrics.heightPixels - dp(190)).coerceAtLeast(dp(360))
     }
 
     // the Windows "Send to which device?" page: centred title + subtitle, then big glass cards
@@ -584,13 +591,14 @@ class MainActivity : Activity() {
         val who = if (tablet) "tablet" else "phone"
         showPage("Send", { showHome() }, wide = true) {
             titleV?.visibility = View.GONE
+            if (tablet) centreOnTablet()
             addView(label("Send to which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
             addView(label("Choose the device that receives from this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
-            val row = AdaptiveRow(this@MainActivity, 1000, 20, 260, 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows laptop", "Another laptop that has MOVE IT. Over Wi-Fi, on the same network.") { setMode(false); showStage(0) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "usb"), 76, "Laptop with a USB-C cable", "Works without Wi-Fi. A USB data cable carries the files.") { setMode(true); showStage(1) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android phone or tablet", "Phone to phone, on the same Wi-Fi.") { p2p.showMenu() })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Anyone can download from any network. Files come straight from this $who, nothing is uploaded.") { shareLink.show() })
+            val row = AdaptiveRow(this@MainActivity, 1000, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { setMode(false); showStage(0) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "usb"), 76, "USB cable", "Works without Wi-Fi. A USB data cable carries the files.") { setMode(true); showStage(1) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Over Wi-Fi, on the same network.") { p2p.showMenu() })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
         }
@@ -600,11 +608,12 @@ class MainActivity : Activity() {
         val who = if (tablet) "tablet" else "phone"
         showPage("Receive", { showHome() }, wide = true) {
             titleV?.visibility = View.GONE
+            if (tablet) centreOnTablet()
             addView(label("Receive from which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
             addView(label("Choose the device that sends to this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
-            val row = AdaptiveRow(this@MainActivity, 640, 20, 260, 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows laptop", "Receive files, folders or a whole setup from a laptop that has MOVE IT.") { p2p.showReceive(true) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android phone or tablet", "Receive files from another phone or tablet, on the same Wi-Fi.") { p2p.showReceive(false) })
+            val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Receive files, folders or a whole setup from a PC that has MOVE IT.") { p2p.showReceive(true) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Receive files from another Android, on the same Wi-Fi.") { p2p.showReceive(false) })
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
         }
@@ -914,6 +923,7 @@ class MainActivity : Activity() {
         val bg = try { (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { false }
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
         fun add(c: View) = s.addView(c, lp(bottom = 12))
+        add(settingsCard("History", "Your past transfers.") { addView(actionRow("history", "Open transfer history", "") { showHistory() }, lp(top = 8)) })
         // Clean up this phone
         add(settingsCard("Clean up this ${deviceWord}", "Free up space.") {
             val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
@@ -1107,7 +1117,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private var devState: TextView? = null
+    private fun devOn(): Boolean = try { Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 } catch (e: Exception) { false }
+    private fun adbOn(): Boolean = try { Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1 } catch (e: Exception) { false }
+    // live status line of the USB cable guide: tells at once which step is still missing
+    private fun refreshDevState() {
+        val t = devState ?: return
+        val d = devOn(); val a = adbOn()
+        t.text = "Developer options: " + (if (d) "ON" else "OFF - do step 2") + "   \u2022   USB debugging: " + (if (a) "ON" else if (d) "OFF - do step 3" else "OFF")
+        t.setTextColor(if (d && a) GREEN else AMBER)
+    }
+    private fun openAboutPhone() {
+        try { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+        catch (e: Exception) { say("Open the phone's Settings > About phone and tap Build number 7 times.") }
+    }
     private fun openDevSettings() {
+        // while Developer options are still off, Android only shows "Turn on Developer options first" and opens nothing: show the About phone page instead
+        if (!devOn()) { say("Developer options are off. Tap Build number 7 times on this page."); openAboutPhone(); return }
         try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
         catch (e: Exception) {
             try { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
@@ -1196,7 +1222,7 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
-    override fun onResume() { super.onResume(); startNearby(); startFindResponder(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms() }
+    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms() }
     override fun onPause() { nearOn = false; findOn = false; try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).

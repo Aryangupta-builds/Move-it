@@ -1,4 +1,6 @@
 ; Inno Setup 6.3+ script - builds MOVE-IT-Setup.exe
+; Features used: WizardStyle=modern, several image files per setting (100/125/150/200 % scaling, Inno 6.0+), [Messages], CreateCustomPage, ShellExec.
+; NOT used: 'modern dynamic' (needs 6.4+) and custom wizard fonts. The images come from tools\make_wizard_images.py (run it, then commit the Assets\wizard-*.bmp files).
 #define AppVer "1.4.0"
 #ifndef PublishDir
   #define PublishDir "publish"
@@ -15,12 +17,11 @@ AppPublisher=Aryan Gupta
 DefaultDirName={autopf}\MOVE IT
 DisableWelcomePage=no
 DisableProgramGroupPage=yes
-InfoBeforeFile=install-notes.txt
 OutputBaseFilename=MOVE-IT-Setup
 OutputDir=installer-out
 SetupIconFile=Assets\logo.ico
-WizardImageFile=Assets\wizard.bmp
-WizardSmallImageFile=Assets\wizard-small.bmp
+WizardImageFile=Assets\wizard-100.bmp,Assets\wizard-125.bmp,Assets\wizard-150.bmp,Assets\wizard-200.bmp
+WizardSmallImageFile=Assets\wizard-small-100.bmp,Assets\wizard-small-125.bmp,Assets\wizard-small-150.bmp,Assets\wizard-small-200.bmp
 UninstallDisplayIcon={app}\MoveIt.exe
 UninstallDisplayName=MOVE IT
 Compression=lzma2
@@ -33,10 +34,20 @@ UsedUserAreasWarning=no
 CloseApplications=yes
 WizardStyle=modern
 
+[Messages]
+WelcomeLabel1=Move everything between any device.
+WelcomeLabel2=MOVE IT sends files, photos and whole folders straight between your laptop, PC and phone.%n%nSetup takes about a minute. Click Next to continue.
+WizardSelectTasks=Make it yours
+SelectTasksDesc=Pick what setup should add.
+SelectTasksLabel2=Tick the boxes you want. You can change all of this later in Windows.
+FinishedHeadingLabel=MOVE IT is ready
+FinishedLabel=Setup is done. Tick the box below to open MOVE IT now, then click Finish.
+FinishedLabelNoIcons=Setup is done. Click Finish to close it.
+
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"
-Name: "startmenu"; Description: "Create a Start menu shortcut"
-Name: "startup"; Description: "Start MOVE IT when I sign in to Windows"; Flags: unchecked
+Name: "desktopicon"; Description: "Add a shortcut on the desktop"; GroupDescription: "Shortcuts:"
+Name: "startmenu"; Description: "Add a shortcut in the Start menu"; GroupDescription: "Shortcuts:"
+Name: "startup"; Description: "Start MOVE IT when I sign in to Windows"; GroupDescription: "Options:"; Flags: unchecked
 
 [InstallDelete]
 ; shortcuts left by 1.2
@@ -63,6 +74,96 @@ Filename: "{app}\MoveIt.exe"; Description: "Launch MOVE IT"; Flags: nowait posti
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; RunOnceId: "fw"; Check: IsAdminInstallMode
 
 [Code]
+const
+  AccentColor = $FF913E;   { #3E91FF - Inno Setup colours are BGR }
+  ReportUrl = 'https://github.com/Aryangupta-builds/Move-it/issues';
+
+var
+  FactsPage: TWizardPage;
+  ReportLink: TNewStaticText;
+
+procedure ReportLinkClick(Sender: TObject);
+var ErrorCode: Integer;
+begin
+  ShellExec('open', ReportUrl, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;
+
+{ one fact row: a coloured symbol, a bold heading and a short text. Returns the Top of the next row. }
+function AddFact(Page: TWizardPage; Top: Integer; const Symbol, Head, Body: String): Integer;
+var Sym, Hd, Tx: TNewStaticText;
+begin
+  Sym := TNewStaticText.Create(Page);
+  Sym.Parent := Page.Surface;
+  Sym.Left := 0;
+  Sym.Top := Top;
+  Sym.AutoSize := True;
+  Sym.Font.Size := 14;
+  Sym.Font.Color := AccentColor;
+  Sym.Caption := Symbol;
+
+  Hd := TNewStaticText.Create(Page);
+  Hd.Parent := Page.Surface;
+  Hd.Left := ScaleX(30);
+  Hd.Top := Top;
+  Hd.AutoSize := True;
+  Hd.Font.Style := [fsBold];
+  Hd.Caption := Head;
+
+  Tx := TNewStaticText.Create(Page);
+  Tx.Parent := Page.Surface;
+  Tx.Left := ScaleX(30);
+  Tx.Top := Top + ScaleY(17);
+  Tx.AutoSize := False;
+  Tx.WordWrap := True;
+  Tx.Width := Page.SurfaceWidth - ScaleX(30);
+  Tx.Height := ScaleY(32);
+  Tx.Caption := Body;
+
+  Result := Top + ScaleY(54);
+end;
+
+procedure InitializeWizard;
+var Y: Integer; Foot: TNewStaticText;
+begin
+  { page 2: what setup will do (replaces the old plain information text box; same facts as install-notes.txt) }
+  FactsPage := CreateCustomPage(wpWelcome, 'What setup will do', 'Four quick things to know before you install.');
+  Y := 0;
+  Y := AddFact(FactsPage, Y, #$2194, 'Direct transfers', 'Files go straight between your devices on your local network.');
+  Y := AddFact(FactsPage, Y, #$25C6, 'Firewall', 'An administrator install adds a Windows Firewall rule for private networks. An "Only for me" install adds none: allow access when Windows asks.');
+  Y := AddFact(FactsPage, Y, #$25B6, 'Starting with Windows', 'Off, unless you tick it on the next page.');
+  Y := AddFact(FactsPage, Y, #$25CF, 'Your settings', 'Settings and history live in %LOCALAPPDATA%\MoveIt. Uninstall keeps them unless you choose to delete them.');
+
+  Foot := TNewStaticText.Create(FactsPage);
+  Foot.Parent := FactsPage.Surface;
+  Foot.Left := 0;
+  Foot.Top := Y + ScaleY(2);
+  Foot.AutoSize := False;
+  Foot.WordWrap := True;
+  Foot.Width := FactsPage.SurfaceWidth;
+  Foot.Height := ScaleY(34);
+  Foot.Font.Color := clGrayText;
+  Foot.Caption := 'Good to know: this installer is not code-signed, so Windows SmartScreen may show a warning. Choose "More info", then "Run anyway".';
+
+  { finish page: link to report a problem }
+  ReportLink := TNewStaticText.Create(WizardForm);
+  ReportLink.Parent := WizardForm.FinishedPage;
+  ReportLink.Caption := 'Report a problem';
+  ReportLink.Cursor := crHand;
+  ReportLink.Font.Color := AccentColor;
+  ReportLink.Font.Style := [fsUnderline];
+  ReportLink.AutoSize := True;
+  ReportLink.Left := WizardForm.FinishedLabel.Left;
+  ReportLink.Top := WizardForm.RunList.Top + WizardForm.RunList.Height + ScaleY(10);
+  ReportLink.OnClick := @ReportLinkClick;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  { the run list gets its final size when the finish page opens: put the link right under it }
+  if CurPageID = wpFinished then
+    ReportLink.Top := WizardForm.RunList.Top + WizardForm.RunList.Height + ScaleY(10);
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var D: String;
 begin

@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     async void FolderTools_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         if (dialogOpen) return;
-        string? folder = null; List<OrgMove>? plan = null;
+        string? folder = null; OrgPlan? plan = null; OrgOptions opts = new();
         var where = new TextBlock { Text = "No folder chosen yet.", TextWrapping = TextWrapping.Wrap };
         var choose = new Button { Content = "Choose a folder", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(choose);
         var synced = new ComboBox { Header = "Or one of your synced folders", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -39,7 +39,9 @@ public sealed partial class MainWindow
         var rules = new TextBox { Header = "One rule per line:  Folder name = .ext name:word >100MB <10KB", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 110, Text = FolderOrganizer.SampleRules, Visibility = Visibility.Collapsed };
         var preview = new Button { Content = "Preview", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(preview);
         var apply = new Button { Content = "Sort the files now", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false }; ToolStyle(apply, true);
-        var undo = new Button { Content = "Undo the last sorting", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = FolderOrganizer.HasUndo }; ToolStyle(undo);
+        var undo = new Button { Content = "Undo sorting of this folder", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false }; ToolStyle(undo);
+        var unsort = new Button { Content = "Unsort everything (put all files back in the main folder)", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false }; ToolStyle(unsort);
+        void UndoState() { bool has = folder != null && FolderOrganizer.HasUndo(folder); undo.IsEnabled = has; unsort.IsEnabled = folder != null && Directory.Exists(folder) && (has || FolderOrganizer.LoadJournal(folder).Created.Count > 0); }
         var previewText = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
 
@@ -50,7 +52,7 @@ public sealed partial class MainWindow
         bool settingAuto = false;
 
         string Mode() => basis.SelectedIndex switch { 1 => "size", 2 => "date", 3 => "custom", _ => "type" };
-        void Refresh() { plan = null; apply.IsEnabled = false; previewText.Text = ""; if (auto.IsOn && folder != null) FolderAuto.Set(folder, Mode(), rules.Text, true); }
+        void Refresh() { plan = null; apply.IsEnabled = false; previewText.Text = ""; if (auto.IsOn && folder != null) FolderAuto.Set(folder, Mode(), rules.Text, true, opts); UndoState(); }
         bool Ready() { if (folder != null && Directory.Exists(folder)) return true; status.Text = "Choose a folder first."; return false; }
         void SetFolder(string f)
         {
@@ -63,6 +65,7 @@ public sealed partial class MainWindow
                 else status.Text = "This folder has a MoveIt icon (" + FolderIcons.Current(f) + ").";
             }
             catch (Exception ex) { status.Text = "Could not set the default icon: " + ex.Message; }
+            opts = FolderOrganizer.SavedChoice(f) ?? new OrgOptions();
             settingAuto = true; auto.IsOn = FolderAuto.IsOn(f); settingAuto = false;
             Refresh();
         }
@@ -71,35 +74,83 @@ public sealed partial class MainWindow
         synced.SelectionChanged += (_, _) => { if (synced.SelectedItem is string x) SetFolder(x); };
         basis.SelectionChanged += (_, _) => { rules.Visibility = basis.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed; Refresh(); };
         rules.TextChanged += (_, _) => Refresh();
-        preview.Click += (_, _) =>
+        // asked once per sort when the folder already has sub-folders: one dialog, 3 choices, "remember" box
+        async Task<bool> AskSubFolders()
+        {
+            if (folder == null) return false;
+            var saved = FolderOrganizer.SavedChoice(folder);
+            if (saved != null) { opts = saved; return true; }
+            if (FolderOrganizer.ExistingSubFolders(folder).Count == 0) { opts = new OrgOptions(); return true; }
+            if (toolAsk) return false;
+            var q1 = new RadioButtons { Header = "Sort the files inside the existing sub-folders too?" }; q1.Items.Add("No, only the files directly in the folder"); q1.Items.Add("Yes, include the sub-folders (MOVE IT's own folders and system or app folders are never touched)"); q1.SelectedIndex = 0;
+            var q2 = new RadioButtons { Header = "What should happen to the existing folders?" }; q2.Items.Add("Keep them where they are"); q2.Items.Add("Move their files into the new sorted folders and delete the folders that become empty"); q2.Items.Add("Ask me before deleting any folder"); q2.SelectedIndex = 0;
+            var rem = new CheckBox { Content = "Remember my choice for this folder" };
+            var body = new StackPanel { Spacing = 14 }; body.Children.Add(q1); body.Children.Add(q2); body.Children.Add(rem);
+            body.Children.Add(new TextBlock { Text = "Only folders that are completely empty after the move can be deleted. You see them in the preview first.", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["MiCaption"] });
+            toolAsk = true;
+            try
+            {
+                var r = await new ContentDialog { Title = "This folder already has sub-folders", Content = new ScrollViewer { Content = body, MaxHeight = 460 }, PrimaryButtonText = "Continue", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                if (r != ContentDialogResult.Primary) return false;
+                bool sub = q1.SelectedIndex == 1;
+                opts = new OrgOptions(sub, !sub ? "keep" : q2.SelectedIndex == 1 ? "merge" : q2.SelectedIndex == 2 ? "ask" : "keep");
+                if (rem.IsChecked == true) FolderOrganizer.SaveChoice(folder, opts);
+                return true;
+            }
+            finally { toolAsk = false; }
+        }
+
+        preview.Click += async (_, _) =>
         {
             if (!Ready()) return;
             try
             {
-                var p = FolderOrganizer.Plan(folder!, Mode(), rules.Text, out var err);
+                if (!await AskSubFolders()) return;
+                var p = FolderOrganizer.PlanFull(folder!, Mode(), rules.Text, opts, out var err);
                 if (err != null) { status.Text = err; Refresh(); return; }
-                plan = p; apply.IsEnabled = p.Count > 0;
-                var groups = p.GroupBy(m => Path.GetFileName(Path.GetDirectoryName(m.To)!)).Select(g => $"{g.Key}: {g.Count()} file(s)");
-                previewText.Text = p.Count == 0 ? "Nothing to sort here (only files directly inside the folder are sorted; hidden files are skipped)." : $"{p.Count} file(s) will move into these folders:\n" + string.Join("\n", groups);
-                status.Text = "";
+                plan = p; apply.IsEnabled = p.Moves.Count > 0;
+                var groups = p.Moves.GroupBy(m => Path.GetFileName(Path.GetDirectoryName(m.To)!)).Select(g => $"{g.Key}: {g.Count()} file(s)");
+                var sb = new System.Text.StringBuilder();
+                if (p.Moves.Count == 0) sb.Append(opts.IncludeSub ? "Nothing to sort here (hidden files and MOVE IT's own folders are skipped)." : "Nothing to sort here (only files directly inside the folder are sorted; hidden files are skipped).");
+                else
+                {
+                    sb.Append($"{p.Moves.Count} file(s) will move:\n" + string.Join("\n", groups));
+                    if (p.NewDirs.Count > 0) sb.Append("\n\nThese folders will be created:\n" + string.Join("\n", p.NewDirs.Select(d => Path.GetFileName(d))));
+                    if (p.EmptyDirs.Count > 0) sb.Append((opts.Existing == "ask" ? "\n\nThese empty folders could be deleted (I will ask you first):\n" : "\n\nThese empty folders will be deleted:\n") + string.Join("\n", p.EmptyDirs.Select(d => Path.GetRelativePath(folder!, d))));
+                }
+                previewText.Text = sb.ToString(); status.Text = "";
             }
             catch (Exception ex) { status.Text = ex.Message; }
         };
-        apply.Click += (_, _) =>
+        apply.Click += async (_, _) =>
         {
-            if (plan == null || plan.Count == 0) return;
-            var (n, errs) = FolderOrganizer.Apply(plan);
-            status.Text = $"Moved {n} file(s)." + (errs.Count > 0 ? $" {errs.Count} could not be moved: " + string.Join("; ", errs.Take(3)) : "") + " You can undo this below.";
-            Refresh(); undo.IsEnabled = FolderOrganizer.HasUndo;
+            if (plan == null || plan.Moves.Count == 0 || folder == null) return;
+            bool del = opts.Existing == "merge";
+            if (opts.Existing == "ask" && plan.EmptyDirs.Count > 0)
+                del = await AskOnToolPage("Delete these empty folders?", string.Join("\n", plan.EmptyDirs.Take(15).Select(d => Path.GetRelativePath(folder, d))) + (plan.EmptyDirs.Count > 15 ? "\n..." : "") + "\n\nThey hold no files after the move. Undo brings the files back and makes the folders again.", "Delete them", "Keep them");
+            var (n, errs, gone) = FolderOrganizer.Apply(folder, plan, del);
+            if (n > 0) Toasts.Notify("Folder sorted", $"Moved {n} file(s) in {Path.GetFileName(folder.TrimEnd((char)92))}.");
+            status.Text = $"Moved {n} file(s)." + (gone > 0 ? $" Deleted {gone} empty folder(s)." : "") + (errs.Count > 0 ? $" {errs.Count} could not be moved: " + string.Join("; ", errs.Take(3)) : "") + " You can undo this below, also after restarting MOVE IT.";
+            Refresh();
         };
         undo.Click += (_, _) =>
         {
-            var (back, errs) = FolderOrganizer.Undo();
+            if (folder == null) return;
+            var (back, errs) = FolderOrganizer.Undo(folder);
             status.Text = $"Put {back} file(s) back." + (errs.Count > 0 ? " " + string.Join("; ", errs.Take(3)) : "");
-            undo.IsEnabled = FolderOrganizer.HasUndo; Refresh();
+            Refresh();
+        };
+        unsort.Click += async (_, _) =>
+        {
+            if (folder == null || !Directory.Exists(folder)) return;
+            if (!await AskOnToolPage("Unsort everything?", "Background sorting for this folder is turned off first. Then every file inside the folders MOVE IT made goes back into the main folder, and those folders are removed when empty. Your own folders are not touched.", "Unsort", "Cancel")) return;
+            settingAuto = true; auto.IsOn = false; settingAuto = false; FolderAuto.TurnOff(folder);   // off first, so it does not sort again at once
+            var (back, errs) = FolderOrganizer.UnsortAll(folder);
+            status.Text = $"Background sorting is off. Put {back} file(s) back in the main folder." + (errs.Count > 0 ? " " + string.Join("; ", errs.Take(3)) : "");
+            Refresh();
         };
 
-        auto.Toggled += (_, _) =>
+        auto.Toggled += async (_, _) =>
         {
             if (settingAuto) return;
             if (!Ready()) { settingAuto = true; auto.IsOn = false; settingAuto = false; return; }
@@ -108,11 +159,12 @@ public sealed partial class MainWindow
                 var blue = FolderIcons.Presets[0]; var green = FolderIcons.Presets[1];
                 if (auto.IsOn)
                 {
-                    FolderOrganizer.Plan(folder!, Mode(), rules.Text, out var err);
+                    if (!await AskSubFolders()) { settingAuto = true; auto.IsOn = false; settingAuto = false; return; }
+                    FolderOrganizer.PlanFull(folder!, Mode(), rules.Text, opts, out var err);
                     if (err != null) { status.Text = err; settingAuto = true; auto.IsOn = false; settingAuto = false; return; }
-                    FolderAuto.Set(folder!, Mode(), rules.Text, true);
+                    FolderAuto.Set(folder!, Mode(), rules.Text, true, opts);
                     if (FolderIcons.Current(folder!) is null or "blue") FolderIcons.Apply(folder!, FolderIcons.PresetIco(green), green.Id);   // the icon changes while sorting runs
-                    status.Text = "New files in this folder are now sorted in the background while MOVE IT runs (turn on the tray in Settings to keep it running with the window closed). The folder icon turned green.";
+                    status.Text = "New files in this folder are now sorted in the background while MOVE IT runs (turn on the tray in Settings to keep it running with the window closed). If MOVE IT is closed completely, sorting pauses and runs once when MOVE IT starts again. The folder icon turned green." + (opts.Existing == "ask" ? " In the background nothing is deleted, because I cannot ask you then." : "");
                 }
                 else
                 {
@@ -164,7 +216,7 @@ public sealed partial class MainWindow
         left.Children.Add(where); left.Children.Add(choose); left.Children.Add(synced);
         left.Children.Add(basis); left.Children.Add(rules); left.Children.Add(preview);
         left.Children.Add(new ScrollViewer { MaxHeight = 150, Content = previewText });
-        left.Children.Add(apply); left.Children.Add(undo); left.Children.Add(auto);
+        left.Children.Add(apply); left.Children.Add(undo); left.Children.Add(unsort); left.Children.Add(auto);
         var right = new StackPanel { Spacing = 10 };
         right.Children.Add(ToolHead("2  Folder icon"));
         right.Children.Add(new TextBlock { Text = "Pick a colour or your own picture for the chosen folder.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap });
@@ -172,6 +224,7 @@ public sealed partial class MainWindow
         right.Children.Add(reset); right.Children.Add(status);
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(ToolCols(left, right));
+        panel.Children.Add(BuildKeptFoldersCard(null));   // the same list is on the Folder Sync dashboard
 
         dialogOpen = true;
         try { await ShowToolPage("Organize a folder and its icon", panel); }

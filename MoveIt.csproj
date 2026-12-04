@@ -27,7 +27,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\**" Exclude="Assets\wizard*.bmp" CopyToOutputDirectory="PreserveNewest" />   <!-- wizard images are only for the installer (installer.iss), not for the app -->
     <Content Include="Companion\**" CopyToOutputDirectory="PreserveNewest" />   <!-- MoveIt-Companion.apk (optional, from the android-companion workflow) -->
   </ItemGroup>
 </Project>

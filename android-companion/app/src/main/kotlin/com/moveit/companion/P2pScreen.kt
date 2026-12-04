@@ -58,6 +58,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var permNeeds: List<Need> = emptyList()
     private var found: LinearLayout? = null
     private var hint: TextView? = null
+    private var roleNote: TextView? = null
+    private var myRole = ""                   // "old" / "new" after the person tapped it on this phone
+    private var roleGen = 0                   // the screen (gen) that belongs to that choice
+    private val catCounts = LinkedHashMap<String, Int>()   // items started so far per category (live counts)
+    private var lastIdx = 0
 
     // chosen documents (system picker) and the result of the storage scan
     private val picked = ArrayList<P2pItem>()
@@ -91,7 +96,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private fun screen(title: String, back: () -> Unit) {
         gen++; stopFind.set(true); scanStop.set(true)
-        status = null; fileLine = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null
+        status = null; fileLine = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null; roleNote = null
         backTo = back
         host.removeAllViews()
         a.showP2pHost()
@@ -131,8 +136,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private fun setRunning(on: Boolean) {
         busy = on
+        if (on) { catCounts.clear(); lastIdx = 0 }
         a.keepRunning(on); a.boostWifi(on)
         if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // dim the screen while the transfer runs (saves battery); the normal brightness comes back when it stops
+        try { a.window.attributes = a.window.attributes.also { it.screenBrightness = if (on) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } } catch (e: Exception) { }
     }
 
     private fun progressCard(from: String? = null, to: String? = null, desc: String = "") {
@@ -163,7 +171,12 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val left = if (speed > 0 && p.total > p.done) "  •  about " + a.fmtTime((p.total - p.done) / speed) + " left" else ""
         status?.text = "${pct / 10}%  •  " + a.fmtBytes(p.done) + " of " + a.fmtBytes(p.total) + "  •  " + a.fmtBytes(speed) + "/s" + left +
             (if (el >= 2000L && avg > 0L) "\nAverage " + a.fmtBytes(avg) + "/s" else "")
-        fileLine?.text = if (p.file.isEmpty()) "" else "File ${p.index} of ${p.count}  •  ${maxOf(0, p.index - 1)} finished, ${maxOf(0, p.count - p.index + 1)} left\n${p.file}"
+        if (p.cat.isNotEmpty()) {   // live count per category (photos, videos, files, contacts, calls, calendar, apps)
+            if (p.index < lastIdx) catCounts.clear()
+            if (p.index != lastIdx) { lastIdx = p.index; catCounts[p.cat] = (catCounts[p.cat] ?: 0) + 1 }
+        }
+        val perCat = if (catCounts.isEmpty()) "" else "\n" + catCounts.entries.joinToString("  \u2022  ") { P2pData.title(it.key) + " " + it.value }
+        fileLine?.text = if (p.file.isEmpty()) "" else "File ${p.index} of ${p.count}  •  ${maxOf(0, p.index - 1)} finished, ${maxOf(0, p.count - p.index + 1)} left\n${p.file}" + perCat
         if (SystemClock.elapsedRealtime() - lastNote > 1000) {
             lastNote = SystemClock.elapsedRealtime()
             TransferService.update(a.applicationContext, p.file.ifEmpty { "Finishing…" }, pct / 10)
@@ -217,18 +230,72 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen("Phone to Phone") { stopAll(); a.showHome() }
         host.addView(text("Both phones need MOVE IT and must be on the same Wi-Fi, or one phone joins the other's hotspot.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
-        card("Move everything (old phone)", "Photos, videos, files, contacts, call history, calendar and apps go to your new phone.") {
-            addView(a.primaryButton("This is the OLD phone") { showOldPhone() })
+        card("Complete migration", "Move everything to a new phone: photos, videos, files, contacts, call history, calendar and apps.") {
+            addView(a.primaryButton("Complete migration") { showRole() })
         }
-        card("Get everything (new phone)", "Open this on the new phone first.") {
-            addView(a.primaryButton("This is the NEW phone") { showReceive(false) })
-        }
-        card("Share some files", "Send chosen files, or receive them.") {
-            addView(a.ghostButton("Send files") { showSendFiles() })
+        card("Transfer some files", "Send or receive only the files you choose.") {
+            addView(a.primaryButton("Send files") { showSendFiles() })
             addView(a.ghostButton("Receive files") { showReceive(false) })
         }
         if ((P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.ghostButton("Received apps") { showApps() })
         backButton()
+    }
+
+    // asked only after "Complete migration" was chosen
+    // Open this screen on BOTH phones: tap OLD or NEW on one of them and the other phone switches to the opposite role by itself.
+    private fun showRole() {
+        stopReceiver(); cancel = AtomicBoolean(false); pcDone = null; myRole = ""
+        screen("Complete migration") { stopReceiver(); showMenu() }
+        host.addView(text("Which phone is this?", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(8)) })
+        host.addView(text("Open Complete migration on both phones. Tap your choice on one phone: the other phone switches by itself.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        card("Old phone", "Your current phone. Its data is sent to the new phone.") { addView(a.primaryButton("This is the OLD phone") { chooseRole("old") }) }
+        card("New phone", "The phone that gets everything.") { addView(a.primaryButton("This is the NEW phone") { chooseRole("new") }) }
+        backButton()
+        val g = gen
+        try {   // wait quietly for the other phone's choice; no file request is accepted on this screen
+            val r = P2pReceiver(a.applicationContext, deviceName,
+                onRequest = { _, decide -> decide(false) }, refusal = { "Choose OLD or NEW on this phone first." }, onResume = { }, onProgress = { }, onFinish = { _, _ -> },
+                onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { showOldPhone(); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } })
+            r.start(); rx = r
+        } catch (e: Exception) { }
+    }
+
+    /** the person tapped OLD or NEW on this phone: show that screen first, then tell the other phone (it switches by itself) */
+    private fun chooseRole(role: String) {
+        if (role == "old") showOldPhone() else showReceive(false)
+        myRole = role; roleGen = gen
+        tellPeer(role)
+    }
+
+    /** a short line at the top of the screen (replaces the previous one) */
+    private fun notice(t: String) {
+        roleNote?.let { host.removeView(it) }
+        val v = text(t, 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(10)) }
+        roleNote = v; host.addView(v, 0)
+    }
+
+    /** both phones tapped the same choice (at the same moment): say so, nobody is switched by force */
+    private fun roleClash(role: String) {
+        if (roleGen == gen && myRole.isNotEmpty() && role == myRole) notice("Both phones chose " + role.uppercase() + ". One phone must be OLD and the other NEW. Go back and change it on one of them.")
+    }
+
+    /** looks for the other phone for 3 seconds and tells the first one it finds (never this phone: own addresses are skipped, so two phones with the same name still work) */
+    private fun tellPeer(role: String) {
+        val me = deviceName; val mine = P2p.localIps(); val stop = AtomicBoolean(false); val g = gen
+        Thread {
+            var told = 0
+            try {
+                P2pDiscovery.find(3000, { f ->
+                    if (told == 0 && f.ip !in mine && (mine.isNotEmpty() || f.name != me)) {
+                        try { P2pSender.sendRole(f.ip, f.port, me, role); told++ } catch (e: Exception) { }
+                    }
+                }, stop)
+            } catch (e: Exception) { }
+            val ok = told > 0
+            ui.post {
+                if (g == gen) notice(if (ok) "The other phone was told and switches by itself." else "The other phone did not answer. Open Complete migration on it and tap the opposite choice yourself.")
+            }
+        }.start()
     }
 
     // ---------------- receive ----------------
@@ -292,7 +359,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             },
             onResume = { r -> ui.post { if (g == gen) { start = SystemClock.elapsedRealtime(); setRunning(true); status?.text = "Connected again to ${r.sender}…" } } },
             onProgress = { p -> ui.post { if (g == gen && busy) progress(p) } },
-            onFinish = { r, res -> ui.post { if (g == gen) received(r, res) } })
+            onFinish = { r, res -> ui.post { if (g == gen) received(r, res) } },
+            onRole = { _, role -> ui.post { if (g == gen) roleClash(role) } })
         try {
             receiver.start(); rx = receiver
             a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -420,6 +488,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     private fun showDone(res: P2pResult, sending: Boolean, full: Boolean, device: String) {
+        if (sending) TaskNotify.show(a.applicationContext, if (res.kind == 1) "Transfer sent" else "Transfer stopped", if (device.isNotEmpty()) "To $device" else "Finished")
         stopReceiver()
         val secs = maxOf(1L, (SystemClock.elapsedRealtime() - start) / 1000)
         val title = if (res.kind == 1) { if (res.failed > 0) "Finished with some problems" else "Transfer Completed!" } else if (res.kind == 3) "Transfer cancelled" else "Transfer failed"
@@ -525,6 +594,14 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             val label = try { java.io.File(d, "label.txt").readText() } catch (e: Exception) { d.name }
             val installed = try { a.packageManager.getPackageInfo(d.name, 0); true } catch (e: PackageManager.NameNotFoundException) { false }
             card(label, if (installed) "Installed on this ${a.deviceWord}" else "Not installed yet") {
+                // the copied installer is the version from the OLD phone: the Play Store knows if a newer version supports this phone
+                addView(a.ghostButton("Get the latest version (Play Store)") {
+                    AlertDialog.Builder(a).setTitle("Update $label?").setMessage("The copied app is the version from your old phone. The Play Store can give you the latest version that supports this ${a.deviceWord}. Open the Play Store page?")
+                        .setPositiveButton("Open Play Store") { _, _ ->
+                            try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + d.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            catch (e: Exception) { try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + d.name))) } catch (e2: Exception) { } }
+                        }.setNegativeButton("Not now", null).show()
+                })
                 if (!installed) addView(a.ghostButton("Install") {
                     val app = a.applicationContext
                     Thread {

@@ -125,7 +125,7 @@ public sealed partial class MainWindow
     async void SyncDash_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         if (dialogOpen) return;
-        if (SyncPairStore.Load().Count == 0) { await Msg("No saved folder pairs", "Folder Sync is off. Use \"Folder Sync (optional)\" to set up a pair; it is never enabled automatically."); return; }
+        if (SyncPairStore.Load().Count == 0 && FolderAuto.All().Count == 0) { await Msg("No saved folder pairs", "Folder Sync is off. Use \"Folder Sync (optional)\" to set up a pair; it is never enabled automatically."); return; }
         int idx = 0; bool closed = false, busy = false;
         var pairs = new List<SyncPair>();
         var host = new StackPanel { Spacing = 10, MinWidth = 440 };
@@ -145,6 +145,7 @@ public sealed partial class MainWindow
             if (pairs.Count == 0)
             {
                 host.Children.Add(new TextBlock { Text = "No saved folder pairs. Folder Sync is off. Use \"Folder Sync (optional)\" in Settings to set up a pair; it is never enabled automatically.", TextWrapping = TextWrapping.Wrap });
+                host.Children.Add(BuildKeptFoldersCard(null));
                 return;
             }
             idx = Math.Clamp(idx, 0, pairs.Count - 1);
@@ -176,6 +177,7 @@ public sealed partial class MainWindow
             var row2 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             row2.Children.Add(Btn("Change folders", "change")); row2.Children.Add(Btn("Stop sync", "stop")); row2.Children.Add(Btn("History", "history"));
             host.Children.Add(combo); host.Children.Add(info); host.Children.Add(auto); host.Children.Add(autoApply); host.Children.Add(row1); host.Children.Add(row2);
+            host.Children.Add(BuildKeptFoldersCard(null));
 
             var st = await PairStatus(cur);
             if (closed || Cur() != cur) return;

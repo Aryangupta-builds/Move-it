@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Shapes;
 namespace MoveIt;
 
 // Small, calm animations for the Windows and Android logos on the device cards (Receive / Send pages).
-// Windows: the four panes pop one after the other. Android: the antennas twitch and the eyes blink. Nothing is animated when Windows animations are off.
+// Windows: the whole four-pane logo breathes as one piece. Android: the antennas twitch and the eyes blink. Nothing is animated when Windows animations are off.
 public sealed partial class MainWindow
 {
     void WinLogo_Loaded(object s, RoutedEventArgs e) { if (s is Canvas c) LogoAnim.Windows(c); }
@@ -43,18 +43,13 @@ static class LogoAnim
     public static void Windows(Canvas c)
     {
         if (!On() || c.Tag is Storyboard) return;
+        // the whole four-pane logo breathes as ONE piece (like the Windows logo on the boot screen): a slow, soft grow and shrink
         var sb = new Storyboard { RepeatBehavior = RepeatBehavior.Forever };
-        int i = 0;
-        foreach (var r in c.Children.OfType<Rectangle>())
-        {
-            var st = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
-            r.RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5); r.RenderTransform = st;
-            double b = 0.3 + i * 0.25;
-            sb.Children.Add(Keys(st, "ScaleX", (0, 1), (b, 1), (b + 0.3, 0.84), (b + 0.7, 1), (Loop, 1)));
-            sb.Children.Add(Keys(st, "ScaleY", (0, 1), (b, 1), (b + 0.3, 0.84), (b + 0.7, 1), (Loop, 1)));
-            sb.Children.Add(Keys(r, "Opacity", (0, 1), (b, 1), (b + 0.3, 0.6), (b + 0.7, 1), (Loop, 1)));
-            i++;
-        }
+        var st = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
+        c.RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5); c.RenderTransform = st;
+        sb.Children.Add(Keys(st, "ScaleX", (0, 1), (1.4, 1.1), (2.8, 1), (Loop, 1)));
+        sb.Children.Add(Keys(st, "ScaleY", (0, 1), (1.4, 1.1), (2.8, 1), (Loop, 1)));
+        sb.Children.Add(Keys(c, "Opacity", (0, 0.9), (1.4, 1), (2.8, 0.9), (Loop, 0.9)));
         Run(c, sb);
     }
 

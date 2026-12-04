@@ -108,6 +108,9 @@ nav{display:flex;align-items:center;gap:2px}
   background:radial-gradient(45% 60% at 20% 0%,color-mix(in srgb,var(--c-blue) 24%,transparent),transparent 70%),radial-gradient(45% 60% at 80% 0%,color-mix(in srgb,var(--c-violet) 22%,transparent),transparent 70%),radial-gradient(40% 50% at 50% 12%,color-mix(in srgb,var(--c-rose) 11%,transparent),transparent 70%);
   -webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
 .hero-c{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center}
+.hero-c .btns{width:100%;justify-content:center}
+.hero-c .btns .btn{height:60px;padding:0 34px;font-size:17px;font-weight:600;min-width:min(100%,320px);border-radius:999px}
+.hero-c .btns .btn svg{width:22px;height:22px}
 .hero-c .lead{max-width:60ch;color:var(--ink2);font-size:clamp(16px,2vw,19px)}
 .hero-c h1{max-width:18ch}
 .btns.center{justify-content:center}

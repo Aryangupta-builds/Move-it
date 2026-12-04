@@ -24,7 +24,7 @@ public sealed partial class MainWindow : Window
     string targetIp = "", targetCode = "", targetName = "";
     WebShare? web; Receiver? rx; CancellationTokenSource? scanCts, txCts;
     int scanRounds;
-    readonly DispatcherQueueTimer rxTimer, rxPanelTimer;
+    readonly DispatcherQueueTimer rxTimer, rxPanelTimer, rxPollTimer;
     bool rxHover, rxPanelOk;   // rxHover: pointer over icon/panel; rxPanelOk: details exist (a transfer started or ended), so hover may show them
 
     public MainWindow()
@@ -49,8 +49,9 @@ public sealed partial class MainWindow : Window
         rxTimer = DispatcherQueue.CreateTimer(); rxTimer.Interval = TimeSpan.FromMilliseconds(120); rxTimer.Tick += (_, _) => RxTick();
         rxPanelTimer = DispatcherQueue.CreateTimer(); rxPanelTimer.Interval = TimeSpan.FromSeconds(4);
         rxPanelTimer.Tick += (_, _) => rxPanelTimer.Stop();   // transfer details stay visible: they are never auto-hidden
-        Particle.IconHover += inside => { rxHover = inside; if (inside) { rxPanelTimer.Stop(); if (rxPanelOk) ShowRxPanel(true); } else if (rxReceiving) { rxPanelTimer.Interval = TimeSpan.FromSeconds(1.5); rxPanelTimer.Start(); } };
-        Particle.IconTapped += () => { if (!rxPanelOk || !rxReceiving) return; if (RxBottom.Opacity > 0.5) ShowRxPanel(false); else PulseRxPanel(); };   // touch: tap toggles
+        Particle.IconHover += inside => { rxHover = inside; if (inside) { rxPanelTimer.Stop(); if (rxPanelOk) ShowRxPanel(true); } };
+        Particle.IconTapped += () => { if (rxConnected || rxReceiving) ShowRxPanel(true); };   // the details stay on screen (never hidden by a tap)
+        rxPollTimer = DispatcherQueue.CreateTimer(); rxPollTimer.Interval = TimeSpan.FromMilliseconds(500); rxPollTimer.Tick += (_, _) => RxPoll();
         Closed += (_, _) => { ShareStop(); tray?.Dispose(); StopAll(true); };
         AppWindow.Closing += AppWindow_Closing;
         Activated += (_, a) => Aurora.SetPaused(a.WindowActivationState == WindowActivationState.Deactivated);
@@ -986,9 +987,9 @@ public sealed partial class MainWindow : Window
     // details panel (file, format, size, speed...) sits at the bottom. While receiving it shows for a few seconds and hides by itself;
     // hover / tap on the device icon (or on the panel) shows it again. After the transfer ends it stays (result + buttons).
     void ShowRxPanel(bool show) { RxBottom.Opacity = show ? 1 : 0; RxBottom.IsHitTestVisible = show; }
-    void PulseRxPanel() { ShowRxPanel(true); rxPanelTimer.Stop(); rxPanelTimer.Interval = TimeSpan.FromSeconds(4); rxPanelTimer.Start(); }
+    void PulseRxPanel() { ShowRxPanel(true); rxPanelTimer.Stop(); }
     void RxBottom_PointerEntered(object s, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) { rxHover = true; rxPanelTimer.Stop(); }
-    void RxBottom_PointerExited(object s, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) { rxHover = false; if (rxReceiving) { rxPanelTimer.Interval = TimeSpan.FromSeconds(1.5); rxPanelTimer.Start(); } }
+    void RxBottom_PointerExited(object s, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) { rxHover = false; }
 
     // the device icon keeps ONE fixed place: in the free space above the (maximum height) details panel, so it never jumps when the panel changes
     void RxLive_SizeChanged(object s, SizeChangedEventArgs e) => UpdateStageCenter();
@@ -1034,7 +1035,7 @@ public sealed partial class MainWindow : Window
 
     void ResetRxView(string status)
     {
-        rxReceiving = false; rxConnected = false; rxTimer.Stop();
+        rxReceiving = false; rxConnected = false; rxTimer.Stop(); rxPollTimer.Stop();
         Particle.Stop(); HideRxPill(); ShowRxLive(false); rxPanelTimer.Stop(); rxPanelOk = false; ShowRxPanel(false);
         ShowRxResult(false); RxProgCard.Visibility = Visibility.Collapsed; RxCancelBtn.Visibility = Visibility.Collapsed;
         InstallBtn.Visibility = Visibility.Collapsed; RxNote.Visibility = Visibility.Collapsed;
@@ -1046,7 +1047,8 @@ public sealed partial class MainWindow : Window
     // called from background threads: only store the latest snapshot, the UI timer applies it every ~120 ms
     void OnRxProg(Prog p, int gen)
     {
-        if (gen != rxGen) return;
+        RxLog.Write("OnRxProg", $"gen={gen} rxGen={rxGen} done={p.Done} total={p.Total} receiving={rxReceiving} connected={rxConnected}");
+        if (gen != rxGen) { RxLog.Write("OnRxProg", "DROPPED: old generation", true); return; }
         TrayProgress("receiving", p);
         if (Environment.TickCount64 - terminalAt < 400 && p.Total > 0 && p.Done >= p.Total && !rxReceiving) return; // late final report after Complete
         Volatile.Write(ref rxLatest, p);
@@ -1057,6 +1059,7 @@ public sealed partial class MainWindow : Window
     {
         var p = Interlocked.Exchange(ref rxLatest, null);
         if (p == null) return;
+        RxLog.Write("RxTick", $"done={p.Done} total={p.Total} receiving={rxReceiving}");
         if (!rxReceiving) EnterReceiving();
         double pct = p.Total == 0 ? 100 : 100.0 * p.Done / p.Total;
         double speed = rxRate.Update(p.Done, Environment.TickCount64);
@@ -1070,6 +1073,27 @@ public sealed partial class MainWindow : Window
         RxSize.Text = Fmt(p.Total);
         if (!string.IsNullOrEmpty(p.File)) { RxFile.Text = p.File; RxFormat.Text = AppInfo.FormatOf(p.File); }
         if (p.Count > 0) RxFiles.Text = $"{p.Index} of {p.Count}";
+    }
+
+
+    // Backup: while a phone is connected, ask the web server every 0.5 s what it has really received.
+    // Even if one progress callback is lost, the live screen still shows percent, speed and the Cancel button.
+    void RxPoll()
+    {
+        if (web == null || !phoneMode || !rxConnected) { RxLog.Write("RxPoll", $"skipped: web={(web != null)} phoneMode={phoneMode} connected={rxConnected}"); if (!rxConnected) rxPollTimer.Stop(); return; }
+        var p = web.Snapshot();
+        RxLog.Write("RxPoll", p == null ? "snapshot=null" : $"snapshot done={p.Done} total={p.Total} receiving={rxReceiving}");
+        if (p == null || p.Total <= 0) return;
+        if (!rxReceiving && p.Done <= 0) return;
+        Volatile.Write(ref rxLatest, p); RxTick();
+    }
+
+    void ShowWaitingForFiles()
+    {
+        RxProgCard.Visibility = Visibility.Visible; RxCancelBtn.Visibility = Visibility.Visible; RxCancelBtn.IsEnabled = true;
+        RxPercent.Text = "0%"; RxBar.Value = 0; RxSpeed.Text = "—"; RxEta.Text = "Waiting for the files…";
+        RxStat.Text = peerName == "" ? "" : "Connected to " + peerName;
+        rxPanelOk = true; ShowRxPanel(true);
     }
 
     void EnterReceiving()
@@ -1095,7 +1119,8 @@ public sealed partial class MainWindow : Window
                 if (rxTotal > 0) RxSize.Text = Fmt(rxTotal);
                 if (rxCount > 0) RxFiles.Text = $"0 of {rxCount}";
                 rxConnected = true;
-                ShowRxLive(true); rxPanelOk = false; ShowRxPanel(false); Particle.Start(); Particle.SetDevice(peerType); Particle.Connect();   // only the centred device icon (no particles yet); particles + details start with the transfer
+                ShowRxLive(true); rxPanelOk = false; ShowRxPanel(false); Particle.Start(); Particle.SetDevice(peerType); Particle.Connect();
+                if (phoneMode) { ShowWaitingForFiles(); rxPollTimer.Start(); }   // phone: the details panel is there from the first second
                 RxStatus.Text = ev.Message; SetRxState("Connected");
                 break;
             case RxState.Receiving:
@@ -1110,7 +1135,7 @@ public sealed partial class MainWindow : Window
     {
         bool was = rxReceiving;
         if (ev.Device != "") peerName = ev.Device;
-        rxReceiving = false; rxConnected = false; rxTimer.Stop(); terminalAt = Environment.TickCount64;
+        rxReceiving = false; rxConnected = false; rxTimer.Stop(); rxPollTimer.Stop(); terminalAt = Environment.TickCount64;
         Interlocked.Exchange(ref rxLatest, null);
         RxProgCard.Visibility = Visibility.Collapsed; RxCancelBtn.Visibility = Visibility.Collapsed;
         rxFatal = ev.State == RxState.Failed && ev.Message.StartsWith("Cannot listen");
@@ -1236,9 +1261,9 @@ public sealed partial class MainWindow : Window
 
     async void RxCancel_Click(object s, RoutedEventArgs e)
     {
-        if (!rxReceiving) return;
+        if (!rxReceiving && !rxConnected) return;
         if (!await Confirm("Cancel this transfer?", "Files that already finished are kept. The file in progress is deleted and the sender is told.", "Cancel transfer", "Keep receiving")) return;
-        if (rxReceiving) CancelRx();
+        if (rxReceiving || rxConnected) CancelRx();
     }
 
     // ---------- Wi-Fi Direct (Phone to PC without a shared Wi-Fi) ----------
