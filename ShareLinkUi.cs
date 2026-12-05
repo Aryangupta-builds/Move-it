@@ -28,7 +28,9 @@ public sealed partial class MainWindow
     readonly Dictionary<string, (long Size, int Count)> lsInfo = new(StringComparer.OrdinalIgnoreCase);          // size + file count of each chosen path (folders are counted in the background)
     readonly Dictionary<string, TextBlock> lsRowSub = new(StringComparer.OrdinalIgnoreCase);                     // the small grey line of each row, updated when a folder has been counted
     string lsUrl = "", lsDirect = "", lsNote = "", lsPw = ""; int lsHours = 24;   // lsUrl = the MOVE IT link people get (QR, copy, email); lsDirect = the plain tunnel address
-    BitmapImage? lsQr; StackPanel? lsDlList; TextBlock? lsSummaryText, lsStopsText;
+    BitmapImage? lsQr; StackPanel? lsDlList; TextBlock? lsSummaryText, lsStopsText, lsPwText, lsEmpty;
+    sealed class ShareRow { public StackPanel Row = null!; public ProgressBar Bar = null!; public TextBlock Sub = null!; public bool Final; }
+    readonly Dictionary<string, ShareRow> lsRows = new();   // one row per file + visitor, updated in place (no rebuild, no flicker)
     static string ShareNoticeFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "share-notice.txt");
 
     void BuildSharePage()
@@ -196,7 +198,7 @@ public sealed partial class MainWindow
     // ---------- step 1: choose, expiry, password ----------
     void RenderSharePick()
     {
-        lsTimer?.Stop(); lsWait?.Stop(); lsWaitText = null; lsDlList = null; lsStopsText = null; lsRowSub.Clear();
+        lsTimer?.Stop(); lsWait?.Stop(); lsWaitText = null; lsDlList = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear(); lsRowSub.Clear();
         shareBody.Children.Clear();
         var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
 
@@ -354,14 +356,15 @@ public sealed partial class MainWindow
     {
         var s = lshare; if (s == null) { RenderSharePick(); return; }
         shareBody.Children.Clear();
-        lsWait?.Stop(); lsWaitText = null; lsSummaryText = null; lsRowSub.Clear();
+        lsWait?.Stop(); lsWaitText = null; lsSummaryText = null; lsRowSub.Clear(); lsRows.Clear(); lsEmpty = null; lsPwText = null;
         if (lsUrl == "")
         {
             // one centred column: title, spinner, status line, Cancel (everything on the same centre line)
             var col = new StackPanel { Spacing = 18, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 420, Margin = new Thickness(0, 40, 0, 40) };
             col.Children.Add(Centered("Opening a secure link…", "MiTitle"));
-            col.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40, HorizontalAlignment = HorizontalAlignment.Center });
+            col.Children.Add(ShareLockFx());
             var status = Centered("Starting the tunnel… usually 5-15 s", "MiCaption"); status.Opacity = 0.85; col.Children.Add(status);
+            var tls = Centered("Your link will be an HTTPS address: the connection between you and the person downloading is encrypted.", "MiCaption"); tls.Opacity = 0.7; col.Children.Add(tls);
             var cancel = ABtn("Cancel", () => { ShareStop(); RenderSharePick(); }); cancel.HorizontalAlignment = HorizontalAlignment.Center; cancel.MinWidth = 140;
             col.Children.Add(cancel);
             shareBody.Children.Add(col);
@@ -425,9 +428,38 @@ public sealed partial class MainWindow
             Grid.SetColumn(sp, column); facts.Children.Add(sp); return sp;
         }
         Fact("", "Link stops in", 0, out var stops); lsStopsText = stops;
-        Fact(lsPw != "" ? "On" : "Off", "Password", 1, out _);
+        Fact(s.HasPassword ? "On" : "Off", "Password", 1, out var pwv); lsPwText = pwv;
         Fact($"{s.Items.Count:N0} ({Fmt(total)})", "Files shared", 2, out _);
         shareBody.Children.Add(ShareCard(facts));
+
+        // password card: on / off / change while sharing (the link stays the same, nothing is stopped)
+        var pc = new StackPanel { Spacing = 10 };
+        pc.Children.Add(ATb("Password", "MiSubhead", 1, false));
+        var pwSwitch = new ToggleSwitch { Header = "Ask for a password", OnContent = "On", OffContent = "Off", IsOn = s.HasPassword };
+        var pwNew = new PasswordBox { PlaceholderText = s.HasPassword ? "New password (to change it)" : "Choose a password", Height = 40, MinHeight = 40, MaxLength = 64, Visibility = s.HasPassword ? Visibility.Visible : Visibility.Collapsed };
+        var pwApply = new Button { Content = "Apply", Style = Sty("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var pwBar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 0, Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(4) };
+        var pwInfo = ATb(s.HasPassword ? "Password is on" : "Password is off", "MiCaption", 0.8, true);
+        pwSwitch.Toggled += (_, _) => { pwNew.Visibility = pwSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed; pwNew.PlaceholderText = "Choose a password"; };
+        pwApply.Click += async (_, _) =>
+        {
+            var sh = lshare; if (sh == null || sh.Stopped) return;
+            bool on = pwSwitch.IsOn; string pw = pwNew.Password;
+            if (on && pw.Length == 0 && sh.HasPassword) { pwInfo.Text = "Type a new password to change it, or switch the password off."; return; }
+            if (on && pw.Length < 4) { pwInfo.Text = "Use at least 4 characters."; return; }
+            if (!on && !sh.HasPassword) { pwInfo.Text = "Password is off"; return; }
+            pwApply.IsEnabled = false; pwSwitch.IsEnabled = false; pwNew.IsEnabled = false;
+            pwBar.Visibility = Visibility.Visible; pwBar.Value = 0; pwInfo.Text = on ? "Locking the link…" : "Removing the password…";
+            for (int i = 1; i <= 10; i++) { pwBar.Value = i * 10; await Task.Delay(100); }
+            if (lshare != sh || sh.Stopped) return;
+            sh.SetPassword(on ? pw : ""); lsPw = on ? pw : "";
+            pwBar.Visibility = Visibility.Collapsed; pwNew.Password = "";
+            pwInfo.Text = on ? "Password is on. People who were already inside must type it again." : "Password is off";
+            if (lsPwText != null) lsPwText.Text = on ? "On" : "Off";
+            pwApply.IsEnabled = true; pwSwitch.IsEnabled = true; pwNew.IsEnabled = true;
+        };
+        pc.Children.Add(pwSwitch); pc.Children.Add(pwNew); pc.Children.Add(pwApply); pc.Children.Add(pwBar); pc.Children.Add(pwInfo);
+        shareBody.Children.Add(ShareCard(pc));
 
         // downloads card
         var dc = new StackPanel { Spacing = 10 };
@@ -461,25 +493,39 @@ public sealed partial class MainWindow
             var left = s.ExpiresUtc - DateTime.UtcNow;
             lsStopsText.Text = left.TotalSeconds <= 0 ? "Stopped" : UiKit.Duration(left.TotalSeconds);
         }
-        list.Children.Clear();
         var dls = s.Downloads();
-        if (dls.Count == 0) { list.Children.Add(ATb("Nobody has started a download yet.", "MiCaption", 0.8, true)); return; }
+        if (dls.Count == 0)
+        {
+            if (lsEmpty == null) { list.Children.Clear(); lsRows.Clear(); lsEmpty = ATb("Nobody has started a download yet.", "MiCaption", 0.8, true); list.Children.Add(lsEmpty); }
+            return;
+        }
+        if (lsEmpty != null) { list.Children.Remove(lsEmpty); lsEmpty = null; }
+        var keep = new HashSet<string>();
         foreach (var d in dls)
         {
+            string key = d.Name + "|" + d.Ip; keep.Add(key);
+            if (!lsRows.TryGetValue(key, out var r))
+            {
+                r = new ShareRow { Row = new StackPanel { Spacing = 3 }, Bar = new ProgressBar { Maximum = 100, CornerRadius = new CornerRadius(4) } };
+                r.Row.Children.Add(ATb($"{d.Name}  •  {d.Ip}", "MiBody", 1, false));
+                r.Row.Children.Add(r.Bar);
+                r.Sub = ATb("", "MiCaption", 0.8, true); r.Row.Children.Add(r.Sub);
+                lsRows[key] = r; list.Children.Insert(0, r.Row);
+            }
+            else if (r.Final && (d.Done || d.Failed)) continue;   // a finished row is never touched again
             double pct = d.Total > 0 ? 100.0 * d.Sent / d.Total : 0;
-            var row = new StackPanel { Spacing = 3 };
-            row.Children.Add(ATb($"{d.Name}  •  {d.Ip}", "MiBody", 1, false));
-            row.Children.Add(new ProgressBar { Maximum = 100, Value = d.Done ? 100 : pct, CornerRadius = new CornerRadius(4) });
-            row.Children.Add(ATb(d.Done ? "Finished" : d.Failed ? "Stopped (can be resumed)" : $"{Fmt(d.Sent)} of {Fmt(d.Total)}", "MiCaption", 0.8, true));
-            list.Children.Add(row);
+            r.Bar.Value = d.Done ? 100 : pct;
+            r.Sub.Text = d.Done ? "Finished" : d.Failed ? "Stopped (can be resumed)" : $"{Fmt(d.Sent)} of {Fmt(d.Total)}";
+            r.Final = d.Done || d.Failed;
         }
+        foreach (var k in lsRows.Keys.Where(k => !keep.Contains(k)).ToList()) { list.Children.Remove(lsRows[k].Row); lsRows.Remove(k); }
     }
 
     // ---------- stop / back / close ----------
     void ShareStop()
     {
         try { lsTimer?.Stop(); lsWait?.Stop(); } catch { }
-        lsWaitText = null; lsStopsText = null;
+        lsWaitText = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear();
         var s = lshare; var t = ltunnel; lshare = null; ltunnel = null; lsUrl = ""; lsDirect = ""; lsQr = null;
         try { s?.Stop(); } catch { }
         try { t?.Dispose(); } catch { }

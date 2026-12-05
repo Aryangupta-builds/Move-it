@@ -98,6 +98,25 @@ public sealed partial class MainWindow
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { done.Add("Drivers: " + ex.Message); }
+                // the maker apps from "Set up graphics card and accessories" (NVIDIA App, Intel DSA, G HUB, Synapse ...) that winget says are outdated
+                try
+                {
+                    autoStatus = "Looking for newer maker apps...";
+                    var outdated = ParseWinget(await RunWinget(ct, "upgrade", "--source", "winget"));
+                    var mine = GearCatalog.WingetIds();
+                    var gearUp = outdated.Where(a => mine.Contains(a.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+                    int gok = 0;
+                    foreach (var a in gearUp)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (rxReceiving || Sending) break;
+                        autoStatus = $"Updating {a.Name}...";
+                        if (await AutoWingetUpgrade(a.Id, ct)) gok++;
+                    }
+                    if (gearUp.Count > 0) done.Add($"Maker apps: {gok} of {gearUp.Count} updated");
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { }
                 cfg.AutoLastDrivers = DateTime.Now;
             }
             if (doJunk)
@@ -191,7 +210,7 @@ public sealed partial class MainWindow
 
             var swApps = Sw("Update my apps", "On: outdated apps are updated by themselves (winget, official source)", "Off", cfg.AutoAppsOn, v => cfg.AutoAppsOn = v);
             var swDrv = Sw("Update my drivers", "On: drivers are looked for by themselves", "Off", cfg.AutoDriversOn, v => cfg.AutoDriversOn = v);
-            var drvNote = Caption(DriverEngine.IsAdmin() ? "MOVE IT runs as administrator, so drivers are installed by themselves." : "MOVE IT does not run as administrator, so it only tells you when drivers are found. You install them with one press in Auto updater for drivers.");
+            var drvNote = Caption("Also keeps the maker apps you set up in Auto updater for drivers (NVIDIA App, Intel, Logitech, Razer and others) up to date. " + (DriverEngine.IsAdmin() ? "MOVE IT runs as administrator, so driver updates found by Windows Update are installed by themselves." : "MOVE IT does not run as administrator, so driver updates found by Windows Update are only announced. You install them with one press."));
             var swJunk = Sw("Clean junk files", "On: about once a week, only the safe list ticked by default", "Off", cfg.AutoJunkOn, v => cfg.AutoJunkOn = v);
             p.Children.Add(Card("What to do automatically", swApps, swDrv, drvNote, swJunk));
 

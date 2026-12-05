@@ -35,7 +35,7 @@ public sealed class LinkShare
     public Action? Ended;   // raised once: Stop() or expiry
 
     readonly string deviceName;
-    readonly byte[]? pwHash;
+    volatile byte[]? pwHash;   // can change while sharing (SetPassword)
     readonly HashSet<string> sessions = new();
     readonly ConcurrentDictionary<int, ShareDl> dls = new();
     readonly SemaphoreSlim slots = new(8);
@@ -105,7 +105,20 @@ public sealed class LinkShare
         try { Ended?.Invoke(); } catch { }
     }
 
-    public List<ShareDl> Downloads() => dls.Values.OrderByDescending(d => d.Started).Take(12).ToList();
+    // one entry per file + visitor: the running one wins, otherwise the newest (so the screen shows one row per file, not one per request)
+    public List<ShareDl> Downloads() => dls.Values.GroupBy(d => d.Name + "|" + d.Ip)
+        .Select(g => g.OrderBy(d => d.Done || d.Failed ? 1 : 0).ThenByDescending(d => d.Started).First())
+        .OrderByDescending(d => d.Started).Take(12).ToList();
+
+    public bool HasPassword => pwHash != null;
+
+    // turn the password on, change it, or remove it (empty text) without stopping the link; everybody who was let in has to log in again
+    public void SetPassword(string password)
+    {
+        pwHash = string.IsNullOrEmpty(password) ? null : SHA256.HashData(Encoding.UTF8.GetBytes(password));
+        lock (sessions) sessions.Clear();
+        Interlocked.Exchange(ref fails, 0);
+    }
     public int ActiveCount => dls.Values.Count(d => !d.Done && !d.Failed);
 
     // ---------- server ----------
@@ -183,7 +196,7 @@ public sealed class LinkShare
         string body; using (var r = new StreamReader(rq.InputStream, Encoding.UTF8, false, 1024, true)) { var buf = new char[512]; int n = await r.ReadAsync(buf, 0, buf.Length); body = new string(buf, 0, n); }
         string pw = "";
         foreach (var kv in body.Split('&')) { var p = kv.Split('=', 2); if (p.Length == 2 && p[0] == "p") pw = Uri.UnescapeDataString(p[1].Replace('+', ' ')); }
-        if (CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(pw)), pwHash!))
+        if (CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(pw)), pwHash ?? Array.Empty<byte>()))
         {
             Interlocked.Exchange(ref fails, 0);
             var sid = Base64Url(RandomNumberGenerator.GetBytes(24));
@@ -216,6 +229,13 @@ public sealed class LinkShare
             if (start >= len || start > end) { rs.AddHeader("Content-Range", $"bytes */{len}"); await Text(rs, 416, "Bad range"); return; }
             partial = true;
         }
+        if (rq.HttpMethod == "HEAD")   // only asks for the size: no download entry, so no "Finished" row appears
+        {
+            rs.StatusCode = partial ? 206 : 200; rs.ContentType = "application/octet-stream";
+            rs.AddHeader("Accept-Ranges", "bytes"); rs.AddHeader("ETag", etag);
+            if (partial) rs.AddHeader("Content-Range", $"bytes {start}-{end}/{len}");
+            rs.ContentLength64 = end - start + 1; rs.Close(); return;
+        }
         if (!await slots.WaitAsync(0)) { await Text(rs, 503, "Too many downloads at once. Try again in a moment."); return; }
         var d = new ShareDl { Id = Interlocked.Increment(ref dlId), Name = it.Rel, Ip = ClientIp(rq), Total = end - start + 1 };
         dls[d.Id] = d;
@@ -226,7 +246,6 @@ public sealed class LinkShare
             rs.AddHeader("Content-Disposition", "attachment; filename*=UTF-8''" + Uri.EscapeDataString(Path.GetFileName(it.Rel)));
             if (partial) rs.AddHeader("Content-Range", $"bytes {start}-{end}/{len}");
             rs.ContentLength64 = end - start + 1;
-            if (rq.HttpMethod == "HEAD") { rs.Close(); d.Done = true; return; }
             using var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 18, true);
             fs.Seek(start, SeekOrigin.Begin);
             var buf = new byte[1 << 18]; long left = d.Total;

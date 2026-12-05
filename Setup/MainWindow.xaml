@@ -4,6 +4,17 @@
   <Window.Resources>
     <FontFamily x:Key="HeadFont">Bahnschrift, Segoe UI Semibold, Segoe UI</FontFamily>
     <SolidColorBrush x:Key="Muted" Color="#8FA0BC"/>
+    <SolidColorBrush x:Key="TextMain" Color="#FFFFFF"/><SolidColorBrush x:Key="Dim" Color="#6E7F9B"/><SolidColorBrush x:Key="Faint" Color="#55FFFFFF"/>
+    <SolidColorBrush x:Key="ChipText" Color="#B8C4DA"/><SolidColorBrush x:Key="GhostFg" Color="#C9D4E8"/>
+    <SolidColorBrush x:Key="Line" Color="#2AFFFFFF"/><SolidColorBrush x:Key="LineStrong" Color="#33FFFFFF"/><SolidColorBrush x:Key="LineHover" Color="#66FFFFFF"/>
+    <SolidColorBrush x:Key="GhostBg" Color="#08FFFFFF"/><SolidColorBrush x:Key="GhostBgHover" Color="#18FFFFFF"/><SolidColorBrush x:Key="HoverBg" Color="#1FFFFFFF"/>
+    <SolidColorBrush x:Key="ChipBg" Color="#10FFFFFF"/><SolidColorBrush x:Key="ChipLine" Color="#22FFFFFF"/>
+    <SolidColorBrush x:Key="SwitchTrack" Color="#1C2740"/><SolidColorBrush x:Key="SwitchThumb" Color="#C9D4E8"/>
+    <SolidColorBrush x:Key="BoxBg" Color="#0E1626"/><SolidColorBrush x:Key="BoxLine" Color="#2A3550"/>
+    <SolidColorBrush x:Key="PanelBg" Color="#0F1626"/><SolidColorBrush x:Key="ConfirmScrim" Color="#E6060911"/><SolidColorBrush x:Key="TrackBg" Color="#1AFFFFFF"/>
+    <SolidColorBrush x:Key="RingDots" Color="#30FFFFFF"/>
+    <LinearGradientBrush x:Key="CardBg" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#0A1020" Offset="0"/><GradientStop Color="#05070D" Offset="1"/></LinearGradientBrush>
+    <LinearGradientBrush x:Key="TitleGrad" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#9FD6FF" Offset="1"/></LinearGradientBrush>
     <LinearGradientBrush x:Key="AccentGrad" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#2F7BFF" Offset="0"/><GradientStop Color="#22D3EE" Offset="1"/></LinearGradientBrush>
     <LinearGradientBrush x:Key="DangerGrad" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#F43F5E" Offset="0"/><GradientStop Color="#FB7185" Offset="1"/></LinearGradientBrush>
 
@@ -25,27 +36,27 @@
     <Style x:Key="DangerBtn" TargetType="Button" BasedOn="{StaticResource BigBtn}"><Setter Property="Background" Value="{StaticResource DangerGrad}"/></Style>
 
     <Style x:Key="GhostBtn" TargetType="Button">
-      <Setter Property="Foreground" Value="#C9D4E8"/><Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Height" Value="48"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="{DynamicResource GhostFg}"/><Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Height" Value="48"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="bd" CornerRadius="24" BorderBrush="#33FFFFFF" BorderThickness="1" Background="#08FFFFFF" Padding="24,0">
+        <Border x:Name="bd" CornerRadius="24" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" Background="{DynamicResource GhostBg}" Padding="24,0">
           <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#18FFFFFF"/><Setter TargetName="bd" Property="BorderBrush" Value="#66FFFFFF"/></Trigger></ControlTemplate.Triggers>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource GhostBgHover}"/><Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineHover}"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
     <Style x:Key="LinkBtn" TargetType="Button">
-      <Setter Property="Foreground" Value="#8FA0BC"/><Setter Property="FontSize" Value="14"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="14"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <ContentPresenter x:Name="cp" Margin="8,4" HorizontalAlignment="Center"/>
-        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cp" Property="TextElement.Foreground" Value="White"/></Trigger></ControlTemplate.Triggers>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cp" Property="TextElement.Foreground" Value="{DynamicResource TextMain}"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
     <Style x:Key="TitleBtn" TargetType="Button">
-      <Setter Property="Foreground" Value="#8FA0BC"/><Setter Property="FontSize" Value="13"/><Setter Property="Width" Value="46"/><Setter Property="Height" Value="34"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="13"/><Setter Property="Width" Value="46"/><Setter Property="Height" Value="34"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <Border x:Name="bd" CornerRadius="8" Background="Transparent"><ContentPresenter x:Name="cp" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#1FFFFFFF"/><Setter TargetName="cp" Property="TextElement.Foreground" Value="White"/></Trigger></ControlTemplate.Triggers>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBg}"/><Setter TargetName="cp" Property="TextElement.Foreground" Value="{DynamicResource TextMain}"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="CloseBtnStyle" TargetType="Button" BasedOn="{StaticResource TitleBtn}">
@@ -56,11 +67,11 @@
     </Style>
 
     <Style x:Key="Switch" TargetType="CheckBox">
-      <Setter Property="Foreground" Value="White"/><Setter Property="FontSize" Value="15"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,7"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextMain}"/><Setter Property="FontSize" Value="15"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,7"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
         <StackPanel Orientation="Horizontal" Background="Transparent">
-          <Border x:Name="track" Width="46" Height="26" CornerRadius="13" Background="#1C2740" BorderBrush="#33FFFFFF" BorderThickness="1">
-            <Ellipse x:Name="thumb" Width="18" Height="18" Fill="#C9D4E8" HorizontalAlignment="Left" Margin="3,0,0,0"/></Border>
+          <Border x:Name="track" Width="46" Height="26" CornerRadius="13" Background="{DynamicResource SwitchTrack}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1">
+            <Ellipse x:Name="thumb" Width="18" Height="18" Fill="{DynamicResource SwitchThumb}" HorizontalAlignment="Left" Margin="3,0,0,0"/></Border>
           <ContentPresenter Margin="14,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
         <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True">
@@ -70,23 +81,22 @@
     </Style>
 
     <Style x:Key="DarkBox" TargetType="TextBox">
-      <Setter Property="Foreground" Value="White"/><Setter Property="CaretBrush" Value="White"/><Setter Property="FontSize" Value="14"/><Setter Property="SelectionBrush" Value="#2F7BFF"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextMain}"/><Setter Property="CaretBrush" Value="{DynamicResource TextMain}"/><Setter Property="FontSize" Value="14"/><Setter Property="SelectionBrush" Value="#2F7BFF"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-        <Border x:Name="bd" CornerRadius="12" Background="#0E1626" BorderBrush="#2A3550" BorderThickness="1" Padding="14,11"><ScrollViewer x:Name="PART_ContentHost"/></Border>
+        <Border x:Name="bd" CornerRadius="12" Background="{DynamicResource BoxBg}" BorderBrush="{DynamicResource BoxLine}" BorderThickness="1" Padding="14,11"><ScrollViewer x:Name="PART_ContentHost"/></Border>
         <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#2F7BFF"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
-    <Style x:Key="Chip" TargetType="Border"><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="#10FFFFFF"/><Setter Property="BorderBrush" Value="#22FFFFFF"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="11,4"/><Setter Property="Margin" Value="4,0"/></Style>
+    <Style x:Key="Chip" TargetType="Border"><Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{DynamicResource ChipBg}"/><Setter Property="BorderBrush" Value="{DynamicResource ChipLine}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="11,4"/><Setter Property="Margin" Value="4,0"/></Style>
   </Window.Resources>
 
   <Grid x:Name="Root">
     <!-- soft shadow: stacked low-alpha borders (cheap, no big blur effect) -->
     <Border Margin="6" CornerRadius="30" Background="#0C000000"/><Border Margin="10" CornerRadius="28" Background="#12000000"/><Border Margin="14" CornerRadius="25" Background="#1C000000"/>
 
-    <Border x:Name="Card" Margin="20" CornerRadius="22" RenderTransformOrigin=".5,.5">
+    <Border x:Name="Card" Margin="20" CornerRadius="22" RenderTransformOrigin=".5,.5" Background="{DynamicResource CardBg}">
       <Border.RenderTransform><ScaleTransform x:Name="CardScale"/></Border.RenderTransform>
-      <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#0A1020" Offset="0"/><GradientStop Color="#05070D" Offset="1"/></LinearGradientBrush></Border.Background>
       <Grid>
         <!-- drifting colour glows -->
         <Canvas IsHitTestVisible="False">
@@ -102,7 +112,7 @@
           <!-- our own title bar -->
           <Grid x:Name="TitleBar" Background="Transparent">
             <StackPanel Orientation="Horizontal" Margin="22,0,0,0" VerticalAlignment="Center">
-              <Image Source="logo.png" Width="20" Height="20"/><TextBlock Text="MOVE IT Setup" Foreground="#8FA0BC" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel>
+              <Image Source="logo.png" Width="20" Height="20"/><TextBlock Text="MOVE IT Setup" Foreground="{DynamicResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,14,0" VerticalAlignment="Top">
               <Button x:Name="MinBtn" Content="&#x2014;" Style="{StaticResource TitleBtn}" Click="Min_Click"/>
               <Button x:Name="CloseBtn" Content="&#x2715;" Style="{StaticResource CloseBtnStyle}" Click="Close_Click" Margin="4,0,0,0"/></StackPanel>
@@ -116,7 +126,7 @@
               <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-34,0,0">
                 <Grid Width="300" Height="300" HorizontalAlignment="Center">
                   <Ellipse x:Name="HaloGlow" Width="340" Height="340"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#703B82F6" Offset="0"/><GradientStop Color="#2222D3EE" Offset=".55"/><GradientStop Color="#00000000" Offset="1"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
-                  <Ellipse Width="282" Height="282" Stroke="#30FFFFFF" StrokeThickness="1.5" StrokeDashArray="1,5" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform x:Name="Ring2Rot"/></Ellipse.RenderTransform></Ellipse>
+                  <Ellipse Width="282" Height="282" Stroke="{DynamicResource RingDots}" StrokeThickness="1.5" StrokeDashArray="1,5" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform x:Name="Ring2Rot"/></Ellipse.RenderTransform></Ellipse>
                   <Canvas Width="250" Height="250" RenderTransformOrigin=".5,.5"><Canvas.RenderTransform><RotateTransform x:Name="RingRot"/></Canvas.RenderTransform>
               <Path Stroke="#0F22D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 125.0,3.0 A 122,122 0 0 1 218.5,46.6"/>
               <Path Stroke="#2322D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 218.5,46.6 A 122,122 0 0 1 245.1,146.2"/>
@@ -129,45 +139,52 @@
                   <Image Source="logo.png" Width="170" Height="170" RenderTransformOrigin=".5,.5">
                     <Image.RenderTransform><TransformGroup><ScaleTransform x:Name="IntroScale"/><ScaleTransform x:Name="LogoScale"/></TransformGroup></Image.RenderTransform></Image>
                 </Grid>
-                <TextBlock Text="MOVE IT" FontFamily="{StaticResource HeadFont}" FontSize="46" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,0">
-                  <TextBlock.Foreground><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#9FD6FF" Offset="1"/></LinearGradientBrush></TextBlock.Foreground></TextBlock>
-                <TextBlock Text="Move everything between any device." Foreground="#8FA0BC" FontSize="14" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                <TextBlock Text="MOVE IT" FontFamily="{StaticResource HeadFont}" FontSize="46" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,0" Foreground="{DynamicResource TitleGrad}"/>
+                <TextBlock Text="Move everything between any device." Foreground="{DynamicResource Muted}" FontSize="14" HorizontalAlignment="Center" Margin="0,4,0,0"/>
               </StackPanel>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26">
-                <Border Style="{StaticResource Chip}"><TextBlock Text="Encrypted" Foreground="#B8C4DA" FontSize="12"/></Border>
-                <Border Style="{StaticResource Chip}"><TextBlock Text="Direct" Foreground="#B8C4DA" FontSize="12"/></Border>
-                <Border Style="{StaticResource Chip}"><TextBlock Text="No cloud" Foreground="#B8C4DA" FontSize="12"/></Border>
+                <Border Style="{StaticResource Chip}"><TextBlock Text="Encrypted" Foreground="{DynamicResource ChipText}" FontSize="12"/></Border>
+                <Border Style="{StaticResource Chip}"><TextBlock Text="Direct" Foreground="{DynamicResource ChipText}" FontSize="12"/></Border>
+                <Border Style="{StaticResource Chip}"><TextBlock Text="No cloud" Foreground="{DynamicResource ChipText}" FontSize="12"/></Border>
               </StackPanel>
-              <TextBlock x:Name="VerTxt" Foreground="#55FFFFFF" FontSize="11" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="26,0,0,10"/>
+              <TextBlock x:Name="VerTxt" Foreground="{DynamicResource Faint}" FontSize="11" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="26,0,0,10"/>
             </Grid>
 
             <!-- pages -->
             <Grid Grid.Column="1" Margin="26,0,56,40">
               <!-- START -->
               <StackPanel x:Name="PageStart" VerticalAlignment="Center">
-                <TextBlock Text="Install MOVE IT" FontFamily="{StaticResource HeadFont}" FontSize="40" FontWeight="Bold" Foreground="White"/>
-                <TextBlock Text="Files, photos and whole folders go straight between your laptop, PC and phone. No cloud, no account." Foreground="{StaticResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,34"/>
+                <TextBlock Text="Install MOVE IT" FontFamily="{StaticResource HeadFont}" FontSize="40" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="Files, photos and whole folders go straight between your laptop, PC and phone. No cloud, no account." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,34"/>
                 <Grid Height="60">
                   <Border x:Name="InstGlow" Margin="18,20,18,-12" CornerRadius="30" Background="#2F7BFF" Opacity=".5"><Border.Effect><BlurEffect Radius="30"/></Border.Effect></Border>
                   <Button x:Name="InstallBtn" Content="Install" Style="{StaticResource BigBtn}" Click="Install_Click"/>
                 </Grid>
-                <Button x:Name="CustBtn" Content="Customize installation" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,20,0,0" Click="Cust_Click"/>
-                <TextBlock x:Name="PathHint" Foreground="#6E7F9B" FontSize="12" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
-                <TextBlock Text="This installer is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway." Foreground="#55FFFFFF" FontSize="11" TextWrapping="Wrap" Margin="0,30,0,0"/>
+                <StackPanel Margin="2,26,0,0">
+                  <CheckBox x:Name="DeskChk" Content="Create a desktop shortcut" IsChecked="True" Style="{StaticResource Switch}"/>
+                  <CheckBox x:Name="StartChk" Content="Start MOVE IT when I sign in to Windows" Style="{StaticResource Switch}"/>
+                </StackPanel>
+                <Grid Margin="2,18,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Setup path" Foreground="{DynamicResource Muted}" FontSize="13" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="PathHint" Grid.Column="1" Foreground="{DynamicResource Dim}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                  <Button x:Name="CustBtn" Grid.Column="2" Content="Change" Style="{StaticResource LinkBtn}" Click="Cust_Click"/>
+                </Grid>
+                <TextBlock Text="This installer is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway." Foreground="{DynamicResource Faint}" FontSize="11" TextWrapping="Wrap" Margin="0,26,0,0"/>
               </StackPanel>
 
               <!-- CUSTOMIZE -->
               <StackPanel x:Name="PageCustom" VerticalAlignment="Center">
-                <TextBlock Text="Make it yours" FontFamily="{StaticResource HeadFont}" FontSize="34" FontWeight="Bold" Foreground="White"/>
-                <TextBlock Text="Install location" Foreground="{StaticResource Muted}" FontSize="13" Margin="0,22,0,6"/>
+                <TextBlock Text="Make it yours" FontFamily="{StaticResource HeadFont}" FontSize="34" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="Install location" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,22,0,6"/>
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <TextBox x:Name="PathBox" Style="{StaticResource DarkBox}"/>
                   <Button x:Name="BrowseBtn" Grid.Column="1" Content="Browse" Style="{StaticResource GhostBtn}" Height="44" Margin="10,0,0,0" Click="Browse_Click"/></Grid>
                 <TextBlock x:Name="PathErr" Foreground="#FB7185" FontSize="12" Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
-                <CheckBox x:Name="DeskChk" Content="Desktop shortcut" IsChecked="True" Style="{StaticResource Switch}" Margin="0,20,0,7"/>
-                <CheckBox x:Name="MenuChk" Content="Start menu shortcut" IsChecked="True" Style="{StaticResource Switch}"/>
-                <CheckBox x:Name="StartChk" Content="Start MOVE IT when I sign in to Windows" Style="{StaticResource Switch}"/>
-                <TextBlock x:Name="SpaceTxt" Foreground="#6E7F9B" FontSize="12" Margin="0,10,0,0"/>
+                
+                <CheckBox x:Name="MenuChk" Content="Start menu shortcut" IsChecked="True" Style="{StaticResource Switch}" Margin="0,20,0,7"/>
+                
+                <TextBlock x:Name="SpaceTxt" Foreground="{DynamicResource Dim}" FontSize="12" Margin="0,10,0,0"/>
                 <Grid Margin="0,24,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <Button x:Name="BackBtn" Content="Back" Style="{StaticResource GhostBtn}" Height="54" Click="Back_Click"/>
                   <Button x:Name="Install2Btn" Grid.Column="1" Content="Install" Style="{StaticResource BigBtn}" Height="54" Margin="12,0,0,0" Click="Install_Click"/></Grid>
@@ -175,16 +192,16 @@
 
               <!-- PROGRESS (install and uninstall) -->
               <StackPanel x:Name="PageProgress" VerticalAlignment="Center">
-                <TextBlock x:Name="ProgLabel" Text="Installing MOVE IT" Foreground="{StaticResource Muted}" FontSize="16"/>
+                <TextBlock x:Name="ProgLabel" Text="Installing MOVE IT" Foreground="{DynamicResource Muted}" FontSize="16"/>
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                  <TextBlock x:Name="PctTxt" Text="0" FontFamily="{StaticResource HeadFont}" FontSize="104" FontWeight="Bold" Foreground="White"/>
+                  <TextBlock x:Name="PctTxt" Text="0" FontFamily="{StaticResource HeadFont}" FontSize="104" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
                   <TextBlock Text="%" FontFamily="{StaticResource HeadFont}" FontSize="40" Foreground="#22D3EE" VerticalAlignment="Bottom" Margin="6,0,0,22"/></StackPanel>
-                <TextBlock x:Name="StatusTxt" Text="Getting things ready…" Foreground="White" FontSize="17" Margin="0,0,0,20"/>
-                <Border x:Name="Track" Height="10" CornerRadius="5" Background="#1AFFFFFF">
+                <TextBlock x:Name="StatusTxt" Text="Getting things ready…" Foreground="{DynamicResource TextMain}" FontSize="17" Margin="0,0,0,20"/>
+                <Border x:Name="Track" Height="10" CornerRadius="5" Background="{DynamicResource TrackBg}">
                   <Border x:Name="Fill" Height="10" CornerRadius="5" HorizontalAlignment="Left" Width="0" ClipToBounds="True" Background="{StaticResource AccentGrad}">
                     <Border x:Name="Shimmer" Width="90" HorizontalAlignment="Left"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#66FFFFFF" Offset=".5"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background></Border>
                   </Border></Border>
-                <TextBlock x:Name="DetailTxt" Foreground="#6E7F9B" FontSize="12" Margin="0,12,0,0"/>
+                <TextBlock x:Name="DetailTxt" Foreground="{DynamicResource Dim}" FontSize="12" Margin="0,12,0,0"/>
               </StackPanel>
 
               <!-- DONE -->
@@ -193,16 +210,16 @@
                   <Ellipse x:Name="TickRing" Stroke="{StaticResource AccentGrad}" StrokeThickness="4" Fill="#1A2F7BFF" RenderTransformOrigin=".5,.5"/>
                   <Path x:Name="TickPath" Data="M 30,54 L 46,70 L 76,34" Stroke="#22D3EE" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeDashArray="14,14"/>
                 </Grid>
-                <TextBlock x:Name="DoneHead" Text="MOVE IT is ready" FontFamily="{StaticResource HeadFont}" FontSize="36" FontWeight="Bold" Foreground="White"/>
-                <TextBlock x:Name="DoneText" Text="Installed. Open it now and send your first file." Foreground="{StaticResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,32"/>
+                <TextBlock x:Name="DoneHead" Text="MOVE IT is ready" FontFamily="{StaticResource HeadFont}" FontSize="36" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock x:Name="DoneText" Text="Installed. Open it now and send your first file." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,32"/>
                 <Button x:Name="LaunchBtn" Content="Launch MOVE IT" Style="{StaticResource BigBtn}" Click="Launch_Click"/>
                 <Button x:Name="DoneCloseBtn" Content="Close" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="Close_Click"/>
               </StackPanel>
 
               <!-- UNINSTALL CONFIRM -->
               <StackPanel x:Name="PageUConfirm" VerticalAlignment="Center">
-                <TextBlock Text="Remove MOVE IT?" FontFamily="{StaticResource HeadFont}" FontSize="38" FontWeight="Bold" Foreground="White"/>
-                <TextBlock Text="This takes the app off your PC. Files you received stay exactly where they are." Foreground="{StaticResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,26"/>
+                <TextBlock Text="Remove MOVE IT?" FontFamily="{StaticResource HeadFont}" FontSize="38" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="This takes the app off your PC. Files you received stay exactly where they are." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,26"/>
                 <CheckBox x:Name="DelChk" Content="Also delete my settings and transfer history" Style="{StaticResource Switch}" Margin="0,0,0,28"/>
                 <Button x:Name="UninstallBtn" Content="Uninstall" Style="{StaticResource DangerBtn}" Click="Uninstall_Click"/>
                 <Button x:Name="KeepBtn" Content="Keep MOVE IT" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="Keep_Click"/>
@@ -211,14 +228,14 @@
           </Grid>
         </Grid>
 
-        <Border CornerRadius="22" BorderBrush="#2AFFFFFF" BorderThickness="1" IsHitTestVisible="False"/>
+        <Border CornerRadius="22" BorderBrush="{DynamicResource Line}" BorderThickness="1" IsHitTestVisible="False"/>
 
         <!-- in-window dialog (replaces the white Windows message boxes) -->
-        <Grid x:Name="ConfirmLayer" Background="#E6060911" Visibility="Collapsed">
-          <Border Width="430" CornerRadius="20" Background="#0F1626" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="30" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Grid x:Name="ConfirmLayer" Background="{DynamicResource ConfirmScrim}" Visibility="Collapsed">
+          <Border Width="430" CornerRadius="20" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource LineStrong}" BorderThickness="1" Padding="30" VerticalAlignment="Center" HorizontalAlignment="Center">
             <StackPanel>
-              <TextBlock x:Name="ConfirmTitle" FontFamily="{StaticResource HeadFont}" FontSize="26" FontWeight="Bold" Foreground="White"/>
-              <TextBlock x:Name="ConfirmText" Foreground="{StaticResource Muted}" FontSize="14" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,24"/>
+              <TextBlock x:Name="ConfirmTitle" FontFamily="{StaticResource HeadFont}" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+              <TextBlock x:Name="ConfirmText" Foreground="{DynamicResource Muted}" FontSize="14" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,24"/>
               <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Button x:Name="ConfirmNo" Style="{StaticResource GhostBtn}" Height="50" Click="ConfirmNo_Click"/>
                 <Button x:Name="ConfirmYes" Grid.Column="2" Style="{StaticResource DangerBtn}" Height="50" FontSize="16" Click="ConfirmYes_Click"/></Grid>

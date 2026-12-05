@@ -19,6 +19,11 @@ public static class Toasts
         try { AppNotificationManager.Default.Register(); ok = true; } catch { ok = false; }
     }
 
+    // The newest update that was held back by the 1-second limit. It is sent by a timer a moment later, so the notification never stays on an old text
+    // (before, a "Downloading 0%" that came 300 ms after "Starting..." was dropped and the notification said "Starting..." for minutes).
+    static (string Title, double Frac, string Value, string Status)? pending;
+    static System.Threading.Timer? flushTimer;
+
     // frac 0..1; valueText is shown on the right of the bar, status under it
     public static void Progress(string title, double frac, string valueText, string status)
     {
@@ -27,27 +32,59 @@ public static class Toasts
         {
             try
             {
-                long now = Environment.TickCount64; if (shown && now - lastAt < 1000) return; lastAt = now;
-                frac = Math.Clamp(frac, 0, 1);
-                if (!shown)
+                long now = Environment.TickCount64;
+                if (shown && now - lastAt < 1000)
                 {
-                    var n = new AppNotificationBuilder()
-                        .AddText(title)
-                        .AddProgressBar(new AppNotificationProgressBar().BindTitle().BindValue().BindValueStringOverride().BindStatus())
-                        .BuildNotification();
-                    n.Tag = Tag; n.Group = Group;
-                    n.Progress = new AppNotificationProgressData(++seq) { Title = title, Value = frac, ValueStringOverride = valueText, Status = status };
-                    AppNotificationManager.Default.Show(n);
-                    shown = true;
+                    pending = (title, frac, valueText, status);
+                    flushTimer ??= new System.Threading.Timer(_ => FlushPending(), null, (int)Math.Max(50, 1050 - (now - lastAt)), System.Threading.Timeout.Infinite);
+                    return;
                 }
-                else
-                {
-                    var d = new AppNotificationProgressData(++seq) { Title = title, Value = frac, ValueStringOverride = valueText, Status = status };
-                    _ = AppNotificationManager.Default.UpdateAsync(d, Tag, Group);
-                }
+                SendProgress(title, frac, valueText, status);
             }
             catch { }
         }
+    }
+
+    // caller holds the lock
+    static void SendProgress(string title, double frac, string valueText, string status)
+    {
+        lastAt = Environment.TickCount64;
+        frac = Math.Clamp(frac, 0, 1);
+        if (!shown)
+        {
+            var n = new AppNotificationBuilder()
+                .AddText(title)
+                .AddProgressBar(new AppNotificationProgressBar().BindTitle().BindValue().BindValueStringOverride().BindStatus())
+                .BuildNotification();
+            n.Tag = Tag; n.Group = Group;
+            n.Progress = new AppNotificationProgressData(++seq) { Title = title, Value = frac, ValueStringOverride = valueText, Status = status };
+            AppNotificationManager.Default.Show(n);
+            shown = true;
+        }
+        else
+        {
+            var d = new AppNotificationProgressData(++seq) { Title = title, Value = frac, ValueStringOverride = valueText, Status = status };
+            _ = AppNotificationManager.Default.UpdateAsync(d, Tag, Group);
+        }
+    }
+
+    static void FlushPending()
+    {
+        lock (gate)
+        {
+            try { flushTimer?.Dispose(); } catch { }
+            flushTimer = null;
+            var p = pending; pending = null;
+            if (p == null || !shown) return;
+            try { SendProgress(p.Value.Title, p.Value.Frac, p.Value.Value, p.Value.Status); } catch { }
+        }
+    }
+
+    static void DropPending()
+    {
+        pending = null;
+        try { flushTimer?.Dispose(); } catch { }
+        flushTimer = null;
     }
 
     // replaces the progress notification by a plain one (only if a progress notification was shown)
@@ -57,7 +94,7 @@ public static class Toasts
         lock (gate)
         {
             if (!shown) return;
-            shown = false;
+            shown = false; DropPending();
             if (!DoneOn) { try { _ = AppNotificationManager.Default.RemoveByTagAsync(Tag); } catch { } return; }
             try
             {

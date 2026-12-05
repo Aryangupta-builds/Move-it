@@ -816,7 +816,7 @@
                   <local:ActionRow Glyph="&#xE71D;" Title="Software migration" Caption="Compare installed apps with the other laptop" Click="Software_Click"/>
                   <local:ActionRow Glyph="&#xE721;" Title="Check apps in official source" Caption="Look up apps in the official store" Click="AppSource_Click"/>
                   <local:ActionRow Glyph="&#xE895;" Title="Auto updater for apps" Caption="Scan this laptop for outdated apps and update them" Click="AppUpdates_Click"/>
-                  <local:ActionRow Glyph="&#xE950;" Title="Auto updater for drivers" Caption="Find newer drivers for this laptop through Windows Update (Windows only)" Click="DriverUpdates_Click"/>
+                  <local:ActionRow Glyph="&#xE950;" Title="Auto updater for drivers" Caption="Set up your graphics card, keyboard, mouse and headset apps step by step" Click="DriverUpdates_Click"/>
                   <ToggleSwitch x:Name="AutoAppsSwitch" Header="Update my apps automatically" OnContent="On" OffContent="Off" Toggled="AutoSwitch_Toggled"/>
                   <ToggleSwitch x:Name="AutoDriversSwitch" Header="Update my drivers automatically" OnContent="On: found by itself (installed by itself only if MOVE IT runs as administrator)" OffContent="Off" Toggled="AutoSwitch_Toggled"/>
                   <local:ActionRow x:Name="AutoRow" Glyph="&#xE823;" Title="Automatic updates" Caption="Let MOVE IT update apps and drivers and clean junk by itself" Click="AutoUpdates_Click"/>

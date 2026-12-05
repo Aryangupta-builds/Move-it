@@ -74,6 +74,8 @@ public partial class MainWindow : Window
         if (tmpDir != null) { installDir = tmpDir; tmpSelf = Environment.ProcessPath; }
 
         InitializeComponent();
+        string? themeArg = Arg("--theme");
+        ApplyTheme(themeArg != null ? themeArg.Equals("light", StringComparison.OrdinalIgnoreCase) : WindowsIsLight());
         pages = new FrameworkElement[] { PageStart, PageCustom, PageProgress, PageDone, PageUConfirm };
         foreach (var p in pages) { p.RenderTransform = new TranslateTransform(); p.Visibility = Visibility.Collapsed; }
         Shimmer.RenderTransform = new TranslateTransform();
@@ -83,8 +85,8 @@ public partial class MainWindow : Window
 
         LoadResources();
         PathBox.Text = installDir;
-        PathBox.TextChanged += (_, _) => { PathHint.Text = "Installs to  " + PathBox.Text; RefreshSpace(); };
-        PathHint.Text = "Installs to  " + installDir;
+        PathBox.TextChanged += (_, _) => { PathHint.Text = PathBox.Text; RefreshSpace(); };
+        PathHint.Text = installDir;
         RefreshSpace();
         ConfirmNo.Content = "Cancel"; ConfirmYes.Content = "OK";
 
@@ -95,6 +97,33 @@ public partial class MainWindow : Window
         Closed += OnClosed;
     }
 
+    // ---------------------------------------------------------------- light / dark (follows Windows "Choose your default app mode")
+    bool light;
+
+    static bool WindowsIsLight()
+    {
+        try { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); return k?.GetValue("AppsUseLightTheme") is int v && v != 0; }
+        catch { return false; }
+    }
+
+    // The XAML ships the dark palette as DynamicResource defaults; light mode swaps the brushes. Accent colours stay the same in both.
+    void ApplyTheme(bool useLight)
+    {
+        light = useLight;
+        if (!useLight) return;
+        void Set(string key, string hex) => Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        Set("Muted", "#4A5B78"); Set("TextMain", "#0F1B33"); Set("Dim", "#5E6F8C"); Set("Faint", "#7A8AA3");
+        Set("ChipText", "#34445F"); Set("GhostFg", "#1F2D4A");
+        Set("Line", "#240F1B33"); Set("LineStrong", "#330F1B33"); Set("LineHover", "#660F1B33");
+        Set("GhostBg", "#0A0F1B33"); Set("GhostBgHover", "#160F1B33"); Set("HoverBg", "#140F1B33");
+        Set("ChipBg", "#0C0F1B33"); Set("ChipLine", "#1A0F1B33");
+        Set("SwitchTrack", "#D5DEEE"); Set("SwitchThumb", "#6B7B96");
+        Set("BoxBg", "#FFFFFF"); Set("BoxLine", "#C5D0E4"); Set("PanelBg", "#FFFFFF"); Set("ConfirmScrim", "#CCE9EEF8");
+        Set("TrackBg", "#1A0F1B33"); Set("RingDots", "#450F1B33");
+        Resources["CardBg"] = new LinearGradientBrush(Color.FromRgb(0xF7, 0xFA, 0xFF), Color.FromRgb(0xE4, 0xEC, 0xF9), 90);
+        Resources["TitleGrad"] = new LinearGradientBrush(Color.FromRgb(0x0F, 0x1B, 0x33), Color.FromRgb(0x2F, 0x7B, 0xFF), 0);
+    }
+
     // ---------------------------------------------------------------- start-up
     void OnLoaded(object? s, RoutedEventArgs e)
     {
@@ -103,7 +132,7 @@ public partial class MainWindow : Window
             double sz = 1.5 + rnd.NextDouble() * 2.8;
             var d = new Dot
             {
-                E = new System.Windows.Shapes.Ellipse { Width = sz, Height = sz, Fill = new SolidColorBrush(Color.FromArgb((byte)(40 + rnd.Next(120)), 160, 210, 255)) },
+                E = new System.Windows.Shapes.Ellipse { Width = sz, Height = sz, Fill = new SolidColorBrush(light ? Color.FromArgb((byte)(40 + rnd.Next(90)), 47, 100, 200) : Color.FromArgb((byte)(40 + rnd.Next(120)), 160, 210, 255)) },
                 X = rnd.NextDouble() * W, Y = rnd.NextDouble() * H, V = 8 + rnd.NextDouble() * 26, Ph = rnd.NextDouble() * 6.28, Amp = 4 + rnd.NextDouble() * 14
             };
             ParticleCanvas.Children.Add(d.E); dots.Add(d);

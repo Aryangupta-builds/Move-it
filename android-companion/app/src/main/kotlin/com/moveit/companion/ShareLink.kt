@@ -63,8 +63,15 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
     val port: Int = ss.localPort
     val token: String = ByteArray(32).also { SecureRandom().nextBytes(it) }.let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
     private val deadline = SystemClock.elapsedRealtime() + ttlMs
-    private val pwHash: ByteArray? = password?.takeIf { it.isNotEmpty() }?.let { sha(it) }
+    @Volatile private var pwHash: ByteArray? = password?.takeIf { it.isNotEmpty() }?.let { sha(it) }
     val hasPassword: Boolean get() = pwHash != null
+
+    /** turn the password on, change it, or remove it (null) while sharing; everybody who was let in has to log in again */
+    fun setPassword(pw: String?) {
+        pwHash = pw?.takeIf { it.isNotEmpty() }?.let { sha(it) }
+        sessions.clear()
+        synchronized(fails) { fails.clear() }
+    }
     @Volatile var stoppedReason: String? = null
         private set
     val downloads = CopyOnWriteArrayList<LinkDownload>()
@@ -193,7 +200,8 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         if (locked(ip)) { html(out, 429, "Too Many Requests", loginPage(true, "Too many wrong tries. Wait 10 minutes."), false); return }
         val raw = String(b, Charsets.ISO_8859_1).split('&').firstOrNull { it.startsWith("p=") }?.substring(2) ?: ""
         val pw = try { URLDecoder.decode(raw, "UTF-8") } catch (e: Exception) { "" }
-        val ok = pwHash != null && MessageDigest.isEqual(sha(pw), pwHash)
+        val ph = pwHash
+        val ok = ph != null && MessageDigest.isEqual(sha(pw), ph)
         if (!ok) {
             synchronized(fails) { fails.add(ip to SystemClock.elapsedRealtime()) }
             html(out, 401, "Unauthorized", loginPage(true, "Wrong password."), false)
@@ -586,6 +594,10 @@ class ShareLinkScreen(private val a: MainActivity) {
     private var factFiles: android.widget.TextView? = null  // "Files shared" value
     private var qrV: android.widget.ImageView? = null
     private var dlBox: android.widget.LinearLayout? = null
+    private class DlRow(val wrap: android.widget.LinearLayout, val st: android.widget.TextView, val bar: android.widget.ProgressBar, var final: Boolean = false)
+    private val dlRows = HashMap<String, DlRow>()          // one row per file + visitor, updated in place (no rebuild, no flicker)
+    private var dlEmpty: android.widget.TextView? = null
+    private var lockFx: android.view.View? = null           // padlock animation while the public link is being made
     private var retryBtn: android.view.View? = null
     private var shownLink = ""
     private var polling = false
@@ -783,6 +795,7 @@ class ShareLinkScreen(private val a: MainActivity) {
                 }
                 addView(qrBox, a.lp(w = -2, h = -2, top = 16).also { p -> p.gravity = android.view.Gravity.CENTER_HORIZONTAL })
                 linkV = a.label("", 13f, Theme.ink).also { it.setTextIsSelectable(true); it.typeface = android.graphics.Typeface.MONOSPACE; it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 16)) }
+                lockFx = LockFxView(a).also { it.visibility = android.view.View.GONE; addView(it, a.lp(h = 120, top = 8)) }
                 statusV = a.label("", 12f, Theme.grey).also { it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 8)) }
                 val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
                 row.addView(a.primaryButton("Copy link") { currentLink()?.let { l -> copyText(l) } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
@@ -804,7 +817,47 @@ class ShareLinkScreen(private val a: MainActivity) {
                 metaV = fact("Link stops in"); factPw = fact("Password"); factFiles = fact("Files shared")
                 addView(facts)
             }, a.lp(bottom = 12))
-            addView(a.settingsCard("Downloads", "Who is downloading right now.") { dlBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }; addView(dlBox) }, a.lp(bottom = 12))
+            // password card: on / change / off while sharing (the link stays the same, nothing is stopped)
+            addView(a.settingsCard("Password", "Turn it on, change it or turn it off while sharing. The link stays the same.") {
+                val f = a.field(this, "New password", android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+                val info = a.label(if (server?.hasPassword == true) "Password is on" else "Password is off", 12.5f, Theme.grey)
+                val bar = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 1000; visibility = android.view.View.GONE
+                    progressTintList = android.content.res.ColorStateList.valueOf(Theme.acc); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Theme.track)
+                }
+                var setB: android.view.View? = null
+                var offB: android.view.View? = null
+                fun applyPw(pw: String?) {
+                    val s = server ?: return
+                    setB?.isEnabled = false; offB?.isEnabled = false; f.isEnabled = false
+                    bar.visibility = android.view.View.VISIBLE; bar.progress = 0
+                    info.setTextColor(Theme.grey); info.text = if (pw != null) "Locking the link…" else "Removing the password…"
+                    val an = android.animation.ValueAnimator.ofInt(0, 1000).setDuration(1000)
+                    an.addUpdateListener { bar.progress = it.animatedValue as Int }
+                    an.addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(x: android.animation.Animator) {
+                            if (server === s && s.alive()) {
+                                s.setPassword(pw)
+                                info.text = if (pw != null) "Password is on. People who were already inside must type it again." else "Password is off"
+                                f.setText(""); factPw?.text = if (pw != null) "On" else "Off"
+                            }
+                            bar.visibility = android.view.View.GONE
+                            setB?.isEnabled = true; offB?.isEnabled = true; f.isEnabled = true
+                        }
+                    })
+                    an.start()
+                }
+                addView(info, a.lp(top = 8))
+                addView(bar, a.lp(h = 6, top = 8))
+                a.primaryButton("Set or change password") {
+                    val t = f.text.toString()
+                    if (t.length < 4) { info.setTextColor(Theme.warn); info.text = "Use at least 4 characters." } else applyPw(t)
+                }.also { setB = it; addView(it, a.lp(top = 8)) }
+                a.ghostButton("Turn password off") {
+                    if (server?.hasPassword != true) { info.setTextColor(Theme.grey); info.text = "Password is off" } else applyPw(null)
+                }.also { offB = it; addView(it) }
+            }, a.lp(bottom = 12))
+            addView(a.settingsCard("Downloads", "Who is downloading right now.") { dlRows.clear(); dlEmpty = null; dlBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }; addView(dlBox) }, a.lp(bottom = 12))
             // red filled Stop button (Windows: RedButton)
             addView(a.primaryButton("Stop sharing") { askStop() }.apply { setTextColor(android.graphics.Color.WHITE); background = a.rip(a.box(Theme.err, Theme.R_PRIMARY, 0)) })
         }
@@ -838,6 +891,7 @@ class ShareLinkScreen(private val a: MainActivity) {
             else -> ""
         }
         statusV?.setTextColor(if (tunnelState == 3) Theme.warn else Theme.grey)
+        lockFx?.visibility = if (tunnelState == 1) android.view.View.VISIBLE else android.view.View.GONE
         retryBtn?.visibility = if (tunnelState == 3) android.view.View.VISIBLE else android.view.View.GONE
         if (link != null && link != shownLink) {
             shownLink = link
@@ -847,17 +901,34 @@ class ShareLinkScreen(private val a: MainActivity) {
         factPw?.text = if (srv.hasPassword) "On" else "Off"
         factFiles?.text = srv.files.size.toString() + " (" + a.fmtBytes(srv.files.sumOf { it.size }) + ")"
         val box = dlBox ?: return
-        box.removeAllViews()
-        val list = srv.downloads.toList().takeLast(8).reversed()
-        if (list.isEmpty()) box.addView(a.label("Nobody has downloaded anything yet.", 13f, Theme.grey), a.lp(top = 8))
-        for (d in list) {
-            val st = if (d.failed) "Stopped" else if (d.done) "Done" else "Downloading"
-            box.addView(a.label(d.name, 14f, Theme.ink), a.lp(top = 12))
-            box.addView(a.label(st + "  •  " + a.fmtBytes(d.sent) + " of " + a.fmtBytes(d.total) + "  •  " + d.who, 12f, if (d.failed) Theme.err else if (d.done) Theme.ok else Theme.grey))
-            box.addView(android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 1000; progress = if (d.total > 0) (d.sent * 1000 / d.total).toInt() else 1000
-                progressTintList = android.content.res.ColorStateList.valueOf(Theme.acc); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Theme.track)
-            }, a.lp(h = 6, top = 8))
+        // one entry per file + visitor: the running one wins, otherwise the latest
+        val shownList = srv.downloads.toList().groupBy { it.name + "|" + it.who }
+            .map { (_, g) -> g.firstOrNull { !it.done && !it.failed } ?: g.last() }
+            .sortedBy { it.startedAt }.takeLast(8)
+        if (shownList.isEmpty()) {
+            if (dlEmpty == null) { box.removeAllViews(); dlRows.clear(); dlEmpty = a.label("Nobody has downloaded anything yet.", 13f, Theme.grey).also { box.addView(it, a.lp(top = 8)) } }
+            return
         }
+        dlEmpty?.let { box.removeView(it) }; dlEmpty = null
+        val keep = HashSet<String>()
+        for (d in shownList) {
+            val key = d.name + "|" + d.who; keep.add(key)
+            var r = dlRows[key]
+            if (r == null) {
+                val wrap = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+                val st = a.label("", 12f, Theme.grey)
+                val bar = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 1000
+                    progressTintList = android.content.res.ColorStateList.valueOf(Theme.acc); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Theme.track)
+                }
+                wrap.addView(a.label(d.name, 14f, Theme.ink), a.lp(top = 12)); wrap.addView(st); wrap.addView(bar, a.lp(h = 6, top = 8))
+                r = DlRow(wrap, st, bar); dlRows[key] = r; box.addView(wrap, 0)
+            } else if (r.final && (d.done || d.failed)) continue   // a finished row is never touched again
+            r.st.text = (if (d.failed) "Stopped" else if (d.done) "Done" else "Downloading") + "  •  " + a.fmtBytes(d.sent) + " of " + a.fmtBytes(d.total) + "  •  " + d.who
+            r.st.setTextColor(if (d.failed) Theme.err else if (d.done) Theme.ok else Theme.grey)
+            r.bar.progress = if (d.total > 0) (d.sent * 1000 / d.total).toInt() else 1000
+            r.final = d.done || d.failed
+        }
+        for (k in dlRows.keys.toList()) if (k !in keep) dlRows.remove(k)?.let { box.removeView(it.wrap) }
     }
 }

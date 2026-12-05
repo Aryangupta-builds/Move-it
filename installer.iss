@@ -31,11 +31,13 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog commandline
 UsedUserAreasWarning=no
-CloseApplications=yes
+; setup closes MOVE IT itself (see PrepareToInstall): the plain Windows "applications are using files" page is never shown
+CloseApplications=no
 WizardStyle=modern
 ; the tasks page leads straight to the Install button (no extra "ready" page), like a game / emulator setup
 DisableReadyPage=yes
-WizardSizePercent=120,110
+; one big window, same percent in both directions so the hero picture is not stretched
+WizardSizePercent=140,140
 
 [Messages]
 WelcomeLabel1=MOVE IT
@@ -78,10 +80,13 @@ Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt""
 
 [Code]
 const
-  AccentColor = $FF913E;   { #3E91FF - Inno Setup colours are BGR }
+  AccentDark = $FF913E;    { #3E91FF - Inno Setup colours are BGR }
+  AccentLight = $EB6325;   { #2563EB }
   ReportUrl = 'https://github.com/Aryangupta-builds/Move-it/issues';
 
 var
+  IsLight: Boolean;
+  Bg, Card, Txt, Muted, Accent: TColor;
   FactsPage: TWizardPage;
   ReportLink: TNewStaticText;
 
@@ -89,6 +94,43 @@ procedure ReportLinkClick(Sender: TObject);
 var ErrorCode: Integer;
 begin
   ShellExec('open', ReportUrl, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;
+
+{ Windows "app mode" (Settings > Personalization > Colors). Light when the value is missing (old Windows). }
+function AppsUseLightTheme: Boolean;
+var V: Cardinal;
+begin
+  Result := True;
+  if RegQueryDWordValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', 'AppsUseLightTheme', V) then
+    Result := (V <> 0);
+end;
+
+{ one palette for the whole wizard; every page gets a background and a text colour from it, so nothing is ever dark-on-dark or light-on-light }
+procedure PickColors;
+begin
+  IsLight := AppsUseLightTheme;
+  if IsLight then
+  begin
+    Bg := $FAF6F5;      { #F5F6FA }
+    Card := $FFFFFF;
+    Txt := $16100E;     { #0E1016 }
+    Muted := $73645D;   { #5D6473 }
+    Accent := AccentLight;
+  end else
+  begin
+    Bg := $100B0B;      { #0B0B10 }
+    Card := $1E1814;    { #14181E }
+    Txt := $F6F4F4;     { #F4F4F6 }
+    Muted := $B5A9A1;   { #A1A9B5 }
+    Accent := AccentDark;
+  end;
+end;
+
+procedure StyleLabel(L: TNewStaticText; Size: Integer; Bold: Boolean; Col: TColor);
+begin
+  L.Font.Color := Col;
+  L.Font.Size := Size;
+  if Bold then L.Font.Style := [fsBold];
 end;
 
 { one fact row: a coloured symbol, a bold heading and a short text. Returns the Top of the next row. }
@@ -100,92 +142,85 @@ begin
   Sym.Left := 0;
   Sym.Top := Top;
   Sym.AutoSize := True;
-  Sym.Font.Size := 14;
-  Sym.Font.Color := AccentColor;
+  Sym.Font.Size := 16;
+  Sym.Font.Color := Accent;
   Sym.Caption := Symbol;
 
   Hd := TNewStaticText.Create(Page);
   Hd.Parent := Page.Surface;
-  Hd.Left := ScaleX(30);
+  Hd.Left := ScaleX(34);
   Hd.Top := Top;
   Hd.AutoSize := True;
   Hd.Font.Style := [fsBold];
-  Hd.Font.Size := 11;
-  Hd.Font.Color := $FFFFFF;
+  Hd.Font.Size := 12;
+  Hd.Font.Color := Txt;
   Hd.Caption := Head;
 
   Tx := TNewStaticText.Create(Page);
   Tx.Parent := Page.Surface;
-  Tx.Left := ScaleX(30);
-  Tx.Top := Top + ScaleY(17);
+  Tx.Left := ScaleX(34);
+  Tx.Top := Top + ScaleY(20);
   Tx.AutoSize := False;
   Tx.WordWrap := True;
-  Tx.Width := Page.SurfaceWidth - ScaleX(30);
-  Tx.Height := ScaleY(32);
-  Tx.Font.Color := $B5A9A1;
+  Tx.Width := Page.SurfaceWidth - ScaleX(34);
+  Tx.Height := ScaleY(34);
+  Tx.Font.Size := 10;
+  Tx.Font.Color := Muted;
   Tx.Caption := Body;
 
-  Result := Top + ScaleY(54);
+  Result := Top + ScaleY(62);
 end;
 
-{ ---------- dark "launcher" look: near-black window, big white headings, blue accent (like the BlueStacks / game-launcher setups) ---------- }
-const
-  BgColor = $100B0B;      { #0B0B10 }
-  CardColor = $1E1814;    { #14181E }
-  TextColor = $FFFFFF;
-  MutedColor = $B5A9A1;   { #A1A9B5 }
-
-procedure DarkLabel(L: TNewStaticText; Size: Integer; Bold: Boolean; Col: TColor);
+procedure ApplyTheme;
 begin
-  L.Font.Color := Col;
-  L.Font.Size := Size;
-  if Bold then L.Font.Style := [fsBold];
-end;
-
-procedure ApplyDarkTheme;
-begin
-  WizardForm.Color := BgColor;
-  WizardForm.InnerPage.Color := BgColor;
-  WizardForm.MainPanel.Color := BgColor;
+  PickColors;
+  { every surface: the window, the welcome and finish pages (they are NOT children of the inner page), the inner pages, the header }
+  WizardForm.Color := Bg;
+  WizardForm.WelcomePage.Color := Bg;
+  WizardForm.FinishedPage.Color := Bg;
+  WizardForm.InnerPage.Color := Bg;
+  WizardForm.MainPanel.Color := Bg;
   WizardForm.Bevel.Visible := False;
   WizardForm.Bevel1.Visible := False;
-  WizardForm.PageNameLabel.Font.Color := TextColor;
-  WizardForm.PageNameLabel.Font.Size := 14;
-  WizardForm.PageDescriptionLabel.Font.Color := MutedColor;
+  { header of the inner pages: smaller title so it is not cut off, description right under it }
+  StyleLabel(WizardForm.PageNameLabel, 13, True, Txt);
+  WizardForm.PageDescriptionLabel.Font.Color := Muted;
+  WizardForm.PageDescriptionLabel.Top := WizardForm.PageNameLabel.Top + ScaleY(26);
   { welcome + finish: huge title, muted body }
-  DarkLabel(WizardForm.WelcomeLabel1, 30, True, TextColor);
+  StyleLabel(WizardForm.WelcomeLabel1, 30, True, Txt);
   WizardForm.WelcomeLabel1.Height := ScaleY(56);
-  WizardForm.WelcomeLabel2.Font.Color := MutedColor;
-  WizardForm.WelcomeLabel2.Font.Size := 11;
-  DarkLabel(WizardForm.FinishedHeadingLabel, 26, True, TextColor);
+  StyleLabel(WizardForm.WelcomeLabel2, 11, False, Muted);
+  StyleLabel(WizardForm.FinishedHeadingLabel, 26, True, Txt);
   WizardForm.FinishedHeadingLabel.Height := ScaleY(50);
-  WizardForm.FinishedLabel.Font.Color := MutedColor;
-  WizardForm.FinishedLabel.Font.Size := 11;
+  StyleLabel(WizardForm.FinishedLabel, 11, False, Muted);
+  { install folder page }
+  WizardForm.DirEdit.Color := Card;
+  WizardForm.DirEdit.Font.Color := Txt;
+  WizardForm.SelectDirLabel.Font.Color := Muted;
+  WizardForm.SelectDirBrowseLabel.Font.Color := Muted;
+  WizardForm.DiskSpaceLabel.Font.Color := Muted;
   { lists and progress texts }
-  WizardForm.TasksList.Color := CardColor;
-  WizardForm.TasksList.Font.Color := TextColor;
-  WizardForm.TasksList.Font.Size := 10;
-  WizardForm.SelectTasksLabel.Font.Color := MutedColor;
-  WizardForm.RunList.Color := BgColor;
-  WizardForm.RunList.Font.Color := TextColor;
-  WizardForm.RunList.Font.Size := 10;
-  WizardForm.StatusLabel.Font.Color := TextColor;
-  WizardForm.StatusLabel.Font.Size := 12;
-  WizardForm.FilenameLabel.Font.Color := MutedColor;
-  { bigger buttons, the main one stands out }
-  WizardForm.NextButton.Height := ScaleY(34);
-  WizardForm.NextButton.Width := ScaleX(120);
+  WizardForm.TasksList.Color := Card;
+  WizardForm.TasksList.Font.Color := Txt;
+  WizardForm.TasksList.Font.Size := 11;
+  WizardForm.SelectTasksLabel.Font.Color := Muted;
+  WizardForm.RunList.Color := Card;
+  WizardForm.RunList.Font.Color := Txt;
+  WizardForm.RunList.Font.Size := 11;
+  StyleLabel(WizardForm.StatusLabel, 13, True, Txt);
+  WizardForm.FilenameLabel.Font.Color := Muted;
+  { the main button is bold; its size and place are left to Setup (a wider Next button used to cover Cancel) }
   WizardForm.NextButton.Font.Style := [fsBold];
-  WizardForm.NextButton.Font.Size := 10;
 end;
 
 procedure InitializeWizard;
 var Y: Integer; Foot: TNewStaticText;
 begin
-  ApplyDarkTheme;
+  ApplyTheme;
   { page 2: what setup will do (replaces the old plain information text box; same facts as install-notes.txt) }
   FactsPage := CreateCustomPage(wpWelcome, 'Before you install', 'Four quick things to know.');
-  Y := 0;
+  FactsPage.Surface.Color := Bg;
+  Y := ScaleY(4);
   Y := AddFact(FactsPage, Y, #$2194, 'Direct transfers', 'Files go straight between your devices on your local network.');
   Y := AddFact(FactsPage, Y, #$25C6, 'Firewall', 'An administrator install adds a Windows Firewall rule for private networks. An "Only for me" install adds none: allow access when Windows asks.');
   Y := AddFact(FactsPage, Y, #$25B6, 'Starting with Windows', 'Off, unless you tick it on the next page.');
@@ -198,8 +233,8 @@ begin
   Foot.AutoSize := False;
   Foot.WordWrap := True;
   Foot.Width := FactsPage.SurfaceWidth;
-  Foot.Height := ScaleY(34);
-  Foot.Font.Color := $B5A9A1;
+  Foot.Height := ScaleY(40);
+  Foot.Font.Color := Muted;
   Foot.Caption := 'Good to know: this installer is not code-signed, so Windows SmartScreen may show a warning. Choose "More info", then "Run anyway".';
 
   { finish page: link to report a problem }
@@ -207,7 +242,7 @@ begin
   ReportLink.Parent := WizardForm.FinishedPage;
   ReportLink.Caption := 'Report a problem';
   ReportLink.Cursor := crHand;
-  ReportLink.Font.Color := AccentColor;
+  ReportLink.Font.Color := Accent;
   ReportLink.Font.Style := [fsUnderline];
   ReportLink.AutoSize := True;
   ReportLink.Left := WizardForm.FinishedLabel.Left;
@@ -222,12 +257,22 @@ begin
     ReportLink.Top := WizardForm.RunList.Top + WizardForm.RunList.Height + ScaleY(10);
 end;
 
-{ fallback only: if someone runs unins000.exe directly (the normal Uninstall button opens the custom MOVE IT window instead), keep Inno's own uninstall window dark too }
+{ MOVE IT is closed here, quietly, so the plain Windows "these applications are using files" page (black and unreadable) never appears }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Code: Integer;
+begin
+  Result := '';
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM MoveIt.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(700);
+end;
+
+{ fallback only: if someone runs unins000.exe directly (the normal Uninstall button opens the custom MOVE IT window instead), keep Inno's own uninstall window readable too }
 procedure InitializeUninstallProgressForm;
 begin
-  UninstallProgressForm.Color := BgColor;
-  UninstallProgressForm.InnerPage.Color := BgColor;
-  UninstallProgressForm.StatusLabel.Font.Color := TextColor;
+  PickColors;
+  UninstallProgressForm.Color := Bg;
+  UninstallProgressForm.InnerPage.Color := Bg;
+  UninstallProgressForm.StatusLabel.Font.Color := Txt;
   UninstallProgressForm.StatusLabel.Font.Size := 11;
 end;
 

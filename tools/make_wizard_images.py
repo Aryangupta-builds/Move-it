@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the Inno Setup wizard images for MOVE IT (dark background, soft blue / violet / rose glow like the website hero).
+"""Generates the Inno Setup wizard images for MOVE IT (dark brand picture: soft blue / violet / rose glow, rings and stars; the right side of the installer follows the Windows light / dark mode).
 
 Run from the repo root:   python tools/make_wizard_images.py
 Needs:                    pip install pillow
@@ -56,25 +56,47 @@ def large(scale, size):
     w, h = size
     S = 3                                                    # draw 3x bigger, then shrink: smooth edges
     W, H = w * S, h * S
-    img = glow(W, H, [(0.18, 0.12, 0.34, BLUE, 0.42), (1.0, 0.55, 0.30, VIOLET, 0.30), (0.1, 1.0, 0.34, ROSE, 0.26)])
-    lg = logo(int(W * 0.46))
+    img = glow(W, H, [(0.18, 0.14, 0.40, BLUE, 0.50), (1.0, 0.52, 0.34, VIOLET, 0.36), (0.05, 1.0, 0.40, ROSE, 0.30)])
+    d0 = ImageDraw.Draw(img, "RGBA")
+    # thin rings around the logo (the "everything moves in orbit" feeling) and a few stars
+    cx, cy = W // 2, int(H * 0.30)
+    for k, r in enumerate((0.34, 0.52, 0.72)):
+        rr = int(W * r)
+        d0.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], outline=(255, 255, 255, 34 - k * 9), width=max(2, S))
+    import random
+    rnd = random.Random(7)
+    for _ in range(46):
+        sx, sy = rnd.randint(0, W), rnd.randint(0, int(H * 0.8))
+        sr = rnd.choice((1, 1, 2)) * S // 2 + 1
+        d0.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 255, 255, rnd.randint(40, 120)))
+    lg = logo(int(W * 0.60))
     x = (W - lg.width) // 2
-    y = int(H * 0.17)
+    y = int(H * 0.30) - lg.height // 2
     halo = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(halo).ellipse([x - lg.width * 0.2, y - lg.width * 0.2, x + lg.width * 1.2, y + lg.width * 1.2], fill=55)
-    halo = halo.filter(ImageFilter.GaussianBlur(lg.width * 0.25))
+    ImageDraw.Draw(halo).ellipse([x - lg.width * 0.25, y - lg.width * 0.25, x + lg.width * 1.25, y + lg.width * 1.25], fill=90)
+    halo = halo.filter(ImageFilter.GaussianBlur(lg.width * 0.28))
     img = Image.composite(Image.new("RGB", (W, H), BLUE), img, halo)
     img.paste(lg, (x, y), lg)
     d = ImageDraw.Draw(img)
-    f1, f2 = font(FONTS, int(W * 0.15)), font(FONTS_REG, int(W * 0.062))
+    f1, f2, f3 = font(FONTS, int(W * 0.17)), font(FONTS_REG, int(W * 0.066)), font(FONTS, int(W * 0.05))
     t = "MOVE IT"
     tw = d.textlength(t, font=f1)
-    ty = y + lg.height + int(H * 0.05)
-    d.text(((W - tw) / 2, ty), t, font=f1, fill=(245, 246, 250))
+    ty = y + lg.height + int(H * 0.06)
+    d.text(((W - tw) / 2, ty), t, font=f1, fill=(247, 248, 252))
     for i, line in enumerate(("Move everything", "between any device.")):
         lw = d.textlength(line, font=f2)
-        d.text(((W - lw) / 2, ty + int(W * 0.21) + i * int(W * 0.085)), line, font=f2, fill=(185, 192, 208))
-    d.rounded_rectangle([int(W * 0.30), int(H * 0.93), int(W * 0.70), int(H * 0.93) + max(3, S * 2)], radius=S * 2, fill=BLUE)   # thin colour line
+        d.text(((W - lw) / 2, ty + int(W * 0.235) + i * int(W * 0.092)), line, font=f2, fill=(196, 203, 218))
+    # three small "pills" at the bottom: where it runs
+    labels = ("Windows", "Android")
+    pw, ph = int(W * 0.36), int(W * 0.095)
+    gap = int(W * 0.04)
+    x0 = (W - (pw * 2 + gap)) // 2
+    py = int(H * 0.90)
+    for i, lab in enumerate(labels):
+        px = x0 + i * (pw + gap)
+        d.rounded_rectangle([px, py, px + pw, py + ph], radius=ph // 2, fill=(255, 255, 255, 0), outline=(170, 200, 255), width=max(2, S))
+        lw = d.textlength(lab, font=f3)
+        d.text((px + (pw - lw) / 2, py + (ph - f3.size) / 2 - S), lab, font=f3, fill=(255, 255, 255))
     return img.resize((w, h), Image.LANCZOS)
 
 

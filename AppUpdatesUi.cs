@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
@@ -144,7 +145,7 @@ public sealed partial class MainWindow
     async Task<bool> EnsureWingetTerms()
     {
         if (wingetTermsOk) return true;
-        if (!await AskOnToolPage("Install updates with winget?", "winget will install updates from its official source. By continuing you accept the package licence terms shown by each publisher. Windows may ask for permission during an install. Continue?", "Continue", "Cancel")) return false;
+        if (!await AskOnToolPage("Install apps and updates with winget?", "winget will download and install apps and updates from its official source. By continuing you accept the package licence terms shown by each publisher. Windows may ask for permission during an install. Continue?", "Continue", "Cancel")) return false;
         wingetTermsOk = true; return true;
     }
 
@@ -198,9 +199,45 @@ public sealed partial class MainWindow
         Flush();
     }
 
-    /// <summary>Runs "winget upgrade" for one package in the background. report(text, fraction): fraction 0..1 while a real percentage is known, otherwise null.
+    static readonly HttpClient sizeHttp = new() { Timeout = TimeSpan.FromSeconds(12) };
+
+    // The size of the installer, so the row can show a real percent. winget itself prints no progress bar when its output is redirected.
+    // "winget show" gives the installer address, a HEAD request gives its size. 0 = unknown (the row then shows the downloaded MB only).
+    static async Task<long> WingetInstallerSize(string id, CancellationToken ct)
+    {
+        try
+        {
+            using var to = CancellationTokenSource.CreateLinkedTokenSource(ct); to.CancelAfter(TimeSpan.FromSeconds(25));
+            var txt = await RunWinget(to.Token, "show", "--id", id, "--exact", "--source", "winget", "--accept-source-agreements", "--disable-interactivity");
+            var m = Regex.Match(txt, @"Installer Url:\s*(https://\S+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return 0;
+            using var req = new HttpRequestMessage(HttpMethod.Head, m.Groups[1].Value);
+            using var resp = await sizeHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, to.Token);
+            return resp.Content.Headers.ContentLength ?? 0;
+        }
+        catch { return 0; }
+    }
+
+    // bytes that winget has written to its download folder since startUtc (winget keeps the installer in %TEMP%\WinGet\<id>.<version>\)
+    static long WingetDownloadedBytes(DateTime startUtc)
+    {
+        long bytes = 0;
+        try
+        {
+            string root = Path.Combine(Path.GetTempPath(), "WinGet");
+            if (!Directory.Exists(root)) return 0;
+            foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                try { if (f.LastWriteTimeUtc >= startUtc.AddSeconds(-3) && !f.Name.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)) bytes += f.Length; } catch { }
+            }
+        }
+        catch { }
+        return bytes;
+    }
+
+    /// <summary>Runs "winget upgrade" (or "winget install" when install is true) for one package in the background. report(text, fraction): fraction 0..1 while a real percentage is known, otherwise null.
     /// Throws OperationCanceledException when ct is cancelled (the process tree is killed), Win32Exception when winget is not installed.</summary>
-    static async Task<(bool Ok, string Message)> RunWingetUpdate(string id, CancellationToken ct, Action<string, double?> report)
+    static async Task<(bool Ok, string Message)> RunWingetUpdate(string id, CancellationToken ct, Action<string, double?> report, bool install = false)
     {
         var psi = new ProcessStartInfo("winget")
         {
@@ -209,13 +246,21 @@ public sealed partial class MainWindow
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
         // --accept-package-agreements is only passed after the user pressed "Continue" in EnsureWingetTerms
-        foreach (var x in new[] { "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements" }) psi.ArgumentList.Add(x);
-        UpdLog("start winget upgrade --id " + id);
+        foreach (var x in new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements" }) psi.ArgumentList.Add(x);
+        UpdLog("start winget " + (install ? "install" : "upgrade") + " --id " + id);
+        var startUtc = DateTime.UtcNow;
+        var sizeTask = WingetInstallerSize(id, ct);   // runs next to the update; the answer is used by the heartbeat below
         using var p = Process.Start(psi)!;
         p.StandardInput.Close();
         using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });   // true = the installer winget started is stopped too
 
-        var seen = new List<string>(); string phase = "start", lastText = ""; double? frac = null;
+        // phase / frac / lastText are only touched on the UI thread (every await below continues there), so no locks are needed
+        var seen = new List<string>(); string phase = "start", lastText = ""; double? frac = null; long total = 0;
+        void Say(string text, double? f)
+        {
+            if (text == lastText && f == frac) return;   // do not touch the UI for the same text again
+            lastText = text; report(text, f);
+        }
         void Line(string raw)
         {
             var l = raw.Trim(); if (l.Length < 2) return;   // a lone spinner character
@@ -224,17 +269,17 @@ public sealed partial class MainWindow
             bool Has(string t) => l.Contains(t, StringComparison.OrdinalIgnoreCase);
             if (Has("Starting package install") || l.StartsWith("Installing", StringComparison.OrdinalIgnoreCase)) { phase = "install"; frac = null; }
             else if (Has("Successfully verified installer hash")) { phase = "verify"; frac = null; }
-            else if (Has("Downloading") && phase == "start") { phase = "dl"; frac = 0; }
+            else if (Has("Downloading") && phase == "start") { phase = "dl"; }   // percent stays unknown until a real size or percent arrives (it used to be set to 0 here and then never moved)
             var m = SizeRe.Match(l);
             if (m.Success && phase != "install")
             {
                 double cur = ToBytes(m.Groups[1].Value, m.Groups[2].Value), tot = ToBytes(m.Groups[3].Value, m.Groups[4].Value);
-                if (tot > 0) { phase = "dl"; frac = Math.Min(1, cur / tot); }
+                if (tot > 0) { phase = "dl"; total = (long)tot; frac = Math.Min(1, cur / tot); }
             }
             else
             {
                 var pm = PctRe.Match(l);
-                if (pm.Success && phase == "dl" && int.TryParse(pm.Groups[1].Value, out var pc) && pc <= 100) frac = pc / 100.0;
+                if (pm.Success && phase == "dl" && int.TryParse(pm.Groups[1].Value, out var pc) && pc <= 100 && pc > 0) frac = pc / 100.0;
             }
             string text = phase switch
             {
@@ -243,38 +288,46 @@ public sealed partial class MainWindow
                 "install" => "Installing... Windows may ask for permission",
                 _ => "Starting..."
             };
-            if (text == lastText) return;   // do not touch the UI for the same text again
-            lastText = text; report(text, phase == "dl" ? frac : null);
+            Say(text, phase == "dl" ? frac : null);
         }
 
-        // winget sometimes prints nothing while it downloads (output is redirected). Its download folder still grows, so watch that:
-        // the row then says "Downloading 12.4 MB" instead of sitting on "Starting..." for minutes.
+        // winget prints nothing while it downloads when its output is redirected. Its download folder still grows, so this loop counts the bytes
+        // (every 700 ms) and the row says "Downloading 42%  (12.4 of 29.5 MB)", or "Downloading 12.4 MB" when the size is unknown.
+        // It also says so when winget has been silent for a long time, instead of sitting on "Starting..." for minutes.
         using var beat = new CancellationTokenSource();
-        _ = Task.Run(async () =>
+        async Task Heartbeat()
         {
-            string root = Path.Combine(Path.GetTempPath(), "WinGet");
+            double quiet = 0;
             while (!beat.IsCancellationRequested)
             {
-                try
+                try { await Task.Delay(700, beat.Token); } catch (OperationCanceledException) { return; }
+                if (phase == "install" || phase == "verify") continue;
+                if (total == 0 && sizeTask.IsCompletedSuccessfully) total = sizeTask.Result;
+                long bytes = await Task.Run(() => WingetDownloadedBytes(startUtc));
+                if (beat.IsCancellationRequested) return;
+                if (bytes > 0)
                 {
-                    await Task.Delay(1000, beat.Token);
-                    if (phase == "install" || phase == "verify") continue;
-                    long bytes = 0;
-                    if (Directory.Exists(root))
-                        foreach (var d in Directory.EnumerateDirectories(root, id + "*"))
-                            foreach (var f in new DirectoryInfo(d).EnumerateFiles("*", SearchOption.AllDirectories)) bytes += f.Length;
-                    if (bytes > 0 && phase != "install" && phase != "verify")
+                    quiet = 0; phase = "dl";
+                    double mb = bytes / 1048576.0;
+                    if (total > 0)
                     {
-                        phase = "dl"; var t = $"Downloading {bytes / 1048576.0:0.0} MB";
-                        if (frac == null && t != lastText) { lastText = t; report(t, null); }
+                        double f = Math.Min(0.99, (double)bytes / total);
+                        if (frac == null || f > frac) frac = f;   // never go backwards
+                        Say($"Downloading {(int)Math.Round(frac.Value * 100)}%  ({mb:0.0} of {total / 1048576.0:0.0} MB)", frac);
                     }
+                    else Say($"Downloading {mb:0.0} MB", null);
                 }
-                catch (OperationCanceledException) { break; }
-                catch { }
+                else
+                {
+                    quiet += 0.7;
+                    if (phase == "start" && quiet > 40) Say("Still waiting for winget... If a Windows permission window opened, choose Yes.", null);
+                }
             }
-        });
+        }
+        var beatTask = Heartbeat();
         try { await Task.WhenAll(PumpLines(p.StandardOutput, Line), PumpLines(p.StandardError, Line)); }
         finally { beat.Cancel(); }
+        try { await beatTask; } catch { }
         await p.WaitForExitAsync();
         ct.ThrowIfCancellationRequested();
         UpdLog("exit code " + p.ExitCode);
@@ -293,6 +346,7 @@ public sealed partial class MainWindow
         switch (u)
         {
             case 0x8A15002Bu: case 0x8A15010Du: return (true, "Already up to date");
+            case 0x8A150061u: return (true, "Already installed");
             case 0x8A150109u: case 0x8A15010Au: case 0x8A15010Bu: return (true, "Updated. Restart Windows to finish.");
             case 0x8A150101u: case 0x8A150103u: case 0x8A150111u: return (false, "The app is running. Close it, then press Try again.");
             case 0x8A150107u: return (false, "No internet connection. Check your network, then press Try again.");
