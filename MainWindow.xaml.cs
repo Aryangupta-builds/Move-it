@@ -61,7 +61,7 @@ public sealed partial class MainWindow : Window
             var tcs = new TaskCompletionSource<bool>();
             if (!DispatcherQueue.TryEnqueue(async () =>
             {
-                try { tcs.TrySetResult(await Confirm("This connection is not encrypted", "The other laptop runs an older MoveIt that cannot encrypt. Your files and the pairing code would travel as plain data on this network. Continue only on a network you trust, or update MoveIt on the other laptop.", "Send anyway", "Cancel")); }
+                try { tcs.TrySetResult(await Confirm("This connection is not encrypted", "The other laptop runs an older Move It that cannot encrypt. Your files and the pairing code would travel as plain data on this network. Continue only on a network you trust, or update Move It on the other laptop.", "Send anyway", "Cancel")); }
                 catch { tcs.TrySetResult(false); }
             })) tcs.TrySetResult(false);
             return tcs.Task;
@@ -183,7 +183,7 @@ public sealed partial class MainWindow : Window
         if (queueRunning) { e.Cancel = true; return; }   // close the queue window first (that cancels it)
         if (closeConfirmed || !(rxReceiving || Sending)) return;
         e.Cancel = true;
-        if (!await Confirm("Exit MoveIt?", "A transfer is in progress. If you exit now it will be cancelled.", "Cancel transfer and exit", "Keep transferring")) return;
+        if (!await Confirm("Exit Move It?", "A transfer is in progress. If you exit now it will be cancelled.", "Cancel transfer and exit", "Keep transferring")) return;
         if (rxReceiving) { CancelRx(); await Task.Delay(450); }   // let the cancel message reach the other laptop
         txCts?.Cancel();
         closeConfirmed = true; Close();
@@ -293,7 +293,12 @@ public sealed partial class MainWindow : Window
         UpdateUrlBox.Text = cfg.UpdateUrl; AutoUpdateSwitch.IsOn = cfg.AutoUpdate;
         FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; Net.AllowPlainFallback = cfg.AllowPlain;
         JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
-        HomeInfo.Text = $"This laptop: {DeviceName}  •  {Net.LocalIp()}";
+        // a name the person chose replaces the generic "This laptop" label everywhere
+        bool named = !string.IsNullOrWhiteSpace(cfg.DeviceName);
+        HomeInfo.Text = (named ? "" : "This laptop: ") + $"{DeviceName}  •  {Net.LocalIp()}";
+        MigMineTitle.Text = named ? DeviceName : "This laptop";
+        NameSaveBtn.IsEnabled = false;
+        UtilSwitch.IsOn = cfg.ShowUtilities; UpdateUtilitiesHome();
         RefreshAutoSummary();
         loadingSettings = false;
     }
@@ -335,7 +340,14 @@ public sealed partial class MainWindow : Window
         ApplyTheme(cfg.Theme); SaveSettings();
     }
 
-    void Name_LostFocus(object s, RoutedEventArgs e) { cfg.DeviceName = NameBox.Text.Trim(); SaveSettings(); RefreshSettingsUi(); }
+    void Name_LostFocus(object s, RoutedEventArgs e) { if (NameBox.Text.Trim() != (cfg.DeviceName ?? "").Trim()) { cfg.DeviceName = NameBox.Text.Trim(); SaveSettings(); RefreshSettingsUi(); } }
+    void Name_TextChanged(object s, TextChangedEventArgs e) { if (NameSaveBtn != null) NameSaveBtn.IsEnabled = NameBox.Text.Trim() != (cfg.DeviceName ?? "").Trim(); }
+    async void NameSave_Click(object s, RoutedEventArgs e)
+    {
+        cfg.DeviceName = NameBox.Text.Trim(); SaveSettings(); RefreshSettingsUi();   // RefreshSettingsUi updates the home page and every other place that shows the name
+        NameSaveBtn.Content = "Saved"; NameSaveBtn.IsEnabled = false;
+        await Task.Delay(1500); NameSaveBtn.Content = "Save name";
+    }
 
     async void SettingsFolder_Click(object s, RoutedEventArgs e)
     {
@@ -369,7 +381,7 @@ public sealed partial class MainWindow : Window
     {
         var u = pendingUpdate; if (u == null) return;
         if (rxReceiving || Sending) { await Msg("Transfer in progress", "Finish or cancel the transfer before updating."); return; }
-        if (!await Confirm("Install MoveIt " + u.Version + "?", "The installer will be downloaded and checked first. MoveIt closes while it updates. Your settings and history are kept.", "Download", "Not now")) return;
+        if (!await Confirm("Install Move It " + u.Version + "?", "The installer will be downloaded and checked first. Move It closes while it updates. Your settings and history are kept.", "Download", "Not now")) return;
         UpdateGetBtn.IsEnabled = false; UpdateText.Text = "Downloading…";
         try
         {
@@ -390,7 +402,7 @@ public sealed partial class MainWindow : Window
         if (StartupReg.Set(want)) return;
         // could not change it (policy / permissions): show the real state, do not pretend
         loadingSettings = true; StartupSwitch.IsOn = StartupReg.IsEnabled(); loadingSettings = false;
-        await Msg("Startup setting", "Windows did not allow this change. If MoveIt is switched off in Task Manager > Startup apps, turn it on there too.");
+        await Msg("Startup setting", "Windows did not allow this change. If Move It is switched off in Task Manager > Startup apps, turn it on there too.");
     }
     void Mobile_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.MobileShare = MobileSwitch.IsOn; SaveSettings(); }
 
@@ -867,7 +879,7 @@ public sealed partial class MainWindow : Window
             var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0));
             string details = $"Files confirmed by the other laptop: {rep.Sent}\nTotal size: {Fmt(txTotal)}"
                 + (rep.EmptyFolders > 0 ? $"\nEmpty folders created: {rep.EmptyFolders}" : "")
-                + (rep.Encrypted ? "\nThe connection was encrypted (AES-256-GCM)." : "\nNOT encrypted: the other laptop runs an older MoveIt. Use only on a network you trust.")
+                + (rep.Encrypted ? "\nThe connection was encrypted (AES-256-GCM)." : "\nNOT encrypted: the other laptop runs an older Move It. Use only on a network you trust.")
                 + (rep.Checked ? "\nEvery file was verified with a SHA-256 checksum." : "\nChecksum verification was not available (the other laptop runs an older MoveIt).")
                 + (finalOk >= 0 ? $"\nFinal check: {finalOk} of {files.Count} file(s) verified on {targetName}" + (repaired > 0 ? $" ({repaired} sent again and fixed)" : "") + (stillMissing.Count > 0 ? $"\n{stillMissing.Count} file(s) are still missing, for example: " + string.Join(", ", stillMissing.Take(5)) : "") : "")
                 + (clean ? "" : $"\n\nNOT sent ({rep.NotSent}):\n - " + string.Join("\n - ", rep.Problems.Take(8)) + (rep.Problems.Count > 8 ? $"\n - … and {rep.Problems.Count - 8} more (see the report)" : ""))
@@ -902,6 +914,7 @@ public sealed partial class MainWindow : Window
             if (status is not ("Completed" or "Partial") && lastTx != "") TxResDetails.Text += "\n\nAt stop: " + lastTx;
             if (status is not ("Completed" or "Partial")) SaveSimpleReport("Send", DeviceName, device, started, txFiles, null, null, null, txTotal, status);
             HistoryStore.Add(new HistoryEntry(DateTime.Now, "Sent", device, txFiles, txTotal, status));
+            if (status is "Completed" or "Partial") MarkTransferred();
         }
     }
 
@@ -1170,6 +1183,7 @@ public sealed partial class MainWindow : Window
             details = "Choose where to save the files…";
             RxSize.Text = Fmt(size); RxFile.Text = name; RxFormat.Text = fmt;
             HistoryStore.Add(new HistoryEntry(DateTime.Now, "Received", peerName == "" ? "Device" : peerName, files.Count, size, hist, peerType));
+            MarkTransferred();
             SetRxState("Complete"); RxStatus.Text = "Complete";
             RxAgainBtn.Content = "Receive more";
             _ = OfferClipboardThen(files, st, peerName, () => SaveReceivedAsync(files.Count, st, gen));   // asks where to save, then moves the files there
@@ -1294,9 +1308,9 @@ public sealed partial class MainWindow : Window
             DirectReset(); DirectInfo.Text = r.Error; DirectInfo.Visibility = Visibility.Visible; return;
         }
         string plain = $"http://{r.Ip}:{WebShare.Port}/?c={phoneCode}";
-        ShowQr(plain + "&ssid=" + Uri.EscapeDataString(r.Ssid) + "&pass=" + Uri.EscapeDataString(r.Pass), "Wi-Fi Direct: scan with the MOVE IT app");   // the password is only in the QR code, not shown as text
+        ShowQr(plain + "&ssid=" + Uri.EscapeDataString(r.Ssid) + "&pass=" + Uri.EscapeDataString(r.Pass), "Wi-Fi Direct: scan with the Move It app");   // the password is only in the QR code, not shown as text
         DirectText.Text = "Stop Wi-Fi Direct"; DirectBtn.IsEnabled = true;
-        DirectInfo.Text = "Open the MOVE IT app on the phone and scan this code. The phone joins this laptop's own network for the transfer (no router needed). Windows may ask once to allow it."; DirectInfo.Visibility = Visibility.Visible;
+        DirectInfo.Text = "Open the Move It app on the phone and scan this code. The phone joins this laptop's own network for the transfer (no router needed). Windows may ask once to allow it."; DirectInfo.Visibility = Visibility.Visible;
     }
 
     async void ShowQr(string url, string? shown = null)
@@ -1346,7 +1360,7 @@ public sealed partial class MainWindow : Window
 
 
     // ---------- onboarding wizard ----------
-    int step; const int LastStep = 4;
+    int step; const int LastStep = 5;
     StackPanel[] steps = Array.Empty<StackPanel>();
 
     Border Row(string glyph, string title, string desc, string c1 = "#FF2F80ED", string c2 = "#FF56CCF2")
@@ -1374,7 +1388,8 @@ public sealed partial class MainWindow : Window
 
     void BuildSetup()
     {
-        steps = new[] { Step0, Step1, Step2, Step3, Step4 };
+        steps = new[] { Step0, Step1, Step2, StepMore, Step3, Step4 };
+        foreach (var u in UtilCatalog().SelectMany(g => g.items).Take(8)) SMHost.Children.Add(Row(u.Glyph, u.Title, u.Line, u.C1, u.C2));
         S0Host.Children.Add(Row("\uE72E", "Private by design", "Files travel directly between your laptops on your WiFi. Nothing is uploaded anywhere."));
         S0Host.Children.Add(Row("\uE945", "Fast and simple", "No cables, no pen drives, no accounts. Just pair with a 6-digit code.", "#FF11998E", "#FF38EF7D"));
         S0Host.Children.Add(Row("\uE8B7", "Move everything", "Single files, whole folders, or your complete setup including your app list.", "#FF7A4DFF", "#FFB28DFF"));
@@ -1393,8 +1408,8 @@ public sealed partial class MainWindow : Window
         step = i;
         for (int k = 0; k < steps.Length; k++) steps[k].Visibility = k == i ? Visibility.Visible : Visibility.Collapsed;
         StepBack.Opacity = i == 0 ? 0 : 1; StepBack.IsHitTestVisible = i != 0;
-        StepSkip.Visibility = i < 3 ? Visibility.Visible : Visibility.Collapsed;
-        StepNext.Content = i == LastStep ? "Get started" : i == 3 ? "Continue" : "Next";
+        StepSkip.Visibility = i < 4 ? Visibility.Visible : Visibility.Collapsed;
+        StepNext.Content = i == LastStep ? "Get started" : i == 4 ? "Continue" : "Next";
         Dots.Children.Clear();
         for (int k = 0; k <= LastStep; k++)
             Dots.Children.Add(new Border
@@ -1405,7 +1420,7 @@ public sealed partial class MainWindow : Window
     }
 
     void StepBack_Click(object s, RoutedEventArgs e) { if (step > 0) ShowStep(step - 1); }
-    void StepSkip_Click(object s, RoutedEventArgs e) => ShowStep(3);
+    void StepSkip_Click(object s, RoutedEventArgs e) => ShowStep(4);   // jumps to "Allow network access"
     void StepNext_Click(object s, RoutedEventArgs e)
     {
         if (step < LastStep) { ShowStep(step + 1); return; }

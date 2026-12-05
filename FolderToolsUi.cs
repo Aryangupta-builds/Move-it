@@ -59,10 +59,10 @@ public sealed partial class MainWindow
             if (FolderNotAllowed(f)) { status.Text = "This folder is not allowed (a drive, your whole profile, or system/app folders)."; return; }
             folder = f; where.Text = f;
             status.Text = "";
-            try   // every chosen folder gets the default MOVE IT icon at once; it can be changed on the right
+            try   // every chosen folder gets the default Move It icon at once; it can be changed on the right
             {
-                if (FolderIcons.Current(f) == null) { var d0 = FolderIcons.Presets[0]; FolderIcons.Apply(f, FolderIcons.PresetIco(d0), d0.Id); status.Text = "This folder now has the default MOVE IT icon. You can pick another one on the right."; }
-                else status.Text = "This folder has a MoveIt icon (" + FolderIcons.Current(f) + ").";
+                if (FolderIcons.Current(f) == null) { var d0 = FolderIcons.Presets[0]; FolderIcons.Apply(f, FolderIcons.PresetIco(d0), d0.Id); status.Text = "This folder now has the default Move It icon. You can pick another one on the right."; }
+                else status.Text = "This folder has a Move It icon (" + FolderIcons.Current(f) + ").";
             }
             catch (Exception ex) { status.Text = "Could not set the default icon: " + ex.Message; }
             opts = FolderOrganizer.SavedChoice(f) ?? new OrgOptions();
@@ -82,7 +82,7 @@ public sealed partial class MainWindow
             if (saved != null) { opts = saved; return true; }
             if (FolderOrganizer.ExistingSubFolders(folder).Count == 0) { opts = new OrgOptions(); return true; }
             if (toolAsk) return false;
-            var q1 = new RadioButtons { Header = "Sort the files inside the existing sub-folders too?" }; q1.Items.Add("No, only the files directly in the folder"); q1.Items.Add("Yes, include the sub-folders (MOVE IT's own folders and system or app folders are never touched)"); q1.SelectedIndex = 0;
+            var q1 = new RadioButtons { Header = "Sort the files inside the existing sub-folders too?" }; q1.Items.Add("No, only the files directly in the folder"); q1.Items.Add("Yes, include the sub-folders (Move It's own folders and system or app folders are never touched)"); q1.SelectedIndex = 0;
             var q2 = new RadioButtons { Header = "What should happen to the existing folders?" }; q2.Items.Add("Keep them where they are"); q2.Items.Add("Move their files into the new sorted folders and delete the folders that become empty"); q2.Items.Add("Ask me before deleting any folder"); q2.SelectedIndex = 0;
             var rem = new CheckBox { Content = "Remember my choice for this folder" };
             var body = new StackPanel { Spacing = 14 }; body.Children.Add(q1); body.Children.Add(q2); body.Children.Add(rem);
@@ -111,7 +111,7 @@ public sealed partial class MainWindow
                 plan = p; apply.IsEnabled = p.Moves.Count > 0;
                 var groups = p.Moves.GroupBy(m => Path.GetFileName(Path.GetDirectoryName(m.To)!)).Select(g => $"{g.Key}: {g.Count()} file(s)");
                 var sb = new System.Text.StringBuilder();
-                if (p.Moves.Count == 0) sb.Append(opts.IncludeSub ? "Nothing to sort here (hidden files and MOVE IT's own folders are skipped)." : "Nothing to sort here (only files directly inside the folder are sorted; hidden files are skipped).");
+                if (p.Moves.Count == 0) sb.Append(opts.IncludeSub ? "Nothing to sort here (hidden files and Move It's own folders are skipped)." : "Nothing to sort here (only files directly inside the folder are sorted; hidden files are skipped).");
                 else
                 {
                     sb.Append($"{p.Moves.Count} file(s) will move:\n" + string.Join("\n", groups));
@@ -130,7 +130,7 @@ public sealed partial class MainWindow
                 del = await AskOnToolPage("Delete these empty folders?", string.Join("\n", plan.EmptyDirs.Take(15).Select(d => Path.GetRelativePath(folder, d))) + (plan.EmptyDirs.Count > 15 ? "\n..." : "") + "\n\nThey hold no files after the move. Undo brings the files back and makes the folders again.", "Delete them", "Keep them");
             var (n, errs, gone) = FolderOrganizer.Apply(folder, plan, del);
             if (n > 0) Toasts.Notify("Folder sorted", $"Moved {n} file(s) in {Path.GetFileName(folder.TrimEnd((char)92))}.");
-            status.Text = $"Moved {n} file(s)." + (gone > 0 ? $" Deleted {gone} empty folder(s)." : "") + (errs.Count > 0 ? $" {errs.Count} could not be moved: " + string.Join("; ", errs.Take(3)) : "") + " You can undo this below, also after restarting MOVE IT.";
+            status.Text = $"Moved {n} file(s)." + (gone > 0 ? $" Deleted {gone} empty folder(s)." : "") + (errs.Count > 0 ? $" {errs.Count} could not be moved: " + string.Join("; ", errs.Take(3)) : "") + " You can undo this below, also after restarting Move It.";
             Refresh();
         };
         undo.Click += (_, _) =>
@@ -143,7 +143,7 @@ public sealed partial class MainWindow
         unsort.Click += async (_, _) =>
         {
             if (folder == null || !Directory.Exists(folder)) return;
-            if (!await AskOnToolPage("Unsort everything?", "Background sorting for this folder is turned off first. Then every file inside the folders MOVE IT made goes back into the main folder, and those folders are removed when empty. Your own folders are not touched.", "Unsort", "Cancel")) return;
+            if (!await AskOnToolPage("Unsort everything?", "Background sorting for this folder is turned off first. Then every file inside the folders Move It made goes back into the main folder, and those folders are removed when empty. Your own folders are not touched.", "Unsort", "Cancel")) return;
             settingAuto = true; auto.IsOn = false; settingAuto = false; FolderAuto.TurnOff(folder);   // off first, so it does not sort again at once
             var (back, errs) = FolderOrganizer.UnsortAll(folder);
             status.Text = $"Background sorting is off. Put {back} file(s) back in the main folder." + (errs.Count > 0 ? " " + string.Join("; ", errs.Take(3)) : "");
@@ -164,7 +164,7 @@ public sealed partial class MainWindow
                     if (err != null) { status.Text = err; settingAuto = true; auto.IsOn = false; settingAuto = false; return; }
                     FolderAuto.Set(folder!, Mode(), rules.Text, true, opts);
                     if (FolderIcons.Current(folder!) is null or "blue") FolderIcons.Apply(folder!, FolderIcons.PresetIco(green), green.Id);   // the icon changes while sorting runs
-                    status.Text = "New files in this folder are now sorted in the background while MOVE IT runs (turn on the tray in Settings to keep it running with the window closed). If MOVE IT is closed completely, sorting pauses and runs once when MOVE IT starts again. The folder icon turned green." + (opts.Existing == "ask" ? " In the background nothing is deleted, because I cannot ask you then." : "");
+                    status.Text = "New files in this folder are now sorted in the background while Move It runs (turn on the tray in Settings to keep it running with the window closed). If Move It is closed completely, sorting pauses and runs once when Move It starts again. The folder icon turned green." + (opts.Existing == "ask" ? " In the background nothing is deleted, because I cannot ask you then." : "");
                 }
                 else
                 {

@@ -85,10 +85,14 @@ public partial class MainWindow : Window
 
         LoadResources();
         PathBox.Text = installDir;
-        PathBox.TextChanged += (_, _) => { PathHint.Text = PathBox.Text; RefreshSpace(); };
-        PathHint.Text = installDir;
+        PathBox.TextChanged += (_, _) => RefreshSpace();
         RefreshSpace();
         ConfirmNo.Content = "Cancel"; ConfirmYes.Content = "OK";
+        // MOVE IT is already installed: the same big button updates it, with small Repair / Uninstall links under it
+        if (mode == Mode.Install && (FindInstallDir() != null || Array.IndexOf(args, "--installed") >= 0))
+        {
+            StartTitle.Text = "Update Move It"; InstallBtn.Content = "Update"; Install2Btn.Content = "Update"; InstalledRow.Visibility = Visibility.Visible;
+        }
 
         TitleBar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } } };
         Card.SizeChanged += (_, _) => Card.Clip = new RectangleGeometry(new Rect(0, 0, Card.ActualWidth, Card.ActualHeight), 22, 22);
@@ -160,7 +164,7 @@ public partial class MainWindow : Window
 
     void LoadResources()
     {
-        try { using var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("version.txt"); if (r != null) { using var sr = new StreamReader(r); VerTxt.Text = "v" + sr.ReadToEnd().Trim(); } } catch { }
+        try { using var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("version.txt"); if (r != null) { using var sr = new StreamReader(r); VerTxt.Text = "v" + sr.ReadToEnd().Trim() + "  \u2022  setup window"; } } catch { }
         try
         {
             using var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("size.txt");
@@ -253,7 +257,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (askTcs != null) return;
         bool inst = mode == Mode.Install;
-        if (await Ask(inst ? "Stop setup?" : "Stop removing?", inst ? "MOVE IT is not fully installed yet. Stop now?" : "MOVE IT is only partly removed. Stop now?", "Stop", "Keep going"))
+        if (await Ask(inst ? "Stop setup?" : "Stop removing?", inst ? "Move It is not fully installed yet. Stop now?" : "Move It is only partly removed. Stop now?", "Stop", "Keep going"))
         {
             try { if (proc is { HasExited: false }) proc.Kill(true); } catch { }
             forceClose = true; Close();
@@ -266,6 +270,8 @@ public partial class MainWindow : Window
     void Keep_Click(object s, RoutedEventArgs e) => Close();
     async void Cust_Click(object s, RoutedEventArgs e) { RefreshSpace(); await Go(PageCustom); }
     async void Back_Click(object s, RoutedEventArgs e) => await Go(PageStart);
+    async void Repair_Click(object s, RoutedEventArgs e) => await StartInstall();   // runs the same installer over the existing files
+    async void UninstLink_Click(object s, RoutedEventArgs e) { mode = Mode.Uninstall; await Go(PageUConfirm); }
 
     void RefreshSpace()
     {
@@ -274,7 +280,7 @@ public partial class MainWindow : Window
 
     void Browse_Click(object s, RoutedEventArgs e)
     {
-        var d = new OpenFolderDialog { Title = "Choose where to install MOVE IT", InitialDirectory = PathBox.Text };
+        var d = new OpenFolderDialog { Title = "Choose where to install Move It", InitialDirectory = PathBox.Text };
         if (d.ShowDialog() == true) PathBox.Text = d.FolderName.EndsWith("MOVE IT", StringComparison.OrdinalIgnoreCase) ? d.FolderName : Path.Combine(d.FolderName, "MOVE IT");
     }
 
@@ -304,7 +310,7 @@ public partial class MainWindow : Window
         if (StartChk.IsChecked == true) tasks.Add("startup");
 
         busy = true; target = 0; shown = 0; lastPct = -1; speedTarget = 3.2;
-        ProgLabel.Text = "Installing MOVE IT"; StatusTxt.Text = "Getting things ready…"; DetailTxt.Text = "";
+        ProgLabel.Text = "Installing Move It"; StatusTxt.Text = "Getting things ready…"; DetailTxt.Text = "";
         progressVisible = true;
         await Go(PageProgress);
 
@@ -339,7 +345,7 @@ public partial class MainWindow : Window
             target = 100; await WaitShown(99.5, 1800); StatusTxt.Text = "Done"; await Task.Delay(300);
             try { File.Delete(log); } catch { }
             busy = false; speedTarget = 1.4; progressVisible = false;
-            SetDone(true, "MOVE IT is ready", "Installed. Open it now and send your first file.");
+            SetDone(true, "Move It is ready", "Installed. Open it now and send your first file.");
         }
         else
         {
@@ -365,7 +371,7 @@ public partial class MainWindow : Window
             {
                 string p = line[(i + DF.Length)..].Trim();
                 if (p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && files.TryGetValue(p[prefix.Length..], out var sz) && seen.Add(p[prefix.Length..])) doneBytes += sz;
-                statusNow = "Copying MOVE IT…";
+                statusNow = "Copying Move It…";
             }
             else if (line.Contains("-- Icons entry --")) statusNow = "Creating shortcuts…";
             else if (line.Contains("-- Run entry --") || line.Contains("-- Registry entry --")) statusNow = "Finishing up…";
@@ -416,14 +422,14 @@ public partial class MainWindow : Window
     async void Uninstall_Click(object s, RoutedEventArgs e)
     {
         busy = true; mode = Mode.Uninstall; target = 0; shown = 0; lastPct = -1; speedTarget = 3.2;
-        ProgLabel.Text = "Removing MOVE IT"; StatusTxt.Text = "Closing MOVE IT…"; DetailTxt.Text = "";
+        ProgLabel.Text = "Removing Move It"; StatusTxt.Text = "Closing Move It…"; DetailTxt.Text = "";
         progressVisible = true;
         await Go(PageProgress);
         string? err = null; string unins = Path.Combine(installDir, "unins000.exe");
         try
         {
             await Task.Run(() => { foreach (var p in Process.GetProcessesByName("MoveIt")) { try { p.Kill(true); p.WaitForExit(4000); } catch { } } });
-            if (!File.Exists(unins)) throw new FileNotFoundException("The MOVE IT uninstaller was not found in " + installDir);
+            if (!File.Exists(unins)) throw new FileNotFoundException("The Move It uninstaller was not found in " + installDir);
             long initial = Math.Max(1, await Task.Run(() => DirSize(installDir)));
             var psi = new ProcessStartInfo(unins) { UseShellExecute = false, CreateNoWindow = true };
             foreach (var a in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" }) psi.ArgumentList.Add(a);
@@ -444,7 +450,7 @@ public partial class MainWindow : Window
                 await Task.Delay(250);
             }
             await waitTask;
-            if (File.Exists(unins)) throw new IOException("Windows could not remove everything. Close MOVE IT and try again.");
+            if (File.Exists(unins)) throw new IOException("Windows could not remove everything. Close Move It and try again.");
 
             StatusTxt.Text = "Cleaning up…";
             await Task.Run(() =>
@@ -465,9 +471,9 @@ public partial class MainWindow : Window
         {
             target = 100; await WaitShown(99.5, 1500); await Task.Delay(300);
             busy = false; speedTarget = 1.4; progressVisible = false;
-            SetDone(true, "MOVE IT removed", "It is gone from this PC. Thanks for trying it.");
+            SetDone(true, "Move It removed", "It is gone from this PC. Thanks for trying it.");
         }
-        else { busy = false; speedTarget = 1; progressVisible = false; SetDone(false, "Could not remove MOVE IT", err); }
+        else { busy = false; speedTarget = 1; progressVisible = false; SetDone(false, "Could not remove Move It", err); }
         await Go(PageDone); PlayTick(err == null);
     }
 
@@ -510,12 +516,15 @@ public partial class MainWindow : Window
         {
             Directory.CreateDirectory(dir);
             await Task.Delay(2600); Snap(dir, "1-start");
-            RefreshSpace(); await Go(PageCustom); await Task.Delay(800); Snap(dir, "2-customize");
-            target = 63; shown = 63; lastPct = -1; speedTarget = 3.2; ProgLabel.Text = "Installing MOVE IT"; StatusTxt.Text = "Copying MOVE IT…"; DetailTxt.Text = "154 MB of 245 MB";
+            RefreshSpace(); await Go(PageCustom); await Task.Delay(800); Snap(dir, "2-advanced");
+            target = 63; shown = 63; lastPct = -1; speedTarget = 3.2; ProgLabel.Text = "Installing Move It"; StatusTxt.Text = "Copying Move It…"; DetailTxt.Text = "154 MB of 245 MB";
             progressVisible = true; await Go(PageProgress); await Task.Delay(1100); Snap(dir, "3-progress");
-            progressVisible = false; speedTarget = 1.4; SetDone(true, "MOVE IT is ready", "Installed. Open it now and send your first file.");
+            progressVisible = false; speedTarget = 1.4; SetDone(true, "Move It is ready", "Installed. Open it now and send your first file.");
             await Go(PageDone); PlayTick(true); await Task.Delay(1300); Snap(dir, "4-done");
             mode = Mode.Uninstall; await Go(PageUConfirm); await Task.Delay(700); Snap(dir, "5-uninstall");
+            // the page people see when Move It is already installed
+            mode = Mode.Install; StartTitle.Text = "Update Move It"; InstallBtn.Content = "Update"; InstalledRow.Visibility = Visibility.Visible;
+            await Go(PageStart); await Task.Delay(700); Snap(dir, "6-already-installed");
         }
         catch (Exception ex) { try { File.WriteAllText(Path.Combine(dir, "error.txt"), ex.ToString()); } catch { } }
         forceClose = true; Application.Current.Shutdown();

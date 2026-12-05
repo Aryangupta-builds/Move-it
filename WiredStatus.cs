@@ -32,7 +32,7 @@ public static class WiredStatus
             }
             if (adapters.Count > 0)
                 return new(WiredState.DeviceDetected, $"USB Device Detected ({adapters[0].Name}), but it has no network link yet. Check the other laptop and the cable software.");
-            if (ProblemUsbDevice()) return new(WiredState.DriverRequired, "Driver Required: Windows reports a USB device with a problem. MoveIt never installs drivers automatically. Install the driver from the cable maker.");
+            if (ProblemUsbDevice()) return new(WiredState.DriverRequired, "Driver Required: Windows reports a USB device with a problem. Move It never installs drivers automatically. Install the driver from the cable maker.");
             return new(WiredState.NoWiredLink, "No supported wired link. A plain USB charging cable between two laptops creates no connection. A USB bridge/network cable or USB Ethernet adapter is needed.");
         }
         catch (Exception ex) { return new(WiredState.Failed, "Connection Failed: " + ex.Message); }

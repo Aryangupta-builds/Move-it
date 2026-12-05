@@ -53,7 +53,7 @@ public sealed class TrayIcon : IDisposable
     {
         if (added) return;   // never two icons
         hIcon = LoadImageW(IntPtr.Zero, iconPath, 1, 16, 16, 0x10);   // IMAGE_ICON, LR_LOADFROMFILE
-        var d = Data(); d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP; d.uCallbackMessage = WM_APP_TRAY; d.hIcon = hIcon; d.szTip = "MOVE IT";
+        var d = Data(); d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP; d.uCallbackMessage = WM_APP_TRAY; d.hIcon = hIcon; d.szTip = "Move It";
         SetWindowSubclass(hwnd, proc, (UIntPtr)1, UIntPtr.Zero);
         added = Shell_NotifyIconW(NIM_ADD, ref d);
         if (!added) RemoveWindowSubclass(hwnd, proc, (UIntPtr)1);
@@ -97,7 +97,7 @@ public sealed class TrayIcon : IDisposable
     void Menu()
     {
         var m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING, (UIntPtr)1, "Open MOVE IT");
+        AppendMenuW(m, MF_STRING, (UIntPtr)1, "Open Move It");
         AppendMenuW(m, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenuW(m, MF_STRING | MF_GRAYED, (UIntPtr)99, status());
         AppendMenuW(m, MF_SEPARATOR, UIntPtr.Zero, null);

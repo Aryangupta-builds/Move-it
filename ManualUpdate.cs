@@ -19,7 +19,7 @@ public sealed partial class MainWindow
     async void UpdateOpenPage_Click(object s, RoutedEventArgs e)
     {
         var url = ReleasesPage(cfg.UpdateUrl);
-        if (url == null) { await Msg("No releases page", "The update source is not a GitHub repository, so MoveIt cannot guess the download page. Open your official download page yourself."); return; }
+        if (url == null) { await Msg("No releases page", "The update source is not a GitHub repository, so Move It cannot guess the download page. Open your official download page yourself."); return; }
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
         UpdateText.Text = "Opened the releases page. Download MOVE-IT-Setup.exe (and MOVE-IT-Setup.exe.sha256 if you want it checked), then use \"Install from a downloaded file\".";
     }

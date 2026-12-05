@@ -6,10 +6,10 @@ dotnet publish MoveIt.csproj -c Release -r win-x64 -p:Platform=x64 --self-contai
 if ($LASTEXITCODE -ne 0) { throw 'app publish failed' }
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (-not (Test-Path $iscc)) { $iscc = 'iscc' }
-& $iscc "/DPublishDir=$PWD\publish" installer.iss                 # -> installer-out\MOVE-IT-Setup.exe (plain Inno)
+& $iscc "/DPublishDir=$PWD\publish" installer.iss                 # -> inner-out\MOVE-IT-Inner.exe (plain Inno, never shipped)
 if ($LASTEXITCODE -ne 0) { throw 'inno failed' }
 New-Item -ItemType Directory -Force Setup\inner | Out-Null
-Copy-Item installer-out\MOVE-IT-Setup.exe Setup\inner\MOVE-IT-Setup-inner.exe -Force
+Copy-Item inner-out\MOVE-IT-Inner.exe Setup\inner\MOVE-IT-Setup-inner.exe -Force
 $root = (Resolve-Path publish).Path
 $files = Get-ChildItem publish -Recurse -File
 $total = ($files | Measure-Object Length -Sum).Sum
@@ -17,6 +17,7 @@ $total = ($files | Measure-Object Length -Sum).Sum
 (Select-String -Path installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value | Out-File Setup\inner\version.txt -Encoding ascii -NoNewline
 dotnet publish Setup\MoveItSetup.csproj -c Release -r win-x64 -o setup-out
 if ($LASTEXITCODE -ne 0) { throw 'setup window build failed' }
-Copy-Item setup-out\MOVE-IT-Setup.exe installer-out\MOVE-IT-Setup.exe -Force   # the custom window replaces the plain one for users
+New-Item -ItemType Directory -Force installer-out | Out-Null
+Copy-Item setup-out\MOVE-IT-Setup.exe installer-out\MOVE-IT-Setup.exe -Force   # the custom window is the only file for users
 Write-Host "Done: installer-out\MOVE-IT-Setup.exe"
 Write-Host "Preview screenshots (optional):  installer-out\MOVE-IT-Setup.exe --shot shots"

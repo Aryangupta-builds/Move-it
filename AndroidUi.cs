@@ -91,7 +91,7 @@ public sealed partial class MainWindow
                 // the MOVE IT app just paired: show the scanning animation on this laptop at once (the phone starts scanning right away too)
                 if (web != null && web.Companion && !aScanned && !aTransfer && aStep == AStep.Connect && !aScanning) { aScanning = true; aErr = ""; aScanPct = 0; aScanText = "Getting ready…"; aScanStage = "scan"; aScanTablet = ev.DeviceType == "Tablet"; }
                 break;
-            case RxState.Disconnected: aConnected = false; if (aScanning && !aScanned) { aScanning = false; aErr = "The phone stopped answering during the scan. Open the MOVE IT app on the phone and connect again."; } if (aTransfer && !aFinished) { aFinished = true; aEndMsg = "The phone disconnected during the transfer. What arrived is kept."; aTransfer = false; aStep = AStep.Summary; } break;
+            case RxState.Disconnected: aConnected = false; if (aScanning && !aScanned) { aScanning = false; aErr = "The phone stopped answering during the scan. Open the Move It app on the phone and connect again."; } if (aTransfer && !aFinished) { aFinished = true; aEndMsg = "The phone disconnected during the transfer. What arrived is kept."; aTransfer = false; aStep = AStep.Summary; } break;
             case RxState.Complete: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; AndroidReport(ev, "Completed"); break;
             case RxState.Cancelled: aFinished = true; aTransfer = false; aCancelled = true; aEndMsg = ev.Message; aStep = AStep.Summary; AndroidReport(ev, "Cancelled"); break;
             case RxState.Failed: aFinished = true; aTransfer = false; aEndMsg = ev.Message; aStep = AStep.Summary; AndroidReport(ev, "Failed"); break;
@@ -115,7 +115,7 @@ public sealed partial class MainWindow
     {
         if (current != AndroidPage || aTransfer) return;
         var s = AndroidPlanner.ParseScan(json);
-        if (s == null) { aErr = "The phone sent a scan that MoveIt could not read."; RenderAndroid(); return; }
+        if (s == null) { aErr = "The phone sent a scan that Move It could not read."; RenderAndroid(); return; }
         aScan = s; aScanned = true; aScanning = false; aConnected = true; aErr = ""; aPreset = Preset.None;
         var chosen = AndroidPlanner.ParseChosen(json);
         if (chosen != null)
@@ -213,7 +213,7 @@ public sealed partial class MainWindow
     async Task AndroidStart()
     {
         var sum = AndroidPlanner.Summarize(aScan);
-        if (!aScan.Companion) { await Msg("Companion app needed", "A browser connection cannot send scanned categories. Open the MOVE IT Android Companion App and scan the QR code again."); return; }
+        if (!aScan.Companion) { await Msg("Companion app needed", "A browser connection cannot send scanned categories. Open the Move It Android Companion App and scan the QR code again."); return; }
         if (sum.FileCount == 0) { await Msg("Nothing to transfer", "No file category is selected. Accounts and apps are guidance only and need no transfer."); return; }
         try
         {
@@ -287,7 +287,7 @@ public sealed partial class MainWindow
             r = await new ContentDialog
             {
                 Title = "Install compatible Windows applications?",
-                Content = new TextBlock { Text = $"MOVE IT found Windows versions of {pick.Count} application(s) installed on your Android device.\n\nWould you like to install them on this PC?\n\nInstallation uses winget (official sources) in a separate window. You see and accept every agreement yourself. Some apps may ask for administrator approval. You can skip any app.", TextWrapping = TextWrapping.Wrap },
+                Content = new TextBlock { Text = $"Move It found Windows versions of {pick.Count} application(s) installed on your Android device.\n\nWould you like to install them on this PC?\n\nInstallation uses winget (official sources) in a separate window. You see and accept every agreement yourself. Some apps may ask for administrator approval. You can skip any app.", TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = "Install Selected Apps", SecondaryButtonText = "Review Applications", CloseButtonText = "Skip for Now", DefaultButton = ContentDialogButton.Secondary,
                 XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
             }.ShowAsync();
@@ -329,7 +329,7 @@ public sealed partial class MainWindow
         FitBody(AndroidScroll, AndroidBody);
         var pageTitle = ATb(aStep switch
         {
-            AStep.HaveApp => "MOVE IT app on your phone", AStep.GetApp => "Get the MOVE IT app", AStep.Connect => "Connect your Android phone", AStep.Select => "Custom", AStep.Mode => "Select data to transfer",
+            AStep.HaveApp => "Move It app on your phone", AStep.GetApp => "Get the Move It app", AStep.Connect => "Connect your Android phone", AStep.Select => "Custom", AStep.Mode => "Select data to transfer",
             AStep.Apps => "Windows versions of your apps", AStep.Accounts => "Set up your accounts", AStep.Review => "Review before you start",
             AStep.Progress => "Moving your data…", _ => aCancelled ? "Migration cancelled" : "Migration finished"
         }, "MiTitle");
@@ -404,7 +404,7 @@ public sealed partial class MainWindow
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var left = new StackPanel { Spacing = 16, VerticalAlignment = VerticalAlignment.Center };
         left.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/companion-logo.png")), Width = 84, Height = 84, HorizontalAlignment = HorizontalAlignment.Left });
-        left.Children.Add(new TextBlock { Text = "Is the MOVE IT app already on your phone or tablet?", FontSize = 30, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        left.Children.Add(new TextBlock { Text = "Is the Move It app already on your phone or tablet?", FontSize = 30, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         left.Children.Add(new TextBlock { Text = "The app scans the phone and sends your data to this laptop. A phone browser alone cannot do a complete migration.", FontSize = 15, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
         var right = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
         right.Children.Add(ChoiceRow("", "Yes, it is installed", "Continue and connect with a code.", () => { aStep = AStep.Connect; RenderAndroid(); }, true));
@@ -440,7 +440,7 @@ public sealed partial class MainWindow
         right.Children.Add(StepHead("2", "Connect the app"));
         if (aGenerated)
         {
-            right.Children.Add(Cap("Open the MOVE IT app and scan this code, or just type the code below."));
+            right.Children.Add(Cap("Open the Move It app and scan this code, or just type the code below."));
             if (aQr != null) right.Children.Add(QrBox(aQr, QR));
             right.Children.Add(CodeBlock());
             right.Children.Add(Cap(aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same Wi-Fi needed)", 0.6));
@@ -474,7 +474,7 @@ public sealed partial class MainWindow
     UIElement CodeBlock()
     {
         var sp = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
-        sp.Children.Add(Cap("No camera? Type this code in the MOVE IT app:", 0.75));
+        sp.Children.Add(Cap("No camera? Type this code in the Move It app:", 0.75));
         sp.Children.Add(new TextBlock { Text = aCode.Length == 6 ? aCode.Insert(3, " ") : aCode, FontSize = 44, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), CharacterSpacing = 80, IsTextSelectionEnabled = true, HorizontalAlignment = HorizontalAlignment.Center });
         return sp;
     }
@@ -485,15 +485,15 @@ public sealed partial class MainWindow
         if (aScanning) { RenderScanning(); return; }
         var p = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
         p.Children.Add(ATb(aCable
-            ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n3. The phone scans itself and this screen shows it. Choose what to move here on the laptop, then press Start migration here."
-            : "1. Open the MOVE IT app on the phone and tap Scan QR from the laptop, then scan this code.\n2. The phone scans itself and this screen shows it. Choose what to move here on the laptop, then press Start migration here.\n3. Allow only the permissions you want to use.", "MiBody"));
+            ? "1. Connect the phone to this laptop with a USB data cable and turn on USB tethering.\n2. Open the Move It app on the phone and tap Scan QR from the laptop, then scan this code.\n3. The phone scans itself and this screen shows it. Choose what to move here on the laptop, then press Start migration here."
+            : "1. Open the Move It app on the phone and tap Scan QR from the laptop, then scan this code.\n2. The phone scans itself and this screen shows it. Choose what to move here on the laptop, then press Start migration here.\n3. Allow only the permissions you want to use.", "MiBody"));
         if (aQr != null) p.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Center, Child = new Image { Source = aQr, Width = 220, Height = 220 } });
         p.Children.Add(CodeBlock());
         p.Children.Add(ATb(web != null && web.Companion ? "Companion app connected. Waiting for its scan…" : aConnected ? "A phone BROWSER connected. A browser cannot scan the phone: install the companion app, or use the browser transfer below." : aCable ? "Waiting for your phone… (USB cable and USB tethering needed)" : "Waiting for your phone… (same WiFi needed)", "MiCaption"));
         AndroidBody.Children.Add(ACard(p));
         var fb = new StackPanel { Spacing = 8 };
         fb.Children.Add(ATb("No companion app yet?", "MiSubhead"));
-        fb.Children.Add(ATb("A phone browser cannot list your apps, accounts, contacts or messages, so MOVE IT will not pretend it can. You can still send photos, videos and files you pick yourself with the normal browser transfer.", "MiCaption"));
+        fb.Children.Add(ATb("A phone browser cannot list your apps, accounts, contacts or messages, so Move It will not pretend it can. You can still send photos, videos and files you pick yourself with the normal browser transfer.", "MiCaption"));
         fb.Children.Add(ABtn("Use browser transfer instead", () => { StartReceiving(true); }));
         AndroidBody.Children.Add(ACard(fb));
     }
@@ -538,7 +538,7 @@ public sealed partial class MainWindow
         var line = new Border { Height = 3, Background = accent, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(6, 10, 6, 0), RenderTransform = new TranslateTransform() };
         Anim(sb, line.RenderTransform, "Y", 0, h - 30, 1.3, 0, true);
         var inner = new Grid();
-        double lw = w * 0.5;   // the MOVE IT logo sits in the middle of the phone (same picture as on the phone's own scan screen)
+        double lw = w * 0.5;   // the Move It logo sits in the middle of the phone (same picture as on the phone's own scan screen)
         inner.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = lw, Height = lw, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         inner.Children.Add(new Border { Width = 24, Height = 4, CornerRadius = new CornerRadius(2), Background = accent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 7, 0, 0) });
         inner.Children.Add(line);
@@ -642,7 +642,7 @@ public sealed partial class MainWindow
         Opt(Preset.Essential, "Just accounts and contacts", "Calls and messages cannot be moved.");
         Opt(Preset.Custom, "Custom", "");
         if (aScan.Cats.Any(c => c.State == ScanState.PermissionDenied))
-            page.Children.Add(new TextBlock { Text = "Some access is off on the phone. Open the MOVE IT app settings on the phone to allow it, then scan again.", Style = Sty("MiCaption"), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 245, 158, 11)), Margin = new Thickness(0, 16, 0, 0), TextAlignment = TextAlignment.Center });
+            page.Children.Add(new TextBlock { Text = "Some access is off on the phone. Open the Move It app settings on the phone to allow it, then scan again.", Style = Sty("MiCaption"), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 245, 158, 11)), Margin = new Thickness(0, 16, 0, 0), TextAlignment = TextAlignment.Center });
         var why = new HyperlinkButton { Content = "See what can't be transferred", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 4) };
         why.Click += async (_, _) => await Msg("Cannot be transferred", "Passwords and sign-ins, SMS and call history, app data and app files, phone settings, home screen layout. Documents are not supported yet.");
         page.Children.Add(why);
@@ -652,7 +652,7 @@ public sealed partial class MainWindow
     // 4) apps
     void RenderApps()
     {
-        AndroidBody.Children.Add(ATb("MOVE IT cannot install Android apps on Windows. It only looks for official Windows versions (winget and Microsoft Store). Only exact name matches are found, so some apps show as not found even if a similar Windows app exists.", "MiCaption"));
+        AndroidBody.Children.Add(ATb("Move It cannot install Android apps on Windows. It only looks for official Windows versions (winget and Microsoft Store). Only exact name matches are found, so some apps show as not found even if a similar Windows app exists.", "MiCaption"));
         if (aChecking) AndroidBody.Children.Add(ATb($"Checking {aAppProg.Done}/{aAppProg.Total}  {aAppProg.Name}", "MiCaption"));
         foreach (var a in aScan.Apps)
         {
@@ -671,7 +671,7 @@ public sealed partial class MainWindow
     // 5) accounts
     void RenderAccounts()
     {
-        AndroidBody.Children.Add(ATb("MOVE IT never sees or moves passwords, tokens or cookies. You sign in yourself on the official page.", "MiCaption"));
+        AndroidBody.Children.Add(ATb("Move It never sees or moves passwords, tokens or cookies. You sign in yourself on the official page.", "MiCaption"));
         foreach (var a in aScan.Accounts)
         {
             var acc = a; var p = new StackPanel { Spacing = 6 };

@@ -89,11 +89,11 @@ public static class Capabilities
     public static List<AndroidCategory> NewCategories() => new()
     {
         new() { Id = AndroidCat.Accounts, Key = "accounts", Title = "Accounts", Glyph = "\uE77B", Support = Support.Partial,
-            Why = "Only the provider and a masked address can be detected. No password, token or cookie is ever read or moved. MoveIt opens the official sign-in so you log in yourself." },
+            Why = "Only the provider and a masked address can be detected. No password, token or cookie is ever read or moved. Move It opens the official sign-in so you log in yourself." },
         new() { Id = AndroidCat.CallsContacts, Key = "contacts", Title = "Calls and contacts", Glyph = "\uE717", Support = Support.Partial,
             Why = "Contacts are exported as a .vcf file (needs the Contacts permission). Call history needs the restricted call-log permission: not available in a Play Store build, so it is only offered when the companion reports it." },
         new() { Id = AndroidCat.Messages, Key = "messages", Title = "Messages", Glyph = "\uE715", Support = Support.Partial,
-            Why = "Android only lets the default SMS app read messages. MoveIt does not bypass that. It is offered only if the companion build is allowed to read SMS. MMS is not supported." },
+            Why = "Android only lets the default SMS app read messages. Move It does not bypass that. It is offered only if the companion build is allowed to read SMS. MMS is not supported." },
         new() { Id = AndroidCat.Apps, Key = "apps", Title = "Apps", Glyph = "\uE71D", Support = Support.Partial,
             Why = "Only the list of installed apps is used, to look for Windows versions. Android apps (APK) and their data are never copied to Windows." },
         new() { Id = AndroidCat.Settings, Key = "settings", Title = "Settings", Glyph = "\uE713", Support = Support.Partial,
@@ -142,7 +142,7 @@ public static class AndroidPlanner
         }
         foreach (var c in s.Cats.Where(c => !c.Transferable && c.Id != AndroidCat.Accounts && c.Id != AndroidCat.Apps))
             excl.Add($"{c.Title}: {Why(c)}");
-        if (!s.Companion) warn.Add("Browser connection: only files you pick on the phone can be sent. Scanning needs the MOVE IT Android Companion App.");
+        if (!s.Companion) warn.Add("Browser connection: only files you pick on the phone can be sent. Scanning needs the Move It Android Companion App.");
         var eta = bytes <= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(bytes / Math.Max(SpeedBytesPerSec, 1));
         return new(cats, files, bytes, eta, excl, warn);
     }

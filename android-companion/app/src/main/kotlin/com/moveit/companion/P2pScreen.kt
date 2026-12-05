@@ -229,7 +229,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     fun showMenu() {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen("Phone to Phone") { stopAll(); a.showHome() }
-        host.addView(text("Both phones need MOVE IT and must be on the same Wi-Fi, or one phone joins the other's hotspot.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        host.addView(text("Both phones need Move It and must be on the same Wi-Fi, or one phone joins the other's hotspot.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         card("Complete migration", "Move everything to a new phone: photos, videos, files, contacts, call history, calendar and apps.") {
             addView(a.primaryButton("Complete migration") { showRole() })
         }
@@ -305,7 +305,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this ${a.deviceWord}" else "From another phone to this ${a.deviceWord}")
         val ips = P2p.localIps()
         card(if (fromPc) "On the laptop" else "On the other phone",
-            if (fromPc) "Open MOVE IT, click \"Send files to a phone\", then choose \"" + deviceName + "\" or type the address below."
+            if (fromPc) "Open Move It, click \"Send files to a phone\", then choose \"" + deviceName + "\" or type the address below."
             else "Choose \"" + deviceName + "\" in the list, scan this code, or type the address.") {
             val line = if (ips.isEmpty()) "This ${a.deviceWord} is not on a network. Join Wi-Fi or turn on a hotspot, then open this screen again." else "Address: " + ips.joinToString("  or  ")
             addView(text(line, 15f, Theme.ink, true))
@@ -958,7 +958,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                         }
                     }
                     else if (u.scheme == "moveitp2p" && ip != null) send(P2pFound("the other phone", ip, if (u.port > 0) u.port else P2p.TCP_PORT), items, code)
-                    else { hint?.setText("That is not the QR code of a MOVE IT phone.") }
+                    else { hint?.setText("That is not the QR code of a Move It phone.") }
                 }
             })
             val edit = EditText(a).apply { this.hint = "Or type its address, e.g. 192.168.43.1"; inputType = InputType.TYPE_CLASS_TEXT; textSize = a.ts(15f); setTextColor(Theme.ink); setHintTextColor(Theme.hint); maxLines = 1 }

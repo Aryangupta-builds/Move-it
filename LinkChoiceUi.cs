@@ -213,9 +213,9 @@ public sealed partial class MainWindow
             lt.Text = useCable ? "Searching on the cable…" : "Searching your WiFi…";
         if (ScanEmpty.Child is Grid g && g.Children.Count > 1 && g.Children[1] is StackPanel es && es.Children.Count > 1 && es.Children[1] is TextBlock et)
             et.Text = useCable
-                ? "•  Check that the cable is connected on both laptops.\n•  On the other laptop choose Receive, Windows laptop, Cable.\n•  Allow MoveIt on that laptop's firewall (link on its cable screen).\n•  Still nothing? Use the pairing code and IP address."
+                ? "•  Check that the cable is connected on both laptops.\n•  On the other laptop choose Receive, Windows laptop, Cable.\n•  Allow Move It on that laptop's firewall (link on its cable screen).\n•  Still nothing? Use the pairing code and IP address."
                 : "•  Both laptops must be on the same WiFi network.\n•  The other laptop must be on the Receive screen.\n•  If Windows asked about network access, choose Allow.\n•  Still nothing? Use the pairing code and IP address.";
-        RxInstallHint.Text = "MOVE IT should be installed on your new laptop and on the other laptop." + (useCable ? " Keep the cable connected." : "");
+        RxInstallHint.Text = "Move It should be installed on your new laptop and on the other laptop." + (useCable ? " Keep the cable connected." : "");
         RxPhoneHint.Text = useCable && cableForPhone ? "Keep the USB cable connected and USB tethering on. No app needed." : "Both devices must be on the same WiFi. No app needed.";
     }
 }

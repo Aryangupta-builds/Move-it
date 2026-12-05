@@ -1,5 +1,5 @@
 <Window x:Class="MoveItSetup.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="MOVE IT Setup" Width="1000" Height="600" WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True"
+        Title="Move It Setup" Width="1000" Height="600" WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True"
         Background="Transparent" ResizeMode="NoResize" FontFamily="Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
     <FontFamily x:Key="HeadFont">Bahnschrift, Segoe UI Semibold, Segoe UI</FontFamily>
@@ -112,7 +112,7 @@
           <!-- our own title bar -->
           <Grid x:Name="TitleBar" Background="Transparent">
             <StackPanel Orientation="Horizontal" Margin="22,0,0,0" VerticalAlignment="Center">
-              <Image Source="logo.png" Width="20" Height="20"/><TextBlock Text="MOVE IT Setup" Foreground="{DynamicResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel>
+              <Image Source="logo.png" Width="20" Height="20"/><TextBlock Text="Move It Setup" Foreground="{DynamicResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,14,0" VerticalAlignment="Top">
               <Button x:Name="MinBtn" Content="&#x2014;" Style="{StaticResource TitleBtn}" Click="Min_Click"/>
               <Button x:Name="CloseBtn" Content="&#x2715;" Style="{StaticResource CloseBtnStyle}" Click="Close_Click" Margin="4,0,0,0"/></StackPanel>
@@ -139,7 +139,7 @@
                   <Image Source="logo.png" Width="170" Height="170" RenderTransformOrigin=".5,.5">
                     <Image.RenderTransform><TransformGroup><ScaleTransform x:Name="IntroScale"/><ScaleTransform x:Name="LogoScale"/></TransformGroup></Image.RenderTransform></Image>
                 </Grid>
-                <TextBlock Text="MOVE IT" FontFamily="{StaticResource HeadFont}" FontSize="46" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,0" Foreground="{DynamicResource TitleGrad}"/>
+                <TextBlock Text="Move It" FontFamily="{StaticResource HeadFont}" FontSize="46" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,0" Foreground="{DynamicResource TitleGrad}"/>
                 <TextBlock Text="Move everything between any device." Foreground="{DynamicResource Muted}" FontSize="14" HorizontalAlignment="Center" Margin="0,4,0,0"/>
               </StackPanel>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26">
@@ -154,37 +154,36 @@
             <Grid Grid.Column="1" Margin="26,0,56,40">
               <!-- START -->
               <StackPanel x:Name="PageStart" VerticalAlignment="Center">
-                <TextBlock Text="Install MOVE IT" FontFamily="{StaticResource HeadFont}" FontSize="40" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock x:Name="StartTitle" Text="Install Move It" FontFamily="{StaticResource HeadFont}" FontSize="40" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
                 <TextBlock Text="Files, photos and whole folders go straight between your laptop, PC and phone. No cloud, no account." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,34"/>
                 <Grid Height="60">
                   <Border x:Name="InstGlow" Margin="18,20,18,-12" CornerRadius="30" Background="#2F7BFF" Opacity=".5"><Border.Effect><BlurEffect Radius="30"/></Border.Effect></Border>
                   <Button x:Name="InstallBtn" Content="Install" Style="{StaticResource BigBtn}" Click="Install_Click"/>
                 </Grid>
-                <StackPanel Margin="2,26,0,0">
-                  <CheckBox x:Name="DeskChk" Content="Create a desktop shortcut" IsChecked="True" Style="{StaticResource Switch}"/>
-                  <CheckBox x:Name="StartChk" Content="Start MOVE IT when I sign in to Windows" Style="{StaticResource Switch}"/>
+                <Button x:Name="CustBtn" Content="Advanced" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="Cust_Click"/>
+                <StackPanel x:Name="InstalledRow" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed">
+                  <Button x:Name="RepairBtn" Content="Repair" Style="{StaticResource LinkBtn}" Click="Repair_Click"/>
+                  <TextBlock Text="&#x2022;" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="6,0"/>
+                  <Button x:Name="UninstLinkBtn" Content="Uninstall" Style="{StaticResource LinkBtn}" Click="UninstLink_Click"/>
                 </StackPanel>
-                <Grid Margin="2,18,0,0">
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <TextBlock Text="Setup path" Foreground="{DynamicResource Muted}" FontSize="13" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="PathHint" Grid.Column="1" Foreground="{DynamicResource Dim}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="12,0,6,0"/>
-                  <Button x:Name="CustBtn" Grid.Column="2" Content="Change" Style="{StaticResource LinkBtn}" Click="Cust_Click"/>
-                </Grid>
-                <TextBlock Text="This installer is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway." Foreground="{DynamicResource Faint}" FontSize="11" TextWrapping="Wrap" Margin="0,26,0,0"/>
+                <TextBlock Text="This installer is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway." Foreground="{DynamicResource Faint}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" Margin="0,22,0,0"/>
               </StackPanel>
 
               <!-- CUSTOMIZE -->
               <StackPanel x:Name="PageCustom" VerticalAlignment="Center">
-                <TextBlock Text="Make it yours" FontFamily="{StaticResource HeadFont}" FontSize="34" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="Advanced" FontFamily="{StaticResource HeadFont}" FontSize="34" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
                 <TextBlock Text="Install location" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,22,0,6"/>
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <TextBox x:Name="PathBox" Style="{StaticResource DarkBox}"/>
                   <Button x:Name="BrowseBtn" Grid.Column="1" Content="Browse" Style="{StaticResource GhostBtn}" Height="44" Margin="10,0,0,0" Click="Browse_Click"/></Grid>
                 <TextBlock x:Name="PathErr" Foreground="#FB7185" FontSize="12" Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
                 
-                <CheckBox x:Name="MenuChk" Content="Start menu shortcut" IsChecked="True" Style="{StaticResource Switch}" Margin="0,20,0,7"/>
+                <CheckBox x:Name="DeskChk" Content="Create a desktop shortcut" IsChecked="True" Style="{StaticResource Switch}" Margin="0,20,0,7"/>
+                <CheckBox x:Name="MenuChk" Content="Start menu shortcut" IsChecked="True" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
+                <CheckBox x:Name="StartChk" Content="Start Move It when I sign in to Windows" Style="{StaticResource Switch}"/>
                 
                 <TextBlock x:Name="SpaceTxt" Foreground="{DynamicResource Dim}" FontSize="12" Margin="0,10,0,0"/>
+                <TextBlock Text="If you install as administrator, a Windows Firewall rule for private networks is added. Starting with Windows stays off unless you switch it on. Your settings and history live in %LOCALAPPDATA%\MoveIt." Foreground="{DynamicResource Faint}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 <Grid Margin="0,24,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                   <Button x:Name="BackBtn" Content="Back" Style="{StaticResource GhostBtn}" Height="54" Click="Back_Click"/>
                   <Button x:Name="Install2Btn" Grid.Column="1" Content="Install" Style="{StaticResource BigBtn}" Height="54" Margin="12,0,0,0" Click="Install_Click"/></Grid>
@@ -192,7 +191,7 @@
 
               <!-- PROGRESS (install and uninstall) -->
               <StackPanel x:Name="PageProgress" VerticalAlignment="Center">
-                <TextBlock x:Name="ProgLabel" Text="Installing MOVE IT" Foreground="{DynamicResource Muted}" FontSize="16"/>
+                <TextBlock x:Name="ProgLabel" Text="Installing Move It" Foreground="{DynamicResource Muted}" FontSize="16"/>
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                   <TextBlock x:Name="PctTxt" Text="0" FontFamily="{StaticResource HeadFont}" FontSize="104" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
                   <TextBlock Text="%" FontFamily="{StaticResource HeadFont}" FontSize="40" Foreground="#22D3EE" VerticalAlignment="Bottom" Margin="6,0,0,22"/></StackPanel>
@@ -210,19 +209,19 @@
                   <Ellipse x:Name="TickRing" Stroke="{StaticResource AccentGrad}" StrokeThickness="4" Fill="#1A2F7BFF" RenderTransformOrigin=".5,.5"/>
                   <Path x:Name="TickPath" Data="M 30,54 L 46,70 L 76,34" Stroke="#22D3EE" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" StrokeDashArray="14,14"/>
                 </Grid>
-                <TextBlock x:Name="DoneHead" Text="MOVE IT is ready" FontFamily="{StaticResource HeadFont}" FontSize="36" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock x:Name="DoneHead" Text="Move It is ready" FontFamily="{StaticResource HeadFont}" FontSize="36" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
                 <TextBlock x:Name="DoneText" Text="Installed. Open it now and send your first file." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,32"/>
-                <Button x:Name="LaunchBtn" Content="Launch MOVE IT" Style="{StaticResource BigBtn}" Click="Launch_Click"/>
+                <Button x:Name="LaunchBtn" Content="Launch Move It" Style="{StaticResource BigBtn}" Click="Launch_Click"/>
                 <Button x:Name="DoneCloseBtn" Content="Close" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="Close_Click"/>
               </StackPanel>
 
               <!-- UNINSTALL CONFIRM -->
               <StackPanel x:Name="PageUConfirm" VerticalAlignment="Center">
-                <TextBlock Text="Remove MOVE IT?" FontFamily="{StaticResource HeadFont}" FontSize="38" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="Remove Move It?" FontFamily="{StaticResource HeadFont}" FontSize="38" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
                 <TextBlock Text="This takes the app off your PC. Files you received stay exactly where they are." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,26"/>
                 <CheckBox x:Name="DelChk" Content="Also delete my settings and transfer history" Style="{StaticResource Switch}" Margin="0,0,0,28"/>
                 <Button x:Name="UninstallBtn" Content="Uninstall" Style="{StaticResource DangerBtn}" Click="Uninstall_Click"/>
-                <Button x:Name="KeepBtn" Content="Keep MOVE IT" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="Keep_Click"/>
+                <Button x:Name="KeepBtn" Content="Keep Move It" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="Keep_Click"/>
               </StackPanel>
             </Grid>
           </Grid>

@@ -234,7 +234,7 @@ public sealed record OrgOptions(bool IncludeSub = false, string Existing = "keep
 public sealed class OrgPlan
 {
     public List<OrgMove> Moves = new();
-    public List<string> NewDirs = new();        // sorted folders that do not exist yet (MOVE IT will create them)
+    public List<string> NewDirs = new();        // sorted folders that do not exist yet (Move It will create them)
     public List<string> EmptyDirs = new();      // existing folders that are empty after the move (deleted only if the options say so)
 }
 
@@ -242,7 +242,7 @@ public sealed class OrgJournal
 {
     public string Folder { get; set; } = "";
     public List<OrgMove> Moves { get; set; } = new();          // newest last
-    public List<string> Created { get; set; } = new();         // sub-folders that MOVE IT made (only these may be removed again)
+    public List<string> Created { get; set; } = new();         // sub-folders that Move It made (only these may be removed again)
     public long TotalMoved { get; set; }                        // files moved so far (all time, not bounded)
     public DateTime? LastSorted { get; set; }
     public bool AskedSub { get; set; }                          // "remember my choice for this folder"
@@ -385,7 +385,7 @@ public static class FolderOrganizer
                 IEnumerable<string> subs; try { subs = Directory.EnumerateDirectories(dir).ToList(); } catch { return; }
                 foreach (var d in subs)
                 {
-                    if (!OwnSubDir(d, created)) continue;     // never MOVE IT's own folders, never hidden / system / app folders
+                    if (!OwnSubDir(d, created)) continue;     // never Move It's own folders, never hidden / system / app folders
                     visited.Add(d);
                     try { files.AddRange(Directory.EnumerateFiles(d, "*", SearchOption.TopDirectoryOnly)); } catch { }
                     Walk(d, depth + 1);

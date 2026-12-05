@@ -196,7 +196,7 @@ public sealed class RemoteSide : ISyncSide
             {
                 var why = r.TryGetProperty("reason", out var w) ? w.GetString() : "";
                 throw new Exception(why == "sync-off" ? "The other laptop has not allowed Folder Sync. There, open Settings > \"Allow Folder Sync on this laptop\" first."
-                    : why == "busy" ? "The other laptop is already syncing." : why == "code" ? "Wrong pairing code" : "The other laptop refused Folder Sync (older MoveIt?).");
+                    : why == "busy" ? "The other laptop is already syncing." : why == "code" ? "Wrong pairing code" : "The other laptop refused Folder Sync (older Move It?).");
             }
             var side = new RemoteSide(c, s) { Encrypted = secure };
             side.PeerName = r.TryGetProperty("name", out var n) ? n.GetString() ?? "Laptop" : "Laptop";

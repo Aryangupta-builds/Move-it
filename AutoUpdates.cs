@@ -137,7 +137,7 @@ public sealed partial class MainWindow
                 cfg.AutoLastJunk = DateTime.Now;
             }
             autoStatus = "Finished: " + string.Join("   ", done);
-            if (cfg.AutoNotify && done.Count > 0) Toasts.Notify("MOVE IT: automatic updates", string.Join("\n", done));
+            if (cfg.AutoNotify && done.Count > 0) Toasts.Notify("Move It: automatic updates", string.Join("\n", done));
         }
         catch (OperationCanceledException) { autoStatus = "Stopped."; }
         finally { autoBusy = false; try { SaveSettings(); } catch { } }
@@ -168,7 +168,7 @@ public sealed partial class MainWindow
         try
         {
             var parts = new List<string>(); if (cfg.AutoAppsOn) parts.Add("apps"); if (cfg.AutoDriversOn) parts.Add("drivers"); if (cfg.AutoJunkOn) parts.Add("junk cleaning");
-            AutoRow.Caption = parts.Count == 0 ? "Off. Let MOVE IT update apps and drivers and clean junk by itself"
+            AutoRow.Caption = parts.Count == 0 ? "Off. Let Move It update apps and drivers and clean junk by itself"
                 : cfg.AutoPaused ? "Paused (" + string.Join(", ", parts) + " are set up)"
                 : "On: " + string.Join(", ", parts);
         }
@@ -210,7 +210,7 @@ public sealed partial class MainWindow
 
             var swApps = Sw("Update my apps", "On: outdated apps are updated by themselves (winget, official source)", "Off", cfg.AutoAppsOn, v => cfg.AutoAppsOn = v);
             var swDrv = Sw("Update my drivers", "On: drivers are looked for by themselves", "Off", cfg.AutoDriversOn, v => cfg.AutoDriversOn = v);
-            var drvNote = Caption("Also keeps the maker apps you set up in Auto updater for drivers (NVIDIA App, Intel, Logitech, Razer and others) up to date. " + (DriverEngine.IsAdmin() ? "MOVE IT runs as administrator, so driver updates found by Windows Update are installed by themselves." : "MOVE IT does not run as administrator, so driver updates found by Windows Update are only announced. You install them with one press."));
+            var drvNote = Caption("Also keeps the maker apps you set up in Auto updater for drivers (NVIDIA App, Intel, Logitech, Razer and others) up to date. " + (DriverEngine.IsAdmin() ? "Move It runs as administrator, so driver updates found by Windows Update are installed by themselves." : "Move It does not run as administrator, so driver updates found by Windows Update are only announced. You install them with one press."));
             var swJunk = Sw("Clean junk files", "On: about once a week, only the safe list ticked by default", "Off", cfg.AutoJunkOn, v => cfg.AutoJunkOn = v);
             p.Children.Add(Card("What to do automatically", swApps, swDrv, drvNote, swJunk));
 
@@ -238,8 +238,8 @@ public sealed partial class MainWindow
             Grid.SetColumn(stop, 1); btns.Children.Add(run); btns.Children.Add(stop);
             p.Children.Add(Card("Control", swPause, btns, live, last));
 
-            var honest = Caption(cfg.TrayEnabled ? "Automatic work happens while MOVE IT is running. The tray option is on, so MOVE IT keeps running after you close the window."
-                : "Automatic work only happens while MOVE IT is running. Turn on the tray option in Settings to keep MOVE IT running after you close the window.");
+            var honest = Caption(cfg.TrayEnabled ? "Automatic work happens while Move It is running. The tray option is on, so Move It keeps running after you close the window."
+                : "Automatic work only happens while Move It is running. Turn on the tray option in Settings to keep Move It running after you close the window.");
             p.Children.Add(honest);
 
             void Refresh()
@@ -251,7 +251,7 @@ public sealed partial class MainWindow
                 if (key != iconKey) { iconKey = key; icon.Content = StepAnim.Icon(cfg.AutoPaused ? "\uE769" : "\uE895", col, cfg.AutoPaused || !any ? "bob" : "pulse"); }
                 title.Text = cfg.AutoPaused ? "Automatic updates are paused" : any ? (autoBusy ? "Working now..." : "Automatic updates are on") : "Automatic updates are off";
                 var parts = new List<string>(); if (cfg.AutoAppsOn) parts.Add("apps"); if (cfg.AutoDriversOn) parts.Add("drivers"); if (cfg.AutoJunkOn) parts.Add("junk cleaning");
-                sub.Text = any ? "Looking after: " + string.Join(", ", parts) : "Turn on a switch below to let MOVE IT look after your laptop.";
+                sub.Text = any ? "Looking after: " + string.Join(", ", parts) : "Turn on a switch below to let Move It look after your laptop.";
                 last.Text = $"Last run:  apps {AutoWhen(cfg.AutoLastApps)}  •  drivers {AutoWhen(cfg.AutoLastDrivers)}  •  junk {AutoWhen(cfg.AutoLastJunk)}";
                 live.Text = autoStatus;
                 run.IsEnabled = !autoBusy; stop.IsEnabled = autoBusy;

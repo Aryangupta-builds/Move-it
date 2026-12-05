@@ -13,7 +13,7 @@ class Guard extends React.Component {
     if (!this.state.err) return this.props.children;
     return (
       <div style={{ padding: 24, fontFamily: "monospace", color: "#EDEDED", background: "#0A0A0A", minHeight: "100vh" }}>
-        <h2>MOVE IT: page error</h2>
+        <h2>Move It: page error</h2>
         <pre style={{ whiteSpace: "pre-wrap" }}>{String(this.state.err && (this.state.err.stack || this.state.err))}</pre>
       </div>
     );

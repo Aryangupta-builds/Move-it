@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         try { started = srv.Start(); } catch { started = false; }
         if (!started)
         {
-            PfApkDone.Text = "The app file is not inside this copy of MOVE IT. Install the app from the MOVE IT website instead.";
+            PfApkDone.Text = "The app file is not inside this copy of Move It. Install the app from the Move It website instead.";
             PfApkDone.Visibility = Visibility.Visible;
             return;
         }

@@ -10,7 +10,7 @@ public static class ReportStore
     public static string Build(string kind, string from, string to, DateTime start, DateTime end, long bytes, SendReport? r, string finalStatus, string method, IEnumerable<string>? categories = null, IEnumerable<string>? excluded = null, int blocked = 0)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"MoveIt {AppInfo.Version} - {kind} report");
+        sb.AppendLine($"Move It {AppInfo.Version} - {kind} report");
         sb.AppendLine($"From: {from}\nTo: {to}\nMethod: {method}\nStarted: {start:yyyy-MM-dd HH:mm:ss}\nFinished: {end:yyyy-MM-dd HH:mm:ss}\nFinal status: {finalStatus}");
         sb.AppendLine($"Data: {AppInfo.Fmt(bytes)}");
         if (r != null)

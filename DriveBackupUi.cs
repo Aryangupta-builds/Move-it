@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center };
         panel.Children.Add(BackupAnim.ConnectPanel());
         panel.Children.Add(new TextBlock { Text = "Connect your backup drive", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-        var hint = Caption("Plug in a USB drive or an external disk. MOVE IT notices it on its own."); hint.TextAlignment = TextAlignment.Center; hint.MaxWidth = 380;
+        var hint = Caption("Plug in a USB drive or an external disk. Move It notices it on its own."); hint.TextAlignment = TextAlignment.Center; hint.MaxWidth = 380;
         panel.Children.Add(hint);
         var page = ShowToolPage(pageTitle, panel, () => timer.Start(), () => { timer.Stop(); tcs.TrySetResult(null); });
         var r = await tcs.Task; await page; return r;
@@ -68,8 +68,8 @@ public sealed partial class MainWindow
             var p = new StackPanel { Spacing = 18, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Center };
             p.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Center });
             p.Children.Add(Title("How your backup works"));
-            p.Children.Add(StepAnim.Step(1, "\uE88E", StepAnim.Blue, "slide", "Connect a drive", "Plug in a USB drive or an external disk. MOVE IT notices it by itself."));
-            p.Children.Add(StepAnim.Step(2, "\uE721", StepAnim.Violet, "pulse", "Scan first (optional)", "MOVE IT counts your files and tells you how many GB you have and how much space is left on the drive. Nothing is copied during the scan."));
+            p.Children.Add(StepAnim.Step(1, "\uE88E", StepAnim.Blue, "slide", "Connect a drive", "Plug in a USB drive or an external disk. Move It notices it by itself."));
+            p.Children.Add(StepAnim.Step(2, "\uE721", StepAnim.Violet, "pulse", "Scan first (optional)", "Move It counts your files and tells you how many GB you have and how much space is left on the drive. Nothing is copied during the scan."));
             p.Children.Add(StepAnim.Step(3, "\uE78C", StepAnim.Green, "bob", "Start the backup", "Files are copied and checked one by one. If you prefer, you can save to another place instead of the drive."));
             var scanFirst = new Button { Content = "Scan my folders first", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scanFirst, true);
             var direct = new Button { Content = "Skip the scan and back up now", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(direct);
@@ -85,7 +85,7 @@ public sealed partial class MainWindow
             var panel = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center };
             panel.Children.Add(BackupAnim.ConnectPanel());
             panel.Children.Add(Title("Connect your backup drive"));
-            var hint = Caption("Plug in a USB drive or an external disk. MOVE IT notices it on its own."); hint.TextAlignment = TextAlignment.Center; hint.MaxWidth = 380;
+            var hint = Caption("Plug in a USB drive or an external disk. Move It notices it on its own."); hint.TextAlignment = TextAlignment.Center; hint.MaxWidth = 380;
             panel.Children.Add(hint);
             stage.Content = panel; timer.Start();
         }
@@ -120,7 +120,7 @@ public sealed partial class MainWindow
             p.Children.Add(box);
             p.Children.Add(ToolHead("Folders to back up"));
             p.Children.Add(fl); p.Children.Add(add);
-            p.Children.Add(Caption(skipScan ? "The scan is skipped: the backup starts straight away and shows its progress as it copies." : "First, MOVE IT scans these folders to find out how big the backup will be. Nothing is copied during the scan."));
+            p.Children.Add(Caption(skipScan ? "The scan is skipped: the backup starts straight away and shows its progress as it copies." : "First, Move It scans these folders to find out how big the backup will be. Nothing is copied during the scan."));
             p.Children.Add(Caption("Saving to: " + Target()));
             p.Children.Add(go); p.Children.Add(place);
             if (skipScan) { var sc = new Button { Content = "Scan first instead", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(sc); sc.Click += (_, _) => { skipScan = false; ShowIntro(); }; p.Children.Add(sc); }

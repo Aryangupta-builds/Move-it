@@ -18,7 +18,9 @@ object TransferHistory {
             out.put(JSONObject().put("t", System.currentTimeMillis()).put("s", status).put("title", title).put("dev", device).put("d", details).put("dir", dir))
             var i = 0
             while (i < old.length() && out.length() < 50) { out.put(old.get(i)); i++ }
-            sp.edit().putString(KEY, out.toString()).apply()
+            val ed = sp.edit().putString(KEY, out.toString())
+            if (status == "Completed" || status == "Partial") ed.putBoolean("has_transferred", true)   // the home "More features" card becomes a small link after the first real transfer
+            ed.apply()
         } catch (e: Exception) { }
     }
 

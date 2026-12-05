@@ -114,7 +114,7 @@ public sealed partial class MainWindow
         }));
         col.Children.Add(ConnCard("\uE88E", "TileViolet", "USB network cable", usbState, usb.Link, usbLine));
 
-        if (links.Any(l => l.Kind == "Bluetooth")) { var bt = Centered("Bluetooth was found, but MOVE IT does not send files over Bluetooth.", "MiCaption"); bt.Opacity = 0.75; col.Children.Add(bt); }
+        if (links.Any(l => l.Kind == "Bluetooth")) { var bt = Centered("Bluetooth was found, but Move It does not send files over Bluetooth.", "MiCaption"); bt.Opacity = 0.75; col.Children.Add(bt); }
 
         // highlighted suggestion
         var rec = Connections.Recommend(links);
@@ -124,7 +124,7 @@ public sealed partial class MainWindow
         var rt = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         string recName = rec == null ? "" : rec.Kind == "Wired (USB network)" ? "USB network cable" : rec.Kind;
         rt.Children.Add(ATb(rec == null ? "No usable connection found" : "Suggested: " + recName, "MiHeading", 1, true));
-        rt.Children.Add(ATb(rec == null ? "Connect to Wi-Fi or plug in a network cable, then check again." : "Windows chooses the network route. MOVE IT does not force an adapter.", "MiCaption", 0.85, true));
+        rt.Children.Add(ATb(rec == null ? "Connect to Wi-Fi or plug in a network cable, then check again." : "Windows chooses the network route. Move It does not force an adapter.", "MiCaption", 0.85, true));
         Grid.SetColumn(rt, 1); recRow.Children.Add(rt);
         var recCard = ShareCard(recRow);
         recCard.BorderBrush = (Brush)Application.Current.Resources[rec == null ? "WarnBrush" : "TileBlue"]; recCard.BorderThickness = new Thickness(1.5);

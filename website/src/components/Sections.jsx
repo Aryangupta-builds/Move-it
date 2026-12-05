@@ -230,13 +230,13 @@ export function Footer() {
   return (
     <footer><div className="wrap">
       <div className="foot">
-        <div className="foot-brand"><a className="brand" href="#home"><img src="logo.png" alt="" width="28" height="28" />MOVE IT</a><p>{FOOT.tag}</p></div>
+        <div className="foot-brand"><a className="brand" href="#home"><img src="logo.png" alt="" width="28" height="28" />Move It</a><p>{FOOT.tag}</p></div>
         <nav aria-label="Explore"><h4>Explore</h4><ul><li><a href="#story">About</a></li><li><a href="#features">Features</a></li><li><a href="#how">How It Works</a></li></ul></nav>
         <nav aria-label="Support"><h4>Support</h4><ul><li><a href="#faq">FAQ</a></li><li><a href={ISSUES}>Help &amp; contact</a></li></ul></nav>
         <nav aria-label="Legal"><h4>Legal</h4><ul><li><a href="privacy.html">Privacy Policy</a></li><li><a href="terms.html">Terms of Use</a></li><li><a href={GH}>GitHub</a></li></ul></nav>
       </div>
       <p className="last">{FOOT.last}</p>
-      <div className="copy">&copy; 2026 MOVE IT. All rights reserved. Claude is a trademark of Anthropic; ChatGPT is a trademark of OpenAI. MOVE IT is an independent project, not affiliated with or endorsed by either company.</div>
+      <div className="copy">&copy; 2026 Move It. All rights reserved. Claude is a trademark of Anthropic; ChatGPT is a trademark of OpenAI. Move It is an independent project, not affiliated with or endorsed by either company.</div>
     </div></footer>
   );
 }

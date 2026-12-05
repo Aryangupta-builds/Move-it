@@ -21,7 +21,7 @@ class TransferService : Service() {
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         try {
-            val n = build(this, "MOVE IT is working. Files keep moving with the screen off.", -1)
+            val n = build(this, "Move It is working. Files keep moving with the screen off.", -1)
             if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(1, n)
             if (wl == null) {
                 val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -50,14 +50,14 @@ class TransferService : Service() {
         private fun builder(c: Context): Notification.Builder {
             val pi = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CH) else Notification.Builder(c)
-            return b.setContentTitle("MOVE IT").setSmallIcon(android.R.drawable.stat_sys_upload).setContentIntent(pi)
+            return b.setContentTitle("Move It").setSmallIcon(android.R.drawable.stat_sys_upload).setContentIntent(pi)
         }
 
         /** pct 0..100 shows a progress bar, -1 shows none */
         fun build(c: Context, text: String, pct: Int): Notification {
             channel(c)
             val b = builder(c).setContentText(text).setOngoing(true).setOnlyAlertOnce(true)
-            if (pct >= 0) b.setProgress(100, pct.coerceIn(0, 100), false).setContentTitle("MOVE IT  •  $pct%")
+            if (pct >= 0) b.setProgress(100, pct.coerceIn(0, 100), false).setContentTitle("Move It  •  $pct%")
             return b.build()
         }
 

@@ -73,7 +73,7 @@ ConvertTo-Json -InputObject @($o) -Compress
         sb.AppendLine("$out='" + outFile.Replace("'", "''") + "'");
         sb.AppendLine("try {");
         sb.AppendLine("$ids=@(" + string.Join(",", good.Select(g => "'" + g + "'")) + ")");
-        if (restorePoint) sb.AppendLine("try { Enable-ComputerRestore -Drive \"$env:SystemDrive\\\"; Checkpoint-Computer -Description 'MOVE IT: before driver update' -RestorePointType MODIFY_SETTINGS } catch {}");
+        if (restorePoint) sb.AppendLine("try { Enable-ComputerRestore -Drive \"$env:SystemDrive\\\"; Checkpoint-Computer -Description 'Move It: before driver update' -RestorePointType MODIFY_SETTINGS } catch {}");
         sb.AppendLine(@"
 $s=New-Object -ComObject Microsoft.Update.Session
 $r=$s.CreateUpdateSearcher().Search(""IsInstalled=0 and Type='Driver' and IsHidden=0"")
@@ -92,7 +92,7 @@ $items=@(); for($k=0;$k -lt $col.Count;$k++){ $items+=[pscustomobject]@{ Title=[
             psi.Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{ps1}\"";   // plain string: ShellExecute (runas) does not use ArgumentList
             Process? p;
             try { p = Process.Start(psi); }
-            catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return new(false, false, 0, 0, "You did not allow MOVE IT to make changes (Windows question was cancelled).", new()); }
+            catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return new(false, false, 0, 0, "You did not allow Move It to make changes (Windows question was cancelled).", new()); }
             if (p == null) return new(false, false, 0, 0, "The installer could not be started.", new());
             using (p)
             {

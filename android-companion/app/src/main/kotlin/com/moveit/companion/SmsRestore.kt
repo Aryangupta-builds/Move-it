@@ -102,7 +102,7 @@ class RespondViaMessageService : Service() {
 class SmsComposeActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        Toast.makeText(this, "MOVE IT is not a messaging app. Set your normal messaging app as the default again.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Move It is not a messaging app. Set your normal messaging app as the default again.", Toast.LENGTH_LONG).show()
         finish()
     }
 }

@@ -54,7 +54,7 @@ public sealed partial class MainWindow
     {
         var todo = swRows.Where(r => r.Status == AppStatus.ReinstallRequired).Take(20).ToList();
         if (todo.Count == 0) { await Msg("Nothing to check", "No app is marked \"Reinstall required\"."); return; }
-        if (!await Confirm("Check the official source?", $"MoveIt asks winget (official source only) about {todo.Count} app(s). Nothing is installed. This can take about a minute.", "Check", "Cancel")) return;
+        if (!await Confirm("Check the official source?", $"Move It asks winget (official source only) about {todo.Count} app(s). Nothing is installed. This can take about a minute.", "Check", "Cancel")) return;
         SwCheckBtn.IsEnabled = false; SwSummary.Text = "Asking winget…";
         try
         {
@@ -78,7 +78,7 @@ public sealed partial class MainWindow
         {
             Directory.CreateDirectory(ReportStore.Folder);
             var f = Path.Combine(ReportStore.Folder, $"software-migration-{DateTime.Now:yyyyMMdd_HHmmss}.txt");
-            await File.WriteAllLinesAsync(f, new[] { "MOVE IT software migration list", SoftwareInventory.Summary(swRows), "" }.Concat(swRows.Select(SwLine)));
+            await File.WriteAllLinesAsync(f, new[] { "Move It software migration list", SoftwareInventory.Summary(swRows), "" }.Concat(swRows.Select(SwLine)));
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(f) { UseShellExecute = true });
         }
         catch (Exception ex) { await Msg("Could not save", ex.Message); }

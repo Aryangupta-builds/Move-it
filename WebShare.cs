@@ -281,7 +281,7 @@ public class WebShare
                     {
                         if (!CodeOk(Q(first[1], "c"))) { await Reply(s, 403, "text/plain", "Wrong code"); return; }
                         var ap = ApkPath();
-                        if (ap == null) { await Reply(s, 404, "text/plain", "The Android app file is not included in this copy of MOVE IT."); return; }
+                        if (ap == null) { await Reply(s, 404, "text/plain", "The Android app file is not included in this copy of Move It."); return; }
                         await Reply(s, 200, "application/vnd.android.package-archive", File.ReadAllBytes(ap)); return;
                     }
                     await Reply(s, 200, "text/html; charset=utf-8", Page.Replace("%%NAME%%", WebUtility.HtmlEncode(devName)).Replace("%%CABLE%%", Cable ? "true" : "false").Replace("%%VER%%", WebUtility.HtmlEncode(AppInfo.Version))); return;
@@ -677,7 +677,7 @@ public class WebShare
 
     const string Page = """
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark light"><meta name="theme-color" content="#101114"><title>MOVE IT</title><style>
+<meta name="color-scheme" content="dark light"><meta name="theme-color" content="#101114"><title>Move It</title><style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--bg:#101114;--card:#1c1e23;--line:#2a2d34;--field:#23262c;--txt:#f2f4f8;--dim:#9a9ca3;--acc:#3e91ff;--onacc:#0b1220;--ok:#4ade80;--bad:#f87171;--warn:#fbbf24}
 @media(prefers-color-scheme:light){:root{--bg:#f3f5f9;--card:#fff;--line:#e4e8ef;--field:#f0f2f6;--txt:#1b1b1b;--dim:#626466;--acc:#1a73e8;--onacc:#fff;--ok:#16a34a;--bad:#dc2626;--warn:#b45309}}
@@ -749,7 +749,7 @@ input[type=text]{width:100%;padding:15px;border-radius:16px;border:1px solid var
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <main>
-<header><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>MoveIt</h1><span class="ver">%%VER%%</span><div class="chip wait" id="chip" role="status" aria-live="polite"><i></i><span id="chipT">Connecting…</span></div></header>
+<header><img class="logo" src="/logo.png" alt="" onerror="this.style.display='none'"><h1>Move It</h1><span class="ver">%%VER%%</span><div class="chip wait" id="chip" role="status" aria-live="polite"><i></i><span id="chipT">Connecting…</span></div></header>
 <p class="lead">Transfer files between your devices</p>
 <section class="card dev" aria-label="Connected device">
 <div class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg></div>
@@ -766,7 +766,7 @@ input[type=text]{width:100%;padding:15px;border-radius:16px;border:1px solid var
 <input id="pick" type="file" multiple><input id="pickDir" type="file" webkitdirectory multiple>
 <div class="card hide" id="selCard"><div class="selhead"><b id="selSum"></b><button class="link" id="clear" type="button">Clear all</button></div><div class="list" id="list"></div></div>
 <button class="btn pri" id="send" type="button" disabled>Send</button>
-<p class="note">A browser sends the files and folders you choose. Apps, contacts, accounts and messages need the MOVE IT Android app, which can scan the phone itself.</p>
+<p class="note">A browser sends the files and folders you choose. Apps, contacts, accounts and messages need the Move It Android app, which can scan the phone itself.</p>
 </section>
 <section class="card view hide" id="vTx">
 <div class="pr"><b id="pct">0%</b><span id="sub">Sending…</span></div>

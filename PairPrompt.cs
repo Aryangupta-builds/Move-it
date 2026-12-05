@@ -17,11 +17,11 @@ public sealed partial class MainWindow
         {
             long now = Environment.TickCount64; if (now - trayTipAt < 1000 && p.Done < p.Total) return; trayTipAt = now;
             double pct = p.Total <= 0 ? 0 : 100.0 * p.Done / p.Total;
-            string t = $"MOVE IT: {what} {pct:0}%" + (p.Count > 0 ? $" - file {p.Index} of {p.Count}" : "") + $" - {Fmt(p.Done)} of {Fmt(p.Total)}";
+            string t = $"Move It: {what} {pct:0}%" + (p.Count > 0 ? $" - file {p.Index} of {p.Count}" : "") + $" - {Fmt(p.Done)} of {Fmt(p.Total)}";
             DispatcherQueue.TryEnqueue(() => tray?.SetTip(t));
             if (p.Total > 0 && p.Done >= p.Total) Toasts.Done("Transfer finished", $"{Fmt(p.Total)} received");
             else if (p.Total > 0)
-                Toasts.Progress("MOVE IT: " + what, pct / 100.0, $"{pct:0}%", Toasts.ShowFile ? (p.File ?? "") : "");
+                Toasts.Progress("Move It: " + what, pct / 100.0, $"{pct:0}%", Toasts.ShowFile ? (p.File ?? "") : "");
         }
         catch { }
     }

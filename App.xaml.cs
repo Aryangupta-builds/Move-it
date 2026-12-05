@@ -28,7 +28,7 @@ public partial class App : Application
     static void Fail(string where, Exception ex)
     {
         Log(where, ex);
-        try { MessageBoxW(IntPtr.Zero, $"MoveIt could not start.\n\n{where}\n{ex.GetType().Name}: {ex.Message}\n\nDetails: {LogPath}", "MoveIt", 0x10); } catch { }
+        try { MessageBoxW(IntPtr.Zero, $"Move It could not start.\n\n{where}\n{ex.GetType().Name}: {ex.Message}\n\nDetails: {LogPath}", "Move It", 0x10); } catch { }
     }
 
     public App()

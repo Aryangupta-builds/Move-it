@@ -2,7 +2,7 @@
 export const GH = "https://github.com/Aryangupta-builds/Move-it";
 export const ISSUES = GH + "/issues";
 
-export const PRIVACY_NOTE = "Phone to Phone, PC to Phone and laptop to laptop transfers are encrypted, and Phone to Phone and PC to Phone show a 4-digit code on both screens to compare. Phone to PC is encrypted too when the phone and the laptop both run the latest MOVE IT: the file contents and the list of what you send are protected. File names, the pairing code and progress texts still travel unprotected on your local network, so use your own home or hotspot network. If the laptop has an older MOVE IT, the app tells you that files go without encryption.";
+export const PRIVACY_NOTE = "Phone to Phone, PC to Phone and laptop to laptop transfers are encrypted, and Phone to Phone and PC to Phone show a 4-digit code on both screens to compare. Phone to PC is encrypted too when the phone and the laptop both run the latest Move It: the file contents and the list of what you send are protected. File names, the pairing code and progress texts still travel unprotected on your local network, so use your own home or hotspot network. If the laptop has an older Move It, the app tells you that files go without encryption.";
 export const SAMSUNG_NOTE = "If Auto Blocker stops the install, open Settings &rarr; Security and privacy &rarr; Auto Blocker and switch it off for now. The app is not on the Play Store, so Android asks these extra questions. That is normal.";
 
 // 1. HERO
@@ -18,7 +18,7 @@ export const IOS = {
 // 2. THE STORY BEHIND MOVE IT: three stages (Problem, Idea, Journey). All text is the original story, regrouped.
 export const STORY = {
   label: "How it all started",
-  title: "The Story Behind MOVE IT",
+  title: "The Story Behind Move It",
   lead: "I Just Wanted a New Laptop. That's literally it.",
   problem: {
     title: "The Problem",
@@ -58,13 +58,13 @@ export const STORY = {
       { t: "The Learning Curve", p: ["I knew some C, some C++, and a little HTML.", "Apparently, I was about to learn a lot more."] },
       { t: "Meet My AI Assistants", p: ["Claude and ChatGPT became important parts of my development journey.", "I brought the ideas. They helped me explore solutions, understand code, and work through problems."], logos: true },
       { t: "The Debugging Era", p: ["It worked.", "Then it didn't.", "Then I changed something.", "Then something else stopped working.", "Classic development experience."] },
-      { t: "MOVE IT Takes Shape", p: ["One feature became another. Another became ten.", "And eventually, my little idea started looking like a real application."] }
+      { t: "Move It Takes Shape", p: ["One feature became another. Another became ten.", "And eventually, my little idea started looking like a real application."] }
     ],
     reality: {
       title: "No, I Didn't Build It With Magic.",
       body: "Just curiosity, late-night ideas, AI-assisted coding, debugging, learning, and a questionable number of \u201cWhy isn't this working?\u201d moments.",
       a: "I am still learning. I am still improving.",
-      b: "And MOVE IT is growing with me."
+      b: "And Move It is growing with me."
     }
   }
 };
@@ -73,8 +73,8 @@ export const STORY = {
 // Every feature below was already listed on the old site; nothing new is claimed.
 export const FEATURES = {
   label: "Beyond file sharing",
-  title: "Everything MOVE IT Can Do",
-  lead: "MOVE IT is not just a file sender. It is the whole new-laptop checklist, in one app.",
+  title: "Everything Move It Can Do",
+  lead: "Move It is not just a file sender. It is the whole new-laptop checklist, in one app.",
   groups: [
     {
       icon: "Link", tag: "Move", title: "File Transfer & Migration",
@@ -92,7 +92,7 @@ export const FEATURES = {
         ["Know What's Happening", "See transfer progress and useful information while your data moves."],
         ["Resume, Don't Restart", "If the connection drops, continue where it stopped. Files already verified are not sent again."],
         ["Encrypted, Never Overwritten", "Transfers are encrypted and checked with a pairing code. Existing files are kept, or backed up first."],
-        ["Your Data Stays Yours", "MOVE IT is designed around direct device-to-device transfers rather than requiring a cloud account."]
+        ["Your Data Stays Yours", "Move It is designed around direct device-to-device transfers rather than requiring a cloud account."]
       ],
       chipsTitle: "What it moves",
       chips: ["Files", "Folders", "Photos", "Videos", "Music", "Documents", "Contacts", "Call history", "Calendar", "Text messages", "Apps", "A whole phone"]
@@ -101,10 +101,10 @@ export const FEATURES = {
       icon: "Refresh", tag: "Updates", title: "Software & Driver Updates",
       main: [
         ["App Updates in One Place", "See which apps on your laptop have a newer version and update them from the official source, one confirmation at a time."],
-        ["Update the Drivers", "A fresh laptop wants fresh drivers too. MOVE IT asks Windows Update what is newer for this laptop, you tick what you want, and it can make a restore point first. Windows asks once for administrator permission, and some drivers need a restart."]
+        ["Update the Drivers", "A fresh laptop wants fresh drivers too. Move It asks Windows Update what is newer for this laptop, you tick what you want, and it can make a restore point first. Windows asks once for administrator permission, and some drivers need a restart."]
       ],
       more: [
-        ["Windows Apps, Installed for You", "MOVE IT checks the apps on your phone, finds their official Windows versions (winget and Microsoft Store) and installs the ones you approve."]
+        ["Windows Apps, Installed for You", "Move It checks the apps on your phone, finds their official Windows versions (winget and Microsoft Store) and installs the ones you approve."]
       ]
     },
     {
@@ -135,7 +135,7 @@ export const HOW = {
   label: "No rocket science required",
   title: "Three Steps. That's the Idea.",
   steps: [
-    ["Link", "Connect Devices", "Open MOVE IT on your devices and establish a connection."],
+    ["Link", "Connect Devices", "Open Move It on your devices and establish a connection."],
     ["Select", "Select Data", "Choose the files, folders, and supported data you actually want to move."],
     ["Play", "Transfer Files", "Start the transfer and follow its progress."]
   ],
@@ -149,7 +149,7 @@ export const FAQ_GROUPS = [
     items: [
       {
         q: "Which devices and directions work?",
-        a: "<p>Windows 10 or 11, and Android 7.0 or newer. Laptop to laptop, phone to laptop (both ways) and phone to phone are all in the app. Install MOVE IT on both devices; for phone and laptop, pair with the QR code.</p><p>Phone to phone works on the same Wi-Fi, or one phone joins the other's hotspot. On Android 10 or newer there is also Wi-Fi Direct (new): the receiving phone shows a QR code and the other phone joins it, with no shared network. If a phone does not support it, use Wi-Fi or a hotspot. You can send chosen files, or move photos, files, contacts, call history, calendar events and apps to a new phone.</p><p>There is no iPhone app. Apple wants $99 a year and a Mac before my app may even say hello. I have a laptop, a phone and vibes. In the meantime an iPhone can still send files to a laptop that runs MOVE IT: scan the QR code with the camera.</p>"
+        a: "<p>Windows 10 or 11, and Android 7.0 or newer. Laptop to laptop, phone to laptop (both ways) and phone to phone are all in the app. Install Move It on both devices; for phone and laptop, pair with the QR code.</p><p>Phone to phone works on the same Wi-Fi, or one phone joins the other's hotspot. On Android 10 or newer there is also Wi-Fi Direct (new): the receiving phone shows a QR code and the other phone joins it, with no shared network. If a phone does not support it, use Wi-Fi or a hotspot. You can send chosen files, or move photos, files, contacts, call history, calendar events and apps to a new phone.</p><p>There is no iPhone app. Apple wants $99 a year and a Mac before my app may even say hello. I have a laptop, a phone and vibes. In the meantime an iPhone can still send files to a laptop that runs Move It: scan the QR code with the camera.</p>"
       },
       {
         q: "Does it need the internet, an account or a cable?",
@@ -162,11 +162,11 @@ export const FAQ_GROUPS = [
     items: [
       {
         q: "What can the app see, and is it encrypted?",
-        a: "<table class=\"perms\">\n<tr><td>Photos, videos, audio</td><td>To copy the files you choose.</td></tr>\n<tr><td>All files access</td><td>Only for moving everything to a new phone, so files keep their folders.</td></tr>\n<tr><td>Contacts, call history, calendar</td><td>Only when you pick them for a phone to phone move.</td></tr>\n<tr><td>Installed apps</td><td>Names, and the app files only when you move apps to a new phone.</td></tr>\n<tr><td>Text messages</td><td>Only for Save a copy of text messages and Put text messages back in Settings. Optional.</td></tr>\n<tr><td>Wi-Fi and wake lock</td><td>Keeps Wi-Fi fast and the phone awake during a transfer.</td></tr>\n</table>\n<p><span class=\"good\">Never:</span> passwords, sign-ins, Wi-Fi passwords or other apps' data. Text messages are only read when you tap Save a copy of text messages in Settings, and that copy is a file on your own phone. To put messages back, MOVE IT is the default SMS app only while it adds them, then you choose your normal SMS app again (picture messages are not restored). Nothing is sent until you start a transfer.</p>\n<p>" + PRIVACY_NOTE + "</p>"
+        a: "<table class=\"perms\">\n<tr><td>Photos, videos, audio</td><td>To copy the files you choose.</td></tr>\n<tr><td>All files access</td><td>Only for moving everything to a new phone, so files keep their folders.</td></tr>\n<tr><td>Contacts, call history, calendar</td><td>Only when you pick them for a phone to phone move.</td></tr>\n<tr><td>Installed apps</td><td>Names, and the app files only when you move apps to a new phone.</td></tr>\n<tr><td>Text messages</td><td>Only for Save a copy of text messages and Put text messages back in Settings. Optional.</td></tr>\n<tr><td>Wi-Fi and wake lock</td><td>Keeps Wi-Fi fast and the phone awake during a transfer.</td></tr>\n</table>\n<p><span class=\"good\">Never:</span> passwords, sign-ins, Wi-Fi passwords or other apps' data. Text messages are only read when you tap Save a copy of text messages in Settings, and that copy is a file on your own phone. To put messages back, Move It is the default SMS app only while it adds them, then you choose your normal SMS app again (picture messages are not restored). Nothing is sent until you start a transfer.</p>\n<p>" + PRIVACY_NOTE + "</p>"
       },
       {
         q: "Will it mess up my files?",
-        a: "<p>MOVE IT copies files. It does not delete or change the originals, and it does not overwrite files that already exist on the destination. Still, keep a backup of anything you cannot lose. That is good advice for every app, including this one.</p>"
+        a: "<p>Move It copies files. It does not delete or change the originals, and it does not overwrite files that already exist on the destination. Still, keep a backup of anything you cannot lose. That is good advice for every app, including this one.</p>"
       }
     ]
   },
@@ -175,11 +175,11 @@ export const FAQ_GROUPS = [
     items: [
       {
         q: "Chrome or Play Protect calls it a threat. Is it a virus?",
-        a: "<p>No. These warnings appear for every app installed from outside the Play Store, and for apps Google has not seen yet. MOVE IT also asks for access to photos and contacts, and scanners are cautious about that by design. Install it only from this page, and you can check the fingerprint in the next question.</p><p>" + SAMSUNG_NOTE + "</p>"
+        a: "<p>No. These warnings appear for every app installed from outside the Play Store, and for apps Google has not seen yet. Move It also asks for access to photos and contacts, and scanners are cautious about that by design. Install it only from this page, and you can check the fingerprint in the next question.</p><p>" + SAMSUNG_NOTE + "</p>"
       },
       {
         q: "How do I check the file is genuine, or remove the app?",
-        a: "<p>Every build is made automatically by GitHub from the project's code. Fingerprint (SHA-256) of the current file:</p><p><code data-sha>{{SHA}}</code></p><p>Compare it with an app such as Hash Droid. If it differs, do not install the file.</p><p>To remove the app, long-press the MOVE IT icon and tap App info, then Uninstall. Files already copied stay where they are.</p>"
+        a: "<p>Every build is made automatically by GitHub from the project's code. Fingerprint (SHA-256) of the current file:</p><p><code data-sha>{{SHA}}</code></p><p>Compare it with an app such as Hash Droid. If it differs, do not install the file.</p><p>To remove the app, long-press the Move It icon and tap App info, then Uninstall. Files already copied stay where they are.</p>"
       }
     ]
   },
@@ -188,7 +188,7 @@ export const FAQ_GROUPS = [
     items: [
       {
         q: "How do I fix connection problems?",
-        a: "<p>Check that both devices are on the same Wi-Fi (or one is on the other's hotspot), and that the laptop's Windows Firewall allows MOVE IT. On the phone, keep the Ready to Receive screen open. If search finds nothing, use the QR code or type the address shown on the other device.</p>"
+        a: "<p>Check that both devices are on the same Wi-Fi (or one is on the other's hotspot), and that the laptop's Windows Firewall allows Move It. On the phone, keep the Ready to Receive screen open. If search finds nothing, use the QR code or type the address shown on the other device.</p>"
       },
       {
         q: "Who made this, and what if I find a bug?",

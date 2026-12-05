@@ -17,16 +17,18 @@ public class AppSettings
     public string SaveFolder { get; set; } = "";
     public bool OpenWhenDone { get; set; } = true;
     public bool SetupDone { get; set; } = false;
+    public bool HasTransferred { get; set; } = false;   // true after the first finished send or receive: the big "More features" card on the home page then becomes a small link
+    public bool ShowUtilities { get; set; } = true;     // Settings switch: false hides the card and the link from the home page (the Utilities page stays in Settings)
     public bool MobileShare { get; set; } = true;
     public bool AllowPlain { get; set; } = true;     // spec 26: allow unencrypted TCP with an older MoveIt that cannot encrypt
     public bool NoteShowFile { get; set; } = true;   // progress notification: also show the file name (false = percentage only)
     public bool SkipJunk { get; set; } = true;       // a migration leaves out junk files (temporary files, thumbnail caches, unfinished downloads)
     public bool NoteDone { get; set; } = true;       // notification when a transfer has finished
     public bool TrayEnabled { get; set; } = false;   // off by default: closing the window exits the app
-    public bool AutoUpdate { get; set; } = false;    // "Auto updater": check for a new MOVE IT at start, download + verify it, then ask once to restart
+    public bool AutoUpdate { get; set; } = false;    // "Auto updater": check for a new Move It at start, download + verify it, then ask once to restart
     // "Automatic updates and cleaning": everything is off until the user turns it on; one switch pauses all of it
     public bool AutoAppsOn { get; set; } = false;      // update outdated apps by itself (winget, official source)
-    public bool AutoDriversOn { get; set; } = false;   // look for driver updates by itself (Windows Update); installs by itself only when MOVE IT runs as administrator
+    public bool AutoDriversOn { get; set; } = false;   // look for driver updates by itself (Windows Update); installs by itself only when Move It runs as administrator
     public bool AutoJunkOn { get; set; } = false;      // clean junk files by itself (same safe list as Clean junk files), about once a week
     public bool AutoPaused { get; set; } = false;      // stops all automatic work without losing the other choices
     public bool AutoSmart { get; set; } = true;        // true: whenever a fast network (Wi-Fi or cable, not metered) is connected; false: once a day at AutoHour

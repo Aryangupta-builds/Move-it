@@ -15,7 +15,7 @@ public sealed partial class MainWindow
             if (await Confirm("Folder Sync is allowed", $"The other laptop may sync with:\n{SyncHost.Root}\n\nStop allowing it now?", "Stop allowing", "Keep allowing")) { SyncHost.Root = null; await Msg("Stopped", "Folder Sync is off on this laptop."); }
             return;
         }
-        if (!await Confirm("Allow Folder Sync on this laptop?", "You choose ONE folder. While MoveIt is open and on the Receive screen, a laptop that knows your pairing code can add or update files in that folder and read them. Files are only moved to .moveit-sync-trash, never erased, and only deletions you approve on the other laptop are applied. This switches off when MoveIt closes.", "Choose folder", "Cancel")) return;
+        if (!await Confirm("Allow Folder Sync on this laptop?", "You choose ONE folder. While Move It is open and on the Receive screen, a laptop that knows your pairing code can add or update files in that folder and read them. Files are only moved to .moveit-sync-trash, never erased, and only deletions you approve on the other laptop are applied. This switches off when Move It closes.", "Choose folder", "Cancel")) return;
         var f = await PickDir(); if (f == null) return;
         if (BadSyncFolder(f)) { await Msg("Folder not allowed", "Do not choose a drive, your whole profile, or system/app folders."); return; }
         SyncHost.Root = f; FolderIcons.AutoSyncIcon(f);

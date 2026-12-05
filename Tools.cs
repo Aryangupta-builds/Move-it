@@ -56,7 +56,7 @@ public sealed partial class MainWindow
             ("Epic Games", "https://www.epicgames.com/id/login", Path.Combine(local, "EpicGamesLauncher"))
         };
         var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = "Sign in yourself on this laptop. MoveIt never copies passwords, tokens or sessions.", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = "Sign in yourself on this laptop. Move It never copies passwords, tokens or sessions.", TextWrapping = TextWrapping.Wrap });
         var boxes = new List<(string, CheckBox)>();
         foreach (var a in list)
         {

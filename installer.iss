@@ -1,4 +1,4 @@
-; Inno Setup 6.3+ script - builds MOVE-IT-Setup.exe
+; Inno Setup 6.3+ script - builds inner-out\MOVE-IT-Inner.exe (embedded in the custom MOVE-IT-Setup.exe window, see Setup\)
 ; Features used: WizardStyle=modern, several image files per setting (100/125/150/200 % scaling, Inno 6.0+), [Messages], CreateCustomPage, ShellExec.
 ; NOT used: 'modern dynamic' (needs 6.4+) and custom wizard fonts. The images come from tools\make_wizard_images.py (run it, then commit the Assets\wizard-*.bmp files).
 #define AppVer "1.4.0"
@@ -9,21 +9,22 @@
 [Setup]
 ; AppId stays "MoveIt" so version 1.2 installs are upgraded, not duplicated
 AppId=MoveIt
-AppName=MOVE IT
+AppName=Move It
 AppVersion={#AppVer}
-AppVerName=MOVE IT {#AppVer}
+AppVerName=Move It {#AppVer}
 VersionInfoVersion={#AppVer}
 AppPublisher=Aryan Gupta
 DefaultDirName={autopf}\MOVE IT
 DisableWelcomePage=no
 DisableProgramGroupPage=yes
-OutputBaseFilename=MOVE-IT-Setup
-OutputDir=installer-out
+; the plain Inno exe is only the inner part of the custom setup window (Setup\). It must never be shipped, so it has its own name and folder.
+OutputBaseFilename=MOVE-IT-Inner
+OutputDir=inner-out
 SetupIconFile=Assets\logo.ico
 WizardImageFile=Assets\wizard-100.bmp,Assets\wizard-125.bmp,Assets\wizard-150.bmp,Assets\wizard-200.bmp
 WizardSmallImageFile=Assets\wizard-small-100.bmp,Assets\wizard-small-125.bmp,Assets\wizard-small-150.bmp,Assets\wizard-small-200.bmp
 UninstallDisplayIcon={app}\MoveIt.exe
-UninstallDisplayName=MOVE IT
+UninstallDisplayName=Move It
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
@@ -31,7 +32,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog commandline
 UsedUserAreasWarning=no
-; setup closes MOVE IT itself (see PrepareToInstall): the plain Windows "applications are using files" page is never shown
+; setup closes Move It itself (see PrepareToInstall): the plain Windows "applications are using files" page is never shown
 CloseApplications=no
 WizardStyle=modern
 ; the tasks page leads straight to the Install button (no extra "ready" page), like a game / emulator setup
@@ -40,19 +41,19 @@ DisableReadyPage=yes
 WizardSizePercent=140,140
 
 [Messages]
-WelcomeLabel1=MOVE IT
+WelcomeLabel1=Move It
 WelcomeLabel2=Move everything between any device.%n%nFiles, photos and whole folders go straight between your laptop, PC and phone. No cloud, no account.%n%nSetup takes about a minute.
 WizardSelectTasks=Make it yours
 SelectTasksDesc=Pick what setup should add.
 SelectTasksLabel2=Tick the boxes you want. You can change all of this later in Windows.
-FinishedHeadingLabel=MOVE IT is ready
-FinishedLabel=Setup is done. Tick the box below to open MOVE IT now, then click Finish.
+FinishedHeadingLabel=Move It is ready
+FinishedLabel=Setup is done. Tick the box below to open Move It now, then click Finish.
 FinishedLabelNoIcons=Setup is done. Click Finish to close it.
 
 [Tasks]
 Name: "desktopicon"; Description: "Add a shortcut on the desktop"; GroupDescription: "Shortcuts:"
 Name: "startmenu"; Description: "Add a shortcut in the Start menu"; GroupDescription: "Shortcuts:"
-Name: "startup"; Description: "Start MOVE IT when I sign in to Windows"; GroupDescription: "Options:"; Flags: unchecked
+Name: "startup"; Description: "Start Move It when I sign in to Windows"; GroupDescription: "Options:"; Flags: unchecked
 
 [InstallDelete]
 ; shortcuts left by 1.2
@@ -73,7 +74,7 @@ Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MoveIt"" di
 ; one fixed value name = no duplicate startup entries; written for the signed-in user
 Filename: "reg.exe"; Parameters: "add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v MoveIt /t REG_SZ /d ""\""{app}\MoveIt.exe\"" --startup"" /f"; Flags: runhidden runasoriginaluser; Tasks: startup
 Filename: "reg.exe"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v MoveIt /f"; Flags: runhidden runasoriginaluser; Tasks: not startup
-Filename: "{app}\MoveIt.exe"; Description: "Launch MOVE IT"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MoveIt.exe"; Description: "Launch Move It"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; RunOnceId: "fw"; Check: IsAdminInstallMode
@@ -282,7 +283,7 @@ begin
   if Step <> usPostUninstall then exit;
   RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'MoveIt');
   D := ExpandConstant('{localappdata}\MoveIt');
-  if DirExists(D) and (SuppressibleMsgBox('Also delete MOVE IT settings and transfer history?' + #13#10 +
+  if DirExists(D) and (SuppressibleMsgBox('Also delete Move It settings and transfer history?' + #13#10 +
      'Your received files are not deleted.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then
   begin
     { only these files: the Incoming folder can still hold received files }

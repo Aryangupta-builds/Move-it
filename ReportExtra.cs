@@ -8,7 +8,7 @@ public sealed partial class MainWindow
         static string N(int? v) => v?.ToString() ?? "Not available";
         static string Dur(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min {t.Seconds} s" : t.TotalMinutes >= 1 ? $"{t.Minutes} min {t.Seconds} s" : $"{Math.Max(0, t.Seconds)} s";
         static string Speed(long b, TimeSpan t) => b > 0 && t.TotalSeconds >= 1 ? $"Average speed: {AppInfo.Fmt((long)(b / t.TotalSeconds))}/s (whole transfer, includes waiting)\n" : "";
-        var text = $"MoveIt {AppInfo.Version} - {kind} report\nFrom: {from}\nTo: {to}\nMethod: Local network (TCP)\nStarted: {start:yyyy-MM-dd HH:mm:ss}\nFinished: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
+        var text = $"Move It {AppInfo.Version} - {kind} report\nFrom: {from}\nTo: {to}\nMethod: Local network (TCP)\nStarted: {start:yyyy-MM-dd HH:mm:ss}\nFinished: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
                    $"Duration: {Dur(DateTime.Now - start)}\n{Speed(bytes, DateTime.Now - start)}Selected: {selected}\nSuccessful: {N(ok)}\nFailed: {N(failed)}\nSkipped: {N(skipped)}\nSelected data: {AppInfo.Fmt(bytes)}\nFinal status: {status}\n";
         var list = problems?.Take(200).ToList();
         if (list is { Count: > 0 }) text += "\nProblems:\n - " + string.Join("\n - ", list) + "\n";

@@ -27,7 +27,7 @@ public sealed partial class MainWindow
     readonly Dictionary<string, BitmapImage> lsThumbs = new(StringComparer.OrdinalIgnoreCase);                  // small previews, kept so the page does not flicker when it is redrawn
     readonly Dictionary<string, (long Size, int Count)> lsInfo = new(StringComparer.OrdinalIgnoreCase);          // size + file count of each chosen path (folders are counted in the background)
     readonly Dictionary<string, TextBlock> lsRowSub = new(StringComparer.OrdinalIgnoreCase);                     // the small grey line of each row, updated when a folder has been counted
-    string lsUrl = "", lsDirect = "", lsNote = "", lsPw = ""; int lsHours = 24;   // lsUrl = the MOVE IT link people get (QR, copy, email); lsDirect = the plain tunnel address
+    string lsUrl = "", lsDirect = "", lsNote = "", lsPw = ""; int lsHours = 24;   // lsUrl = the Move It link people get (QR, copy, email); lsDirect = the plain tunnel address
     BitmapImage? lsQr; StackPanel? lsDlList; TextBlock? lsSummaryText, lsStopsText, lsPwText, lsEmpty;
     sealed class ShareRow { public StackPanel Row = null!; public ProgressBar Bar = null!; public TextBlock Sub = null!; public bool Final; }
     readonly Dictionary<string, ShareRow> lsRows = new();   // one row per file + visitor, updated in place (no rebuild, no flicker)
@@ -211,7 +211,7 @@ public sealed partial class MainWindow
         ht.Children.Add(ATb("Files go straight from this laptop. Nothing is uploaded to a cloud.", "MiBody", 0.85, true));
         var hi = ATile("\uE71B", "TileBlue", 56); Grid.SetColumn(ht, 1); hdr.Children.Add(hi); hdr.Children.Add(ht);
         shareBody.Children.Add(ShareCard(hdr));
-        if (!QuickTunnel.Available) { var w = ATb("The internet tunnel program is not inside this copy of MOVE IT, so I cannot make a link yet.", "MiCaption", 1, true); w.Foreground = Res("WarnBrush"); shareBody.Children.Add(w); }
+        if (!QuickTunnel.Available) { var w = ATb("The internet tunnel program is not inside this copy of Move It, so I cannot make a link yet.", "MiCaption", 1, true); w.Foreground = Res("WarnBrush"); shareBody.Children.Add(w); }
         if (lsNote != "") shareBody.Children.Add(ATb(lsNote, "MiCaption", 1, true));
 
         // files card
@@ -321,7 +321,7 @@ public sealed partial class MainWindow
             top.Children.Add(ATile("\uE72E", "TileBlue", 40));
             var head = ATb("Anyone with the link can download these files.", "MiSubhead", 1, true); head.VerticalAlignment = VerticalAlignment.Center; head.MaxWidth = 340; top.Children.Add(head);
             warn.Children.Add(top);
-            warn.Children.Add(ATb("They can until you stop sharing, the link expires, or MOVE IT closes.", "MiBody", 1, true));
+            warn.Children.Add(ATb("They can until you stop sharing, the link expires, or Move It closes.", "MiBody", 1, true));
             warn.Children.Add(ATb("Share the link only with people you trust. A password is a good idea.", "MiBody", 0.85, true));
             if (!await ConfirmAccent("Before you share", warn, "I understand, create link", "Cancel")) return;
             try { Directory.CreateDirectory(Path.GetDirectoryName(ShareNoticeFile)!); File.WriteAllText(ShareNoticeFile, "ok"); } catch { }

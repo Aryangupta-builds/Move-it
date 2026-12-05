@@ -11,8 +11,8 @@ const ROWS = [
 // a calm picture of the app: a window with three encrypted transfers whose bars fill, plus a small "completed" card
 function AppMock() {
   return (
-    <div className="mock" role="img" aria-label="MOVE IT showing three encrypted transfers in progress">
-      <div className="mock-bar"><i /><i /><i /><span>MOVE IT</span><em><Lock />Encrypted</em></div>
+    <div className="mock" role="img" aria-label="Move It showing three encrypted transfers in progress">
+      <div className="mock-bar"><i /><i /><i /><span>Move It</span><em><Lock />Encrypted</em></div>
       <div className="mock-body">
         <aside className="mock-side">
           <b className="on">Home</b><b>Send</b><b>Receive</b><b>Backup</b><b>Settings</b>

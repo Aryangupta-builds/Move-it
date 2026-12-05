@@ -22,13 +22,13 @@ public sealed partial class MainWindow
             var text = await view.GetTextAsync();
             if (text.Length == 0 || text.Length > 200_000) { await Msg("Cannot send", "Text must be between 1 and 200,000 characters."); return; }
             var preview = text.Length > 200 ? text[..200] + "…" : text;
-            if (!await Confirm("Send clipboard text?", $"To {name}:\n\n{preview}\n\nIt is encrypted if the other laptop also runs this MoveIt version (an older version would receive it unencrypted). It is saved there as a text file. Do not send passwords or private data.", "Send", "Cancel")) return;
+            if (!await Confirm("Send clipboard text?", $"To {name}:\n\n{preview}\n\nIt is encrypted if the other laptop also runs this Move It version (an older version would receive it unencrypted). It is saved there as a text file. Do not send passwords or private data.", "Send", "Cancel")) return;
             if (!ClipSwitch.IsOn) return;
             tmp = Path.Combine(Path.GetTempPath(), $"MoveIt-Clipboard-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
             await File.WriteAllTextAsync(tmp, text);
             using var to = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             var rep = await Sender.Send(host, code, DeviceName, new List<(string, string)> { (tmp, Path.GetFileName(tmp)) }, new Progress<Prog>(_ => { }), to.Token);
-            await Msg(rep.Clean && rep.Sent == 1 ? "Text sent" : "Text not sent", rep.Clean && rep.Sent == 1 ? (rep.Encrypted ? "Sent encrypted. " : "Sent WITHOUT encryption (older MoveIt on the other laptop). ") + "If clipboard sharing is on there, a Copy prompt appears; otherwise open Settings, choose \"Copy received text\" and select the file." : Some(rep.Problems));
+            await Msg(rep.Clean && rep.Sent == 1 ? "Text sent" : "Text not sent", rep.Clean && rep.Sent == 1 ? (rep.Encrypted ? "Sent encrypted. " : "Sent WITHOUT encryption (older Move It on the other laptop). ") + "If clipboard sharing is on there, a Copy prompt appears; otherwise open Settings, choose \"Copy received text\" and select the file." : Some(rep.Problems));
         }
         catch (Exception ex) { await Msg("Text not sent", ex.Message); }
         finally

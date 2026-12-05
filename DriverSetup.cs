@@ -20,6 +20,20 @@ public sealed record GearFound(GearApp App, string Device, string Detail);
 
 public static class GearCatalog
 {
+    // Old graphics cards that the maker's app no longer supports. Returns the honest sentence for the card, or null for a normal card.
+    // Only cards we are sure about: Intel HD Graphics 2000/3000 (last driver 9.17.10.4459), GeForce 400-700 (legacy driver branch), Radeon HD (legacy).
+    public static string? LegacyNote(string key, string device)
+    {
+        if (string.IsNullOrWhiteSpace(device)) return null;
+        if (key == "intel" && System.Text.RegularExpressions.Regex.IsMatch(device, @"HD Graphics\s*(2000|3000)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            return "Intel does not make newer drivers for this old graphics card, so Intel Driver & Support Assistant cannot update it. The driver Windows already has is the last one.";
+        if (key == "nvidia" && System.Text.RegularExpressions.Regex.IsMatch(device, @"GeForce\s+(GT|GTX|GTS)\s*[4-7]\d\d\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            return "NVIDIA moved this old card to a legacy driver. The NVIDIA App does not support it. Open NVIDIA's page to get the legacy driver.";
+        if (key == "amd" && System.Text.RegularExpressions.Regex.IsMatch(device, @"Radeon\s+HD\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            return "AMD moved this old card to legacy drivers. Open AMD's page to get the last driver for it.";
+        return null;
+    }
+
     // Kind: "gpu" or "gear". Exes: where the app's program file usually is (used to see "already installed" and to open the app).
     // Hint: the last steps inside the maker's app, shown to the person.
     static readonly string PF = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);

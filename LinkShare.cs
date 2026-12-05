@@ -27,6 +27,7 @@ public sealed class ShareDl
 public sealed class LinkShare
 {
     public const int MaxFiles = 20000;
+    const int MaxSeqFiles = 500;
     public string Token { get; } = Base64Url(RandomNumberGenerator.GetBytes(32));   // 256 bits
     public int Port { get; private set; }
     public DateTime ExpiresUtc { get; }
@@ -149,6 +150,8 @@ public sealed class LinkShare
         rs.AddHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     }
 
+    static bool IsHttps(HttpListenerRequest rq) => string.Equals(rq.Headers["X-Forwarded-Proto"], "https", StringComparison.OrdinalIgnoreCase);
+
     bool TokenOk(string t) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(t), Encoding.UTF8.GetBytes(Token));
 
     string ClientIp(HttpListenerRequest rq) => rq.Headers["CF-Connecting-IP"] ?? rq.RemoteEndPoint?.Address.ToString() ?? "";
@@ -172,15 +175,40 @@ public sealed class LinkShare
 
             if (rest == "login" && rq.HttpMethod == "POST" && pwHash != null) { await Login(rq, rs); return; }
             if (!get) { await Text(rs, 405, "Not allowed"); return; }
-            if (pwHash != null && !HasSession(rq)) { await Text(rs, 200, LoginPage(false), "text/html"); return; }
+            bool https = string.Equals(rq.Headers["X-Forwarded-Proto"], "https", StringComparison.OrdinalIgnoreCase);
+            if (pwHash != null && !HasSession(rq)) { await Text(rs, 200, LoginPage(false, "", https), "text/html"); return; }
 
-            if (rest == "") { await Text(rs, 200, Page(), "text/html"); return; }
+            if (rest == "")
+            {
+                string? nonce = null;
+                if (Items.Count >= 2 && Items.Count <= MaxSeqFiles)   // the one-by-one download needs a small script: allowed only on this page, only with this random nonce
+                {
+                    nonce = Base64Url(RandomNumberGenerator.GetBytes(16));
+                    rs.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-" + nonce + "'; connect-src 'self'";
+                }
+                await Text(rs, 200, Page(nonce), "text/html"); return;
+            }
+            if (rest == "st" && segs.Length == 3 && int.TryParse(rq.QueryString["i"], out var si) && si >= 0 && si < Items.Count) { await Text(rs, 200, Status(rq, si), "application/json"); return; }
             if (rest == "f" && segs.Length == 4 && int.TryParse(segs[3], out var idx) && idx >= 0 && idx < Items.Count) { await File1(rq, rs, idx); return; }
             if (rest == "t" && segs.Length == 4 && int.TryParse(segs[3], out var ti) && ti >= 0 && ti < Items.Count) { await Thumb(rq, rs, ti); return; }
             if (rest == "zip" && segs.Length == 3) { await Zip(rq, rs); return; }
             await Text(rs, 404, "Not found");
         }
         catch { try { rs.Abort(); } catch { } }
+    }
+
+    // ---------- progress of one file for the web page (only counts + flags, for the visitor that asks) ----------
+    string Status(HttpListenerRequest rq, int idx)
+    {
+        var ip = ClientIp(rq); var name = Items[idx].Rel; ShareDl? best = null;
+        foreach (var d in dls.Values)
+        {
+            if (d.Name != name || d.Ip != ip) continue;
+            bool run = !d.Done && !d.Failed, bRun = best != null && !best.Done && !best.Failed;
+            if (best == null || (run && !bRun) || (run == bRun && d.Id > best.Id)) best = d;
+        }
+        if (best == null) return "{\"id\":0,\"s\":0,\"t\":0,\"d\":0,\"f\":0}";
+        return "{\"id\":" + best.Id + ",\"s\":" + best.Sent + ",\"t\":" + best.Total + ",\"d\":" + (best.Done ? 1 : 0) + ",\"f\":" + (best.Failed ? 1 : 0) + "}";
     }
 
     // ---------- password ----------
@@ -192,7 +220,7 @@ public sealed class LinkShare
 
     async Task Login(HttpListenerRequest rq, HttpListenerResponse rs)
     {
-        if (Environment.TickCount64 < Interlocked.Read(ref lockedUntil)) { await Text(rs, 429, LoginPage(true, "Too many tries. Wait a minute."), "text/html"); return; }
+        if (Environment.TickCount64 < Interlocked.Read(ref lockedUntil)) { await Text(rs, 429, LoginPage(true, "Too many tries. Wait a minute.", IsHttps(rq)), "text/html"); return; }
         string body; using (var r = new StreamReader(rq.InputStream, Encoding.UTF8, false, 1024, true)) { var buf = new char[512]; int n = await r.ReadAsync(buf, 0, buf.Length); body = new string(buf, 0, n); }
         string pw = "";
         foreach (var kv in body.Split('&')) { var p = kv.Split('=', 2); if (p.Length == 2 && p[0] == "p") pw = Uri.UnescapeDataString(p[1].Replace('+', ' ')); }
@@ -202,11 +230,11 @@ public sealed class LinkShare
             var sid = Base64Url(RandomNumberGenerator.GetBytes(24));
             lock (sessions) { if (sessions.Count > 200) sessions.Clear(); sessions.Add(sid); }
             rs.AddHeader("Set-Cookie", $"mi_s={sid}; Path=/s/{Token}; HttpOnly; Secure; SameSite=Strict");
-            rs.StatusCode = 303; rs.AddHeader("Location", $"/s/{Token}/"); rs.Close(); return;
+            await Text(rs, 200, UnlockedPage(IsHttps(rq)), "text/html"); return;   // the padlock opens for a moment, then the page goes on to the files (meta refresh, no script)
         }
         if (Interlocked.Increment(ref fails) >= 8) { Interlocked.Exchange(ref fails, 0); Interlocked.Exchange(ref lockedUntil, Environment.TickCount64 + 60000); }
         await Task.Delay(800);
-        await Text(rs, 401, LoginPage(true, "Wrong password."), "text/html");
+        await Text(rs, 401, LoginPage(true, "Wrong password.", IsHttps(rq)), "text/html");
     }
 
     // ---------- one file (resumable) ----------
@@ -441,6 +469,34 @@ public sealed class LinkShare
     // ---------- the web pages (same HTML and CSS as ShareLink.kt; light + dark by the visitor's setting, no scripts, logo and icons are inline) ----------
     const string LogoUri = "data:image/png;base64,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";
     const string Css = ":root{color-scheme:light dark;--f:Geist,Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--bg:#f5f6fa;--card:#fff;--line:#e4e7ee;--ink:#0e1016;--dim:#5d6473;--acc:#2563eb;--accT:#fff;--wa:rgba(37,99,235,.20);--wb:rgba(124,58,237,.15);--err:#dc2626;--sh:0 1px 2px rgba(16,24,40,.04),0 8px 28px rgba(16,24,40,.06)}@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#141418;--line:#26262d;--ink:#f4f4f6;--dim:#9a9aa6;--acc:#4f8dff;--accT:#08101f;--wa:rgba(79,141,255,.24);--wb:rgba(139,92,246,.20);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3),0 12px 36px rgba(0,0,0,.35)}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;min-height:100vh;display:flex;justify-content:center;padding:26px 16px 40px;color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 18% 0,var(--wa),transparent 70%),radial-gradient(55% 50% at 85% 0,var(--wb),transparent 70%),var(--bg);background-repeat:no-repeat}main{width:100%;max-width:640px}.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}.top img{width:36px;height:36px;border-radius:10px}.top b{font-size:15px;font-weight:700;letter-spacing:.14em}.top span{margin-left:auto;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px}h1{margin:0 0 8px;font-size:clamp(26px,6vw,34px);line-height:1.15;font-weight:650;letter-spacing:-.03em;overflow-wrap:anywhere}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 22px;color:var(--dim);font-size:14px}.meta b{color:var(--ink);font-weight:600}.card{background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);padding:6px 18px}.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.ic,.pv{position:relative;display:grid;place-items:center;overflow:hidden;background:var(--cs);color:var(--c);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em}.ic{flex:none;width:56px;height:56px;border-radius:14px}.ic i,.pv i{font-style:normal}.ic u,.pv u{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat;text-decoration:none}.pv{width:100%;aspect-ratio:16/10;max-height:320px;margin:14px 0 0;border-radius:18px;font-size:13px}.fx{border-bottom:1px solid var(--line)}.fx:last-child{border-bottom:0}.fx .row{border-bottom:0;padding:12px 0 14px}.k-img{--c:#3b82f6;--cs:rgba(59,130,246,.15)}.k-vid{--c:#8b5cf6;--cs:rgba(139,92,246,.15)}.k-aud{--c:#f43f5e;--cs:rgba(244,63,94,.14)}.k-doc{--c:#d97706;--cs:rgba(217,119,6,.15)}.k-zip{--c:#16a34a;--cs:rgba(22,163,74,.15)}.k-oth{--c:#64748b;--cs:rgba(100,116,139,.16)}.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}.nm small{color:var(--dim);font-size:12px}a.b,button.b{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 20px;border:0;border-radius:20px;background:var(--acc);color:var(--accT);font:600 14px/1 var(--f);text-decoration:none;cursor:pointer;white-space:nowrap}a.b:hover,button.b:hover{filter:brightness(1.08)}a.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}.all{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}.hint{color:var(--dim);font-size:12px}.pw{padding:26px 22px}.pw svg{display:block;width:44px;height:44px;margin-bottom:12px;color:var(--acc)}.pw h2{margin:0 0 4px;font-size:20px;font-weight:650;letter-spacing:-.02em}.pw p{margin:0 0 16px;color:var(--dim);font-size:14px}label{display:block;color:var(--dim);font-size:13px;font-weight:600}input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:16px var(--f)}input:focus{outline:2px solid var(--acc);outline-offset:1px}.pw p.e{margin:12px 0 0;color:var(--err);font-size:13px}footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}footer a{color:var(--acc);font-weight:600;text-decoration:none}@media(max-width:420px){.row{gap:11px}.ic{width:48px;height:48px}a.b{padding:0 14px;min-height:38px}}";
+    const string Css2 = ".bar{display:none;height:6px;margin-top:7px;border-radius:99px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);border-radius:99px;transition:width .4s}.ps{display:none;margin-top:3px;color:var(--dim);font-size:12px}.seq .bar,.seq .ps{display:block}.ok,.no,.rt{display:none;flex:none}.ok,.no{width:28px;height:28px}.seq .row a.b{display:none}.row.r{box-shadow:inset 3px 0 0 var(--acc);padding-left:10px}.row.d .bar i{background:#16a34a}.row.d .ok{display:block}.row.d .ps{color:#16a34a}.row.x .bar i{background:var(--err)}.row.x .ps{color:var(--err)}.row.x .no{display:block}.row.x .rt{display:inline-flex}.row.d .ok path{stroke-dasharray:1;stroke-dashoffset:1;animation:dr .5s .05s ease forwards}@keyframes dr{to{stroke-dashoffset:0}}button.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}button.b:disabled{opacity:.6;cursor:default}button.b.rt{min-height:34px;padding:0 14px}.pw .lk{display:block;width:72px;height:72px;margin:0 auto;color:var(--acc);overflow:visible}.lkw{position:relative;width:72px;margin:0 auto 14px}.lk .sh{transform-origin:32px 22px}.lk.sk{animation:shk .5s}@keyframes shk{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}100%{transform:none}}.lk.op .sh{transform:translate(0,-5px) rotate(24deg);animation:lift .7s .2s cubic-bezier(.3,1.5,.5,1) backwards}@keyframes lift{from{transform:none}}.lkw .rg{position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--acc);opacity:0;animation:rg 1s .55s ease-out}@keyframes rg{0%{transform:scale(.7);opacity:.7}100%{transform:scale(1.5);opacity:0}}.pw.un{text-align:center}.pw.un h2{animation:fi .4s .5s backwards}@keyframes fi{from{opacity:0}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.row.d .ok path{stroke-dashoffset:0}}";
+    const string SeqJs = """
+(function(){
+var b=document.getElementById('seq');if(!b)return;
+var rows=document.querySelectorAll('.row[data-i]'),n=rows.length,base=[],cur=-1,busy=false,single=false,t0=0,fs=0,hint=document.getElementById('seqh');
+var label=b.textContent;
+function fmt(x){if(x<1024)return x+' B';var u=['KB','MB','GB','TB'],i=-1;do{x/=1024;i++}while(x>=1024&&i<3);return x.toFixed(x<10?1:0)+' '+u[i]}
+function st(i,c,t,p){var r=rows[i];r.classList.remove('w','r','d','x');r.classList.add(c);r.querySelector('.ps').textContent=t;r.querySelector('.bar i').style.width=p+'%'}
+function get(i,ok,no){fetch('st?i='+i,{credentials:'same-origin',cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(ok,no)}
+function fin(){busy=false;single=false;b.disabled=false;b.textContent=label;var x=document.querySelectorAll('.row.x').length;hint.textContent=x?'Finished. '+x+' file(s) need another try.':'All files finished.'}
+function next(){if(single||cur+1>=n){fin();return}go(cur+1)}
+function go(i){get(i,function(e){base[i]=e.id;cur=i;t0=Date.now();fs=0;st(i,'r','Starting...',0);
+try{rows[i].scrollIntoView({block:'nearest',behavior:'smooth'})}catch(z){}
+var a=document.createElement('a');a.href='f/'+i;a.download='';a.style.display='none';document.body.appendChild(a);a.click();a.remove();tick()},
+function(){hint.textContent='Could not reach the sender. Reload the page and try again.';fin()})}
+function tick(){setTimeout(function(){get(cur,function(e){var i=cur;
+if(e.id>base[i]){var p=e.t?Math.min(100,Math.floor(e.s*100/e.t)):0;
+if(e.d){st(i,'d','Done - '+fmt(e.t),100);next();return}
+if(e.f){if(!fs)fs=Date.now();if(Date.now()-fs>4000){st(i,'x','Stopped. You can try this file again.',p);next();return}}else{fs=0}
+st(i,'r',fmt(e.s)+' of '+fmt(e.t)+' ('+p+'%)',p)}
+else if(Date.now()-t0>20000){st(i,'x','Did not start. Your browser may have blocked it.',0);next();return}
+tick()},function(){tick()})},500)}
+b.onclick=function(){if(busy)return;busy=true;single=false;b.disabled=true;document.body.classList.add('seq');
+for(var i=0;i<n;i++)st(i,'w','Waiting',0);go(0)};
+[].forEach.call(document.querySelectorAll('.rt'),function(btn){btn.onclick=function(){if(busy)return;
+var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabled=true;document.body.classList.add('seq');st(i,'w','Waiting',0);go(i)}});
+})();
+""";
     const string LockSvg = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='10.5' width='16' height='10' rx='3'/><path d='M8 10.5V8a4 4 0 0 1 8 0v2.5'/></svg>";
     const string OffSvg = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M5.6 5.6l12.8 12.8'/></svg>";
 
@@ -463,12 +519,15 @@ public sealed class LinkShare
 
     static string Badge(string name) { var e = Ext(name).ToUpperInvariant(); return e.Length == 0 ? "FILE" : e.Length > 4 ? e[..4] : e; }
 
-    static string Head(string title) =>
-        "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><meta name=color-scheme content='light dark'><title>" + Esc(title) + "</title><style>" + Css +
-        "</style><body><main><div class=top><img src='" + LogoUri + "' alt='MOVE IT'><b>MOVE IT</b><span>Private link</span></div>";
+    static string Lock(string cls) =>
+        "<svg class='lk " + cls + "' viewBox='0 0 48 48' fill=none stroke=currentColor stroke-width=2.6 stroke-linecap=round stroke-linejoin=round aria-hidden=true><g class=sh><path d='M16 22v-6a8 8 0 0 1 16 0v6' /></g><rect x=10 y=22 width=28 height=20 rx=5 /><circle cx=24 cy=32 r=2.2 fill=currentColor stroke=none /></svg>";
 
-    static string Foot(string note) =>
-        "<footer>" + (note.Length == 0 ? "" : "<p>" + note + "</p>") + "<a href='" + Site + "' rel='noopener noreferrer'>Sent with MOVE IT · get the app</a></footer></main></body></html>";
+    static string Head(string title, string extraHead = "") =>
+        "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta name=robots content=noindex><meta name=color-scheme content='light dark'>" + extraHead + "<title>" + Esc(title) + "</title><style>" + Css + Css2 +
+        "</style><body><main><div class=top><img src='" + LogoUri + "' alt='Move It'><b>Move It</b><span>Private link</span></div>";
+
+    static string Foot(string note, string extra = "") =>
+        "<footer>" + (note.Length == 0 ? "" : "<p>" + note + "</p>") + "<a href='" + Site + "' rel='noopener noreferrer'>Sent with Move It · get the app</a></footer>" + extra + "</main></body></html>";
 
     string Left()
     {
@@ -478,7 +537,7 @@ public sealed class LinkShare
         return $"{Math.Max(1, (int)Math.Ceiling(t.TotalMinutes))} min";
     }
 
-    string Page()
+    string Page(string? nonce)
     {
         long total = Items.Sum(i => i.Size);
         var sb = new StringBuilder(Head("Files from " + deviceName));
@@ -490,7 +549,7 @@ public sealed class LinkShare
             var it = Items[i]; bool th = HasThumb(it.Rel), big = th && bigPreview;
             // The picture is a CSS background on a layer ABOVE the type badge. If the picture cannot be made, the layer stays empty and the badge shows: no broken-image icon, no script.
             if (big) sb.Append("<div class=fx><div class='pv k-").Append(Kind(it.Rel)).Append("'><i>").Append(Esc(Badge(it.Rel))).Append("</i><u style=\"background-image:url('t/").Append(i).Append("?s=l')\"></u></div>");
-            sb.Append("<div class=row>");
+            sb.Append("<div class=row data-i=").Append(i).Append('>');
             if (!big)
             {
                 sb.Append("<span class='ic k-").Append(Kind(it.Rel)).Append("'><i>").Append(Esc(Badge(it.Rel))).Append("</i>");
@@ -498,22 +557,34 @@ public sealed class LinkShare
                 sb.Append("</span>");
             }
             sb.Append("<span class=nm><b title='").Append(Esc(it.Rel)).Append("'>").Append(Esc(it.Rel)).Append("</b><small>").Append(AppInfo.Fmt(it.Size))
-              .Append("</small></span><a class=b href='f/").Append(i).Append("'>Download</a></div>");
+              .Append("</small><span class=bar><i></i></span><span class=ps></span></span><svg class=ok viewBox='0 0 24 24' fill=none stroke='#16a34a' stroke-width=2.2 stroke-linecap=round stroke-linejoin=round aria-hidden=true><circle cx=12 cy=12 r=10 opacity=.3 /><path d='M7 12.5l3.2 3.2L17 9' pathLength=1 /></svg><svg class=no viewBox='0 0 24 24' fill=none stroke='#dc2626' stroke-width=2.2 stroke-linecap=round aria-hidden=true><circle cx=12 cy=12 r=10 opacity=.3 /><path d='M8.5 8.5l7 7M15.5 8.5l-7 7' /></svg><button type=button class='b o rt'>Try again</button><a class=b href='f/").Append(i).Append("'>Download</a></div>");
             if (big) sb.Append("</div>");
         }
         sb.Append("</div>");
         if (Items.Count > 1) sb.Append("<div class=all><a class='b o' href='zip'>Download all as ZIP</a><span class=hint>One file, made while it downloads. If it breaks, start it again.</span></div>");
-        sb.Append(Foot("These files come straight from that laptop, so speed depends on its internet."));
+        if (nonce != null) sb.Append("<div class=all><button class='b o' id=seq type=button>Download all files one by one</button><span class=hint id=seqh aria-live=polite>Starts each file after the previous one finished. If your browser asks, choose Allow.</span></div>");
+        sb.Append(Foot("These files come straight from that laptop, so speed depends on its internet.", nonce == null ? "" : "<script nonce='" + nonce + "'>" + SeqJs + "</script>"));
         return sb.ToString();
     }
 
-    string LoginPage(bool wrong, string msg = "")
+    string LoginPage(bool wrong, string msg = "", bool https = false)
     {
         var sb = new StringBuilder(Head("Password needed"));
-        sb.Append("<div class='card pw'>").Append(LockSvg).Append("<h2>Password needed</h2><p>The sender protected these files. Type the password to open them.</p>")
+        sb.Append("<div class='card pw'><div class=lkw>").Append(Lock(wrong ? "sk" : "")).Append("</div><h2>Password needed</h2><p>The sender protected these files. Type the password to open them.</p>")
           .Append("<form method=post action='login'><label>Password<input type=password name=p autofocus autocomplete=off></label><button class=b type=submit>Open files</button>");
         if (wrong) sb.Append("<p class=e>").Append(Esc(msg)).Append("</p>");
-        sb.Append("</form></div>").Append(Foot(""));
+        sb.Append("</form>");
+        if (https) sb.Append("<p class=hint>Connection is encrypted (HTTPS)</p>");
+        sb.Append("</div>").Append(Foot(""));
+        return sb.ToString();
+    }
+
+    string UnlockedPage(bool https)
+    {
+        var sb = new StringBuilder(Head("Unlocked", "<meta http-equiv=refresh content='1.4;url=/s/" + Token + "/'>"));
+        sb.Append("<div class='card pw un'><div class=lkw>").Append(Lock("op")).Append("<span class=rg></span></div><h2>Unlocked</h2><p>Opening the files...</p><a class=b href='/s/").Append(Token).Append("/'>Continue</a>");
+        if (https) sb.Append("<p class=hint>Connection is encrypted (HTTPS)</p>");
+        sb.Append("</div>").Append(Foot(""));
         return sb.ToString();
     }
 

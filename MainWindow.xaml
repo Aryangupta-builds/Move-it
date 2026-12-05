@@ -23,7 +23,7 @@
             <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE72B;" FontSize="14"/><TextBlock Text="Back"/></StackPanel>
           </Button>
           <Image Source="ms-appx:///Assets/logo.png" Width="26" Height="26"/>
-          <TextBlock Text="MoveIt" Style="{StaticResource MiSubhead}" VerticalAlignment="Center"/>
+          <TextBlock Text="Move It" Style="{StaticResource MiSubhead}" VerticalAlignment="Center"/>
           <Border CornerRadius="8" Padding="7,1" Background="{ThemeResource GlassBrush}" VerticalAlignment="Center"><TextBlock x:Name="VersionText" FontSize="11" Opacity="0.8"/></Border>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -88,7 +88,7 @@
               <Grid VerticalAlignment="Center" Margin="0,0,0,12">
                 <StackPanel x:Name="Step0" Spacing="12">
                   <Border Width="96" Height="96" CornerRadius="26" HorizontalAlignment="Center"><Border.Shadow><ThemeShadow/></Border.Shadow><Image Source="ms-appx:///Assets/logo.png"/></Border>
-                  <TextBlock Text="Welcome to MoveIt" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                  <TextBlock Text="Welcome to Move It" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
                   <TextBlock Text="Move everything to your new laptop over your own WiFi. No cables, no cloud, no account." Opacity="0.75" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>
                   <StackPanel x:Name="S0Host" Spacing="10" Margin="0,8,0,0"/>
                 </StackPanel>
@@ -102,11 +102,16 @@
                   <TextBlock Text="Pick a mode on the Send screen." Opacity="0.75" HorizontalAlignment="Center"/>
                   <StackPanel x:Name="S2Host" Spacing="10" Margin="0,8,0,0"/>
                 </StackPanel>
+                <StackPanel x:Name="StepMore" Spacing="12" Visibility="Collapsed">
+                  <TextBlock Text="More than a transfer tool" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Move It also keeps this laptop tidy and up to date. You find all of it on the Utilities page." Opacity="0.75" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>
+                  <StackPanel x:Name="SMHost" Spacing="10" Margin="0,8,0,0"/>
+                </StackPanel>
                 <StackPanel x:Name="Step3" Spacing="12" Visibility="Collapsed">
                   <TextBlock Text="Allow network access" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center"/>
                   <Border Style="{StaticResource GlassCard}">
                     <StackPanel Spacing="12">
-                      <TextBlock TextWrapping="Wrap" Opacity="0.85" Text="Windows Firewall blocks other devices from reaching apps by default. MoveIt needs access on your private WiFi so the two laptops can find each other and your phone can connect. Everything stays on your local network and nothing goes to the internet."/>
+                      <TextBlock TextWrapping="Wrap" Opacity="0.85" Text="Windows Firewall blocks other devices from reaching apps by default. Move It needs access on your private WiFi so the two laptops can find each other and your phone can connect. Everything stays on your local network and nothing goes to the internet."/>
                       <TextBlock TextWrapping="Wrap" Opacity="0.85" Text="Tap the button, then choose Yes on the Windows prompt. You only do this once."/>
                       <Button x:Name="FwBtn" Content="Allow network access" Style="{StaticResource AccentButtonStyle}" CornerRadius="22" HorizontalAlignment="Stretch" Height="48" Click="Firewall_Click"/>
                       <TextBlock x:Name="FwStatus" Opacity="0.85" TextWrapping="Wrap"/>
@@ -152,6 +157,7 @@
                 <Image Source="ms-appx:///Assets/logo.png" Width="72" Height="72" HorizontalAlignment="Left"/>
                 <TextBlock Text="Transfer your data" FontSize="40" FontWeight="Bold" TextWrapping="Wrap"/>
                 <TextBlock Text="Move everything that matters between your devices, directly over your own network. No cloud, no account." Style="{StaticResource MiBody}" Opacity="0.7"/>
+                <TextBlock Text="...and keep your PC tidy and up to date." Style="{StaticResource MiBody}" Opacity="0.7"/>
                 <Border CornerRadius="16" Padding="12,6" HorizontalAlignment="Left" Background="{ThemeResource GlassBrush}" BorderBrush="{ThemeResource GlassStroke}" BorderThickness="1">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Ellipse Width="8" Height="8" Fill="{StaticResource OkBrush}" VerticalAlignment="Center"/>
@@ -172,6 +178,14 @@
                     <TextBlock Text="Receive on this laptop" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
                 </Button>
+                <Button x:Name="UtilCard" Style="{StaticResource CardButton}" Click="Util_Click" MinHeight="150" HorizontalContentAlignment="Center" AutomationProperties.Name="More features: updater, organizer, cleaner, sync and more">
+                  <StackPanel Spacing="12" HorizontalAlignment="Center">
+                    <Border Width="56" Height="56" CornerRadius="16" Background="{StaticResource TileViolet}" HorizontalAlignment="Center"><FontIcon Glyph="&#xE713;" FontSize="26" Foreground="White"/></Border>
+                    <TextBlock Text="More features" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    <TextBlock Text="Updater, organizer, cleaner, sync and more" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Button>
+                <HyperlinkButton x:Name="UtilLink" Content="Utilities: updater, organizer, cleaner and more" Click="Util_Click" HorizontalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="Open Utilities"/>
               </StackPanel>
             </Grid>
           </ScrollViewer>
@@ -201,7 +215,7 @@
                 <Viewbox MaxWidth="290" MaxHeight="290"><local:Radar x:Name="ScanRadar"/></Viewbox>
               </Grid>
               <TextBlock x:Name="ScanTitle" Text="Looking for nearby laptops…" Style="{StaticResource MiTitle}" FontSize="24" HorizontalAlignment="Center" TextAlignment="Center"/>
-              <TextBlock Text="Open MoveIt on the other laptop and tap Receive, then choose Pairing code" Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center"/>
+              <TextBlock Text="Open Move It on the other laptop and tap Receive, then choose Pairing code" Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center"/>
               <!-- loading state -->
               <Border x:Name="ScanLoading" CornerRadius="16" Padding="14,7" HorizontalAlignment="Center" Background="{ThemeResource GlassBrush}" BorderBrush="{ThemeResource GlassStroke}" BorderThickness="1">
                 <StackPanel Orientation="Horizontal" Spacing="10">
@@ -447,7 +461,7 @@
                         <Rectangle Canvas.Left="4" Canvas.Top="46" Width="38" Height="38" Fill="#0078D4"/><Rectangle Canvas.Left="46" Canvas.Top="46" Width="38" Height="38" Fill="#0078D4"/>
                       </Canvas></Viewbox>
                     <TextBlock Text="Windows laptop" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="Another laptop that has MOVE IT. You type a 6-digit pairing code on it." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock Text="Another laptop that has Move It. You type a 6-digit pairing code on it." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
                 <Button x:Name="RxPhoneCard" Grid.Column="1" Style="{StaticResource CardButton}" Click="RxFromPhone_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Receive from Android">
@@ -459,7 +473,7 @@
                         <Ellipse Canvas.Left="32" Canvas.Top="52" Width="9" Height="9" Fill="White"/><Ellipse Canvas.Left="59" Canvas.Top="52" Width="9" Height="9" Fill="White"/>
                       </Canvas></Viewbox>
                     <TextBlock Text="Android" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="A phone or tablet with the MOVE IT app. Move all your data, or share only some files." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock Text="A phone or tablet with the Move It app. Move all your data, or share only some files." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
                 <Button x:Name="RxWebCard" Grid.Column="2" Style="{StaticResource CardButton}" Click="RxFromWeb_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Receive through a website link or QR code from any browser">
@@ -497,7 +511,7 @@
                         <Rectangle Canvas.Left="4" Canvas.Top="46" Width="38" Height="38" Fill="#0078D4"/><Rectangle Canvas.Left="46" Canvas.Top="46" Width="38" Height="38" Fill="#0078D4"/>
                       </Canvas></Viewbox>
                     <TextBlock Text="Windows laptop" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="Another laptop that has MOVE IT. Files, folders or your whole setup." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock Text="Another laptop that has Move It. Files, folders or your whole setup." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
                 <Button x:Name="TxPhoneCard" Grid.Column="1" Style="{StaticResource CardButton}" Click="TxToPhone_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Send file to Android">
@@ -509,7 +523,7 @@
                         <Ellipse Canvas.Left="32" Canvas.Top="52" Width="9" Height="9" Fill="White"/><Ellipse Canvas.Left="59" Canvas.Top="52" Width="9" Height="9" Fill="White"/>
                       </Canvas></Viewbox>
                     <TextBlock Text="Send file to Android" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="Send files or folders to a phone or tablet that has the MOVE IT app (PC to Phone)." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock Text="Send files or folders to a phone or tablet that has the Move It app (PC to Phone)." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
                 <Button x:Name="TxLinkCard" Grid.Column="2" Style="{StaticResource CardButton}" Click="TxShareLink_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="260" AutomationProperties.Name="Share files with a link that works from anywhere">
@@ -530,7 +544,7 @@
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="460" MaxWidth="560" Spacing="22" Margin="12,8,12,28">
               <StackPanel Spacing="4" HorizontalAlignment="Center">
                 <TextBlock x:Name="PfTitle" Text="Looking for your phone…" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                <TextBlock Text="Open the MOVE IT app on the phone and keep both on the same Wi-Fi." Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                <TextBlock Text="Open the Move It app on the phone and keep both on the same Wi-Fi." Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
               </StackPanel>
               <ProgressRing x:Name="PfRing" IsActive="True" Width="36" Height="36" HorizontalAlignment="Center"/>
               <StackPanel x:Name="PfList" Spacing="10" HorizontalAlignment="Stretch"/>
@@ -556,7 +570,7 @@
               <StackPanel Spacing="4">
                 <TextBlock x:Name="RxTitle" Text="Ready to receive" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
                 <TextBlock x:Name="RxName" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                <TextBlock x:Name="RxInstallHint" Text="MOVE IT should be installed on your new laptop and on the other laptop." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                <TextBlock x:Name="RxInstallHint" Text="Move It should be installed on your new laptop and on the other laptop." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
               </StackPanel>
               <Border x:Name="CodeCard" Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="0,8" MaxWidth="420" HorizontalAlignment="Center">
                 <StackPanel Spacing="14" HorizontalAlignment="Center">
@@ -710,7 +724,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <Border Style="{StaticResource GlassCard}">
                   <StackPanel Spacing="4">
-                    <TextBlock Text="This laptop" Style="{StaticResource MiSubhead}"/>
+                    <TextBlock x:Name="MigMineTitle" Text="This laptop" Style="{StaticResource MiSubhead}"/>
                     <TextBlock x:Name="MigMine" Style="{StaticResource MiBody}"/>
                   </StackPanel>
                 </Border>
@@ -793,6 +807,13 @@
               </Border>
               <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="8">
+                  <TextBlock Text="More features" Style="{StaticResource MiSubhead}"/>
+                  <TextBlock Text="Move It is more than a transfer tool. The extra tools are listed in the cards below, and together on the Utilities page." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Everything Move It can do besides transfers, in one place" Click="Util_Click"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="8">
                   <TextBlock Text="Clean up this laptop" Style="{StaticResource MiSubhead}"/>
                   <TextBlock Text="Free space and keep folders tidy." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <local:ActionRow Glyph="&#xE74D;" Title="Clean junk files" Caption="Free space from temporary files and caches" Click="JunkClean_Click"/>
@@ -818,8 +839,8 @@
                   <local:ActionRow Glyph="&#xE895;" Title="Auto updater for apps" Caption="Scan this laptop for outdated apps and update them" Click="AppUpdates_Click"/>
                   <local:ActionRow Glyph="&#xE950;" Title="Auto updater for drivers" Caption="Set up your graphics card, keyboard, mouse and headset apps step by step" Click="DriverUpdates_Click"/>
                   <ToggleSwitch x:Name="AutoAppsSwitch" Header="Update my apps automatically" OnContent="On" OffContent="Off" Toggled="AutoSwitch_Toggled"/>
-                  <ToggleSwitch x:Name="AutoDriversSwitch" Header="Update my drivers automatically" OnContent="On: found by itself (installed by itself only if MOVE IT runs as administrator)" OffContent="Off" Toggled="AutoSwitch_Toggled"/>
-                  <local:ActionRow x:Name="AutoRow" Glyph="&#xE823;" Title="Automatic updates" Caption="Let MOVE IT update apps and drivers and clean junk by itself" Click="AutoUpdates_Click"/>
+                  <ToggleSwitch x:Name="AutoDriversSwitch" Header="Update my drivers automatically" OnContent="On: found by itself (installed by itself only if Move It runs as administrator)" OffContent="Off" Toggled="AutoSwitch_Toggled"/>
+                  <local:ActionRow x:Name="AutoRow" Glyph="&#xE823;" Title="Automatic updates" Caption="Let Move It update apps and drivers and clean junk by itself" Click="AutoUpdates_Click"/>
                   <local:ActionRow Glyph="&#xE77B;" Title="Account setup" Caption="Sign-in list for the new laptop (no passwords are copied)" Click="Accounts_Click"/>
                 </StackPanel>
               </Border>
@@ -829,7 +850,7 @@
                   <TextBlock Text="Never runs by itself. You start every sync." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <local:ActionRow Glyph="&#xE895;" Title="Folder Sync (optional)" Caption="Keep two folders the same, only when you run it" Click="Sync_Click"/>
                   <local:ActionRow Glyph="&#xE9D9;" Title="Folder Sync dashboard" Caption="Run, pause or stop your saved pairs and see history" Click="SyncDash_Click"/>
-                  <local:ActionRow Glyph="&#xE968;" Title="Folder Sync with the other laptop" Caption="Sync a folder over the MoveIt connection" Click="SyncRemote_Click"/>
+                  <local:ActionRow Glyph="&#xE968;" Title="Folder Sync with the other laptop" Caption="Sync a folder over the Move It connection" Click="SyncRemote_Click"/>
                   <local:ActionRow Glyph="&#xE73E;" Title="Allow Folder Sync on this laptop" Caption="Let the other laptop sync with one folder here" Click="AllowSync_Click"/>
                 </StackPanel>
               </Border>
@@ -837,7 +858,7 @@
                 <StackPanel Spacing="8">
                   <TextBlock Text="Maintenance" Style="{StaticResource MiSubhead}"/>
                   <TextBlock Text="" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
-                  <local:ActionRow Glyph="&#xE9D9;" Title="Run self-check (this PC only)" Caption="Quick test of MoveIt on this laptop" Click="SelfTest_Click"/>
+                  <local:ActionRow Glyph="&#xE9D9;" Title="Run self-check (this PC only)" Caption="Quick test of Move It on this laptop" Click="SelfTest_Click"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource GlassCard}">
@@ -851,7 +872,8 @@
               <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="14">
                   <TextBlock Text="General" Style="{StaticResource MiSubhead}"/>
-                  <TextBox x:Name="NameBox" Header="Device name (shown to other devices)" LostFocus="Name_LostFocus"/>
+                  <TextBox x:Name="NameBox" Header="Device name (shown to other devices)" LostFocus="Name_LostFocus" TextChanged="Name_TextChanged"/>
+                  <Button x:Name="NameSaveBtn" Content="Save name" IsEnabled="False" HorizontalAlignment="Left" Click="NameSave_Click"/>
                   <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel>
@@ -861,18 +883,20 @@
                     <Button Grid.Column="1" Content="Change" Click="SettingsFolder_Click" Style="{StaticResource MiButton}"/>
                   </Grid>
                   <ToggleSwitch x:Name="OpenSwitch" Header="Open the folder when receiving finishes" Toggled="Open_Toggled"/>
-                  <ToggleSwitch x:Name="StartupSwitch" Header="Start MoveIt when I sign in to Windows" Toggled="Startup_Toggled"/>
-                  <ToggleSwitch x:Name="TraySwitch" Header="Keep MoveIt in the system tray when I close the window" Toggled="Tray_Toggled"/>
-                  <TextBlock Text="Off: closing the window exits MoveIt. On: closing hides it to the tray; a running transfer keeps going. Use Exit in the tray menu to quit." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="UtilSwitch" Header="Show Utilities on the home page" Toggled="UtilSwitch_Toggled"/>
+                  <TextBlock Text="Off: the More features card and link are hidden from the home page. You can still open Utilities from Settings." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="StartupSwitch" Header="Start Move It when I sign in to Windows" Toggled="Startup_Toggled"/>
+                  <ToggleSwitch x:Name="TraySwitch" Header="Keep Move It in the system tray when I close the window" Toggled="Tray_Toggled"/>
+                  <TextBlock Text="Off: closing the window exits Move It. On: closing hides it to the tray; a running transfer keeps going. Use Exit in the tray menu to quit." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <ToggleSwitch x:Name="MobileSwitch" Header="Receive files from phone / tablet (QR code)" Toggled="Mobile_Toggled"/>
-                  <TextBlock Text="Uploads from the MOVE IT Android app (latest version) are encrypted. Uploads from a phone or tablet browser use plain HTTP on your Wi-Fi and are NOT encrypted. Turn this off when you do not need it." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Uploads from the Move It Android app (latest version) are encrypted. Uploads from a phone or tablet browser use plain HTTP on your Wi-Fi and are NOT encrypted. Turn this off when you do not need it." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <ToggleSwitch x:Name="JunkSkipSwitch" Header="Leave junk files out of transfers" Toggled="Junk_Toggled"/>
                   <TextBlock Text="Temporary files, picture-preview caches and unfinished downloads are not moved to the other laptop. Before a transfer starts you see how many were left out." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <ToggleSwitch x:Name="NoteFileSwitch" Header="Show the file name in the progress notification" Toggled="Note_Toggled"/>
                   <TextBlock Text="Off: the notification shows only the percentage. On: it also shows the name of the file that is moving." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <ToggleSwitch x:Name="NoteDoneSwitch" Header="Notify me when a transfer finishes" Toggled="Note_Toggled"/>
-                  <ToggleSwitch x:Name="PlainSwitch" Header="Allow unencrypted connection to older MoveIt versions" Toggled="Plain_Toggled"/>
-                  <TextBlock Text="Laptop to laptop transfers are encrypted when both sides run this version. Turn this off to refuse an older MoveIt that cannot encrypt (it will then not connect until it is updated)." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="PlainSwitch" Header="Allow unencrypted connection to older Move It versions" Toggled="Plain_Toggled"/>
+                  <TextBlock Text="Laptop to laptop transfers are encrypted when both sides run this version. Turn this off to refuse an older Move It that cannot encrypt (it will then not connect until it is updated)." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                   <Button Content="Reset to defaults" Click="Reset_Click" Style="{StaticResource MiButton}"/>
                 </StackPanel>
               </Border>
@@ -881,10 +905,10 @@
                   <TextBlock Text="About" Style="{StaticResource MiSubhead}"/>
                   <StackPanel Orientation="Horizontal" Spacing="14">
                     <Image Source="ms-appx:///Assets/logo.png" Width="52" Height="52"/>
-                    <StackPanel VerticalAlignment="Center"><TextBlock Text="MoveIt" Style="{StaticResource MiHeading}"/><TextBlock x:Name="AboutVersion" Style="{StaticResource MiCaption}"/></StackPanel>
+                    <StackPanel VerticalAlignment="Center"><TextBlock Text="Move It" Style="{StaticResource MiHeading}"/><TextBlock x:Name="AboutVersion" Style="{StaticResource MiCaption}"/></StackPanel>
                   </StackPanel>
                   <StackPanel Spacing="8">
-                    <ToggleSwitch x:Name="AutoUpdateSwitch" Header="Auto updater" OnContent="On: MOVE IT looks for a new version when it starts and downloads it for you" OffContent="Off: update only when you press the button" Toggled="AutoUpdate_Toggled"/>
+                    <ToggleSwitch x:Name="AutoUpdateSwitch" Header="Auto updater" OnContent="On: Move It looks for a new version when it starts and downloads it for you" OffContent="Off: update only when you press the button" Toggled="AutoUpdate_Toggled"/>
                     <TextBox x:Name="UpdateUrlBox" Header="Update source (https address of the official update file)" LostFocus="UpdateUrl_LostFocus"/>
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <Button x:Name="UpdateCheckBtn" Content="Check now" Click="UpdateCheck_Click" Style="{StaticResource MiButton}"/>

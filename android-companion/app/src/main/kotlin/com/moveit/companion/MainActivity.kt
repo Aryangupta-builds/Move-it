@@ -134,6 +134,8 @@ class MainActivity : Activity() {
     private var navBar: LinearLayout? = null  // bottom bar: Home / History / Settings
     private var navSel = -1                   // selected bottom tab, -1 = bar hidden
     private var homeCards: LinearLayout? = null
+    private var homeUtilCard: View? = null
+    private var homeUtilLink: View? = null
     private var qrCallback: ((String) -> Unit)? = null   // null = the scanned code is a laptop pairing code
     private var qrPrompt = "Point at the QR code on the laptop"
     private lateinit var modeChip: TextView   // "Wireless" / "USB cable" + Change, on the pairing card
@@ -219,6 +221,13 @@ class MainActivity : Activity() {
     internal fun ts(v: Float) = if (tablet) v * 1.15f else v
     /** "tablet" or "phone", for texts like "This tablet is visible as ..." */
     internal val deviceWord: String get() = if (tablet) "tablet" else "phone"
+    /** the line on the home card: the name the person chose, or "This tablet: <model>" when none is set */
+    internal var homeNameV: TextView? = null
+    internal fun homeNameText(): String {
+        val custom = (getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: "").trim()
+        val ip = try { P2p.localIps().firstOrNull() } catch (e: Exception) { null }
+        return (if (custom.isNotEmpty()) custom else "This $deviceWord: " + Build.MODEL) + (if (ip != null) "  \u2022  $ip" else "")
+    }
 
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
@@ -269,7 +278,7 @@ class MainActivity : Activity() {
         // 1) how the phone and the laptop are connected (no box: just a title and two outlined choices)
         val c1 = section()
         c1.addView(stepTitle(1, "Choose your laptop"))
-        c1.addView(TextView(this).apply { text = "Open MOVE IT on the laptop (same Wi-Fi). It appears here by itself. Tap it to send."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(6), 0, 0) })
+        c1.addView(TextView(this).apply { text = "Open Move It on the laptop (same Wi-Fi). It appears here by itself. Tap it to send."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(6), 0, 0) })
         nearList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c1.addView(nearList)
         drawNearby()
@@ -329,7 +338,7 @@ class MainActivity : Activity() {
         // manual pairing: a clearly separated block, every value has its own label (what the laptop shows in its "No camera?" box)
         c2.addView(View(this).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, dp(1)).also { it.topMargin = dp(24) })
         c2.addView(TextView(this).apply { text = "Connect manually"; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(20), 0, 0) })
-        c2.addView(TextView(this).apply { text = "QR not working or no camera? Just type the 6-digit code that the laptop shows. MOVE IT finds the laptop by itself on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(4), 0, 0) })
+        c2.addView(TextView(this).apply { text = "QR not working or no camera? Just type the 6-digit code that the laptop shows. Move It finds the laptop by itself on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(4), 0, 0) })
         fun lab(t: String): TextView = TextView(this).apply { text = t; textSize = ts(12f); setTextColor(GREY); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(16), 0, 0) }.also { c2.addView(it) }
         lab("6-DIGIT PAIRING CODE")
         codeEdit = field(c2, "6 digits", InputType.TYPE_CLASS_NUMBER)
@@ -388,7 +397,7 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setTitle("The app closed by itself last time")
                 .setMessage(txt)
                 .setPositiveButton("Copy") { _, _ ->
-                    try { (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("MOVE IT error", txt)) } catch (x: Throwable) { }
+                    try { (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Move It error", txt)) } catch (x: Throwable) { }
                 }
                 .setNegativeButton("Close", null).show()
         } catch (e: Throwable) { }
@@ -495,6 +504,7 @@ class MainActivity : Activity() {
 
     internal fun showHome() {
         stage = 0; pickMode = false
+        updateUtilitiesHome()
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
         headView?.visibility = View.VISIBLE; backPill?.visibility = View.GONE; headRight?.visibility = View.VISIBLE; titleV?.visibility = View.GONE; aurora.visibility = View.GONE
@@ -505,7 +515,7 @@ class MainActivity : Activity() {
         val sp = getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
         if (sp.getBoolean("auto_update", false) && System.currentTimeMillis() - sp.getLong("update_ask", 0L) > 7L * 86400000L) {
             sp.edit().putLong("update_ask", System.currentTimeMillis()).apply()
-            showSheet("Check for a new version", "Open the official download page to see if a newer MOVE IT is out?", listOf(Triple("Open download page", true, { openReleases() }), Triple("Not now", false, { })))
+            showSheet("Check for a new version", "Open the official download page to see if a newer Move It is out?", listOf(Triple("Open download page", true, { openReleases() }), Triple("Not now", false, { })))
         }
     }
 
@@ -541,14 +551,14 @@ class MainActivity : Activity() {
         left.addView(logoMark(72), LinearLayout.LayoutParams(dp(72), dp(72)).also { it.bottomMargin = dp(14) })
         val title = TextView(this).apply { text = "Transfer your data"; textSize = ts(34f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
         left.addView(title, LinearLayout.LayoutParams(-1, -2))
-        val body = TextView(this).apply { text = "Move everything that matters between your devices, directly over your own network. No cloud, no account."; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER }
+        val body = TextView(this).apply { text = "Move everything that matters between your devices, directly over your own network. No cloud, no account.\n...and keep your $who tidy and backed up."; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER }
         left.addView(body, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         val chip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6))
             background = box(Theme.card, 16)
             addView(View(this@MainActivity).apply { background = dot(Theme.ok) }, LinearLayout.LayoutParams(dp(8), dp(8)).also { it.marginEnd = dp(8) })
             val ip = try { P2p.localIps().firstOrNull() } catch (e: Exception) { null }
-            addView(TextView(this@MainActivity).apply { text = "This $who: " + Build.MODEL + (if (ip != null) "  \u2022  $ip" else ""); textSize = ts(12f); setTextColor(GREY); maxLines = 1 })
+            addView(TextView(this@MainActivity).apply { text = homeNameText(); textSize = ts(12f); setTextColor(GREY); maxLines = 1; homeNameV = this })
         }
         left.addView(chip, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(16) })
 
@@ -557,7 +567,17 @@ class MainActivity : Activity() {
         val recv = winBigCard(tileIcon("download", Theme.TILE_GREEN), 56, "Receive on this $who", "", 15f) { chooseReceive() }
         send.minimumHeight = dp(if (tablet) 210 else 150); recv.minimumHeight = dp(if (tablet) 210 else 150)
         cards.addView(send, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
-        cards.addView(recv, LinearLayout.LayoutParams(-1, -2))
+        cards.addView(recv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
+        // third card: the extra tools; the big card shows until the first finished transfer, then a small link (Settings can hide both)
+        val util = winBigCard(tileIcon("gear", Theme.TILE_VIOLET), 56, "More features", "Cleaner, backup and more", 15f) { showUtilities() }
+        util.minimumHeight = dp(if (tablet) 210 else 150)
+        cards.addView(util, LinearLayout.LayoutParams(-1, -2))
+        val utilLink = label("Utilities: cleaner, backup and more", 14f, Theme.acc, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(12), dp(12), dp(12), dp(12)); isClickable = true; contentDescription = "Open Utilities"; setOnClickListener { showUtilities() }
+        }
+        cards.addView(utilLink, LinearLayout.LayoutParams(-1, -2))
+        homeUtilCard = util; homeUtilLink = utilLink
+        updateUtilitiesHome()
         homeCards = cards
 
         val row = AdaptiveRow(this, 840, if (tablet) 56 else 40)
@@ -610,7 +630,7 @@ class MainActivity : Activity() {
             addView(label("Receive from which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
             addView(label("Choose the device that sends to this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
             val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Receive files, folders or a whole setup from a PC that has MOVE IT.") { p2p.showReceive(true) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Receive files, folders or a whole setup from a PC that has Move It.") { p2p.showReceive(true) })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Receive files from another Android, on the same Wi-Fi.") { p2p.showReceive(false) })
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
@@ -669,7 +689,7 @@ class MainActivity : Activity() {
         if (list.isEmpty()) {
             d.addView(section().apply {
                 addView(TextView(this@MainActivity).apply { text = "No laptop connected yet"; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-                addView(TextView(this@MainActivity).apply { text = "Open MOVE IT on your Windows laptop, then connect once. It is remembered here."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
+                addView(TextView(this@MainActivity).apply { text = "Open Move It on your Windows laptop, then connect once. It is remembered here."; textSize = ts(13f); setTextColor(GREY); setPadding(0, dp(4), 0, 0) })
                 addView(primaryButton("Connect a laptop") { chooseMode(false) })
             })
             return
@@ -913,6 +933,40 @@ class MainActivity : Activity() {
         isClickable = true; setOnClickListener { sw.toggle() }
     }
 
+    // ---------- Utilities (the Windows "More features" page; only what exists on a phone / tablet) ----------
+    internal fun updateUtilitiesHome() {
+        val sp = getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
+        val show = sp.getBoolean("show_utilities", true); val done = sp.getBoolean("has_transferred", false)
+        homeUtilCard?.visibility = if (show && !done) View.VISIBLE else View.GONE
+        homeUtilLink?.visibility = if (show && done) View.VISIBLE else View.GONE
+    }
+
+    private fun LinearLayout.addCleanRows(refresh: () -> Unit) {
+        val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
+        addView(label("Move It temporary files: " + fmtBytes(cacheBytes), 12f, GREY, false), lp(top = 8))
+        addView(actionRow("trash", "Clear Move It temporary files", "") {
+            try { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } } catch (e: Exception) { }
+            refresh()
+        }, lp(top = 8))
+        addView(actionRow("phone", "Open Android storage cleaner", "") {
+            try { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
+        }, lp(top = 8))
+    }
+
+    private fun LinearLayout.addBackupRows() {
+        addView(actionRow("folder", "Back up files to a USB drive", "") { usb.start() }, lp(top = 8))
+        addView(actionRow("download", "Save a copy of text messages", "Written to a file on this ${deviceWord}. Nothing is sent.") { saveSmsCopy() }, lp(top = 8))
+        addView(actionRow("upload", "Put text messages back", "Move It is the default SMS app for a moment.") { smsRestoreStart() }, lp(top = 8))
+    }
+
+    internal fun showUtilities() {
+        showPage("Utilities", { showHome() }) {
+            addView(label("These are extra tools that a normal file-transfer app does not have.", 13f, Theme.grey), lp(top = 4, bottom = 12))
+            addView(settingsCard("Tidy up", "Free up space on this ${deviceWord}.") { addCleanRows { showUtilities() } }, lp(bottom = 12))
+            addView(settingsCard("Keep safe", "Copies that stay with you.") { addBackupRows() }, lp(bottom = 12))
+        }
+    }
+
     private fun showSettings() {
         val s = setV ?: return
         s.removeAllViews()
@@ -921,24 +975,11 @@ class MainActivity : Activity() {
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
         fun add(c: View) = s.addView(c, lp(bottom = 12))
         add(settingsCard("History", "Your past transfers.") { addView(actionRow("history", "Open transfer history", "") { showHistory() }, lp(top = 8)) })
+        add(settingsCard("More features", "Extra tools that a plain file-transfer app does not have.") { addView(actionRow("gear", "Open Utilities", "Clean up and back up this ${deviceWord}") { showUtilities() }, lp(top = 8)) })
         // Clean up this phone
-        add(settingsCard("Clean up this ${deviceWord}", "Free up space.") {
-            val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
-            addView(label("MOVE IT temporary files: " + fmtBytes(cacheBytes), 12f, GREY, false), lp(top = 8))
-            addView(actionRow("trash", "Clear MOVE IT temporary files", "") {
-                try { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } } catch (e: Exception) { }
-                showSettings()
-            }, lp(top = 8))
-            addView(actionRow("phone", "Open Android storage cleaner", "") {
-                try { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
-            }, lp(top = 8))
-        })
+        add(settingsCard("Clean up this ${deviceWord}", "Free up space.") { addCleanRows { showSettings() } })
         // Backup
-        add(settingsCard("Backup", "Copies that stay with you.") {
-            addView(actionRow("folder", "Back up files to a USB drive", "") { usb.start() }, lp(top = 8))
-            addView(actionRow("download", "Save a copy of text messages", "Written to a file on this ${deviceWord}. Nothing is sent.") { saveSmsCopy() }, lp(top = 8))
-            addView(actionRow("upload", "Put text messages back", "MOVE IT is the default SMS app for a moment.") { smsRestoreStart() }, lp(top = 8))
-        })
+        add(settingsCard("Backup", "Copies that stay with you.") { addBackupRows() })
         // Appearance
         add(settingsCard("Appearance", "System, light or dark.") {
             addView(Segmented(this@MainActivity, listOf("System", "Light", "Dark"), Theme.pref(this@MainActivity)) { i ->
@@ -951,7 +992,17 @@ class MainActivity : Activity() {
             val nameBox = field(this, Build.MANUFACTURER + " " + Build.MODEL, InputType.TYPE_CLASS_TEXT)
             nameBox.setText(sp.getString("device_name", "") ?: "")
             val prev = nameBox.onFocusChangeListener
-            nameBox.setOnFocusChangeListener { v, f -> prev?.onFocusChange(v, f); if (!f) sp.edit().putString("device_name", nameBox.text.toString().trim().take(40)).apply() }
+            nameBox.setOnFocusChangeListener { v, f -> prev?.onFocusChange(v, f); if (!f) { sp.edit().putString("device_name", nameBox.text.toString().trim().take(40)).apply(); homeNameV?.text = homeNameText() } }
+            // an explicit Save button, so the person sees that the name is kept
+            val nameSaveBtn = arrayOfNulls<TextView>(1)
+            val nb = ghostButton("Save name") {
+                sp.edit().putString("device_name", nameBox.text.toString().trim().take(40)).apply()
+                homeNameV?.text = homeNameText()
+                nameSaveBtn[0]?.text = "Saved"; nameSaveBtn[0]?.postDelayed({ nameSaveBtn[0]?.text = "Save name" }, 1500)
+            }
+            nameSaveBtn[0] = nb
+            addView(nb, lp(top = 8))
+            addView(switchRow("Show Utilities on the home page", "Off hides the More features card from the home screen. Utilities stays in Settings.", sp.getBoolean("show_utilities", true)) { v -> sp.edit().putBoolean("show_utilities", v).apply(); updateUtilitiesHome() }, lp(top = 8))
             addView(switchRow("Transfer finished notification", "Show a notification when a transfer ends.", TransferService.doneNoteOn(this@MainActivity)) { v -> sp.edit().putBoolean("note_done", v).apply() }, lp(top = 8))
             addView(switchRow("File name in the progress notification", "Off shows the percentage only.", TransferService.showFile(this@MainActivity)) { v -> sp.edit().putBoolean("note_file", v).apply() })
             addView(actionRow("gear", "Background and battery", if (bg) "Background transfers: allowed" else "Background transfers: not allowed") {
@@ -965,7 +1016,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
             addView(actionRow("shield", "App permissions", "") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } }, lp(top = 8))
             addView(label("Where files are saved", 14f, WHITE, true), lp(top = 16))
-            addView(label("Sent to a laptop: the folder chosen in the MOVE IT laptop app.\nReceived files: Downloads/MOVE IT. If a name is already there, both are kept and the new one gets (1).", 12f, GREY, false), lp(top = 4))
+            addView(label("Sent to a laptop: the folder chosen in the Move It laptop app.\nReceived files: Downloads/MOVE IT. If a name is already there, both are kept and the new one gets (1).", 12f, GREY, false), lp(top = 4))
             val space = try {
                 val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
                 fmtBytes(sf.availableBytes) + " free of " + fmtBytes(sf.totalBytes)
@@ -975,7 +1026,7 @@ class MainActivity : Activity() {
         })
         // Privacy and security
         add(settingsCard("Privacy and security", "Encryption, texts and history.") {
-            addView(label("Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest MOVE IT (the app tells you when it is not). File names and the pairing code are still visible on the local network.\nShare with a link: the public link goes through localhost.run (a relay run by someone else) and only while you share.", 12f, GREY, false), lp(top = 8))
+            addView(label("Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest Move It (the app tells you when it is not). File names and the pairing code are still visible on the local network.\nShare with a link: the public link goes through localhost.run (a relay run by someone else) and only while you share.", 12f, GREY, false), lp(top = 8))
             addView(actionRow("info", "Privacy Policy", "") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this ${deviceWord}.") } }, lp(top = 8))
             addView(actionRow("trash", "Clear transfer history (" + TransferHistory.list(this@MainActivity).size + ")", "") {
                 showSheet("Clear history?", "The list of past transfers on this ${deviceWord} is deleted. Received files are not touched.",
@@ -987,7 +1038,7 @@ class MainActivity : Activity() {
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(logoMark(40), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
             val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            col.addView(label("MoveIt", 15f, WHITE, true)); col.addView(label("Version " + Theme.VERSION, 12f, GREY, false))
+            col.addView(label("Move It", 15f, WHITE, true)); col.addView(label("Version " + Theme.VERSION, 12f, GREY, false))
             row.addView(col)
             addView(row, lp(top = 8))
             addView(label("Your files go straight between your own devices over your local network. No cloud and no account. Share with a link is the one exception.", 12f, GREY, false), lp(top = 12))
@@ -1054,7 +1105,7 @@ class MainActivity : Activity() {
 
     private fun smsRestoreStart() {
         AlertDialog.Builder(this).setTitle("Put text messages back")
-            .setMessage("1. Choose the messages file (\"MOVE IT messages.xml\" or an SMS Backup & Restore XML file).\n2. Android asks to make MOVE IT your default SMS app. Allow it, only for this.\n3. The messages are added (ones already on the phone are skipped).\n4. Set your normal SMS app as the default again.\n\nPicture messages (MMS) are not restored. Nothing is sent anywhere.")
+            .setMessage("1. Choose the messages file (\"MOVE IT messages.xml\" or an SMS Backup & Restore XML file).\n2. Android asks to make Move It your default SMS app. Allow it, only for this.\n3. The messages are added (ones already on the phone are skipped).\n4. Set your normal SMS app as the default again.\n\nPicture messages (MMS) are not restored. Nothing is sent anywhere.")
             .setPositiveButton("Choose file") { _, _ ->
                 try {
                     val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
@@ -1080,13 +1131,13 @@ class MainActivity : Activity() {
     }
 
     private fun smsNoRole() {
-        android.widget.Toast.makeText(this, "This ${deviceWord} does not let MOVE IT become the SMS app, so the messages cannot be put back here.", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(this, "This ${deviceWord} does not let Move It become the SMS app, so the messages cannot be put back here.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun smsAfterRole() {
         val f = smsFile
         if (f == null || !SmsRestore.isDefault(this)) {
-            android.widget.Toast.makeText(this, "Not done: MOVE IT was not made the default SMS app. Nothing was changed.", android.widget.Toast.LENGTH_LONG).show(); return
+            android.widget.Toast.makeText(this, "Not done: Move It was not made the default SMS app. Nothing was changed.", android.widget.Toast.LENGTH_LONG).show(); return
         }
         val dlg = AlertDialog.Builder(this).setTitle("Putting messages back…").setMessage("0 messages checked").setCancelable(false).show()
         Thread {
@@ -1250,7 +1301,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { }
         ssid = ssid.trim('"'); pass = pass.trim('"')
         AlertDialog.Builder(this).setTitle("Hotspot is on")
-            .setMessage("1. On the laptop, join this Wi-Fi:\n\nName:  $ssid\nPassword:  $pass\n\n2. On the laptop open MOVE IT, choose Wireless. Its QR code now carries the hotspot address.\n3. Come back here and tap Scan QR Code.\n\nNo router and no mobile data needed. This hotspot has no internet, only the transfer.")
+            .setMessage("1. On the laptop, join this Wi-Fi:\n\nName:  $ssid\nPassword:  $pass\n\n2. On the laptop open Move It, choose Wireless. Its QR code now carries the hotspot address.\n3. Come back here and tap Scan QR Code.\n\nNo router and no mobile data needed. This hotspot has no internet, only the transfer.")
             .setPositiveButton("Close", null)
             .setNegativeButton("Turn hotspot off") { _, _ -> try { hotRes?.close() } catch (e: Exception) { }; hotRes = null; say("Hotspot is off.") }
             .show()
@@ -1260,7 +1311,7 @@ class MainActivity : Activity() {
 
     private fun showHotspotHelp() {
         AlertDialog.Builder(this).setTitle("Use this phone's hotspot")
-            .setMessage("No router needed, and no mobile data is used for the transfer itself.\n\n1. Turn on this phone's Mobile hotspot (5 GHz band if the phone offers it).\n2. Connect the laptop to the hotspot's Wi-Fi name.\n3. On the laptop open MOVE IT: its QR code now carries the hotspot address. Scan it here.\n\nTip: set the laptop's hotspot connection to \"metered\" so Windows does not update in the background.")
+            .setMessage("No router needed, and no mobile data is used for the transfer itself.\n\n1. Turn on this phone's Mobile hotspot (5 GHz band if the phone offers it).\n2. Connect the laptop to the hotspot's Wi-Fi name.\n3. On the laptop open Move It: its QR code now carries the hotspot address. Scan it here.\n\nTip: set the laptop's hotspot connection to \"metered\" so Windows does not update in the background.")
             .setPositiveButton("Open hotspot settings") { _, _ -> openTetherSettings() }
             .setNegativeButton("Close", null).show()
     }
@@ -1405,7 +1456,7 @@ class MainActivity : Activity() {
     private fun onQrText(text: String?) {
         if (text == null) return
         val u = Uri.parse(text)
-        if (u.host.isNullOrBlank()) { say("That QR code is not from MOVE IT."); return }
+        if (u.host.isNullOrBlank()) { say("That QR code is not from Move It."); return }
         val ssid = u.getQueryParameter("ssid"); val pass = u.getQueryParameter("pass")
         val h = u.host; val prt = if (u.port > 0) u.port.toString() else "50507"; val cd = u.getQueryParameter("c")
         if (!ssid.isNullOrBlank() && !pass.isNullOrBlank()) {
@@ -1419,7 +1470,7 @@ class MainActivity : Activity() {
 
     private fun connectHelp(onUsb: Boolean): String = when {
         !cable -> "Both devices need the same Wi-Fi and the right code."
-        onUsb -> "Keep the laptop on the QR screen and allow MOVE IT in Windows Firewall."
+        onUsb -> "Keep the laptop on the QR screen and allow Move It in Windows Firewall."
         usbLinks().isEmpty() -> "USB tethering seems to be off. Turn it on, then scan the QR code again."
         else -> "This address may not be on the USB cable. On the laptop choose Cable and scan the new QR code."
     }
@@ -1562,7 +1613,7 @@ class MainActivity : Activity() {
         val m = e.message ?: ""
         return when {
             m.startsWith("HTTP 401") || m.startsWith("HTTP 403") -> "the pairing code was not accepted. Check the 6-digit code on the laptop screen."
-            e is java.net.SocketTimeoutException -> "the laptop did not answer in time. Check that both devices are on the same Wi-Fi and that MOVE IT is open on the laptop."
+            e is java.net.SocketTimeoutException -> "the laptop did not answer in time. Check that both devices are on the same Wi-Fi and that Move It is open on the laptop."
             e is java.net.ConnectException -> "nothing answered at this address. Check the address and the port."
             m.isEmpty() -> "unknown problem."
             else -> m + "."
@@ -1584,7 +1635,7 @@ class MainActivity : Activity() {
             }
             ui.post {
                 when {
-                    live.isEmpty() -> say("No laptop answered. Both must be on the same Wi-Fi with MOVE IT open on the laptop. You can also type the laptop's address below.", 0x55EF4444)
+                    live.isEmpty() -> say("No laptop answered. Both must be on the same Wi-Fi with Move It open on the laptop. You can also type the laptop's address below.", 0x55EF4444)
                     live.size == 1 -> useFoundLaptop(live[0].key, live[0].value.port)
                     else -> {
                         val names = live.map { it.value.name + "  (" + it.key + ")" }.toTypedArray()
@@ -1611,7 +1662,7 @@ class MainActivity : Activity() {
                 val name = hi.optString("name", "your laptop"); laptopName = name; linkResult = ""; linkLine = ""
                 webEnc = try { if (hi.has("k") && hi.optString("sid").isNotEmpty()) WebEnc.finish(kp, hi.getString("k"), hi.getString("sid"), code) else null } catch (e: Exception) { null }
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
-                val lock = if (webEnc != null) "\n\uD83D\uDD12 File contents are encrypted." else "\nThis laptop has an older MOVE IT: files are sent WITHOUT encryption. Update MOVE IT on the laptop."
+                val lock = if (webEnc != null) "\n\uD83D\uDD12 File contents are encrypted." else "\nThis laptop has an older Move It: files are sent WITHOUT encryption. Update Move It on the laptop."
                 connected = true; PairedLaptops.add(applicationContext, name, savedHost, savedPort); say("Connected to $name$via$lock", 0x5522C55E)
                 if (pickMode) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
             } catch (e: Exception) { connected = false; say("Could not connect: ${connectError(e)}\n${connectHelp(onUsb)}", 0x55EF4444) }
@@ -1657,19 +1708,19 @@ class MainActivity : Activity() {
         if (rq == 9) {
             if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) startQrScan()
             else {
-                say("Camera permission is off. Allow Camera for MOVE IT in the phone's Settings, or type the address and code.", 0x55EF4444)
+                say("Camera permission is off. Allow Camera for Move It in the phone's Settings, or type the address and code.", 0x55EF4444)
                 if (qrCallback != null) android.widget.Toast.makeText(this, "Camera permission is off. Type the address instead.", android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }
         if (rq == 10) {
             if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) startOwnHotspot()
-            else say("Permission is off. Allow it for MOVE IT in Settings, or turn the hotspot on by hand.", 0x55EF4444)
+            else say("Permission is off. Allow it for Move It in Settings, or turn the hotspot on by hand.", 0x55EF4444)
             return
         }
         if (rq == 11) {
             if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) saveSmsCopy()
-            else android.widget.Toast.makeText(this, "Messages permission is off. Allow it for MOVE IT in the phone's Settings.", android.widget.Toast.LENGTH_LONG).show()
+            else android.widget.Toast.makeText(this, "Messages permission is off. Allow it for Move It in the phone's Settings.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         if (rq == P2pScreen.REQ_PERM) { p2p.refreshPerms(); return }
@@ -2387,7 +2438,7 @@ class MainActivity : Activity() {
         val now = SystemClock.elapsedRealtime()
         val live = nearby.entries.filter { now - it.value.seen < 15000 }
         if (live.isEmpty()) {
-            l.addView(TextView(this).apply { text = "Looking for laptops… Open MOVE IT on the laptop and keep both on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(10), dp(4), 0) })
+            l.addView(TextView(this).apply { text = "Looking for laptops… Open Move It on the laptop and keep both on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(4), dp(10), dp(4), 0) })
             return
         }
         for (e in live) {
@@ -2485,7 +2536,7 @@ class MainActivity : Activity() {
             if (sp.getBoolean("askedBattery", false)) return
             sp.edit().putBoolean("askedBattery", true).apply()
             AlertDialog.Builder(this).setTitle("Keep transfers running")
-                .setMessage("Allow MOVE IT to work in the background, so a long transfer does not stop when the screen turns off.")
+                .setMessage("Allow Move It to work in the background, so a long transfer does not stop when the screen turns off.")
                 .setPositiveButton("Allow") { _, _ ->
                     try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
                     catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (x: Exception) { } }

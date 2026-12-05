@@ -22,7 +22,7 @@ class UsbBackup(private val a: MainActivity) {
     private var tree: Uri? = null
 
     fun start() {
-        a.showSheet("Back up to a USB drive or folder", "Plug in the USB drive (OTG adapter or USB-C drive), then choose it in the next screen. MOVE IT only adds a new folder and copies your chosen files into it.",
+        a.showSheet("Back up to a USB drive or folder", "Plug in the USB drive (OTG adapter or USB-C drive), then choose it in the next screen. Move It only adds a new folder and copies your chosen files into it.",
             listOf(Triple("Choose the drive or folder", true, { open(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE) }), Triple("Cancel", false, { })))
     }
 

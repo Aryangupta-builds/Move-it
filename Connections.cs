@@ -45,7 +45,7 @@ public static class Connections
         var sb = new System.Text.StringBuilder();
         foreach (var x in links)
             sb.AppendLine($"{x.Kind}: {(x.Up ? "connected" : "not connected")}{(x.Up && x.LinkSpeedBps > 0 ? $", link speed {AppInfo.Fmt(x.LinkSpeedBps / 8.0)}/s (negotiated, not measured)" : "")}" +
-                          (x.Kind == "Bluetooth" ? " (detected only, MoveIt does not send files over Bluetooth)" : ""));
+                          (x.Kind == "Bluetooth" ? " (detected only, Move It does not send files over Bluetooth)" : ""));
         if (!links.Any(x => x.Kind == "Wired (USB network)")) sb.AppendLine("Wired USB: no USB network adapter found. An ordinary USB charging cable between two laptops does not create one.");
         return sb.ToString().TrimEnd();
     }
@@ -69,7 +69,7 @@ public static class Diagnostics
 
     public static string Tips(LinkQuality q) => q switch
     {
-        LinkQuality.Disconnected => "Check that both laptops are on the same WiFi, the other laptop is on the Receive screen, and Windows Firewall allows MoveIt (Private network).",
+        LinkQuality.Disconnected => "Check that both laptops are on the same WiFi, the other laptop is on the Receive screen, and Windows Firewall allows Move It (Private network).",
         LinkQuality.Unstable => "Move closer to the router, close other heavy downloads, or use a cable (Ethernet or a USB network cable).",
         LinkQuality.Poor => "The link is slow. Use 5 GHz WiFi or a cable. Large transfers will take a long time.",
         _ => ""

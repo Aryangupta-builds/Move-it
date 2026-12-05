@@ -44,7 +44,7 @@ public sealed partial class MainWindow
             {
                 var wait = new StackPanel { Spacing = 14, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Center };
                 wait.Children.Add(CheckingAnim());
-                wait.Children.Add(new TextBlock { Text = "Checking MOVE IT on this laptop", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+                wait.Children.Add(new TextBlock { Text = "Checking Move It on this laptop", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
                 wait.Children.Add(new ProgressBar { IsIndeterminate = true });
                 wait.Children.Add(new TextBlock { Text = "Encryption, safe file writing, blocked folders and Folder Sync rules are tested with temporary files. Nothing of yours is touched.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
                 stage.Content = wait;

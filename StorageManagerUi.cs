@@ -64,7 +64,7 @@ public sealed partial class MainWindow
                 var p = Page();
                 p.Children.Add(new Border { Width = 72, Height = 72, CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(StepAnim.Cyan), HorizontalAlignment = HorizontalAlignment.Center, Child = new FontIcon { Glyph = "\uEDA2", FontSize = 34, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
                 p.Children.Add(Title("Find what fills your disk"));
-                var sub = Caption("MOVE IT counts the files in a folder and shows the biggest and the oldest ones. You choose what goes to the Recycle Bin. Nothing is deleted for good."); sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
+                var sub = Caption("Move It counts the files in a folder and shows the biggest and the oldest ones. You choose what goes to the Recycle Bin. Nothing is deleted for good."); sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
                 var where = new Grid { ColumnSpacing = 12, Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
                 where.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); where.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 where.Children.Add(new FontIcon { Glyph = "\uE8B7", FontSize = 22, VerticalAlignment = VerticalAlignment.Center });

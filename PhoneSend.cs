@@ -401,7 +401,7 @@ public sealed partial class MainWindow
             left.Children.Add(pick); left.Children.Add(folderBtn); left.Children.Add(chosen); left.Children.Add(previewScroll); left.Children.Add(clearBtn);
             var right = new StackPanel { Spacing = 10 };
             right.Children.Add(Head("2", "Choose the phone"));
-            right.Children.Add(Hint("On the phone open MOVE IT and tap PC to Phone. Both must be on the same network."));
+            right.Children.Add(Hint("On the phone open Move It and tap PC to Phone. Both must be on the same network."));
             var radar = new Radar();
             try { radar.DeviceLabel = DeviceName; } catch { }
             var radarBox = new Viewbox { Width = 190, Height = 190, Child = radar, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
@@ -439,7 +439,7 @@ public sealed partial class MainWindow
             headRow.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/android-logo.png")), Width = 52, Height = 52 });
             var headText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             headText.Children.Add(new TextBlock { Text = "Send files to Android", Style = Sty("MiHeading") });
-            headText.Children.Add(new TextBlock { Text = "Phone or tablet with the MOVE IT app, over Wi-Fi or a USB cable", Style = Sty("MiCaption"), Opacity = 0.75 });
+            headText.Children.Add(new TextBlock { Text = "Phone or tablet with the Move It app, over Wi-Fi or a USB cable", Style = Sty("MiCaption"), Opacity = 0.75 });
             headRow.Children.Add(headText);
             panel.Children.Add(headRow);
             // one centred column while sending: [orb in the empty box] -> [line] -> [status text], all centred, max 560 wide. The title above and Close below are centred by the page.

@@ -55,13 +55,15 @@ public sealed partial class MainWindow
         Grid.SetColumn(ht, 1); head.Children.Add(ht); root.Children.Add(head);
 
         // the steps
-        bool auto = a.WingetId.Length > 0;
+        string? legacy = a.Kind == "gpu" ? GearCatalog.LegacyNote(a.Key, f.Device) : null;   // an old card: no installer, only the maker's page and an honest sentence
+        bool auto = a.WingetId.Length > 0 && legacy == null;
         var steps = new List<(string Title, string Text)>();
-        if (auto) { steps.Add(("Download " + a.AppName, "MOVE IT gets it from the maker through winget.")); steps.Add(("Install it", "Windows asks once for permission.")); }
-        else steps.Add(("Open the maker's page", "It opens in your browser. MOVE IT cannot fetch this one by itself."));
+        if (legacy != null) steps.Add(("This graphics card is old", legacy));
+        else if (auto) { steps.Add(("Download " + a.AppName, "Move It gets it from the maker through winget.")); steps.Add(("Install it", "Windows asks once for permission.")); }
+        else steps.Add(("Open the maker's page", "It opens in your browser. Move It cannot fetch this one by itself."));
         int firstYou = steps.Count;
-        foreach (var h in a.Hint) steps.Add((h, ""));
-        steps.Add(("It stays up to date", a.Kind == "gpu" ? a.AppName + " looks after the graphics driver. MOVE IT keeps " + a.AppName + " itself up to date (switch below)." : "MOVE IT keeps the app up to date (switch below). The app updates the firmware."));
+        if (legacy == null) foreach (var h in a.Hint) steps.Add((h, ""));
+        if (legacy == null) steps.Add(("It stays up to date", a.Kind == "gpu" ? a.AppName + " looks after the graphics driver. Move It keeps " + a.AppName + " itself up to date (switch below)." : "Move It keeps the app up to date (switch below). The app updates the firmware."));
         int last = steps.Count - 1;
 
         var dots = new List<Border>();
@@ -152,7 +154,7 @@ public sealed partial class MainWindow
             run = null; my.Dispose(); pb.Visibility = Visibility.Collapsed;
             if (ok)
             {
-                Toasts.Done(a.AppName + " is ready", "Open it and follow the steps shown in MOVE IT.");
+                Toasts.Done(a.AppName + " is ready", "Open it and follow the steps shown in Move It.");
                 YourTurn(firstYou - 1);
                 mode = "open"; go.Content = "Open " + a.AppName;
                 live.Text = a.AppName + " is installed. Now follow the numbered steps. The driver itself is chosen inside " + a.AppName + ".";
@@ -190,10 +192,10 @@ public sealed partial class MainWindow
             var p = Page();
             p.Children.Add(new Border { Width = 72, Height = 72, CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(StepAnim.Violet), HorizontalAlignment = HorizontalAlignment.Center, Child = new FontIcon { Glyph = "\uE950", FontSize = 34, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
             p.Children.Add(Title("Keep your drivers up to date"));
-            var sub = Caption("The driver of your graphics card (NVIDIA, Intel, AMD) and the apps of your keyboard, mouse and headset come from their makers. MOVE IT finds what you have, downloads the maker's app and walks you through the last steps."); sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
-            p.Children.Add(StepAnim.Step(1, "\uE721", StepAnim.Violet, "pulse", "Scan", "MOVE IT reads which graphics cards and USB gear are on this PC. Nothing is installed yet."));
+            var sub = Caption("The driver of your graphics card (NVIDIA, Intel, AMD) and the apps of your keyboard, mouse and headset come from their makers. Move It finds what you have, downloads the maker's app and walks you through the last steps."); sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
+            p.Children.Add(StepAnim.Step(1, "\uE721", StepAnim.Violet, "pulse", "Scan", "Move It reads which graphics cards and USB gear are on this PC. Nothing is installed yet."));
             p.Children.Add(StepAnim.Step(2, "\uE896", StepAnim.Blue, "slide", "Download", "The maker's own app is downloaded and installed. Windows asks once for permission."));
-            p.Children.Add(StepAnim.Step(3, "\uE73E", StepAnim.Green, "bob", "Finish", "A short list tells you the last clicks inside the maker's app. After that MOVE IT keeps that app up to date, and you can switch this off."));
+            p.Children.Add(StepAnim.Step(3, "\uE73E", StepAnim.Green, "bob", "Finish", "A short list tells you the last clicks inside the maker's app. After that Move It keeps that app up to date, and you can switch this off."));
             var gearGo = new Button { Content = "Set up graphics card and accessories", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(gearGo, true); gearGo.Click += (_, _) => Gear();
             p.Children.Add(gearGo);
             var go = new Button { Content = "Check Windows Update for driver updates", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go); go.Click += (_, _) => Scan();
@@ -217,7 +219,7 @@ public sealed partial class MainWindow
             if (closed || ct.IsCancellationRequested) return;
             var p = Page();
             p.Children.Add(Title("My devices"));
-            var note = Caption((DriverDevices.Pc.Length > 0 ? DriverDevices.Pc + ". " : "") + "Graphics card drivers (NVIDIA, AMD, Intel) come from the maker of the card. Tap \"Open\" to go to the official page. MOVE IT never installs a driver from this list."); note.TextAlignment = TextAlignment.Center; p.Children.Add(note);
+            var note = Caption((DriverDevices.Pc.Length > 0 ? DriverDevices.Pc + ". " : "") + "Graphics card drivers (NVIDIA, AMD, Intel) come from the maker of the card. Tap \"Open\" to go to the official page. Move It never installs a driver from this list."); note.TextAlignment = TextAlignment.Center; p.Children.Add(note);
             if (list.Count == 0) p.Children.Add(Caption("No devices were found."));
             foreach (var d in list)
             {
@@ -257,7 +259,7 @@ public sealed partial class MainWindow
             var w = Page(460);
             w.Children.Add(DriverScanAnim()); w.Children.Add(Title("Looking for your graphics card and accessories"));
             w.Children.Add(new ProgressBar { IsIndeterminate = true });
-            var wc = Caption("MOVE IT reads which graphics cards and USB keyboards, mice and headsets are connected. Nothing is installed yet."); wc.TextAlignment = TextAlignment.Center; w.Children.Add(wc);
+            var wc = Caption("Move It reads which graphics cards and USB keyboards, mice and headsets are connected. Nothing is installed yet."); wc.TextAlignment = TextAlignment.Center; w.Children.Add(wc);
             var cn = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(cn); cn.Click += (_, _) => { work?.Cancel(); Intro(); }; w.Children.Add(cn);
             Show(w);
             List<GearFound> gpus, gear;
@@ -270,7 +272,7 @@ public sealed partial class MainWindow
             p.Children.Add(Title("Your graphics card and accessories"));
             var sub = Caption(gpus.Count + gear.Count == 0
                 ? "No known graphics card or accessory brand was found. If you use one, pick its brand in the list below."
-                : "Each card shows the steps. MOVE IT downloads the maker's app. The driver itself is installed inside the maker's app.");
+                : "Each card shows the steps. Move It downloads the maker's app. The driver itself is installed inside the maker's app.");
             sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
             var cards = new StackPanel { Spacing = 12 };
             var shown = new HashSet<string>();
@@ -293,7 +295,7 @@ public sealed partial class MainWindow
             };
             p.Children.Add(pick);
 
-            var auto = new ToggleSwitch { Header = "Keep these maker apps up to date", OnContent = "On: MOVE IT updates the maker apps by itself", OffContent = "Off: you update them yourself", IsOn = cfg.AutoDriversOn };
+            var auto = new ToggleSwitch { Header = "Keep these maker apps up to date", OnContent = "On: Move It updates the maker apps by itself", OffContent = "Off: you update them yourself", IsOn = cfg.AutoDriversOn };
             auto.Toggled += (_, _) => { cfg.AutoDriversOn = auto.IsOn; SaveSettings(); };
             p.Children.Add(auto);
             var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back); back.Click += (_, _) => { work?.Cancel(); Intro(); }; p.Children.Add(back);
@@ -375,7 +377,7 @@ public sealed partial class MainWindow
             all.Checked += (_, _) => { if (sync) return; sync = true; foreach (var b in boxes) b.cb.IsChecked = true; sync = false; Refresh(); };
             all.Unchecked += (_, _) => { if (sync) return; sync = true; foreach (var b in boxes) b.cb.IsChecked = false; sync = false; Refresh(); };
             var restore = new CheckBox { Content = "Make a restore point first (recommended)", IsChecked = true };
-            var note = Caption(DriverEngine.IsAdmin() ? "MOVE IT already has administrator rights." : "Windows will ask once for administrator permission.");
+            var note = Caption(DriverEngine.IsAdmin() ? "Move It already has administrator rights." : "Windows will ask once for administrator permission.");
             go.Click += async (_, _) =>
             {
                 var ids = boxes.Where(b => b.cb.IsChecked == true).Select(b => b.d.Id).ToList(); if (ids.Count == 0) return;

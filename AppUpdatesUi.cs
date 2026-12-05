@@ -36,7 +36,7 @@ public sealed partial class MainWindow
             var path = await Updater.DownloadVerifiedAsync(u, new Progress<double>(p => UpdateText.Text = $"Auto updater: downloading version {u.Version}... {p:0}%"));
             UpdateText.Text = $"Auto updater: version {u.Version} is downloaded and verified.";
             if (rxReceiving || Sending) return;   // never interrupt a transfer; the next start tries again
-            if (!await Confirm("MOVE IT " + u.Version + " is ready", "The new version was downloaded and its checksum matches. Restart MOVE IT to install it now? Your settings and history are kept.", "Install now", "Later")) return;
+            if (!await Confirm("Move It " + u.Version + " is ready", "The new version was downloaded and its checksum matches. Restart Move It to install it now? Your settings and history are kept.", "Install now", "Later")) return;
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             closeConfirmed = true; Close();
         }
@@ -151,8 +151,33 @@ public sealed partial class MainWindow
 
     // Optional log for support: set the environment variable MOVEIT_UPDATE_LOG=1, then look at %LOCALAPPDATA%\MoveIt\update-log.txt
     static readonly object logGate = new();
+    // the last lines of the current update are always kept in memory, so "Details" works without the log switch
+    static readonly List<string> recentLog = new();
+    static string RecentDetails() { lock (logGate) return string.Join(Environment.NewLine, recentLog); }
+    static string DetailsFor(AppUpd a, string msg) =>
+        $"App: {a.Name} ({a.Id}){Environment.NewLine}Version: {a.Version} > {a.Available}{Environment.NewLine}Result: {msg}{Environment.NewLine}{Environment.NewLine}{RecentDetails()}";
+    // a copy of the app that is running right now (same name as the app in the list); never Move It itself
+    static List<Process> RunningCopies(string appName)
+    {
+        var res = new List<Process>();
+        try
+        {
+            string want = Regex.Replace(appName, "[^A-Za-z0-9]", "").ToLowerInvariant();
+            if (want.Length < 4 || want.StartsWith("moveit")) return res;
+            int me = Environment.ProcessId;
+            foreach (var pr in Process.GetProcesses())
+            {
+                bool keep = false;
+                try { keep = pr.Id != me && Regex.Replace(pr.ProcessName, "[^A-Za-z0-9]", "").ToLowerInvariant() == want; } catch { }
+                if (keep) res.Add(pr); else { try { pr.Dispose(); } catch { } }
+            }
+        }
+        catch { }
+        return res;
+    }
     static void UpdLog(string text)
     {
+        try { lock (logGate) { recentLog.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + text); if (recentLog.Count > 80) recentLog.RemoveAt(0); } } catch { }
         try
         {
             if (Environment.GetEnvironmentVariable("MOVEIT_UPDATE_LOG") != "1") return;
@@ -219,20 +244,30 @@ public sealed partial class MainWindow
     }
 
     // bytes that winget has written to its download folder since startUtc (winget keeps the installer in %TEMP%\WinGet\<id>.<version>\)
-    static long WingetDownloadedBytes(DateTime startUtc)
+    // Only real installer files count: at least 64 KB, not a manifest/log/json, written after the start. Files inside the folder named after the package id win;
+    // if winget uses another folder name, any such file counts. (Tiny files used to be counted too, which gave a fake "99% of 0.0 MB".)
+    static long WingetDownloadedBytes(DateTime startUtc, string id)
     {
-        long bytes = 0;
+        long mine = 0, any = 0;
         try
         {
             string root = Path.Combine(Path.GetTempPath(), "WinGet");
             if (!Directory.Exists(root)) return 0;
             foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories))
             {
-                try { if (f.LastWriteTimeUtc >= startUtc.AddSeconds(-3) && !f.Name.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)) bytes += f.Length; } catch { }
+                try
+                {
+                    if (f.LastWriteTimeUtc < startUtc.AddSeconds(-3) || f.Length < 65536) continue;
+                    var ext = f.Extension;
+                    if (ext.Equals(".yaml", StringComparison.OrdinalIgnoreCase) || ext.Equals(".log", StringComparison.OrdinalIgnoreCase) || ext.Equals(".txt", StringComparison.OrdinalIgnoreCase) || ext.Equals(".json", StringComparison.OrdinalIgnoreCase)) continue;
+                    any += f.Length;
+                    if ((f.DirectoryName ?? "").Contains(id, StringComparison.OrdinalIgnoreCase)) mine += f.Length;
+                }
+                catch { }
             }
         }
         catch { }
-        return bytes;
+        return mine > 0 ? mine : any;
     }
 
     /// <summary>Runs "winget upgrade" (or "winget install" when install is true) for one package in the background. report(text, fraction): fraction 0..1 while a real percentage is known, otherwise null.
@@ -246,7 +281,9 @@ public sealed partial class MainWindow
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
         // --accept-package-agreements is only passed after the user pressed "Continue" in EnsureWingetTerms
-        foreach (var x in new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements" }) psi.ArgumentList.Add(x);
+        string wlog = Path.Combine(Path.GetTempPath(), "moveit-winget-" + Guid.NewGuid().ToString("N") + ".log");   // winget's own log: its tail goes to update-log.txt when something goes wrong
+        foreach (var x in new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements", "--log", wlog }) psi.ArgumentList.Add(x);
+        lock (logGate) recentLog.Clear();
         UpdLog("start winget " + (install ? "install" : "upgrade") + " --id " + id);
         var startUtc = DateTime.UtcNow;
         var sizeTask = WingetInstallerSize(id, ct);   // runs next to the update; the answer is used by the heartbeat below
@@ -255,7 +292,7 @@ public sealed partial class MainWindow
         using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });   // true = the installer winget started is stopped too
 
         // phase / frac / lastText are only touched on the UI thread (every await below continues there), so no locks are needed
-        var seen = new List<string>(); string phase = "start", lastText = ""; double? frac = null; long total = 0;
+        var seen = new List<string>(); string phase = "start", lastText = "", lastSeen = ""; double? frac = null; long total = 0;
         void Say(string text, double? f)
         {
             if (text == lastText && f == frac) return;   // do not touch the UI for the same text again
@@ -266,6 +303,7 @@ public sealed partial class MainWindow
             var l = raw.Trim(); if (l.Length < 2) return;   // a lone spinner character
             UpdLog("  | " + l);
             seen.Add(l); if (seen.Count > 60) seen.RemoveAt(0);
+            if (l.Length > 6 && !l.StartsWith("-") && !l.StartsWith("\\")) lastSeen = l.Length > 140 ? l[..140] : l;
             bool Has(string t) => l.Contains(t, StringComparison.OrdinalIgnoreCase);
             if (Has("Starting package install") || l.StartsWith("Installing", StringComparison.OrdinalIgnoreCase)) { phase = "install"; frac = null; }
             else if (Has("Successfully verified installer hash")) { phase = "verify"; frac = null; }
@@ -302,8 +340,8 @@ public sealed partial class MainWindow
             {
                 try { await Task.Delay(700, beat.Token); } catch (OperationCanceledException) { return; }
                 if (phase == "install" || phase == "verify") continue;
-                if (total == 0 && sizeTask.IsCompletedSuccessfully) total = sizeTask.Result;
-                long bytes = await Task.Run(() => WingetDownloadedBytes(startUtc));
+                if (total == 0 && sizeTask.IsCompletedSuccessfully) { total = sizeTask.Result; if (total < 1048576) total = 0; }   // a size under 1 MB is an error page, not the installer
+                long bytes = await Task.Run(() => WingetDownloadedBytes(startUtc, id));
                 if (beat.IsCancellationRequested) return;
                 if (bytes > 0)
                 {
@@ -321,6 +359,11 @@ public sealed partial class MainWindow
                 {
                     quiet += 0.7;
                     if (phase == "start" && quiet > 40) Say("Still waiting for winget... If a Windows permission window opened, choose Yes.", null);
+                    else if (phase == "dl" && quiet > 25)
+                    {
+                        int secs = (int)quiet / 5 * 5;
+                        Say(quiet > 60 && lastSeen.Length > 0 ? $"winget is not downloading ({secs} s). Its last message: {lastSeen}" : $"winget says it is downloading, but nothing arrives yet ({secs} s)...", null);
+                    }
                 }
             }
         }
@@ -331,6 +374,12 @@ public sealed partial class MainWindow
         await p.WaitForExitAsync();
         ct.ThrowIfCancellationRequested();
         UpdLog("exit code " + p.ExitCode);
+        try
+        {
+            if (p.ExitCode != 0 && File.Exists(wlog)) { UpdLog("winget log tail:"); foreach (var tl in File.ReadLines(wlog).TakeLast(25)) UpdLog("  > " + tl); }
+            File.Delete(wlog);
+        }
+        catch { }
         return WingetOutcome(p.ExitCode, seen);
     }
 
@@ -433,14 +482,31 @@ public sealed partial class MainWindow
             {
                 // everything runs in the background: no console window. The row shows the live state, the button becomes "Cancel".
                 r.cb.IsEnabled = false; r.pb.Visibility = Visibility.Visible; r.pb.IsIndeterminate = true; r.pb.Maximum = 1; r.pb.Value = 0;
+                if (r.pb.Parent is StackPanel oldPanel) foreach (var oldLink in oldPanel.Children.OfType<FrameworkElement>().Where(x => (x.Tag as string) == "fail-links").ToList()) oldPanel.Children.Remove(oldLink);
+                // the app is open right now: an update can fail while it runs. Ask once, close it politely (never forced).
+                var openCopies = RunningCopies(r.a.Name);
+                if (openCopies.Count > 0)
+                {
+                    bool closeIt = false;
+                    try { closeIt = await AskOnToolPage(r.a.Name + " is open", r.a.Name + " is running now. The update can fail while it is open. Move It can close it for you (save your work first).", "Close it and update", "Update anyway"); } catch { }
+                    if (closeIt)
+                    {
+                        r.st.Text = "Closing " + r.a.Name + "...";
+                        foreach (var oc in openCopies) { try { oc.CloseMainWindow(); } catch { } }
+                        for (int w = 0; w < 25 && openCopies.Any(oc => { try { return !oc.HasExited; } catch { return false; } }); w++) await Task.Delay(200);
+                        if (openCopies.Any(oc => { try { return !oc.HasExited; } catch { return false; } })) UpdLog("app did not close by itself: " + r.a.Name);
+                    }
+                    foreach (var oc in openCopies) { try { oc.Dispose(); } catch { } }
+                }
                 r.st.Text = "Starting..."; r.b.Content = "Cancel"; r.b.IsEnabled = true; activeBtn = r.b;
                 Toasts.Progress("Updating " + r.a.Name, 0, "", "Starting...");
                 var my = new CancellationTokenSource(); running = my;
-                bool ok = false, cancelled = false; string msg;
+                bool ok = false, cancelled = false, finished = false, noWinget = false; string msg;
                 try
                 {
                     var res = await RunWingetUpdate(r.a.Id, my.Token, (text, frac) =>
                     {
+                        if (finished || my.IsCancellationRequested) return;   // a late message must not bring the old "Updating..." toast back
                         r.st.Text = text;
                         Toasts.Progress("Updating " + r.a.Name, frac ?? 0, frac is double pf ? (int)Math.Round(pf * 100) + "%" : "", text);
                         if (frac is double f) { r.pb.IsIndeterminate = false; r.pb.Value = Math.Clamp(f, 0, 1); } else r.pb.IsIndeterminate = true;
@@ -450,18 +516,37 @@ public sealed partial class MainWindow
                 catch (OperationCanceledException) { cancelled = true; stopQueue = true; msg = "Cancelled"; }
                 catch (System.ComponentModel.Win32Exception)
                 {
-                    stopQueue = true; msg = "winget was not found on this PC. Install 'App Installer' from the Microsoft Store.";
+                    stopQueue = true; noWinget = true; msg = "winget was not found on this PC. Install 'App Installer' from the Microsoft Store.";
                     if (r.pb.Parent is StackPanel rowPanel && !rowPanel.Children.OfType<HyperlinkButton>().Any())
                         rowPanel.Children.Add(new HyperlinkButton { Content = "Open App Installer in the Microsoft Store", NavigateUri = new Uri("https://apps.microsoft.com/detail/9nblggh4nns1"), Padding = new Thickness(0) });
                     UpdLog("winget not found");
                 }
                 catch (Exception ex) { msg = "Update could not start: " + ex.Message; UpdLog("error: " + ex); }
-                running = null; activeBtn = null; my.Dispose();
+                finished = true; running = null; activeBtn = null; my.Dispose();
                 r.st.Text = msg;
                 r.pb.IsIndeterminate = false; r.pb.Value = ok ? 1 : 0;
                 r.b.Content = ok ? "Done" : cancelled ? "Update" : "Try again"; r.b.IsEnabled = !ok; r.cb.IsEnabled = !ok; if (ok) r.cb.IsChecked = false;
                 if (ok) Toasts.Done("App updated", r.a.Name + " is up to date.");
-                else { Toasts.Done("Update stopped", r.a.Name + ": " + msg); if (!cancelled) Toasts.Notify("Update failed", r.a.Name + ": " + msg); }
+                else { Toasts.Done(cancelled ? "Update cancelled" : "Update stopped", r.a.Name + ": " + msg); if (!cancelled) Toasts.Notify("Update failed", r.a.Name + ": " + msg); }
+                if (!ok && !cancelled && !noWinget && r.pb.Parent is StackPanel failPanel)
+                {
+                    // what went wrong, for the person (or for support): Details shows it, Copy details copies it, the third link runs winget in a normal window
+                    string details = DetailsFor(r.a, msg);
+                    var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Tag = "fail-links" };
+                    var box = new TextBlock { Text = details, Style = (Style)Application.Current.Resources["MiCaption"], Opacity = 0.75, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Visibility = Visibility.Collapsed, Tag = "fail-links" };
+                    var dBtn = new HyperlinkButton { Content = "Details", Padding = new Thickness(0) };
+                    dBtn.Click += (_, _) => { box.Visibility = box.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; };
+                    var cBtn = new HyperlinkButton { Content = "Copy details", Padding = new Thickness(0) };
+                    cBtn.Click += (_, _) => { try { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(details); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); cBtn.Content = "Copied"; } catch { } };
+                    links.Children.Add(dBtn); links.Children.Add(cBtn);
+                    if (Regex.IsMatch(r.a.Id, @"^[A-Za-z0-9._+-]+$"))
+                    {
+                        var wBtn = new HyperlinkButton { Content = "Open winget in a window", Padding = new Thickness(0) };
+                        wBtn.Click += (_, _) => { try { Process.Start(new ProcessStartInfo("cmd.exe", "/k winget upgrade --id " + r.a.Id + " --exact --source winget") { UseShellExecute = true }); } catch { } };
+                        links.Children.Add(wBtn);
+                    }
+                    failPanel.Children.Add(links); failPanel.Children.Add(box);
+                }
                 return ok;
             }
             foreach (var a in list)

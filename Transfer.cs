@@ -67,7 +67,7 @@ public static class Net
         catch (Exception ex) when (ex is IOException or EndOfStreamException or SocketException)
         {
             c.Dispose();
-            if (!AllowPlainFallback) throw new Exception("The other laptop does not support encrypted transfers. Update MoveIt on both laptops.");
+            if (!AllowPlainFallback) throw new Exception("The other laptop does not support encrypted transfers. Update Move It on both laptops.");
             // Never downgrade silently: ask once per laptop and session. No hook (tests, background jobs) keeps the old behaviour.
             if (PlainWarning != null && !PlainKnown(host))
             {
@@ -601,7 +601,7 @@ public static class Sender
             if (emptyDirs != null && emptyDirs.Count > 0)
             {
                 if (v2) foreach (var d in emptyDirs) { await Net.SendMsg(s, new { t = "dir", path = d }, linked.Token); dirs++; }
-                else problems.Add("The other laptop runs an older MoveIt: empty folders were not sent");
+                else problems.Add("The other laptop runs an older Move It: empty folders were not sent");
             }
             var sw = Stopwatch.StartNew(); var buf = new byte[Net.Chunk]; var wbuf = new byte[Net.Chunk + 4]; var wbuf2 = new byte[Net.Chunk + 4]; int idx = 0;
             foreach (var (p, rel, len) in sized)

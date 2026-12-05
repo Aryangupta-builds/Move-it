@@ -32,7 +32,7 @@ public sealed partial class MainWindow
     {
         rxWhereLoading = true; RxWhere.SelectedIndex = rxAnywhere ? 1 : 0; RxWhere.Visibility = Visibility.Visible; rxWhereLoading = false;
         if (!rxAnywhere) { ShowQr($"http://{Net.LocalIp()}:{WebShare.Port}/?c={code}"); return; }
-        if (!QuickTunnel.Available) { rxAnywhere = false; DispatcherQueue.TryEnqueue(() => { StartReceiving(true); RxStatus.Text = "The internet tunnel program is not inside this copy of MOVE IT. I switched back to Same Wi-Fi."; }); return; }
+        if (!QuickTunnel.Available) { rxAnywhere = false; DispatcherQueue.TryEnqueue(() => { StartReceiving(true); RxStatus.Text = "The internet tunnel program is not inside this copy of Move It. I switched back to Same Wi-Fi."; }); return; }
         RxStatus.Text = "Opening a secure link…";
         var t = new QuickTunnel(); rxTunnel = t; int gen = rxGen;
         t.Ready = url => DispatcherQueue.TryEnqueue(() => { if (gen != rxGen || rxTunnel != t) return; ShowQr(url + "/?c=" + code, null); RxStatus.Text = "Anyone with this link can ask to send files. I ask you before anything is saved."; });

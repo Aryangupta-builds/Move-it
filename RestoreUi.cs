@@ -40,9 +40,9 @@ public sealed partial class MainWindow
             var p = Page();
             p.Children.Add(new Microsoft.UI.Xaml.Controls.Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 64, Height = 64, HorizontalAlignment = HorizontalAlignment.Center });
             p.Children.Add(Title("Bring your files back"));
-            var sub = Caption("Restore puts files from an earlier MOVE IT backup back at their original places. It is safe: nothing changes until you press Restore now."); sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
+            var sub = Caption("Restore puts files from an earlier Move It backup back at their original places. It is safe: nothing changes until you press Restore now."); sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
             p.Children.Add(StepAnim.Step(1, "\uE8B7", StepAnim.Blue, "bob", "Choose the backup folder", "Pick the MoveIt_Backup_… folder on your drive. You can also pick the MOVE IT Backup folder and the newest backup inside is used."));
-            p.Children.Add(StepAnim.Step(2, "\uE9D9", StepAnim.Violet, "pulse", "MOVE IT checks it", "Every file is compared with its saved fingerprint. You see how many files are good, damaged or missing."));
+            p.Children.Add(StepAnim.Step(2, "\uE9D9", StepAnim.Violet, "pulse", "Move It checks it", "Every file is compared with its saved fingerprint. You see how many files are good, damaged or missing."));
             p.Children.Add(StepAnim.Step(3, "\uE777", StepAnim.Green, "slide", "Restore with one press", "Files are copied back and checked one more time. Damaged copies are skipped, never restored."));
             var pick = new Button { Content = "Choose backup folder", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(pick, true);
             pick.Click += async (_, _) => await Pick();

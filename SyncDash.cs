@@ -153,8 +153,8 @@ public sealed partial class MainWindow
             var combo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = pairs.Select(p => $"{p.A}  {(p.TwoWay ? "↔" : "→")}  {p.B}").ToList(), SelectedIndex = idx };
             combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0 && combo.SelectedIndex != idx) { idx = combo.SelectedIndex; _ = Redraw(); } };
             var info = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Checking…", IsTextSelectionEnabled = true };
-            var auto = new CheckBox { Content = "Check for changes every 15 min while MoveIt is open (only shows pending changes, never copies)", IsChecked = cur.AutoCheck };
-            var autoApply = new CheckBox { Content = "Apply new/changed files automatically every 15 min while MoveIt is open (never deletes, never touches conflicts)", IsChecked = cur.AutoApply };
+            var auto = new CheckBox { Content = "Check for changes every 15 min while Move It is open (only shows pending changes, never copies)", IsChecked = cur.AutoCheck };
+            var autoApply = new CheckBox { Content = "Apply new/changed files automatically every 15 min while Move It is open (never deletes, never touches conflicts)", IsChecked = cur.AutoApply };
             auto.Click += (_, _) => Mutate(q => q.AutoCheck = auto.IsChecked == true);
             autoApply.Click += async (_, _) =>
             {
@@ -162,7 +162,7 @@ public sealed partial class MainWindow
                 autoApply.IsChecked = false;   // consent is asked first
                 var c = Cur(); if (c == null) return;
                 if (c.Remote) { await Msg("Not available", "Automatic apply is only for folders this PC can reach. Remote pairs need the pairing code each time."); return; }
-                if (await Confirm("Turn on automatic apply?", "While MoveIt is open, every 15 minutes this pair copies NEW and CHANGED files by itself. A replaced file's old version is kept in .moveit-sync-trash. Deletions and conflicts are never automatic: they wait for you. It is not real-time, and it stops when MoveIt closes. Pause or Stop sync any time.", "Turn on", "Keep manual"))
+                if (await Confirm("Turn on automatic apply?", "While Move It is open, every 15 minutes this pair copies NEW and CHANGED files by itself. A replaced file's old version is kept in .moveit-sync-trash. Deletions and conflicts are never automatic: they wait for you. It is not real-time, and it stops when Move It closes. Pause or Stop sync any time.", "Turn on", "Keep manual"))
                     Mutate(q => { q.AutoApply = true; q.AutoCheck = true; });
                 await Redraw();
             };

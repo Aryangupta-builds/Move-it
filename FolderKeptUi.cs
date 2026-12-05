@@ -35,14 +35,14 @@ public sealed partial class MainWindow
         void Draw()
         {
             host.Children.Clear();
-            host.Children.Add(ToolHead("Folders MOVE IT keeps organized"));
+            host.Children.Add(ToolHead("Folders Move It keeps organized"));
             var list = FolderAuto.All();
             if (list.Count == 0)
             {
                 host.Children.Add(new TextBlock { Text = "No folder is sorted in the background yet. Turn on \"Keep this folder sorted in the background\" above.", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["MiCaption"] });
                 return;
             }
-            host.Children.Add(new TextBlock { Text = "Sorting runs while MOVE IT is open (also hidden in the tray). If you close MOVE IT completely, sorting pauses and runs once when it starts again.", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["MiCaption"] });
+            host.Children.Add(new TextBlock { Text = "Sorting runs while Move It is open (also hidden in the tray). If you close Move It completely, sorting pauses and runs once when it starts again.", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["MiCaption"] });
             foreach (var c in list)
             {
                 var f = c; var (total, last, undoable) = FolderOrganizer.Stats(f.Folder);
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
                 off.Click += (_, _) => { FolderAuto.TurnOff(f.Folder); onChanged?.Invoke(); Draw(); };
                 undo.Click += async (_, _) =>
                 {
-                    if (!await AskOnToolPage("Undo sorting?", "Every file that MOVE IT sorted in this folder goes back to where it was. Background sorting for this folder is turned off first, so it does not sort again at once.", "Undo sorting", "Cancel")) return;
+                    if (!await AskOnToolPage("Undo sorting?", "Every file that Move It sorted in this folder goes back to where it was. Background sorting for this folder is turned off first, so it does not sort again at once.", "Undo sorting", "Cancel")) return;
                     FolderAuto.TurnOff(f.Folder);
                     var (back, errs) = FolderOrganizer.Undo(f.Folder);
                     status.Text = $"Put {back} file(s) back. Background sorting is off." + (errs.Count > 0 ? " " + string.Join("; ", errs.Take(3)) : "");
