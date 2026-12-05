@@ -16,19 +16,6 @@ public sealed partial class MainWindow
             .Any(k => f.StartsWith(N(Environment.GetFolderPath(k)), StringComparison.OrdinalIgnoreCase));
     }
 
-    async void Sync_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
-    {
-        if (!await Confirm("Set up Folder Sync?", "Folder Sync copies new and changed files between two folders, only when you run it. Newer files can replace older versions. Share the folder on the other laptop in Windows first, then choose it as one side.\n\nNot required for normal migration.", "Yes, set up", "No")) return;
-        await Msg("Step 1", "Choose the SOURCE folder."); var a = await PickDir(); if (a == null) return;
-        await Msg("Step 2", "Choose the DESTINATION folder."); var b = await PickDir(); if (b == null) return;
-        string na = Path.TrimEndingDirectorySeparator(a) + "\\", nb = Path.TrimEndingDirectorySeparator(b) + "\\";
-        if (BadSyncFolder(a) || BadSyncFolder(b) || na.StartsWith(nb, StringComparison.OrdinalIgnoreCase) || nb.StartsWith(na, StringComparison.OrdinalIgnoreCase))
-        { await Msg("Folder not allowed", "Do not choose a drive, your whole profile, system or app folders, or one folder inside the other."); return; }
-        bool two = await Confirm("Sync mode", $"Source: {a}\nDestination: {b}\n\nOne-way copies source changes to the destination. Two-way also copies destination changes back.", "Two-way", "One-way");
-        bool ok = await RunSync(a, b, two);
-        if (ok) await OfferSavePair(a, b, two);
-    });
-
     async Task<bool> RunSync(string a, string b, bool two)
     {
         void CheckBoth() { if (!Directory.Exists(a) || !Directory.Exists(b)) throw new IOException("A folder is not reachable. Check that the other laptop is on and the folder is shared."); }

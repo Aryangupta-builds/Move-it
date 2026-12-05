@@ -44,7 +44,7 @@ public sealed partial class MainWindow : Window
         DeviceGrid.ItemsSource = devices;
         ItemList.ItemsSource = items;
         items.CollectionChanged += (_, _) => RefreshItemsUi();
-        VersionText.Text = "v" + AppInfo.Version; AboutVersion.Text = "Version " + AppInfo.Version;
+        AboutVersion.Text = "Version " + AppInfo.Version;
         InitSchedule();
         rxTimer = DispatcherQueue.CreateTimer(); rxTimer.Interval = TimeSpan.FromMilliseconds(120); rxTimer.Tick += (_, _) => RxTick();
         rxPanelTimer = DispatcherQueue.CreateTimer(); rxPanelTimer.Interval = TimeSpan.FromSeconds(4);
@@ -181,6 +181,13 @@ public sealed partial class MainWindow : Window
     {
         if (cfg.TrayEnabled && tray is { Visible: true } && !exitRequested && !closeConfirmed) { e.Cancel = true; AppWindow.Hide(); return; }   // hide to tray, transfers keep running
         if (queueRunning) { e.Cancel = true; return; }   // close the queue window first (that cancels it)
+        if (!closeConfirmed && bgBusy && !(rxReceiving || Sending))
+        {
+            e.Cancel = true;
+            if (!await Confirm("Exit Move It?", "An update is still running in the background. If you exit now it will be stopped.", "Stop update and exit", "Keep updating")) return;
+            StopBackground(); await Task.Delay(300);
+            closeConfirmed = true; Close(); return;
+        }
         if (closeConfirmed || !(rxReceiving || Sending)) return;
         e.Cancel = true;
         if (!await Confirm("Exit Move It?", "A transfer is in progress. If you exit now it will be cancelled.", "Cancel transfer and exit", "Keep transferring")) return;

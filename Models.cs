@@ -34,6 +34,7 @@ public class AppSettings
     public bool AutoSmart { get; set; } = true;        // true: whenever a fast network (Wi-Fi or cable, not metered) is connected; false: once a day at AutoHour
     public int AutoHour { get; set; } = 3;             // hour of the day (0-23) for the fixed time
     public bool AutoNotify { get; set; } = true;       // show a Windows notification for what was updated, found or cleaned
+    public bool KeepBgUpdates { get; set; } = false;   // "Keep updating in the background": an update started from the app or driver updater page goes on after the page is closed
     public DateTime AutoLastApps { get; set; } = DateTime.MinValue;
     public DateTime AutoLastDrivers { get; set; } = DateTime.MinValue;
     public DateTime AutoLastJunk { get; set; } = DateTime.MinValue;

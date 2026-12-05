@@ -98,11 +98,14 @@ public sealed partial class MainWindow
         root.Children.Add(pb); root.Children.Add(live);
 
         var go = new Button { HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true);
+        var keepSw = new ToggleSwitch { Header = "Keep updating in the background", OnContent = "On: it goes on when you close this page", OffContent = "Off: it stops when you close this page", IsOn = cfg.KeepBgUpdates, Visibility = auto ? Visibility.Visible : Visibility.Collapsed };
+        keepSw.Toggled += (_, _) => { cfg.KeepBgUpdates = keepSw.IsOn; SaveSettings(); };
+        root.Children.Add(keepSw);
         var link = new HyperlinkButton { Content = "Open the maker's page", NavigateUri = new Uri(a.Url), Padding = new Thickness(0), FontSize = 12 };
         root.Children.Add(go); root.Children.Add(link);
 
         string mode = "";   // "install" | "open" | "page" | "running"
-        CancellationTokenSource? run = null;
+        CancellationTokenSource? run = null; bool bgMine = false;
         void YourTurn(int doneUpTo)
         {
             for (int i = 0; i <= doneUpTo && i < steps.Count; i++) SetState(i, "done");
@@ -118,7 +121,7 @@ public sealed partial class MainWindow
 
         go.Click += async (_, _) =>
         {
-            if (mode == "running") { try { run?.Cancel(); } catch { } return; }
+            if (mode == "running") { try { if (bgMine) StopBackground(); else run?.Cancel(); } catch { } return; }
             if (mode == "open") { GearCatalog.Open(a); return; }
             if (mode == "page")
             {
@@ -132,37 +135,59 @@ public sealed partial class MainWindow
             // install through winget (the person says "Continue" once per session)
             try { if (!await EnsureWingetTerms()) return; } catch { return; }
             if (rxReceiving || Sending) { await Msg("A transfer is running", "Wait until the transfer is finished, then set this up."); return; }
-            run = CancellationTokenSource.CreateLinkedTokenSource(pageCt); var my = run;
+            if (bgBusy) { await Msg("An update is already running", "Wait until it is finished, or stop it first."); return; }
             mode = "running"; go.Content = "Cancel";
             SetState(0, "active"); pb.Visibility = Visibility.Visible; pb.IsIndeterminate = true; live.Text = "Starting...";
-            Toasts.Progress("Getting " + a.AppName, 0, "", "Starting...");
             bool ok = false, cancelled = false; string msg;
-            try
+            CancellationTokenSource? my = null;
+            bool viaBg = keepSw.IsOn;   // chosen at the moment the button was pressed
+            if (viaBg)
             {
-                var res = await RunWingetUpdate(a.WingetId, my.Token, (text, frac) =>
+                // the background engine (BackgroundUpdates.cs): closing this page does not stop it, the notification says done or failed
+                bgMine = true; keepSw.IsEnabled = false;
+                live.Text = "Installing in the background. You can close this page.";
+                var results = await RunBackground("Getting", new List<BgJob> { new BgJob(a.AppName, a.WingetId, true) }, (job, text, frac) =>
                 {
                     live.Text = text;
                     if (text.StartsWith("Installing", StringComparison.OrdinalIgnoreCase)) { SetState(0, "done"); SetState(1, "active"); }
-                    Toasts.Progress("Getting " + a.AppName, frac ?? 0, frac is double pf ? (int)Math.Round(pf * 100) + "%" : "", text);
-                    if (frac is double fr) { pb.IsIndeterminate = false; pb.Value = Math.Clamp(fr, 0, 1); } else pb.IsIndeterminate = true;
-                }, true);
-                ok = res.Ok; msg = res.Message;
-            }
-            catch (OperationCanceledException) { cancelled = true; msg = "Cancelled."; }
-            catch (System.ComponentModel.Win32Exception) { msg = "winget was not found on this PC."; }
-            catch (Exception ex) { msg = "It could not start: " + ex.Message; }
-            run = null; my.Dispose(); pb.Visibility = Visibility.Collapsed;
-            if (ok)
-            {
-                Toasts.Done(a.AppName + " is ready", "Open it and follow the steps shown in Move It.");
-                YourTurn(firstYou - 1);
-                mode = "open"; go.Content = "Open " + a.AppName;
-                live.Text = a.AppName + " is installed. Now follow the numbered steps. The driver itself is chosen inside " + a.AppName + ".";
-                GearCatalog.Open(a);
+                    if (frac is double fr2) { pb.IsIndeterminate = false; pb.Value = Math.Clamp(fr2, 0, 1); } else pb.IsIndeterminate = true;
+                });
+                bgMine = false; keepSw.IsEnabled = true;
+                var one = results?.FirstOrDefault();
+                ok = one?.Ok ?? false; cancelled = one?.Cancelled ?? false; msg = one?.Message ?? "Another update is already running.";
+                pb.Visibility = Visibility.Collapsed;
             }
             else
             {
-                Toasts.Done("Setup stopped", a.AppName + ": " + msg);
+                run = CancellationTokenSource.CreateLinkedTokenSource(pageCt); my = run;
+                Toasts.Progress("Getting " + a.AppName, 0, "", "Starting...");
+                try
+                {
+                    var res = await RunWingetUpdate(a.WingetId, my.Token, (text, frac) =>
+                    {
+                        live.Text = text;
+                        if (text.StartsWith("Installing", StringComparison.OrdinalIgnoreCase)) { SetState(0, "done"); SetState(1, "active"); }
+                        Toasts.Progress("Getting " + a.AppName, frac ?? 0, frac is double pf ? (int)Math.Round(pf * 100) + "%" : "", text);
+                        if (frac is double fr) { pb.IsIndeterminate = false; pb.Value = Math.Clamp(fr, 0, 1); } else pb.IsIndeterminate = true;
+                    }, true);
+                    ok = res.Ok; msg = res.Message;
+                }
+                catch (OperationCanceledException) { cancelled = true; msg = "Cancelled."; }
+                catch (System.ComponentModel.Win32Exception) { msg = "winget was not found on this PC."; }
+                catch (Exception ex) { msg = "It could not start: " + ex.Message; }
+                run = null; my.Dispose(); pb.Visibility = Visibility.Collapsed;
+            }
+            if (ok)
+            {
+                if (!viaBg) Toasts.Done(a.AppName + " is ready", "Open it and follow the steps shown in Move It.");
+                YourTurn(firstYou - 1);
+                mode = "open"; go.Content = "Open " + a.AppName;
+                live.Text = a.AppName + " is installed. Now follow the numbered steps. The driver itself is chosen inside " + a.AppName + ".";
+                if (!viaBg) GearCatalog.Open(a);   // in the background the person is elsewhere: no window pops up by itself
+            }
+            else
+            {
+                if (!viaBg) Toasts.Done("Setup stopped", a.AppName + ": " + msg);
                 SetState(0, "todo"); SetState(1, "todo");
                 if (cancelled) { mode = "install"; go.Content = "Install " + a.AppName; live.Text = msg; }
                 else { mode = "page"; go.Content = "Open the maker's page"; live.Text = msg + " Use the maker's page instead."; }

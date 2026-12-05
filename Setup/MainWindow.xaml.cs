@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         string? themeArg = Arg("--theme");
         ApplyTheme(themeArg != null ? themeArg.Equals("light", StringComparison.OrdinalIgnoreCase) : WindowsIsLight());
-        pages = new FrameworkElement[] { PageStart, PageCustom, PageProgress, PageDone, PageUConfirm };
+        pages = new FrameworkElement[] { PageStart, PageCustom, PageProgress, PageDone, PageUConfirm, PageFeedback };
         foreach (var p in pages) { p.RenderTransform = new TranslateTransform(); p.Visibility = Visibility.Collapsed; }
         Shimmer.RenderTransform = new TranslateTransform();
         if (unin) mode = Mode.Uninstall;
@@ -111,10 +111,26 @@ public partial class MainWindow : Window
     }
 
     // The XAML ships the dark palette as DynamicResource defaults; light mode swaps the brushes. Accent colours stay the same in both.
+    // the dark brushes written in the XAML, kept the first time so the button can go back to them
+    readonly Dictionary<string, object> darkSaved = new();
+    static readonly string[] ThemeKeys = { "Muted", "TextMain", "Dim", "Faint", "ChipText", "GhostFg", "Line", "LineStrong", "LineHover", "GhostBg", "GhostBgHover", "HoverBg", "ChipBg", "ChipLine",
+        "SwitchTrack", "SwitchThumb", "BoxBg", "BoxLine", "PanelBg", "ConfirmScrim", "TrackBg", "RingDots", "CardBg", "TitleGrad" };
+
+    // the corner button: Windows' mode at the start, this switches it. Moon = go dark, sun = go light (the glyph shows what a press does).
+    void Theme_Click(object s, RoutedEventArgs e) { ApplyTheme(!light); RecolorDots(); }
+
+    void RecolorDots()
+    {
+        foreach (var d in dots)
+            d.E.Fill = new SolidColorBrush(light ? Color.FromArgb((byte)(40 + rnd.Next(90)), 47, 100, 200) : Color.FromArgb((byte)(40 + rnd.Next(120)), 160, 210, 255));
+    }
+
     void ApplyTheme(bool useLight)
     {
+        if (darkSaved.Count == 0) foreach (var k in ThemeKeys) if (Resources.Contains(k)) darkSaved[k] = Resources[k];
         light = useLight;
-        if (!useLight) return;
+        try { ThemeBtn.Content = useLight ? "\uE708" : "\uE706"; ThemeBtn.ToolTip = useLight ? "Switch to dark" : "Switch to light"; } catch { }
+        if (!useLight) { foreach (var kv in darkSaved) Resources[kv.Key] = kv.Value; return; }
         void Set(string key, string hex) => Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
         Set("Muted", "#4A5B78"); Set("TextMain", "#0F1B33"); Set("Dim", "#5E6F8C"); Set("Faint", "#7A8AA3");
         Set("ChipText", "#34445F"); Set("GhostFg", "#1F2D4A");
@@ -474,8 +490,29 @@ public partial class MainWindow : Window
             SetDone(true, "Move It removed", "It is gone from this PC. Thanks for trying it.");
         }
         else { busy = false; speedTarget = 1; progressVisible = false; SetDone(false, "Could not remove Move It", err); }
-        await Go(PageDone); PlayTick(err == null);
+        if (err == null) { await Go(PageFeedback); return; }   // removed: one optional question first, then the done page
+        await Go(PageDone); PlayTick(false);
     }
+
+    // ---------------------------------------------------------------- uninstall feedback (optional, nothing is sent by this program itself)
+    // The answer is put into a new GitHub issue page that opens in the browser. The person reads it and decides to submit or not.
+    // No account, no server of our own, no hidden upload (the privacy policy says Move It has no server).
+    async void FbSend_Click(object s, RoutedEventArgs e)
+    {
+        var reasons = new List<string>();
+        foreach (var (box, text) in new[] { (FbR1, "It was too slow"), (FbR2, "It did not work for me"), (FbR3, "A feature I need is missing"), (FbR4, "It was hard to use"), (FbR5, "I only needed it once") })
+            if (box.IsChecked == true) reasons.Add(text);
+        string comment = FbText.Text.Trim(); if (comment.Length > 600) comment = comment[..600];
+        if (reasons.Count > 0 || comment.Length > 0)
+        {
+            string body = "Why I removed Move It\n\n" + string.Join("\n", reasons.Select(r => "- " + r)) + (comment.Length > 0 ? "\n\nWhat else:\n" + comment : "");
+            string url = "https://github.com/Aryangupta-builds/Move-it/issues/new?title=" + Uri.EscapeDataString("Uninstall feedback") + "&body=" + Uri.EscapeDataString(body);
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        }
+        await Go(PageDone); PlayTick(true);
+    }
+
+    async void FbSkip_Click(object s, RoutedEventArgs e) { await Go(PageDone); PlayTick(true); }
 
     // ---------------------------------------------------------------- done page
     void SetDone(bool ok, string head, string text)

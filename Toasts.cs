@@ -24,10 +24,20 @@ public static class Toasts
     static (string Title, double Frac, string Value, string Status)? pending;
     static System.Threading.Timer? flushTimer;
 
+    // Windows shows one line for the title and one for the status and cuts the rest. Keep both short so no word is cut in the middle.
+    static string Clip(string t, int max)
+    {
+        t = (t ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        if (t.Length <= max) return t;
+        int cut = t.LastIndexOf(' ', max - 1);
+        return t.Substring(0, cut > max / 2 ? cut : max - 1).TrimEnd(' ', '.', ',', ':', ';') + "\u2026";
+    }
+
     // frac 0..1; valueText is shown on the right of the bar, status under it
     public static void Progress(string title, double frac, string valueText, string status)
     {
         if (!ok) return;
+        title = Clip(title, 40); status = Clip(status, 42);
         lock (gate)
         {
             try

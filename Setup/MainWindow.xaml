@@ -114,6 +114,7 @@
             <StackPanel Orientation="Horizontal" Margin="22,0,0,0" VerticalAlignment="Center">
               <Image Source="logo.png" Width="20" Height="20"/><TextBlock Text="Move It Setup" Foreground="{DynamicResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,14,0" VerticalAlignment="Top">
+              <Button x:Name="ThemeBtn" Content="&#xE706;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBtn}" Click="Theme_Click" ToolTip="Light or dark" Margin="0,0,4,0"/>
               <Button x:Name="MinBtn" Content="&#x2014;" Style="{StaticResource TitleBtn}" Click="Min_Click"/>
               <Button x:Name="CloseBtn" Content="&#x2715;" Style="{StaticResource CloseBtnStyle}" Click="Close_Click" Margin="4,0,0,0"/></StackPanel>
           </Grid>
@@ -213,6 +214,21 @@
                 <TextBlock x:Name="DoneText" Text="Installed. Open it now and send your first file." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,32"/>
                 <Button x:Name="LaunchBtn" Content="Launch Move It" Style="{StaticResource BigBtn}" Click="Launch_Click"/>
                 <Button x:Name="DoneCloseBtn" Content="Close" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="Close_Click"/>
+              </StackPanel>
+
+              <!-- UNINSTALL FEEDBACK (after Move It is removed; optional) -->
+              <StackPanel x:Name="PageFeedback" VerticalAlignment="Center">
+                <TextBlock Text="Move It is removed" FontFamily="{StaticResource HeadFont}" FontSize="34" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Text="One question, if you like: what did you not like? It helps make Move It better." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,16"/>
+                <CheckBox x:Name="FbR1" Content="It was too slow" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
+                <CheckBox x:Name="FbR2" Content="It did not work for me" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
+                <CheckBox x:Name="FbR3" Content="A feature I need is missing" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
+                <CheckBox x:Name="FbR4" Content="It was hard to use" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
+                <CheckBox x:Name="FbR5" Content="I only needed it once" Style="{StaticResource Switch}" Margin="0,0,0,12"/>
+                <TextBox x:Name="FbText" Style="{StaticResource DarkBox}" Height="64" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="600" VerticalScrollBarVisibility="Auto"/>
+                <TextBlock Text="Move It sends nothing by itself. The button opens a page in your browser with your answer filled in. You decide if you submit it." Foreground="{DynamicResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,16"/>
+                <Button x:Name="FbSendBtn" Content="Send feedback" Style="{StaticResource BigBtn}" Click="FbSend_Click"/>
+                <Button x:Name="FbSkipBtn" Content="Skip" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,14,0,0" Click="FbSkip_Click"/>
               </StackPanel>
 
               <!-- UNINSTALL CONFIRM -->

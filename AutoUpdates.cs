@@ -150,16 +150,18 @@ public sealed partial class MainWindow
         {
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
             foreach (var x in new[] { "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity" }) psi.ArgumentList.Add(x);
+            UpdLog("auto update: winget " + string.Join(" ", psi.ArgumentList));
             using var p = Process.Start(psi)!;
             p.StandardInput.Close();
             _ = p.StandardOutput.ReadToEndAsync(); _ = p.StandardError.ReadToEndAsync();
             using var to = CancellationTokenSource.CreateLinkedTokenSource(ct); to.CancelAfter(TimeSpan.FromMinutes(20));
             try { await p.WaitForExitAsync(to.Token); }
             catch (OperationCanceledException) { try { p.Kill(true); } catch { } if (ct.IsCancellationRequested) throw; return false; }
+            UpdLog("auto update: exit code " + p.ExitCode + " for " + id);
             return p.ExitCode == 0;
         }
         catch (OperationCanceledException) { throw; }
-        catch { return false; }
+        catch (Exception ex) { UpdLog("auto update error for " + id + ": " + ex.Message); return false; }
     }
 
     // one line under "Automatic updates" in Settings: what is on, or that it is off / paused

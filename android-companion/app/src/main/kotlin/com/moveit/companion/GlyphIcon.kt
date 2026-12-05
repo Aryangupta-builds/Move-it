@@ -36,24 +36,43 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
                 ln(16f, 6f, 16f, 18f); ln(16f, 18f, 13f, 15f); ln(16f, 18f, 19f, 15f)
             }
             "devices" -> {
-                g.drawRoundRect(RectF(5f * u, 6f * u, 19f * u, 15.5f * u), 2f * u, 2f * u, line)
-                ln(3f, 18.5f, 21f, 18.5f)
+                g.drawRoundRect(RectF(5f * u, 5.5f * u, 19f * u, 15.5f * u), 2f * u, 2f * u, line)
+                val base = Path().apply { moveTo(3f * u, 18.5f * u); lineTo(21f * u, 18.5f * u); lineTo(19.5f * u, 15.5f * u); lineTo(4.5f * u, 15.5f * u); close() }
+                g.drawPath(base, line)
             }
             "history" -> {
                 g.drawCircle(12f * u, 12f * u, 8f * u, line)
                 ln(12f, 7.5f, 12f, 12f); ln(12f, 12f, 15.5f, 14f)
             }
-            "settings" -> {
+            "settings", "gear" -> {
+                // the gear of the laptop app (Windows E713): 8 teeth around a ring with a round hole. Used for the Settings tab and for More features.
+                val gp = Path()
+                for (k in 0 until 8) {
+                    val a = k * 45.0
+                    fun pt(r: Float, d: Double): FloatArray { val t = Math.toRadians(a + d); return floatArrayOf(12f * u + (r * u * Math.cos(t)).toFloat(), 12f * u + (r * u * Math.sin(t)).toFloat()) }
+                    val p1 = pt(7.2f, -15.0); val p2 = pt(9.8f, -10.0); val p3 = pt(9.8f, 10.0); val p4 = pt(7.2f, 15.0)
+                    if (k == 0) gp.moveTo(p1[0], p1[1]) else gp.lineTo(p1[0], p1[1])
+                    gp.lineTo(p2[0], p2[1]); gp.lineTo(p3[0], p3[1]); gp.lineTo(p4[0], p4[1])
+                }
+                gp.close()
+                g.drawPath(gp, line)
+                g.drawCircle(12f * u, 12f * u, 3.1f * u, line)
+            }
+            "sliders" -> {
                 ln(5f, 7f, 19f, 7f); ln(5f, 12f, 19f, 12f); ln(5f, 17f, 19f, 17f)
                 g.drawCircle(9f * u, 7f * u, 2f * u, fill); g.drawCircle(15f * u, 12f * u, 2f * u, fill); g.drawCircle(11f * u, 17f * u, 2f * u, fill)
             }
-            "gear" -> {
-                g.drawCircle(12f * u, 12f * u, 3.2f * u, line)
-                g.drawCircle(12f * u, 12f * u, 7.4f * u, line)
-                for (k in 0 until 8) {
-                    val a = Math.toRadians(k * 45.0); val c = Math.cos(a).toFloat(); val sn = Math.sin(a).toFloat()
-                    ln(12f + c * 7.4f, 12f + sn * 7.4f, 12f + c * 9.8f, 12f + sn * 9.8f)
-                }
+            "sync" -> {
+                val r = RectF(5.5f * u, 5.5f * u, 18.5f * u, 18.5f * u)
+                g.drawArc(r, 200f, 130f, false, line); g.drawArc(r, 20f, 130f, false, line)
+                ln(17.6f, 8.8f, 17.6f, 5.4f); ln(17.6f, 8.8f, 14.2f, 8.8f)
+                ln(6.4f, 15.2f, 6.4f, 18.6f); ln(6.4f, 15.2f, 9.8f, 15.2f)
+            }
+            "usb" -> {
+                g.drawRoundRect(RectF(6.5f * u, 9f * u, 17.5f * u, 20.5f * u), 2.2f * u, 2.2f * u, line)
+                g.drawRect(9f * u, 3.5f * u, 15f * u, 9f * u, line)
+                g.drawCircle(10.2f * u, 5.9f * u, 0.7f * u, fill); g.drawCircle(13.8f * u, 5.9f * u, 0.7f * u, fill)
+                ln(9.5f, 14f, 14.5f, 14f)
             }
             "windows" -> {
                 // the Windows logo: four panes

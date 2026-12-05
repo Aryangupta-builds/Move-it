@@ -149,7 +149,7 @@ public sealed partial class MainWindow
         wingetTermsOk = true; return true;
     }
 
-    // Optional log for support: set the environment variable MOVEIT_UPDATE_LOG=1, then look at %LOCALAPPDATA%\MoveIt\update-log.txt
+    // The updater log is ALWAYS on: %LOCALAPPDATA%\MoveIt\update-log.txt (a small file, the oldest lines are dropped when it grows past about 200 KB)
     static readonly object logGate = new();
     // the last lines of the current update are always kept in memory, so "Details" works without the log switch
     static readonly List<string> recentLog = new();
@@ -180,9 +180,22 @@ public sealed partial class MainWindow
         try { lock (logGate) { recentLog.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + text); if (recentLog.Count > 80) recentLog.RemoveAt(0); } } catch { }
         try
         {
-            if (Environment.GetEnvironmentVariable("MOVEIT_UPDATE_LOG") != "1") return;
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt"); Directory.CreateDirectory(dir);
-            lock (logGate) File.AppendAllText(Path.Combine(dir, "update-log.txt"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + Environment.NewLine);
+            var file = Path.Combine(dir, "update-log.txt");
+            lock (logGate)
+            {
+                try
+                {
+                    var fi = new FileInfo(file);
+                    if (fi.Exists && fi.Length > 200 * 1024)   // keep only the newest part, so the file stays small
+                    {
+                        var keep = File.ReadAllLines(file).TakeLast(600).ToArray();
+                        File.WriteAllLines(file, keep);
+                    }
+                }
+                catch { }
+                File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + Environment.NewLine);
+            }
         }
         catch { }
     }
@@ -270,6 +283,24 @@ public sealed partial class MainWindow
         return mine > 0 ? mine : any;
     }
 
+    // for the log only: every file under %TEMP%\WinGet (any size, any type), so a slow or stuck download can be seen in update-log.txt
+    static string WingetFolderSnapshot()
+    {
+        try
+        {
+            string root = Path.Combine(Path.GetTempPath(), "WinGet");
+            if (!Directory.Exists(root)) return "no WinGet folder in %TEMP% yet";
+            long total = 0; int count = 0; var newest = new List<string>();
+            foreach (var f in new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                try { total += f.Length; count++; newest.Add(f.LastWriteTimeUtc.Ticks.ToString("D20") + "|" + f.FullName.Substring(root.Length) + " (" + f.Length + " B)"); } catch { }
+            }
+            var top = newest.OrderByDescending(x => x).Take(3).Select(x => x.Substring(x.IndexOf('|') + 1));
+            return $"{count} file(s), {total} bytes. Newest: " + (count == 0 ? "-" : string.Join("; ", top));
+        }
+        catch (Exception ex) { return "folder not readable: " + ex.Message; }
+    }
+
     /// <summary>Runs "winget upgrade" (or "winget install" when install is true) for one package in the background. report(text, fraction): fraction 0..1 while a real percentage is known, otherwise null.
     /// Throws OperationCanceledException when ct is cancelled (the process tree is killed), Win32Exception when winget is not installed.</summary>
     static async Task<(bool Ok, string Message)> RunWingetUpdate(string id, CancellationToken ct, Action<string, double?> report, bool install = false)
@@ -282,9 +313,13 @@ public sealed partial class MainWindow
         };
         // --accept-package-agreements is only passed after the user pressed "Continue" in EnsureWingetTerms
         string wlog = Path.Combine(Path.GetTempPath(), "moveit-winget-" + Guid.NewGuid().ToString("N") + ".log");   // winget's own log: its tail goes to update-log.txt when something goes wrong
-        foreach (var x in new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements", "--log", wlog }) psi.ArgumentList.Add(x);
+        foreach (var x in new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements", "--verbose-logs", "--log", wlog }) psi.ArgumentList.Add(x);
         lock (logGate) recentLog.Clear();
-        UpdLog("start winget " + (install ? "install" : "upgrade") + " --id " + id);
+        UpdLog("==== update start ====");
+        UpdLog("command: winget " + string.Join(" ", psi.ArgumentList));
+        UpdLog("output redirected: stdout=yes, stderr=yes, stdin=yes (closed), window=hidden. winget prints no progress bar in this mode.");
+        UpdLog("running as administrator: " + DriverEngine.IsAdmin());
+        UpdLog("download folder at start: " + WingetFolderSnapshot());
         var startUtc = DateTime.UtcNow;
         var sizeTask = WingetInstallerSize(id, ct);   // runs next to the update; the answer is used by the heartbeat below
         using var p = Process.Start(psi)!;
@@ -335,10 +370,15 @@ public sealed partial class MainWindow
         using var beat = new CancellationTokenSource();
         async Task Heartbeat()
         {
-            double quiet = 0;
+            double quiet = 0; int tick = 0;
             while (!beat.IsCancellationRequested)
             {
                 try { await Task.Delay(700, beat.Token); } catch (OperationCanceledException) { return; }
+                if (++tick % 7 == 0)   // about every 5 seconds: what is really on disk, for update-log.txt
+                {
+                    var snap = await Task.Run(WingetFolderSnapshot);
+                    UpdLog($"[{(int)(DateTime.UtcNow - startUtc).TotalSeconds}s] phase={phase} counted={WingetDownloadedBytes(startUtc, id)} B | folder: {snap}");
+                }
                 if (phase == "install" || phase == "verify") continue;
                 if (total == 0 && sizeTask.IsCompletedSuccessfully) { total = sizeTask.Result; if (total < 1048576) total = 0; }   // a size under 1 MB is an error page, not the installer
                 long bytes = await Task.Run(() => WingetDownloadedBytes(startUtc, id));
@@ -373,10 +413,12 @@ public sealed partial class MainWindow
         try { await beatTask; } catch { }
         await p.WaitForExitAsync();
         ct.ThrowIfCancellationRequested();
-        UpdLog("exit code " + p.ExitCode);
+        UpdLog("exit code " + p.ExitCode + " (0x" + unchecked((uint)p.ExitCode).ToString("X8") + ")");
         try
         {
-            if (p.ExitCode != 0 && File.Exists(wlog)) { UpdLog("winget log tail:"); foreach (var tl in File.ReadLines(wlog).TakeLast(25)) UpdLog("  > " + tl); }
+            UpdLog("download folder at end: " + WingetFolderSnapshot());
+            if (File.Exists(wlog)) { UpdLog("winget verbose log tail (last 40 lines):"); foreach (var tl in File.ReadLines(wlog).TakeLast(40)) UpdLog("  > " + tl); }
+            else UpdLog("winget wrote no log file at " + wlog);
             File.Delete(wlog);
         }
         catch { }
@@ -420,7 +462,7 @@ public sealed partial class MainWindow
         dialogOpen = true;
         var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         CancellationTokenSource? work = null, running = null;   // work = the scan, running = the update that is running now
-        DispatcherTimer? lines = null;
+        DispatcherTimer? lines = null, bgPoll = null;
         TextBlock Title(string t) => new() { Text = t, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
 
         void ShowMessage(string head, string text)
@@ -549,6 +591,47 @@ public sealed partial class MainWindow
                 }
                 return ok;
             }
+            // ---- Keep updating in the background (BackgroundUpdates.cs): the page can be closed, the notification shows progress and the result ----
+            var keepSw = new ToggleSwitch { Header = "Keep updating in the background", OnContent = "On: the update goes on when you close this page", OffContent = "Off: the update stops when you close this page", IsOn = cfg.KeepBgUpdates };
+            keepSw.Toggled += (_, _) => { cfg.KeepBgUpdates = keepSw.IsOn; SaveSettings(); };
+            var keepNote = Caption("A Windows notification shows the progress and tells you when it is done or failed. Move It has to stay running (the tray option in Settings keeps it running).");
+            var stopBg = new Button { Content = "Stop the background update", HorizontalAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed }; ToolStyle(stopBg);
+            stopBg.Click += (_, _) => StopBackground();
+            async Task RunBg(List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)> todo)
+            {
+                if (bgBusy) { await Msg("An update is already running", "Wait until the background update is finished, or stop it first."); return; }
+                bool agreed; try { agreed = await EnsureWingetTerms(); } catch (Exception ex) { UpdLog("terms error: " + ex); agreed = false; }
+                if (!agreed) { overallText.Visibility = Visibility.Visible; overallText.Text = "Not started."; return; }
+                busy = true; Refresh();
+                foreach (var r in todo) { r.cb.IsEnabled = false; r.b.IsEnabled = false; r.st.Text = "Waiting..."; r.pb.Visibility = Visibility.Visible; r.pb.IsIndeterminate = true; r.pb.Value = 0; }
+                overallText.Visibility = Visibility.Visible; overallText.Text = "Updating in the background. You can close this page."; stopBg.Visibility = Visibility.Visible;
+                var byId = new Dictionary<string, (CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)>();
+                foreach (var r in todo) byId.TryAdd(r.a.Id, r);
+                var jobs = todo.Select(r => new BgJob(r.a.Name, r.a.Id, false)).ToList();
+                var results = await RunBackground("Updating", jobs, (job, text, frac) =>
+                {
+                    if (!byId.TryGetValue(job.Id, out var r)) return;
+                    r.st.Text = text;
+                    if (frac is double f) { r.pb.IsIndeterminate = false; r.pb.Value = Math.Clamp(f, 0, 1); } else r.pb.IsIndeterminate = true;
+                });
+                stopBg.Visibility = Visibility.Collapsed;
+                if (results == null) { foreach (var r in todo) { r.cb.IsEnabled = true; r.b.IsEnabled = true; r.pb.Visibility = Visibility.Collapsed; r.st.Text = $"{r.a.Version}  >  {r.a.Available}"; } busy = false; Refresh(); return; }
+                foreach (var r in todo)
+                {
+                    var res = results.FirstOrDefault(x => x.Job.Id == r.a.Id);
+                    if (res == null) { r.st.Text = $"{r.a.Version}  >  {r.a.Available}"; r.pb.Visibility = Visibility.Collapsed; r.b.Content = "Update"; r.b.IsEnabled = true; r.cb.IsEnabled = true; continue; }   // not reached: the job was stopped before it
+                    r.st.Text = res.Message; r.pb.IsIndeterminate = false; r.pb.Value = res.Ok ? 1 : 0;
+                    r.b.Content = res.Ok ? "Done" : res.Cancelled ? "Update" : "Try again"; r.b.IsEnabled = !res.Ok; r.cb.IsEnabled = !res.Ok; if (res.Ok) r.cb.IsChecked = false;
+                }
+                overallText.Text = bgStatus; busy = false; Refresh();
+            }
+            if (bgBusy)   // the page was closed and opened again while a background update still runs: show it again
+            {
+                overallText.Visibility = Visibility.Visible; overallText.Text = "A background update is running: " + bgStatus; stopBg.Visibility = Visibility.Visible;
+                bgPoll?.Stop(); bgPoll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                bgPoll.Tick += (_, _) => { if (bgBusy) overallText.Text = "A background update is running: " + bgStatus; else { overallText.Text = bgStatus; stopBg.Visibility = Visibility.Collapsed; bgPoll?.Stop(); } };
+                bgPoll.Start();
+            }
             foreach (var a in list)
             {
                 var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 6, 0, 6) };
@@ -568,6 +651,8 @@ public sealed partial class MainWindow
                 b.Click += async (_, _) =>
                 {
                     if (busy) { if (ReferenceEquals(activeBtn, b)) running?.Cancel(); return; }   // while this row updates, its button is "Cancel"
+                    if (keepSw.IsOn) { await RunBg(new List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)> { r }); return; }
+                    if (bgBusy) { await Msg("An update is already running", "Wait until the background update is finished, or stop it first."); return; }
                     busy = true; stopQueue = false;
                     st.Text = "Starting..."; pb.Visibility = Visibility.Visible; pb.IsIndeterminate = true; b.IsEnabled = false;   // feedback at once, before any question
                     Refresh();
@@ -588,6 +673,8 @@ public sealed partial class MainWindow
                 if (busy) return;
                 var todo = rowsUi.Where(r => r.cb.IsChecked == true && r.b.IsEnabled).ToList();
                 if (todo.Count == 0) return;
+                if (keepSw.IsOn) { await RunBg(todo); return; }
+                if (bgBusy) { await Msg("An update is already running", "Wait until the background update is finished, or stop it first."); return; }
                 busy = true; stopQueue = false; Refresh(); overallText.Text = "Starting..."; overallText.Visibility = Visibility.Visible;
                 bool agreed; try { agreed = await EnsureWingetTerms(); } catch (Exception ex) { UpdLog("terms error: " + ex); agreed = false; overallText.Text = "Could not ask for permission: " + ex.Message; }
                 if (!agreed) { busy = false; Refresh(); if (overallText.Text == "Starting...") overallText.Text = "Not started."; return; }   // asked once per session; no second question
@@ -606,14 +693,15 @@ public sealed partial class MainWindow
             };
             var scanAgain = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scanAgain); scanAgain.Click += (_, _) => Scan();
             p.Children.Insert(2, selectAll);
-            p.Children.Add(overall); p.Children.Add(overallText); p.Children.Add(go); p.Children.Add(scanAgain);
+            p.Children.Add(keepSw); p.Children.Add(keepNote);
+            p.Children.Add(overall); p.Children.Add(overallText); p.Children.Add(stopBg); p.Children.Add(go); p.Children.Add(scanAgain);
             Refresh();
             stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p };
         }
 
         try
         {
-            await ShowToolPage("Auto updater for apps", stage, Scan, () => { lines?.Stop(); work?.Cancel(); running?.Cancel(); });
+            await ShowToolPage("Auto updater for apps", stage, Scan, () => { lines?.Stop(); bgPoll?.Stop(); work?.Cancel(); running?.Cancel(); });   // a background update (bgCts) is NOT cancelled here
         }
         finally { dialogOpen = false; }
     });

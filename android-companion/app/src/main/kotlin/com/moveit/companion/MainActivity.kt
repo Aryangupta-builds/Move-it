@@ -895,13 +895,19 @@ class MainActivity : Activity() {
     private fun sectionHead(title: String, sub: String): View {
         val (kind, colour) = when (title) {
             "This ${deviceWord}" -> "phone" to 0xFF2F7BF5.toInt()
-            "Appearance" -> "settings" to 0xFF8B5CF6.toInt()
+            "More features" -> "gear" to Theme.TILE_VIOLET
+            "Clean up this ${deviceWord}" -> "trash" to Theme.TILE_AMBER
+            "Backup" -> "usb" to Theme.TILE_GREEN
+            "Appearance" -> "sun" to 0xFF8B5CF6.toInt()
+            "General" -> "sliders" to Theme.TILE_BLUE
             "Where files are saved" -> "download" to 0xFF16A34A.toInt()
-            "Notifications", "Transfers" -> "transfers" to 0xFFF59E0B.toInt()
+            "Notifications", "Transfers" -> "bell" to 0xFFF59E0B.toInt()
+            "Background and permissions" -> "shield" to Theme.TILE_TEAL
             "Storage on this ${deviceWord}" -> "devices" to 0xFF0EA5E9.toInt()
             "Tools" -> "upload" to 0xFFEC4899.toInt()
             "Auto updater" -> "up" to 0xFF14B8A6.toInt()
-            "Privacy and security" -> "history" to 0xFF64748B.toInt()
+            "Privacy and security" -> "shield" to 0xFF64748B.toInt()
+            "About" -> "info" to Theme.TILE_PINK
             else -> "home" to 0xFF2F7BF5.toInt()
         }
         val tile = FrameLayout(this).apply { background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(colour) } }
@@ -917,6 +923,14 @@ class MainActivity : Activity() {
             addView(tile, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
             addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         }
+    }
+
+    /** A Settings group like the laptop app's: the coloured icon tile with the title, then the rows. */
+    private fun settingsGroup(title: String, sub: String, fill: LinearLayout.() -> Unit): LinearLayout {
+        val c = section()
+        c.addView(sectionHead(title, sub))
+        c.fill()
+        return c
     }
 
     /** One settings row: title + short explanation on the left, a switch on the right. The whole row is tappable. */
@@ -959,11 +973,52 @@ class MainActivity : Activity() {
         addView(actionRow("upload", "Put text messages back", "Move It is the default SMS app for a moment.") { smsRestoreStart() }, lp(top = 8))
     }
 
+    /** One Utilities card (the laptop's Utilities page): coloured icon tile, bold title, short line. */
+    private fun utilCard(kind: String, tile: Int, title: String, line: String, click: () -> Unit): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)); minimumHeight = dp(132)
+        background = rip(box(Theme.card, Theme.R_BIG))
+        val t = FrameLayout(this@MainActivity).apply { background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(tile) } }
+        t.addView(GlyphIcon(this@MainActivity, kind).apply { tint = Color.WHITE }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        addView(t, lp(44, 44, bottom = 10))
+        addView(label(title, 14f, Theme.ink, true))
+        if (line.isNotEmpty()) addView(label(line, 12f, Theme.grey), lp(top = 4))
+        isClickable = true; contentDescription = if (line.isEmpty()) title else "$title. $line"
+        setOnClickListener { click() }
+    }
+
+    /** cards two per row, like the laptop's grid; a lone last card keeps its half width */
+    private fun LinearLayout.utilGrid(vararg cards: View) {
+        var i = 0
+        while (i < cards.size) {
+            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(cards[i], LinearLayout.LayoutParams(0, -1, 1f).also { it.marginEnd = dp(6) })
+            if (i + 1 < cards.size) row.addView(cards[i + 1], LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(6) })
+            else row.addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f).also { it.marginStart = dp(6) })
+            addView(row, lp(top = 12))
+            i += 2
+        }
+    }
+
     internal fun showUtilities() {
         showPage("Utilities", { showHome() }) {
-            addView(label("These are extra tools that a normal file-transfer app does not have.", 13f, Theme.grey), lp(top = 4, bottom = 12))
-            addView(settingsCard("Tidy up", "Free up space on this ${deviceWord}.") { addCleanRows { showUtilities() } }, lp(bottom = 12))
-            addView(settingsCard("Keep safe", "Copies that stay with you.") { addBackupRows() }, lp(bottom = 12))
+            val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
+            addView(label("These are extra tools that a normal file-transfer app does not have.", 13f, Theme.grey), lp(top = 4, bottom = 4))
+            addView(label("Tidy up", 16f, Theme.ink, true), lp(top = 12))
+            utilGrid(
+                utilCard("trash", Theme.TILE_AMBER, "Clear Move It temporary files", "Using " + fmtBytes(cacheBytes) + " now.") {
+                    try { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } } catch (e: Exception) { }
+                    showUtilities()
+                },
+                utilCard("devices", Theme.TILE_BLUE, "Android storage cleaner", "Opens the storage page of Android.") {
+                    try { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
+                }
+            )
+            addView(label("Keep safe", 16f, Theme.ink, true), lp(top = 20))
+            utilGrid(
+                utilCard("usb", Theme.TILE_GREEN, "Back up to a USB drive", "Copies chosen files to a USB drive.") { usb.start() },
+                utilCard("download", Theme.TILE_TEAL, "Save a copy of text messages", "Written to a file on this ${deviceWord}. Nothing is sent.") { saveSmsCopy() },
+                utilCard("upload", Theme.TILE_VIOLET, "Put text messages back", "Move It is the default SMS app for a moment.") { smsRestoreStart() }
+            )
         }
     }
 
@@ -974,20 +1029,19 @@ class MainActivity : Activity() {
         val bg = try { (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { false }
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
         fun add(c: View) = s.addView(c, lp(bottom = 12))
-        add(settingsCard("History", "Your past transfers.") { addView(actionRow("history", "Open transfer history", "") { showHistory() }, lp(top = 8)) })
-        add(settingsCard("More features", "Extra tools that a plain file-transfer app does not have.") { addView(actionRow("gear", "Open Utilities", "Clean up and back up this ${deviceWord}") { showUtilities() }, lp(top = 8)) })
+        add(settingsGroup("More features", "Extra tools that a plain file-transfer app does not have.") { addView(actionRow("gear", "Open Utilities", "Clean up and back up this ${deviceWord}") { showUtilities() }, lp(top = 8)) })
         // Clean up this phone
-        add(settingsCard("Clean up this ${deviceWord}", "Free up space.") { addCleanRows { showSettings() } })
+        add(settingsGroup("Clean up this ${deviceWord}", "Free up space.") { addCleanRows { showSettings() } })
         // Backup
-        add(settingsCard("Backup", "Copies that stay with you.") { addBackupRows() })
+        add(settingsGroup("Backup", "Copies that stay with you.") { addBackupRows() })
         // Appearance
-        add(settingsCard("Appearance", "System, light or dark.") {
+        add(settingsGroup("Appearance", "System, light or dark.") {
             addView(Segmented(this@MainActivity, listOf("System", "Light", "Dark"), Theme.pref(this@MainActivity)) { i ->
                 sp.edit().putInt("theme", i).apply(); recreate()
             }, lp(top = 8))
         })
         // General
-        add(settingsCard("General", "Name, notifications and where files go.") {
+        add(settingsGroup("General", "The name other devices see, and the home page.") {
             addView(label("The name other devices see", 12f, GREY, false), lp(top = 12))
             val nameBox = field(this, Build.MANUFACTURER + " " + Build.MODEL, InputType.TYPE_CLASS_TEXT)
             nameBox.setText(sp.getString("device_name", "") ?: "")
@@ -1003,16 +1057,22 @@ class MainActivity : Activity() {
             nameSaveBtn[0] = nb
             addView(nb, lp(top = 8))
             addView(switchRow("Show Utilities on the home page", "Off hides the More features card from the home screen. Utilities stays in Settings.", sp.getBoolean("show_utilities", true)) { v -> sp.edit().putBoolean("show_utilities", v).apply(); updateUtilitiesHome() }, lp(top = 8))
+        })
+        // Notifications
+        add(settingsGroup("Notifications", "What Move It tells you while it works.") {
             addView(switchRow("Transfer finished notification", "Show a notification when a transfer ends.", TransferService.doneNoteOn(this@MainActivity)) { v -> sp.edit().putBoolean("note_done", v).apply() }, lp(top = 8))
-            addView(switchRow("File name in the progress notification", "Off shows the percentage only.", TransferService.showFile(this@MainActivity)) { v -> sp.edit().putBoolean("note_file", v).apply() })
-            addView(actionRow("gear", "Background and battery", if (bg) "Background transfers: allowed" else "Background transfers: not allowed") {
-                try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
-            }, lp(top = 8))
+            addView(switchRow("File name in the progress notification", "Off shows the percentage only.", TransferService.showFile(this@MainActivity)) { v -> sp.edit().putBoolean("note_file", v).apply() }, lp(top = 8))
             addView(actionRow("bell", "Notification settings", if (notif) "Progress notification: on" else "Progress notification: off") {
                 try {
                     if (Build.VERSION.SDK_INT >= 26) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                     else startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 } catch (e: Exception) { }
+            }, lp(top = 8))
+        })
+        // Background, permissions and where files go
+        add(settingsGroup("Background and permissions", "Keep transfers running, and where files are saved.") {
+            addView(actionRow("sliders", "Background and battery", if (bg) "Background transfers: allowed" else "Background transfers: not allowed") {
+                try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
             }, lp(top = 8))
             addView(actionRow("shield", "App permissions", "") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } }, lp(top = 8))
             addView(label("Where files are saved", 14f, WHITE, true), lp(top = 16))
@@ -1023,9 +1083,10 @@ class MainActivity : Activity() {
             } catch (e: Exception) { "Could not read the free space." }
             addView(label("Free space on this ${deviceWord}", 14f, WHITE, true), lp(top = 16))
             addView(label(space, 12f, GREY, false), lp(top = 4))
+        
         })
         // Privacy and security
-        add(settingsCard("Privacy and security", "Encryption, texts and history.") {
+        add(settingsGroup("Privacy and security", "Encryption, texts and history.") {
             addView(label("Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest Move It (the app tells you when it is not). File names and the pairing code are still visible on the local network.\nShare with a link: the public link goes through localhost.run (a relay run by someone else) and only while you share.", 12f, GREY, false), lp(top = 8))
             addView(actionRow("info", "Privacy Policy", "") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this ${deviceWord}.") } }, lp(top = 8))
             addView(actionRow("trash", "Clear transfer history (" + TransferHistory.list(this@MainActivity).size + ")", "") {
@@ -1034,7 +1095,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         // About
-        add(settingsCard("About", "") {
+        add(settingsGroup("About", "") {
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(logoMark(40), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
             val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
