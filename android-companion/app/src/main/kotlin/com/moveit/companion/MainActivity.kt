@@ -221,12 +221,12 @@ class MainActivity : Activity() {
     internal fun ts(v: Float) = if (tablet) v * 1.15f else v
     /** "tablet" or "phone", for texts like "This tablet is visible as ..." */
     internal val deviceWord: String get() = if (tablet) "tablet" else "phone"
-    /** the line on the home card: the name the person chose, or "This tablet: <model>" when none is set */
+    /** the line on the home card: the name the person chose, or "This tablet · <model>" when none is set */
     internal var homeNameV: TextView? = null
     internal fun homeNameText(): String {
         val custom = (getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: "").trim()
         val ip = try { P2p.localIps().firstOrNull() } catch (e: Exception) { null }
-        return (if (custom.isNotEmpty()) custom else "This $deviceWord: " + Build.MODEL) + (if (ip != null) "  \u2022  $ip" else "")
+        return "This $deviceWord \u00B7 " + (if (custom.isNotEmpty()) custom else Build.MODEL) + (if (ip != null) "  \u2022  $ip" else "")
     }
 
     // ---------------- screen ----------------
@@ -551,7 +551,7 @@ class MainActivity : Activity() {
         left.addView(logoMark(72), LinearLayout.LayoutParams(dp(72), dp(72)).also { it.bottomMargin = dp(14) })
         val title = TextView(this).apply { text = "Transfer your data"; textSize = ts(34f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
         left.addView(title, LinearLayout.LayoutParams(-1, -2))
-        val body = TextView(this).apply { text = "Move everything that matters between your devices, directly over your own network. No cloud, no account.\n...and keep your $who tidy and backed up."; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER }
+        val body = TextView(this).apply { text = "Move everything that matters between your devices, directly over your own network. No cloud, no account."; textSize = ts(14f); setTextColor(GREY); gravity = Gravity.CENTER }
         left.addView(body, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         val chip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -665,16 +665,16 @@ class MainActivity : Activity() {
         return dlg
     }
 
-    // the home cards grow in one after the other with a small spring overshoot (card pop-in from the Revolut shot)
+    // the home cards slide in one after the other: smooth decelerate like Windows, no bounce
     private fun cardsPop() {
         val row = homeCards ?: return
         val reduced = try { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (e: Exception) { false }
         if (reduced) return
         for (i in 0 until row.childCount) {
             val c = row.getChildAt(i)
-            c.alpha = 0f; c.scaleX = 0.92f; c.scaleY = 0.92f; c.translationY = dp(18).toFloat()
-            c.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setStartDelay(90L * i).setDuration(520L)
-                .setInterpolator(android.view.animation.OvershootInterpolator(1.1f)).start()
+            c.alpha = 0f; c.translationY = dp(16).toFloat()
+            c.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(420L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)).withLayer().start()
         }
     }
 
@@ -2130,11 +2130,8 @@ class MainActivity : Activity() {
     private fun popIn(v: View) {
         try {
             v.pivotX = v.width / 2f; v.pivotY = dp(160).toFloat()
-            v.alpha = 0f; v.scaleX = 0.92f; v.scaleY = 0.92f
-            v.animate().alpha(1f).setDuration(260L).start()
-            val ov = android.view.animation.OvershootInterpolator(1.15f)
-            android.animation.ObjectAnimator.ofFloat(v, "scaleX", 0.92f, 1f).apply { duration = 520L; interpolator = ov; start() }
-            android.animation.ObjectAnimator.ofFloat(v, "scaleY", 0.92f, 1f).apply { duration = 520L; interpolator = ov; start() }
+            v.alpha = 0f; v.scaleX = 0.95f; v.scaleY = 0.95f
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(380L).setInterpolator(android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)).withLayer().start()   // one animator, no bounce
         } catch (e: Exception) { v.alpha = 1f; v.scaleX = 1f; v.scaleY = 1f }
     }
 

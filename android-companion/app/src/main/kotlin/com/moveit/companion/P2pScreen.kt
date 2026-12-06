@@ -229,16 +229,67 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     fun showMenu() {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen("Phone to Phone") { stopAll(); a.showHome() }
-        host.addView(text("Both phones need Move It and must be on the same Wi-Fi, or one phone joins the other's hotspot.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
-        card("Complete migration", "Move everything to a new phone: photos, videos, files, contacts, call history, calendar and apps.") {
-            addView(a.primaryButton("Complete migration") { showRole() })
-        }
-        card("Transfer some files", "Send or receive only the files you choose.") {
-            addView(a.primaryButton("Send files") { showSendFiles() })
-            addView(a.ghostButton("Receive files") { showReceive(false) })
-        }
+        val g = gen
+        host.addView(text("Both phones need Move It open on this screen, on the same Wi-Fi (or one phone joins the other's hotspot).", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        val wait = text("Looking for the other phone…", 15f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) }
+        host.addView(wait)
+        // the two big boxes (like the Windows page) appear only while the other phone is found; "Show the options anyway" appears after a while so nobody is locked out
+        val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
+        row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Transfer all data", "Photos, videos, files, contacts, call history, calendar and apps.") { showRole() })
+        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Send some files", "Choose only the files you want to send.") { showSendFiles() })
+        row.visibility = View.GONE
+        host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
+        val anyway = a.ghostButton("Not found? Show the options anyway") { wait.text = "Options shown without the other phone."; row.visibility = View.VISIBLE }
+        anyway.visibility = View.GONE
+        host.addView(anyway)
+        val pairBtn = a.primaryButton("Pair with the other phone") { }
+        pairBtn.visibility = View.GONE
+        host.addView(pairBtn)
+        // "Connected" means paired: both people accepted the same 4-digit check code (or they were paired before)
+        fun connected(name: String) { wait.text = "Connected to $name"; row.visibility = View.VISIBLE; anyway.visibility = View.GONE; pairBtn.visibility = View.GONE }
         if ((P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.ghostButton("Received apps") { showApps() })
         backButton()
+        // this phone answers the other phone's search (so both see each other); it refuses any file request on this screen
+        try {
+            val r = P2pReceiver(a.applicationContext, deviceName,
+                onRequest = { _, decide -> decide(false) }, refusal = { "Choose Transfer all data or Send some files on this phone first." }, onResume = { }, onProgress = { }, onFinish = { _, _ -> },
+                onPair = { name, code, decide ->
+                    ui.post {
+                        if (g != gen) decide(false)
+                        else a.showSheet("Pair with $name?", "The code $code must be the same on both phones.",
+                            listOf(Triple("Pair", true, { PairedPhones.add(a, name); decide(true); connected(name) }), Triple("Not now", false, { decide(false) })))
+                    }
+                })
+            r.start(); rx = r
+        } catch (e: Exception) { }
+        val stop = AtomicBoolean(false); stopFind = stop
+        val mine = P2p.localIps()
+        ui.postDelayed({ if (g == gen && row.visibility != View.VISIBLE) anyway.visibility = View.VISIBLE }, 8000)
+        Thread {
+            var got: P2pFound? = null
+            while (g == gen && !stop.get() && got == null) P2pDiscovery.find(3000, { f -> if (got == null && f.ip !in mine && (mine.isNotEmpty() || f.name != deviceName)) got = f }, stop)   // not this phone itself
+            val f = got
+            if (f != null) ui.post {
+                if (g != gen) return@post
+                if (PairedPhones.has(a, f.name)) { connected(f.name); return@post }
+                wait.text = "Found " + f.name + ". Pair the two phones to continue."
+                (pairBtn as? TextView)?.text = "Pair with " + f.name
+                pairBtn.visibility = View.VISIBLE; anyway.visibility = View.GONE
+                pairBtn.setOnClickListener {
+                    pairBtn.visibility = View.GONE; wait.text = "Waiting for " + f.name + " to accept…"
+                    Thread {
+                        var ok = false
+                        try { ok = P2pSender.sendPair(f.ip, f.port, deviceName) { code -> ui.post { if (g == gen) wait.text = "Waiting for " + f.name + " to accept. The code on both phones must be " + code + "." } } } catch (e: Exception) { }
+                        ui.post {
+                            if (g == gen) {
+                                if (ok) { PairedPhones.add(a, f.name); connected(f.name) }
+                                else { wait.text = f.name + " did not accept."; pairBtn.visibility = View.VISIBLE }
+                            }
+                        }
+                    }.start()
+                }
+            }
+        }.start()
     }
 
     // asked only after "Complete migration" was chosen
@@ -633,7 +684,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private fun leaveSelect(full: Boolean) { if (pcDone != null) pcBack() else if (full) showOldPhone() else showSendFiles() }
 
     private fun showSendFiles() {
-        migrate = false; pcDone = null
+        stopReceiver(); migrate = false; pcDone = null   // the waiting receiver of the menu is not needed while files are chosen
         screen("Send Files") { showMenu() }
         card("Choose files", "Pick files as often as you like (select many at once), or drag and drop files here from another app (split-screen).") {
             val line = text("", 13f, Theme.grey); pickedLine = line; addView(line)

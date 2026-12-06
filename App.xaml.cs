@@ -50,8 +50,9 @@ public partial class App : Application
             Environment.Exit(0);
         }
         Toasts.Init();
-        try { FolderAuto.StartAll(); } catch { }   // folders set to "sort in the background" start watching again   // Windows notifications with a progress bar
         try { w = new MainWindow(); if (!(Environment.GetCommandLineArgs().Contains("--startup") && w.StartHiddenOk)) w.Activate(); }   // Windows startup with the tray on: stay in the tray, no window
         catch (Exception ex) { Fail("Main window failed to open", ex); Environment.Exit(1); }
+        // folders set to "sort in the background" start watching again. Done after the window is up and off the UI thread (a folder on a sleeping disk or a lost network drive must not delay the first screen)
+        _ = Task.Run(() => { try { FolderAuto.StartAll(); } catch { } });
     }
 }

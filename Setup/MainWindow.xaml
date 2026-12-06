@@ -125,7 +125,7 @@
             <!-- hero -->
             <Grid>
               <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-34,0,0">
-                <Grid Width="300" Height="300" HorizontalAlignment="Center">
+                <Grid Width="340" Height="340" Margin="0,-20,0,-20" HorizontalAlignment="Center">
                   <Ellipse x:Name="HaloGlow" Width="340" Height="340"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#703B82F6" Offset="0"/><GradientStop Color="#2222D3EE" Offset=".55"/><GradientStop Color="#00000000" Offset="1"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
                   <Ellipse Width="282" Height="282" Stroke="{DynamicResource RingDots}" StrokeThickness="1.5" StrokeDashArray="1,5" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform x:Name="Ring2Rot"/></Ellipse.RenderTransform></Ellipse>
                   <Canvas Width="250" Height="250" RenderTransformOrigin=".5,.5"><Canvas.RenderTransform><RotateTransform x:Name="RingRot"/></Canvas.RenderTransform>
@@ -144,9 +144,9 @@
                 <TextBlock Text="Move everything between any device." Foreground="{DynamicResource Muted}" FontSize="14" HorizontalAlignment="Center" Margin="0,4,0,0"/>
               </StackPanel>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26">
-                <Border Style="{StaticResource Chip}"><TextBlock Text="Encrypted" Foreground="{DynamicResource ChipText}" FontSize="12"/></Border>
+                <Border Style="{StaticResource Chip}"><TextBlock Text="Encrypted app to app" Foreground="{DynamicResource ChipText}" FontSize="12"/></Border>
                 <Border Style="{StaticResource Chip}"><TextBlock Text="Direct" Foreground="{DynamicResource ChipText}" FontSize="12"/></Border>
-                <Border Style="{StaticResource Chip}"><TextBlock Text="No cloud" Foreground="{DynamicResource ChipText}" FontSize="12"/></Border>
+                <Border Style="{StaticResource Chip}"><TextBlock Text="No account" Foreground="{DynamicResource ChipText}" FontSize="12"/></Border>
               </StackPanel>
               <TextBlock x:Name="VerTxt" Foreground="{DynamicResource Faint}" FontSize="11" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="26,0,0,10"/>
             </Grid>

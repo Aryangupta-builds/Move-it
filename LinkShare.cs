@@ -35,6 +35,15 @@ public sealed class LinkShare
     public bool Stopped => stopped;
     public Action? Ended;   // raised once: Stop() or expiry
 
+    // "Turn off the server when all files are downloaded".
+    // A file counts as downloaded when this computer has sent it from the first byte to the last (one download, or a resumed one that continues where the earlier part ended);
+    // the ZIP counts every file once it has been sent completely. Then the link turns off after a short wait (so the last visitor's connection can finish).
+    // Bytes "sent" means handed to the network by this computer; the visitor's own save is not something Move It can see.
+    public bool StopWhenDone { get; set; }
+    readonly object doneLock = new();
+    long[] prefix = Array.Empty<long>(); bool[] fileDone = Array.Empty<bool>();
+    int finishing;
+
     readonly string deviceName;
     volatile byte[]? pwHash;   // can change while sharing (SetPassword)
     readonly HashSet<string> sessions = new();
@@ -50,6 +59,31 @@ public sealed class LinkShare
         Items = items.ToList(); this.deviceName = deviceName;
         pwHash = string.IsNullOrEmpty(password) ? null : SHA256.HashData(Encoding.UTF8.GetBytes(password));
         ExpiresUtc = DateTime.UtcNow + life;
+        prefix = new long[Items.Count]; fileDone = new bool[Items.Count];
+    }
+
+    void MarkSent(int idx, long start, long sent, long len)
+    {
+        bool all;
+        lock (doneLock)
+        {
+            if (idx < 0 || idx >= fileDone.Length) return;
+            if (start <= prefix[idx]) prefix[idx] = Math.Max(prefix[idx], start + sent);   // only a part that continues the already sent beginning counts
+            if (prefix[idx] >= len) fileDone[idx] = true;
+            all = fileDone.All(x => x);
+        }
+        if (all) AllSent();
+    }
+
+    void AllSent()
+    {
+        if (!StopWhenDone || stopped || Interlocked.Exchange(ref finishing, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(4000);   // the last connection finishes first
+            for (int i = 0; i < 120 && !stopped && ActiveCount > 0; i++) await Task.Delay(500);
+            Stop();
+        });
     }
 
     static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -287,7 +321,7 @@ public sealed class LinkShare
             rs.Close();
         }
         catch { d.Failed = !d.Done; try { rs.Abort(); } catch { } }   // the visitor closed the tab or lost the connection: they can resume with Range
-        finally { slots.Release(); }
+        finally { slots.Release(); if (d.Sent > 0 || len == 0) MarkSent(idx, start, d.Sent, len); }
     }
 
     // ---------- all files as one streamed ZIP (no temp file; the visitor starts again if it breaks) ----------
@@ -316,6 +350,7 @@ public sealed class LinkShare
             }
             d.Done = !stopped; d.Failed = stopped;
             rs.Close();
+            if (d.Done) for (int i = 0; i < Items.Count; i++) MarkSent(i, 0, long.MaxValue / 2, 0);   // the whole ZIP was sent: every file counts
         }
         catch { d.Failed = !d.Done; try { rs.Abort(); } catch { } }
         finally { slots.Release(); }
@@ -542,7 +577,9 @@ var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabl
         long total = Items.Sum(i => i.Size);
         var sb = new StringBuilder(Head("Files from " + deviceName));
         sb.Append("<h1>Files from ").Append(Esc(deviceName)).Append("</h1><p class=meta><span><b>").Append(Items.Count).Append("</b> ").Append(Items.Count == 1 ? "file" : "files")
-          .Append("</span><span><b>").Append(AppInfo.Fmt(total)).Append("</b> in total</span><span>Link stops in <b>").Append(Left()).Append("</b></span></p><div class=card>");
+          .Append("</span><span><b>").Append(AppInfo.Fmt(total)).Append("</b> in total</span><span>Link stops in <b>").Append(Left()).Append("</b></span></p>");
+        if (StopWhenDone) sb.Append("<p class=meta><span>This link turns off after all files are downloaded</span></p>");
+        sb.Append("<div class=card>");
         bool bigPreview = Items.Count <= 3;   // 1 to 3 files: a big picture on top; 4 or more: small tiles in the rows
         for (int i = 0; i < Items.Count; i++)
         {

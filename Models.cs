@@ -33,7 +33,12 @@ public class AppSettings
     public bool AutoPaused { get; set; } = false;      // stops all automatic work without losing the other choices
     public bool AutoSmart { get; set; } = true;        // true: whenever a fast network (Wi-Fi or cable, not metered) is connected; false: once a day at AutoHour
     public int AutoHour { get; set; } = 3;             // hour of the day (0-23) for the fixed time
+    public int AutoDays { get; set; } = 127;           // days of the week for the automatic work: bit 0 = Sunday ... bit 6 = Saturday (127 = every day)
+    public int AutoNet { get; set; } = 0;              // network for the automatic work: 0 Wi-Fi or cable (not metered), 1 only Wi-Fi (not metered), 2 only cable (not metered), 3 any connection, even metered / mobile data
     public bool AutoNotify { get; set; } = true;       // show a Windows notification for what was updated, found or cleaned
+    public bool AskUpdatesOn { get; set; } = true;     // a notification asks "Update / Skip / Always update" when an app (or a maker app) has a new version. "Always update" turns AutoAppsOn on.
+    public DateTime AskLast { get; set; } = DateTime.MinValue;
+    public List<string> SkippedUpdates { get; set; } = new();   // "<winget id>|<available version>": a skipped version is not asked about again, a newer one is
     public bool KeepBgUpdates { get; set; } = false;   // "Keep updating in the background": an update started from the app or driver updater page goes on after the page is closed
     public DateTime AutoLastApps { get; set; } = DateTime.MinValue;
     public DateTime AutoLastDrivers { get; set; } = DateTime.MinValue;

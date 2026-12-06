@@ -56,6 +56,8 @@ public sealed partial class MainWindow : Window
         AppWindow.Closing += AppWindow_Closing;
         Activated += (_, a) => Aurora.SetPaused(a.WindowActivationState == WindowActivationState.Deactivated);
         LoadSettings();
+        HookAskUpdates();
+        StartAutoScheduler();
         Net.PlainWarning = host =>
         {
             var tcs = new TaskCompletionSource<bool>();
@@ -71,7 +73,7 @@ public sealed partial class MainWindow : Window
         if (cfg.TrayEnabled) tray.Show();
         RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtons();
         RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); _ = AutoUpdateOnStart(); StartAutoScheduler(); };
-        RecoverIncoming();
+        _ = Task.Run(RecoverIncoming);   // reads the disk (partial files, leftover folders): not on the UI thread, a slow hard disk must not delay the first screen
         ExtendsContentIntoTitleBar = true; SetTitleBar(HeaderBar);
         AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
         AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
@@ -79,7 +81,7 @@ public sealed partial class MainWindow : Window
         UpdateCaptionButtons();
         ModeRadio.SelectedIndex = 1;
         if (!cfg.SetupDone) { SetupName.Text = cfg.DeviceName; SetupName.PlaceholderText = Environment.MachineName; }
-        BuildSetup();
+        if (!cfg.SetupDone) BuildSetup();   // the first-run intro is shown only once: later starts do not build its rows and gradient tiles
         RefreshItemsUi();
         ShowPage(cfg.SetupDone ? HomePage : SetupPage);
     }

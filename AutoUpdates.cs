@@ -18,27 +18,52 @@ public sealed partial class MainWindow
 
     void StartAutoScheduler()
     {
+        if (autoTimer != null) return;   // started once (from the constructor, so it also runs when Move It starts hidden in the tray)
         autoTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };   // first look one minute after start, then every 10 minutes
         autoTimer.Tick += async (_, _) => { autoTimer!.Interval = TimeSpan.FromMinutes(10); await AutoTick(false); };
         autoTimer.Start();
+        // the first line of update-log.txt after every start: proves the scheduler runs and shows the settings it works with
+        string wg = WingetExe(); bool wgFound = wg == "winget" || File.Exists(wg);
+        UpdLog($"Move It started. Auto updates: apps={cfg.AutoAppsOn}, ask={cfg.AskUpdatesOn}, drivers={cfg.AutoDriversOn}, junk={cfg.AutoJunkOn}, paused={cfg.AutoPaused}, smart={cfg.AutoSmart}, days={cfg.AutoDays}, network={cfg.AutoNet}. winget: {wg} (looked up by name: {wgFound})");
     }
 
-    // true = a network is connected and it is not metered (Wi-Fi or cable, not a mobile data plan)
-    static bool NetworkIsFastAndFree()
+    // the full path of winget when it is in the usual place (the App Installer alias), so it is found even when PATH of this process is short
+    static string WingetExe()
+    {
+        try
+        {
+            var p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe");
+            if (File.Exists(p)) return p;
+        }
+        catch { }
+        return "winget";
+    }
+
+    string autoLastSkip = "";
+    void AutoSkip(string why) { if (why != autoLastSkip) { autoLastSkip = why; UpdLog("auto: nothing done - " + why); } }
+
+    // mode: 0 Wi-Fi or cable (not metered), 1 only Wi-Fi (not metered), 2 only cable (not metered), 3 any connection that has internet (also metered / mobile data)
+    static bool NetworkAllowed(int mode)
     {
         try
         {
             var p = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
             if (p == null || p.GetNetworkConnectivityLevel() != Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess) return false;
+            if (mode == 3) return true;
             var cost = p.GetConnectionCost();
             if (cost.NetworkCostType != Windows.Networking.Connectivity.NetworkCostType.Unrestricted) return false;
             if (p.IsWwanConnectionProfile) return false;
+            uint kind = 0; try { kind = p.NetworkAdapter?.IanaInterfaceType ?? 0; } catch { }   // 71 = Wi-Fi, 6 = Ethernet cable
+            if (mode == 1) return kind == 71;
+            if (mode == 2) return kind == 6;
             return true;
         }
         catch { return false; }
     }
 
-    bool AutoTimeOk() => cfg.AutoSmart ? NetworkIsFastAndFree() : DateTime.Now.Hour >= cfg.AutoHour && NetworkIsFastAndFree();
+    bool DayOk() => (cfg.AutoDays & (1 << (int)DateTime.Now.DayOfWeek)) != 0;
+
+    bool AutoTimeOk() => cfg.AutoSmart ? NetworkAllowed(cfg.AutoNet) : DateTime.Now.Hour >= cfg.AutoHour && NetworkAllowed(cfg.AutoNet);
 
     static bool DueDaily(DateTime last) => last.Date < DateTime.Now.Date && (DateTime.Now - last).TotalHours >= 12;
 
@@ -47,27 +72,41 @@ public sealed partial class MainWindow
         if (autoBusy) return;
         if (!force)
         {
-            if (cfg.AutoPaused || !(cfg.AutoAppsOn || cfg.AutoDriversOn || cfg.AutoJunkOn)) return;
-            if (rxReceiving || Sending) return;   // never during a transfer
-            if (!AutoTimeOk()) return;
+            if (cfg.AutoPaused) { AutoSkip("paused"); return; }
+            if (!(cfg.AutoAppsOn || cfg.AutoDriversOn || cfg.AutoJunkOn || AskActive)) return;
+            if (rxReceiving || Sending) { AutoSkip("a transfer is running"); return; }   // never during a transfer
+            if (!DayOk()) { AutoSkip("today is not one of the chosen days"); return; }   // only on the days the person chose
+            if (!AutoTimeOk()) { AutoSkip("the network is not connected or not allowed by the Network setting"); return; }
         }
         bool doApps = force ? cfg.AutoAppsOn : cfg.AutoAppsOn && DueDaily(cfg.AutoLastApps);
         bool doDrv = force ? cfg.AutoDriversOn : cfg.AutoDriversOn && DueDaily(cfg.AutoLastDrivers);
         bool doJunk = force ? cfg.AutoJunkOn : cfg.AutoJunkOn && (DateTime.Now - cfg.AutoLastJunk).TotalDays >= 7;
-        if (!doApps && !doDrv && !doJunk) return;
+        bool doAsk = !force && AskActive && DueDaily(cfg.AskLast);   // not when "always update" is on: then the apps are simply updated
+        if (!doApps && !doDrv && !doJunk && !doAsk) { if (!force) AutoSkip("nothing is due yet (each job runs once a day, junk once a week)"); return; }
+        autoLastSkip = "";
+        UpdLog($"auto: run starts (apps={doApps}, ask={doAsk}, drivers={doDrv}, junk={doJunk}, force={force})");
 
         autoBusy = true; autoCts = new CancellationTokenSource(); var ct = autoCts.Token;
         var done = new List<string>();
         try
         {
+            if (doAsk)
+            {
+                autoStatus = "Looking for app updates...";
+                try { await AskAboutUpdates(ct); }
+                catch (OperationCanceledException) { throw; }
+                catch { }
+            }
             if (doApps)
             {
                 autoStatus = "Looking for outdated apps...";
-                int ok = 0, total = 0;
+                int ok = 0, total = 0; string? listError = null;
                 try
                 {
-                    var list = ParseWinget(await RunWinget(ct, "upgrade", "--source", "winget"));
+                    var raw = await RunWinget(ct, "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity");
+                    var list = ParseWinget(raw);
                     total = list.Count;
+                    UpdLog($"auto: winget upgrade listed {total} app(s)" + (total == 0 ? ". winget said: " + (raw.Length > 300 ? raw[^300..] : raw).Replace("\r", " ").Replace("\n", " | ") : ""));
                     foreach (var a in list)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -77,9 +116,9 @@ public sealed partial class MainWindow
                     }
                 }
                 catch (OperationCanceledException) { throw; }
-                catch { }
+                catch (Exception ex) { listError = ex.Message; UpdLog("auto: could not ask winget for outdated apps: " + ex.GetType().Name + ": " + ex.Message); }
                 cfg.AutoLastApps = DateTime.Now;
-                done.Add(total == 0 ? "Apps: all up to date" : $"Apps: {ok} of {total} updated");
+                done.Add(listError != null ? "Apps: could not check (" + listError + ")" : total == 0 ? "Apps: all up to date" : $"Apps: {ok} of {total} updated");
             }
             if (doDrv)
             {
@@ -102,7 +141,7 @@ public sealed partial class MainWindow
                 try
                 {
                     autoStatus = "Looking for newer maker apps...";
-                    var outdated = ParseWinget(await RunWinget(ct, "upgrade", "--source", "winget"));
+                    var outdated = ParseWinget(await RunWinget(ct, "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"));
                     var mine = GearCatalog.WingetIds();
                     var gearUp = outdated.Where(a => mine.Contains(a.Id, StringComparer.OrdinalIgnoreCase)).ToList();
                     int gok = 0;
@@ -148,8 +187,8 @@ public sealed partial class MainWindow
     {
         try
         {
-            var psi = new ProcessStartInfo("winget") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-            foreach (var x in new[] { "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity" }) psi.ArgumentList.Add(x);
+            var psi = new ProcessStartInfo(WingetExe()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+            foreach (var x in new[] { "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-package-agreements", "--accept-source-agreements" }) psi.ArgumentList.Add(x);
             UpdLog("auto update: winget " + string.Join(" ", psi.ArgumentList));
             using var p = Process.Start(psi)!;
             p.StandardInput.Close();
@@ -169,7 +208,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            var parts = new List<string>(); if (cfg.AutoAppsOn) parts.Add("apps"); if (cfg.AutoDriversOn) parts.Add("drivers"); if (cfg.AutoJunkOn) parts.Add("junk cleaning");
+            var parts = new List<string>(); if (cfg.AutoAppsOn) parts.Add("apps"); if (cfg.AutoDriversOn) parts.Add("drivers"); if (cfg.AutoJunkOn) parts.Add("junk cleaning"); if (AskActive) parts.Add("asks before updating apps");
             AutoRow.Caption = parts.Count == 0 ? "Off. Let Move It update apps and drivers and clean junk by itself"
                 : cfg.AutoPaused ? "Paused (" + string.Join(", ", parts) + " are set up)"
                 : "On: " + string.Join(", ", parts);
@@ -210,14 +249,15 @@ public sealed partial class MainWindow
                 return new Border { Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(20, 128, 128, 128)), Child = sp };
             }
 
-            var swApps = Sw("Update my apps", "On: outdated apps are updated by themselves (winget, official source)", "Off", cfg.AutoAppsOn, v => cfg.AutoAppsOn = v);
+            var swApps = Sw("Update my apps", "On: outdated apps are updated by themselves (winget, official source). This accepts the package terms of each publisher", "Off", cfg.AutoAppsOn, v => cfg.AutoAppsOn = v);
+            var swAsk = Sw("Ask me before updating apps", "On: when an app has a new version, a notification asks Update, Skip or Always update", "Off", cfg.AskUpdatesOn, v => cfg.AskUpdatesOn = v);
             var swDrv = Sw("Update my drivers", "On: drivers are looked for by themselves", "Off", cfg.AutoDriversOn, v => cfg.AutoDriversOn = v);
             var drvNote = Caption("Also keeps the maker apps you set up in Auto updater for drivers (NVIDIA App, Intel, Logitech, Razer and others) up to date. " + (DriverEngine.IsAdmin() ? "Move It runs as administrator, so driver updates found by Windows Update are installed by themselves." : "Move It does not run as administrator, so driver updates found by Windows Update are only announced. You install them with one press."));
             var swJunk = Sw("Clean junk files", "On: about once a week, only the safe list ticked by default", "Off", cfg.AutoJunkOn, v => cfg.AutoJunkOn = v);
-            p.Children.Add(Card("What to do automatically", swApps, swDrv, drvNote, swJunk));
+            p.Children.Add(Card("What to do automatically", swApps, swAsk, swDrv, drvNote, swJunk));
 
             var mode = new RadioButtons { Header = "When" };
-            mode.Items.Add("Smart: when a fast network is connected (Wi-Fi or cable, not a mobile data plan)");
+            mode.Items.Add("Smart: whenever the network chosen below is connected");
             mode.Items.Add("At a fixed time, once a day");
             mode.SelectedIndex = cfg.AutoSmart ? 0 : 1;
             var hour = new ComboBox { Header = "Start after", MinWidth = 140 };
@@ -226,8 +266,28 @@ public sealed partial class MainWindow
             void ModeUi() { hour.Visibility = cfg.AutoSmart ? Visibility.Collapsed : Visibility.Visible; }
             mode.SelectionChanged += (_, _) => { if (loading) return; cfg.AutoSmart = mode.SelectedIndex == 0; SaveSettings(); ModeUi(); };
             hour.SelectionChanged += (_, _) => { if (loading || hour.SelectedIndex < 0) return; cfg.AutoHour = hour.SelectedIndex; SaveSettings(); };
+            var daysHead = Caption("Days of the week");
+            var days = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+            string[] dayNames = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+            foreach (int d0 in new[] { 1, 2, 3, 4, 5, 6, 0 })
+            {
+                int d = d0;
+                var cb = new CheckBox { Content = dayNames[d], MinWidth = 0, IsChecked = (cfg.AutoDays & (1 << d)) != 0 };
+                cb.Click += (_, _) =>
+                {
+                    if (loading) return;
+                    int m = cfg.AutoDays; if (cb.IsChecked == true) m |= 1 << d; else m &= ~(1 << d);
+                    if (m == 0) { cb.IsChecked = true; return; }   // at least one day stays on (use "Pause everything" to stop)
+                    cfg.AutoDays = m; SaveSettings();
+                };
+                days.Children.Add(cb);
+            }
+            var net = new ComboBox { Header = "Network", HorizontalAlignment = HorizontalAlignment.Stretch };
+            net.Items.Add("Wi-Fi or cable (not a mobile data plan)"); net.Items.Add("Only Wi-Fi (not a mobile data plan)"); net.Items.Add("Only cable (not a mobile data plan)"); net.Items.Add("Any connection, even mobile data");
+            net.SelectedIndex = Math.Clamp(cfg.AutoNet, 0, 3);
+            net.SelectionChanged += (_, _) => { if (loading || net.SelectedIndex < 0) return; cfg.AutoNet = net.SelectedIndex; SaveSettings(); };
             var swNotify = Sw("Notifications", "On: Windows shows what was updated, found or cleaned", "Off: work in silence", cfg.AutoNotify, v => cfg.AutoNotify = v);
-            p.Children.Add(Card("When to run", mode, hour, swNotify));
+            p.Children.Add(Card("When to run", mode, hour, daysHead, days, net, swNotify));
 
             var swPause = Sw("Pause everything", "Paused: nothing runs automatically (your choices are kept)", "Not paused", cfg.AutoPaused, v => cfg.AutoPaused = v);
             var last = Caption("");

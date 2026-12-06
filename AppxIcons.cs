@@ -23,7 +23,10 @@ static class AppxIcons
                 try
                 {
                     if (p.IsFramework || p.IsResourcePackage || p.IsBundle) continue;   // libraries and language packs have no app logo
-                    var root = p.InstalledPath;
+                    // Package.InstalledPath needs Windows 10.0.19041+; the app still runs on 17763, so older builds use InstalledLocation (same folder)
+                    string? root = null;
+                    if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) root = p.InstalledPath;
+                    else { try { root = p.InstalledLocation?.Path; } catch { } }
                     if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
                     string disp = ""; try { disp = p.DisplayName; } catch { }
                     list.Add(new Pkg(p.Id.Name, disp, root));

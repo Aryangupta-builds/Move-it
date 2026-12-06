@@ -99,8 +99,17 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
             "pencil" -> { ln(5f, 19f, 5.8f, 15.2f); ln(5.8f, 15.2f, 15.5f, 5.5f); ln(15.5f, 5.5f, 18.5f, 8.5f); ln(18.5f, 8.5f, 8.8f, 18.2f); ln(8.8f, 18.2f, 5f, 19f) }
             "chevron" -> { ln(9f, 6f, 15f, 12f); ln(15f, 12f, 9f, 18f) }
             "bell" -> {
-                val b = Path().apply { moveTo(6f * u, 17f * u); lineTo(6f * u, 11f * u); cubicTo(6f * u, 7f * u, 18f * u, 7f * u, 18f * u, 11f * u); lineTo(18f * u, 17f * u); close() }
-                g.drawPath(b, line); ln(4.5f, 17f, 19.5f, 17f); g.drawCircle(12f * u, 19.6f * u, 1.2f * u, fill)
+                // a round bell: flared body, small top knob, clapper arc below (same line style as the other icons)
+                val b = Path().apply {
+                    moveTo(5.5f * u, 17.5f * u)
+                    cubicTo(6.9f * u, 16.3f * u, 7f * u, 14.6f * u, 7f * u, 11f * u)
+                    cubicTo(7f * u, 8.2f * u, 9.2f * u, 6.2f * u, 12f * u, 6.2f * u)
+                    cubicTo(14.8f * u, 6.2f * u, 17f * u, 8.2f * u, 17f * u, 11f * u)
+                    cubicTo(17f * u, 14.6f * u, 17.1f * u, 16.3f * u, 18.5f * u, 17.5f * u)
+                    close()
+                }
+                g.drawPath(b, line); ln(12f, 3.8f, 12f, 6.2f)
+                g.drawArc(RectF(9.8f * u, 17.6f * u, 14.2f * u, 21.4f * u), 0f, 180f, false, line)
             }
             "folder" -> {
                 val f = Path().apply { moveTo(3.5f * u, 7f * u); lineTo(9.5f * u, 7f * u); lineTo(11.5f * u, 9.2f * u); lineTo(20.5f * u, 9.2f * u); lineTo(20.5f * u, 18.5f * u); lineTo(3.5f * u, 18.5f * u); close() }

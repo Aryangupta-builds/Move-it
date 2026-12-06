@@ -16,7 +16,28 @@ public static class Toasts
 
     public static void Init()
     {
+        // button clicks of the question notification (Update / Skip / Always update); the handler must be added before Register()
+        try { AppNotificationManager.Default.NotificationInvoked += (_, e) => { try { if (e.Arguments.TryGetValue("act", out var act)) Answered?.Invoke(act); } catch { } }; } catch { }
         try { AppNotificationManager.Default.Register(); ok = true; } catch { ok = false; }
+    }
+
+    /// <summary>The person pressed a button of the question notification: "update", "skip" or "always".</summary>
+    public static event Action<string>? Answered;
+
+    // a notification with three buttons: Update, Skip, Always update (used when an app has a new version)
+    public static void Ask(string title, string text)
+    {
+        if (!ok) return;
+        try
+        {
+            var n = new AppNotificationBuilder().AddText(title).AddText(text)
+                .AddButton(new AppNotificationButton("Update").AddArgument("act", "update"))
+                .AddButton(new AppNotificationButton("Skip").AddArgument("act", "skip"))
+                .AddButton(new AppNotificationButton("Always update").AddArgument("act", "always"))
+                .BuildNotification();
+            AppNotificationManager.Default.Show(n);
+        }
+        catch { }
     }
 
     // The newest update that was held back by the 1-second limit. It is sent by a timer a moment later, so the notification never stays on an old text

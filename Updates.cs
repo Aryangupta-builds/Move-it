@@ -27,7 +27,7 @@ public static class Updater
             throw new InvalidOperationException("The update source must be a valid https:// address.");
         using var resp = await http.GetAsync(u, ct);
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
-            throw new InvalidOperationException("No release has been published at the update source yet.");
+            throw new InvalidOperationException("The update source has no published release (or the repository is private, so the update check cannot see it).");
         resp.EnsureSuccessStatusCode();
         var json = await resp.Content.ReadAsStringAsync(ct);
         UpdateInfo m;

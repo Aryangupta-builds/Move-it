@@ -219,7 +219,8 @@ internal fun MainActivity.popIn(views: List<View>) {
     if (reducedMotion(this)) return
     for ((i, c) in views.withIndex()) {
         c.alpha = 0f; c.translationY = dp(16).toFloat()
-        c.animate().alpha(1f).translationY(0f).setStartDelay(70L * i).setDuration(360L).setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).start()
+        // like the Windows entrance: a smooth decelerate (no bounce), only fade + slide, drawn from one hardware layer so it stays light on weak phones
+        c.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(420L).setInterpolator(android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)).withLayer().start()
     }
 }
 

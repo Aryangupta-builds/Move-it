@@ -39,7 +39,7 @@ public static class GearCatalog
     static readonly string PF = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
     static readonly string PF86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
 
-    public static readonly GearApp Nvidia = new("nvidia", "gpu", "NVIDIA", "NVIDIA App", "Nvidia.NvidiaApp", "https://www.nvidia.com/en-us/software/nvidia-app/",
+    public static readonly GearApp Nvidia = new("nvidia", "gpu", "NVIDIA", "NVIDIA App", "", "https://www.nvidia.com/en-us/software/nvidia-app/",   // no winget package exists for the NVIDIA App (winget-pkgs cannot validate it), so the official page opens instead
         new[] { Path.Combine(PF, "NVIDIA Corporation", "NVIDIA app", "CEF", "NVIDIA app.exe"), Path.Combine(PF, "NVIDIA Corporation", "NVIDIA App", "CEF", "NVIDIA App.exe") },
         new[] { "Open the NVIDIA App. Skip the sign-in if it asks, it is not needed for drivers.", "Go to the Drivers tab and press Download on the newest driver.", "Choose Express Installation. The screen may go black for a moment.", "Restart the laptop when it asks." });
 
@@ -54,11 +54,11 @@ public static class GearCatalog
 
     public static readonly GearApp[] Gear =
     {
-        new("logitech-g", "gear", "Logitech G", "Logitech G HUB", "Logitech.GHub", "https://www.logitechg.com/en-in/innovation/g-hub.html", new[] { Path.Combine(PF, "LGHUB", "lghub.exe") },
+        new("logitech-g", "gear", "Logitech G", "Logitech G HUB", "Logitech.GHUB", "https://www.logitechg.com/en-in/innovation/g-hub.html", new[] { Path.Combine(PF, "LGHUB", "lghub.exe") },
             new[] { "Open G HUB and let it finish its first start.", "Choose your device, then look for the Firmware or Update message.", "Install the update if one is shown." }),
         new("logitech", "gear", "Logitech", "Logitech Options+", "Logitech.OptionsPlus", "https://www.logitech.com/en-in/software/logi-options-plus.html", new[] { Path.Combine(PF, "LogiOptionsPlus", "logioptionsplus.exe") },
             new[] { "Open Logi Options+ and pick your mouse or keyboard.", "Look for the Update or Firmware message and install it." }),
-        new("razer", "gear", "Razer", "Razer Synapse", "Razer.Synapse3", "https://www.razer.com/synapse-3", new[] { Path.Combine(PF86, "Razer", "Synapse3", "WPFUI", "Framework", "Razer Synapse 3 Host", "Razer Synapse 3.exe") },
+        new("razer", "gear", "Razer", "Razer Synapse", "RazerInc.RazerInstaller.Synapse4", "https://www.razer.com/synapse-3", new[] { Path.Combine(PF86, "Razer", "Synapse3", "WPFUI", "Framework", "Razer Synapse 3 Host", "Razer Synapse 3.exe") },
             new[] { "Open Razer Synapse and sign in (Razer needs an account for this app).", "Choose your device and install the firmware update if one is shown." }),
         new("corsair", "gear", "Corsair", "Corsair iCUE", "Corsair.iCUE.5", "https://www.corsair.com/us/en/s/downloads", new[] { Path.Combine(PF, "Corsair", "Corsair iCUE5 Software", "iCUE.exe"), Path.Combine(PF86, "Corsair", "CORSAIR iCUE 4 Software", "iCUE.exe") },
             new[] { "Open iCUE and let it detect your devices.", "Open the device and install the firmware update if one is shown." }),

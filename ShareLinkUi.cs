@@ -27,7 +27,7 @@ public sealed partial class MainWindow
     readonly Dictionary<string, BitmapImage> lsThumbs = new(StringComparer.OrdinalIgnoreCase);                  // small previews, kept so the page does not flicker when it is redrawn
     readonly Dictionary<string, (long Size, int Count)> lsInfo = new(StringComparer.OrdinalIgnoreCase);          // size + file count of each chosen path (folders are counted in the background)
     readonly Dictionary<string, TextBlock> lsRowSub = new(StringComparer.OrdinalIgnoreCase);                     // the small grey line of each row, updated when a folder has been counted
-    string lsUrl = "", lsDirect = "", lsNote = "", lsPw = ""; int lsHours = 24;   // lsUrl = the Move It link people get (QR, copy, email); lsDirect = the plain tunnel address
+    string lsUrl = "", lsDirect = "", lsNote = "", lsPw = ""; int lsHours = 24; bool lsStopWhenDone;   // lsUrl = the Move It link people get (QR, copy, email); lsDirect = the plain tunnel address
     BitmapImage? lsQr; StackPanel? lsDlList; TextBlock? lsSummaryText, lsStopsText, lsPwText, lsEmpty;
     sealed class ShareRow { public StackPanel Row = null!; public ProgressBar Bar = null!; public TextBlock Sub = null!; public bool Final; }
     readonly Dictionary<string, ShareRow> lsRows = new();   // one row per file + visitor, updated in place (no rebuild, no flicker)
@@ -299,6 +299,10 @@ public sealed partial class MainWindow
         pwGrid.Children.Add(pw); Grid.SetColumn(eye, 1); pwGrid.Children.Add(eye);
         oc.Children.Add(pwGrid);
         oc.Children.Add(ATb("With a password, people must type it before they can download.", "MiCaption", 0.75, true));
+        var swDone = new ToggleSwitch { Header = "Turn off the server when all files are downloaded", OnContent = "On", OffContent = "Off", IsOn = lsStopWhenDone, Margin = new Thickness(0, 12, 0, 0) };
+        swDone.Toggled += (_, _) => { lsStopWhenDone = swDone.IsOn; };
+        oc.Children.Add(swDone);
+        oc.Children.Add(ATb("A file counts as downloaded once this computer has sent it completely. When every file has been sent, the link turns off after a few seconds.", "MiCaption", 0.75, true));
         shareBody.Children.Add(ShareCard(oc));
 
         var start = ABtn("Create link", ShareStart, true); start.HorizontalAlignment = HorizontalAlignment.Stretch; start.IsEnabled = QuickTunnel.Available && lsPicked.Count > 0;
@@ -329,7 +333,7 @@ public sealed partial class MainWindow
         var items = await Task.Run(() => LinkShare.Collect(lsPicked));
         if (items.Count == 0) { await Msg("Nothing to share", "I could not read any file from your choice."); return; }
         ShareStop();
-        var s = new LinkShare(items, DeviceName, lsPw, TimeSpan.FromHours(lsHours));
+        var s = new LinkShare(items, DeviceName, lsPw, TimeSpan.FromHours(lsHours)) { StopWhenDone = lsStopWhenDone };
         try { s.Start(); } catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
         lshare = s; lsUrl = ""; lsQr = null;
         s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = "Sharing stopped. The link no longer works."; if (current == SharePage) RenderSharePick(); });

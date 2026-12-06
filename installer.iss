@@ -60,13 +60,16 @@ Name: "startup"; Description: "Start Move It when I sign in to Windows"; GroupDe
 Type: files; Name: "{autoprograms}\MoveIt\MoveIt.lnk"
 Type: dirifempty; Name: "{autoprograms}\MoveIt"
 Type: files; Name: "{autodesktop}\MoveIt.lnk"
+; shortcuts named "MOVE IT" (1.3 / 1.4): removed first, so the new "Move It" shortcut is created with the right spelling (file names ignore case, so a plain overwrite would keep the old capital letters)
+Type: files; Name: "{autoprograms}\MOVE IT.lnk"
+Type: files; Name: "{autodesktop}\MOVE IT.lnk"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\MOVE IT"; Filename: "{app}\MoveIt.exe"; Tasks: startmenu
-Name: "{autodesktop}\MOVE IT"; Filename: "{app}\MoveIt.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Move It"; Filename: "{app}\MoveIt.exe"; Tasks: startmenu
+Name: "{autodesktop}\Move It"; Filename: "{app}\MoveIt.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; Check: IsAdminInstallMode
@@ -75,6 +78,13 @@ Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MoveIt"" di
 Filename: "reg.exe"; Parameters: "add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v MoveIt /t REG_SZ /d ""\""{app}\MoveIt.exe\"" --startup"" /f"; Flags: runhidden runasoriginaluser; Tasks: startup
 Filename: "reg.exe"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v MoveIt /f"; Flags: runhidden runasoriginaluser; Tasks: not startup
 Filename: "{app}\MoveIt.exe"; Description: "Launch Move It"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; an old "MOVE IT" shortcut that an earlier version left behind goes too (same file name as "Move It" on Windows)
+Type: files; Name: "{autoprograms}\MOVE IT.lnk"
+Type: files; Name: "{autodesktop}\MOVE IT.lnk"
+Type: files; Name: "{autoprograms}\Move It.lnk"
+Type: files; Name: "{autodesktop}\Move It.lnk"
 
 [UninstallRun]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; RunOnceId: "fw"; Check: IsAdminInstallMode

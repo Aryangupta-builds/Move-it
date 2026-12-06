@@ -25,22 +25,27 @@ public sealed partial class MainWindow
     // called once after start (and when the switch is turned on): quiet check, verified download, then ONE question
     async Task AutoUpdateOnStart(bool force = false)
     {
-        if (!cfg.AutoUpdate || string.IsNullOrWhiteSpace(cfg.UpdateUrl)) return;
+        // every step is written to update-log.txt, so a silent "nothing happened" can be explained
+        if (!cfg.AutoUpdate) { UpdLog("Move It update: skipped, the Auto updater switch (Settings > Updates) is off"); return; }
+        if (string.IsNullOrWhiteSpace(cfg.UpdateUrl)) { UpdLog("Move It update: skipped, the update source address is empty"); return; }
         if (autoUpdateTried && !force) return;
         autoUpdateTried = true;
         try
         {
+            UpdLog($"Move It update: checking {cfg.UpdateUrl} (this version is {AppInfo.Version})");
             var u = await Updater.CheckAsync(cfg.UpdateUrl);
-            if (u == null) { UpdateText.Text = $"Auto updater: you have the latest version ({AppInfo.Version})."; return; }
+            if (u == null) { UpdLog("Move It update: no newer version"); UpdateText.Text = $"Auto updater: you have the latest version ({AppInfo.Version})."; return; }
+            UpdLog($"Move It update: version {u.Version} found, downloading {u.InstallerUrl}");
             UpdateText.Text = $"Auto updater: downloading version {u.Version}...";
             var path = await Updater.DownloadVerifiedAsync(u, new Progress<double>(p => UpdateText.Text = $"Auto updater: downloading version {u.Version}... {p:0}%"));
+            UpdLog($"Move It update: version {u.Version} downloaded, checksum matches ({path})");
             UpdateText.Text = $"Auto updater: version {u.Version} is downloaded and verified.";
-            if (rxReceiving || Sending) return;   // never interrupt a transfer; the next start tries again
+            if (rxReceiving || Sending) { UpdLog("Move It update: a transfer is running, asking again at the next start"); return; }   // never interrupt a transfer; the next start tries again
             if (!await Confirm("Move It " + u.Version + " is ready", "The new version was downloaded and its checksum matches. Restart Move It to install it now? Your settings and history are kept.", "Install now", "Later")) return;
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             closeConfirmed = true; Close();
         }
-        catch (Exception ex) { UpdateText.Text = "Auto updater: " + ex.Message; }
+        catch (Exception ex) { UpdLog("Move It update: failed - " + ex.GetType().Name + ": " + ex.Message); UpdateText.Text = "Auto updater: " + ex.Message; }
     }
 
     // ---------- parsing 'winget upgrade' ----------
@@ -126,7 +131,7 @@ public sealed partial class MainWindow
 
     static async Task<string> RunWinget(CancellationToken ct, params string[] args)
     {
-        var psi = new ProcessStartInfo("winget") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
+        var psi = new ProcessStartInfo(WingetExe()) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         p.StandardInput.Close();
@@ -305,7 +310,7 @@ public sealed partial class MainWindow
     /// Throws OperationCanceledException when ct is cancelled (the process tree is killed), Win32Exception when winget is not installed.</summary>
     static async Task<(bool Ok, string Message)> RunWingetUpdate(string id, CancellationToken ct, Action<string, double?> report, bool install = false)
     {
-        var psi = new ProcessStartInfo("winget")
+        var psi = new ProcessStartInfo(WingetExe())
         {
             UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,

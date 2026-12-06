@@ -87,7 +87,7 @@ public static class GpuApps
     {
         if (!string.Equals(d.Class, "DISPLAY", StringComparison.OrdinalIgnoreCase)) return null;
         var t = (d.Maker + " " + d.Name).ToLowerInvariant();
-        if (t.Contains("nvidia")) return new("NVIDIA App", "Nvidia.NvidiaApp", "https://www.nvidia.com/en-us/software/nvidia-app/");
+        if (t.Contains("nvidia")) return new("NVIDIA App", "", "https://www.nvidia.com/en-us/software/nvidia-app/");   // not in winget: the official page opens
         if (t.Contains("amd") || t.Contains("radeon") || t.Contains("advanced micro")) return new("AMD Software: Adrenalin Edition", "", "https://www.amd.com/en/support/download/drivers.html");
         if (t.Contains("intel")) return new("Intel Driver & Support Assistant", "Intel.IntelDriverAndSupportAssistant", "https://www.intel.com/content/www/us/en/support/detect.html");
         return null;
@@ -118,7 +118,7 @@ public static class GpuApps
         try
         {
             string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            string[] c = a.WingetId == "Nvidia.NvidiaApp"
+            string[] c = a.Name.StartsWith("NVIDIA", StringComparison.Ordinal)
                 ? new[] { Path.Combine(pf, "NVIDIA Corporation", "NVIDIA app", "CEF", "NVIDIA app.exe"), Path.Combine(pf, "NVIDIA Corporation", "NVIDIA App", "CEF", "NVIDIA App.exe") }
                 : new[] { Path.Combine(pf86, "Intel", "Driver and Support Assistant", "DSATray.exe"), Path.Combine(pf, "Intel", "Driver and Support Assistant", "DSATray.exe") };
             var f = c.FirstOrDefault(File.Exists);

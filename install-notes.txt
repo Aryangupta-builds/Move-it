@@ -1,7 +1,7 @@
-MOVE IT - installation information
+Move It - installation information
 
 - Transfers go directly between your devices on your local network.
-- Administrator install: adds a Windows Firewall rule for MOVE IT (private networks).
+- Administrator install: adds a Windows Firewall rule for Move It (private networks).
 - "Only for me" install: no firewall rule is added. Allow access when Windows asks.
 - Starting with Windows is off unless you tick it.
 - Settings and history are stored in %LOCALAPPDATA%\MoveIt.

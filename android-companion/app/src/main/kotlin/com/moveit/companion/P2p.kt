@@ -158,7 +158,8 @@ class P2pReceiver(
     private val onResume: (P2pRequest) -> Unit,
     private val onProgress: (P2pProgress) -> Unit,
     private val onFinish: (P2pRequest?, P2pResult) -> Unit,
-    private val onRole: (String, String) -> Unit = { _, _ -> }   // the other phone says "I am the old / new phone": this screen switches by itself
+    private val onRole: (String, String) -> Unit = { _, _ -> },   // the other phone says "I am the old / new phone": this screen switches by itself
+    private val onPair: (String, String, (Boolean) -> Unit) -> Unit = { _, _, decide -> decide(false) }   // the other phone asks to pair: (its name, the check code, answer)
 ) {
     @Volatile private var allowed = ""   // the migration the person accepted on this screen (it may reconnect)
     private val running = AtomicBoolean(false)
@@ -257,6 +258,13 @@ class P2pReceiver(
                 val role = hdr.optString("role")
                 if (role == "old" || role == "new") onRole(hdr.optString("name", "Another phone").take(60), role)
                 P2p.writeFrame(dout, JSONObject().put("ok", true)); dout.flush()
+                return
+            }
+            if (hdr.optString("kind") == "pair") {   // "Pair these two phones": the person here sees the same 4-digit check code as on the other phone and accepts or not
+                val q = ArrayBlockingQueue<Boolean>(1)
+                onPair(hdr.optString("name", "Another phone").take(60), keys.code) { yes -> q.offer(yes) }
+                val yes = q.poll(60, TimeUnit.SECONDS) == true
+                P2p.writeFrame(dout, JSONObject().put("ok", yes)); dout.flush()
                 return
             }
             val r = parseRequest(hdr, keys.code)
@@ -472,6 +480,28 @@ object P2pSender {
             val dout = DataOutputStream(SecureOut(rawOut, keys.send)); val din = DataInputStream(SecureIn(rawIn, keys.recv))
             P2p.writeFrame(dout, JSONObject().put("kind", "role").put("name", myName).put("role", role)); dout.flush()
             P2p.readFrame(din)
+        } finally { try { s.close() } catch (e: Exception) { } }
+    }
+
+    /**
+     * Asks another phone to pair. [onCode] gets the 4-digit check code (the other phone shows the same one). Returns true only if the person there accepted.
+     * Same encrypted handshake as a transfer. Blocking, throws on a connection failure.
+     */
+    fun sendPair(ip: String, port: Int, myName: String, onCode: (String) -> Unit): Boolean {
+        val s = Socket()
+        try {
+            s.connect(InetSocketAddress(ip, port), 4000); s.tcpNoDelay = true; s.soTimeout = 75000
+            val rawOut = s.getOutputStream().buffered(1 shl 12); val rawIn = s.getInputStream().buffered(1 shl 12)
+            val hout = DataOutputStream(rawOut)
+            val pair = P2pCrypto.newPair()
+            hout.write(P2p.MAGIC)
+            P2p.writeFrame(hout, JSONObject().put("pub", Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP))); hout.flush()
+            val theirs = P2p.readFrame(DataInputStream(rawIn)) ?: throw IOException("no answer")
+            val keys = P2pCrypto.derive(pair, Base64.decode(theirs.getString("pub"), Base64.NO_WRAP), true)
+            val dout = DataOutputStream(SecureOut(rawOut, keys.send)); val din = DataInputStream(SecureIn(rawIn, keys.recv))
+            onCode(keys.code)
+            P2p.writeFrame(dout, JSONObject().put("kind", "pair").put("name", myName)); dout.flush()
+            return P2p.readFrame(din)?.optBoolean("ok", false) == true
         } finally { try { s.close() } catch (e: Exception) { } }
     }
 
