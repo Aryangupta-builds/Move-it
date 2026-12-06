@@ -501,9 +501,9 @@ public partial class MainWindow : Window
     int fbRating;
     void FbStar_Click(object s, RoutedEventArgs e)
     {
-        fbRating = int.Parse((string)((Button)s).Tag);
+        fbRating = int.Parse((string)((System.Windows.Controls.Button)s).Tag);
         var on = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24)); var off = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF));
-        foreach (var b in FbStars.Children.OfType<Button>()) b.Foreground = int.Parse((string)b.Tag) <= fbRating ? on : off;
+        foreach (var b in FbStars.Children.OfType<System.Windows.Controls.Button>()) b.Foreground = int.Parse((string)b.Tag) <= fbRating ? on : off;
     }
 
     async void FbSend_Click(object s, RoutedEventArgs e)
