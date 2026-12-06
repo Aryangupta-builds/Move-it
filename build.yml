@@ -1,0 +1,196 @@
+name: Build MoveIt
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional: create a GitHub Release with this tag (for example v1.4.0). Leave empty for a plain build.'
+        required: false
+        default: ''
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Pin SDK 8
+        shell: pwsh
+        run: |
+          '{ "sdk": { "version": "8.0.100", "rollForward": "latestFeature" } }' | Out-File global.json -Encoding ascii
+          dotnet --version
+      - name: Download cloudflared (internet link for Share with a link)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path Companion | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile 'Companion/cloudflared.exe'
+          if ((Get-Item 'Companion/cloudflared.exe').Length -lt 1000000) { Write-Host '::warning::cloudflared download looks too small'; exit 1 }
+      - name: Publish
+        shell: pwsh
+        run: |
+          $proj = (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName
+          dotnet publish $proj -c Release -r win-x64 -p:Platform=x64 --self-contained true -p:PublishReadyToRun=true -o publish -bl:msbuild.binlog
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '::warning::dotnet publish failed (with ReadyToRun), trying Visual Studio MSBuild (without ReadyToRun) (has the AppxPackage / PRI tasks)'
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+            Write-Host "VS MSBuild: $vs"
+            if (-not $vs) { exit 1 }
+            & $vs $proj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:PublishDir="$PWD\publish\" /bl:msbuild-vs.binlog /v:m
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Diagnose XAML compiler
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $obj = Get-ChildItem -Recurse -Directory -Filter 'win-x64' | Where-Object { $_.FullName -like '*\obj\x64\Release\*' } | Select-Object -First 1
+          Write-Host "obj dir: $($obj.FullName)"
+          Get-ChildItem $obj.FullName -Filter *.json | ForEach-Object { Write-Host "== $($_.Name) ($($_.Length) bytes)" }
+          $out = Join-Path $obj.FullName 'output.json'
+          if (Test-Path $out) { Write-Host '== output.json (first 6000 chars)'; (Get-Content $out -Raw).Substring(0, [Math]::Min(6000, (Get-Content $out -Raw).Length)) }
+          # run the compiler by hand and show exit code + all console output
+          $xc = Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windowsappsdk\1.6.250108002" -Recurse -Filter XamlCompiler.exe | Where-Object { $_.FullName -like '*net472*' } | Select-Object -First 1
+          Write-Host "XamlCompiler: $($xc.FullName)"
+          $in = Join-Path $obj.FullName 'input.json'
+          $o2 = Join-Path $obj.FullName 'output_manual.json'
+          $p = Start-Process -FilePath $xc.FullName -ArgumentList "`"$in`" `"$o2`"" -NoNewWindow -Wait -PassThru -RedirectStandardOutput xc_out.txt -RedirectStandardError xc_err.txt
+          Write-Host "Manual XamlCompiler exit code: $($p.ExitCode)"
+          Write-Host '== stdout'; Get-Content xc_out.txt -ErrorAction SilentlyContinue
+          Write-Host '== stderr'; Get-Content xc_err.txt -ErrorAction SilentlyContinue
+          if (Test-Path $o2) { Write-Host '== output_manual.json (first 6000 chars)'; $t = Get-Content $o2 -Raw; $t.Substring(0, [Math]::Min(6000, $t.Length)) }
+          # Windows event log: crashes of XamlCompiler in the last 15 minutes
+          Write-Host '== Event log (Application, last 15 min)'
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error', 'Windows Error Reporting' } |
+            Select-Object -First 10 | ForEach-Object { $_.TimeCreated; $_.Message; '---' }
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: xaml-diagnostics
+          path: |
+            msbuild.binlog
+            msbuild-vs.binlog
+            xc_out.txt
+            xc_err.txt
+            **/obj/x64/Release/**/*.json
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MoveIt-Portable
+          path: publish/
+      - name: Work out the release tag
+        id: tag
+        shell: pwsh
+        run: |
+          $t = ''
+          if ('${{ github.ref_type }}' -eq 'tag') { $t = '${{ github.ref_name }}' }
+          elseif ('${{ inputs.release_tag }}' -ne '') { $t = '${{ inputs.release_tag }}' }
+          "tag=$t" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release tag: '$t'"
+      - name: Check the tag matches the app version
+        if: steps.tag.outputs.tag != ''
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.tag.outputs.tag }}'.TrimStart('v')
+          $proj = (Select-String -Path (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName -Pattern '<Version>([^<]+)</Version>').Matches[0].Groups[1].Value
+          $iss = (Select-String -Path installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value
+          Write-Host "tag=$tag csproj=$proj installer.iss=$iss"
+          if ($tag -ne $proj -or $tag -ne $iss) { Write-Host "::error::Tag v$tag does not match MoveIt.csproj ($proj) and installer.iss ($iss). Fix the versions or use another tag."; exit 1 }
+      - name: Check the winget ids used by the driver updater (warning only, never stops the build)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ids = Select-String -Path DriverSetup.cs, DriverDevices.cs -Pattern '"([A-Za-z0-9]+\.[A-Za-z0-9][A-Za-z0-9.+-]*)"' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -match '^(Nvidia|Intel|Logitech|Razer|RazerInc|SteelSeries|AMD|Corsair)\.' } | Sort-Object -Unique
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host "::warning::winget is not on this runner, the ids were not checked: $($ids -join ', ')"; exit 0 }
+          foreach ($id in $ids) {
+            winget show --id $id --exact --source winget --accept-source-agreements --disable-interactivity | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Host "::warning::winget id not found: $id (exit $LASTEXITCODE)" } else { Write-Host "winget id ok: $id" }
+          }
+          exit 0
+      - name: Build the inner installer (Inno Setup, runs silently inside the custom window)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          if (-not (Test-Path $iscc)) { Write-Host '::error::ISCC.exe not found after install'; exit 1 }
+          & $iscc "/DPublishDir=$PWD\publish" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # this plain Inno exe is NOT shipped: it is embedded in the custom MOVE IT setup window (Setup\)
+          New-Item -ItemType Directory -Force Setup/inner | Out-Null
+          Copy-Item inner-out/MOVE-IT-Inner.exe Setup/inner/MOVE-IT-Setup-inner.exe -Force
+          # total bytes the installer will write: the custom window divides the growing install folder by this = real progress
+          $root = (Resolve-Path publish).Path
+          $files = Get-ChildItem publish -Recurse -File
+          $total = ($files | Measure-Object Length -Sum).Sum
+          $lines = @("$total") + ($files | ForEach-Object { "$($_.Length)|$($_.FullName.Substring($root.Length + 1))" })
+          $lines | Out-File Setup/inner/size.txt -Encoding ascii
+          $bytes = $total
+          (Select-String -Path installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value | Out-File Setup/inner/version.txt -Encoding ascii -NoNewline
+          Write-Host "payload bytes: $bytes"
+      - name: Build the custom MOVE IT setup window (WPF) - this becomes the final MOVE-IT-Setup.exe
+        shell: pwsh
+        run: |
+          dotnet publish Setup/MoveItSetup.csproj -c Release -r win-x64 -o setup-out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force installer-out | Out-Null
+          Copy-Item setup-out/MOVE-IT-Setup.exe installer-out/MOVE-IT-Setup.exe -Force
+          # guard: the shipped file must be the custom window (it CONTAINS the plain Inno exe, so it must be bigger than it)
+          $innerBytes = (Get-Item inner-out/MOVE-IT-Inner.exe).Length
+          $finalBytes = (Get-Item installer-out/MOVE-IT-Setup.exe).Length
+          Write-Host "plain Inno exe (inner, not shipped): $innerBytes bytes"
+          Write-Host "custom setup window (shipped):       $finalBytes bytes"
+          if ($finalBytes -le ($innerBytes + 100KB)) { Write-Host '::error::MOVE-IT-Setup.exe is not the custom setup window (it is not bigger than the plain Inno installer).'; exit 1 }
+          # MOVE-IT-Setup.exe + .sha256 are what the in-app updater (Updates.cs) looks for.
+          # MoveIt-Setup.exe is the same file under the fixed name the website links to.
+          $exe = 'installer-out/MOVE-IT-Setup.exe'
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  MOVE-IT-Setup.exe" | Out-File 'installer-out/MOVE-IT-Setup.exe.sha256' -Encoding ascii
+          Copy-Item $exe 'installer-out/MoveIt-Setup.exe'
+          Get-ChildItem installer-out
+      - name: Screenshots of the setup window (so the look can be checked without a PC)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          foreach ($th in 'dark','light') {
+            New-Item -ItemType Directory -Force "setup-shots\$th" | Out-Null
+            $p = Start-Process -FilePath "$PWD\setup-out\MOVE-IT-Setup.exe" -ArgumentList "--shot","$PWD\setup-shots\$th","--theme",$th -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill() }
+          }
+          Get-ChildItem setup-shots -Recurse
+      - uses: actions/upload-artifact@v6
+        if: always()
+        continue-on-error: true
+        with:
+          name: MoveIt-Setup-Screenshots
+          path: setup-shots/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MoveIt-Setup
+          path: |
+            installer-out/MOVE-IT-Setup.exe
+            installer-out/MOVE-IT-Setup.exe.sha256
+      - name: Collect the Android companion for the release
+        if: steps.tag.outputs.tag != ''
+        shell: pwsh
+        run: |
+          if (Test-Path Companion/MoveIt-Companion.apk) { Copy-Item Companion/MoveIt-Companion.apk installer-out/MoveIt-Companion.apk }
+      - name: Create the GitHub Release
+        if: steps.tag.outputs.tag != ''
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Move It ${{ steps.tag.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            installer-out/MoveIt-Setup.exe
+            installer-out/MOVE-IT-Setup.exe
+            installer-out/MOVE-IT-Setup.exe.sha256
+            installer-out/MoveIt-Companion.apk
