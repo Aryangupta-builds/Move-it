@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional: create a GitHub Release with this tag (for example v1.4.0). Leave empty for a plain build.'
+        description: 'Optional: create a GitHub Release with this tag (for example v2.0.0). Leave empty for a plain build.'
         required: false
         default: ''
 permissions:
