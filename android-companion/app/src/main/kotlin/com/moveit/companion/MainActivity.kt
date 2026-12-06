@@ -215,7 +215,7 @@ class MainActivity : Activity() {
     private val host get() = hostRaw.substringBefore(':')   // "192.168.1.13:50507" typed in the address box works too
     private val port get() = portEdit.text.toString().trim().ifEmpty { hostRaw.substringAfter(':', "").ifEmpty { "50507" } }
     private val code get() = codeEdit.text.toString().filter { it.isDigit() }   // "482 913" and "482913" both work
-    private val ua get() = "MoveItAndroid/1.4.0 (${Build.MANUFACTURER} ${Build.MODEL})"
+    private val ua get() = "MoveItAndroid/2.0.0 (${Build.MANUFACTURER} ${Build.MODEL})"
     internal fun ts(v: Float) = if (tablet) v * 1.15f else v
     /** "tablet" or "phone", for texts like "This tablet is visible as ..." */
     internal val deviceWord: String get() = if (tablet) "tablet" else "phone"
@@ -618,7 +618,7 @@ class MainActivity : Activity() {
             addView(label("Choose the device that sends to this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
             val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
             row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Receive files, folders or a whole setup from a PC that has Move It.") { p2p.showReceive(true) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Receive files from another Android, on the same Wi-Fi.") { p2p.showReceive(false) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Wireless, or with a USB cable.") { p2p.showLinkType(true) })
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
         }
@@ -1010,7 +1010,7 @@ class MainActivity : Activity() {
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(logoMark(40), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
             val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            col.addView(label("Move It", 15f, WHITE, true)); col.addView(label("Version " + Theme.VERSION, 12f, GREY, false))
+            col.addView(label("Move It", 15f, WHITE, true)); col.addView(label("Version " + Theme.VERSION + " (pre-release)", 12f, GREY, false))
             row.addView(col)
             addView(row, lp(top = 8))
             addView(label("Your files go straight between your own devices over your local network. No cloud and no account. Share with a link is the one exception.", 12f, GREY, false), lp(top = 12))

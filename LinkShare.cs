@@ -521,7 +521,7 @@ public sealed class LinkShare
     // ---------- the short link (Cloudflare Worker, see moveit-link-worker.js) ----------
     // <worker>/<tunnel-name>/<token>  ->  the Worker opens https://<tunnel-name>.trycloudflare.com/s/<token>/ for the visitor.
     // With PROXY = true in the Worker the visitor only ever sees the Worker address. Empty Worker address = the old Move It link (BrandedLink).
-    public const string DefaultWorker = "https://young-art-3fe2.rr-surprise.workers.dev";
+    public const string DefaultWorker = "https://cold-king-5e4f.moveitwindows.workers.dev";
 
     // "" when the text is empty or not a plain https address; otherwise https://host (no path, no slash at the end)
     public static string NormalizeWorker(string? text)

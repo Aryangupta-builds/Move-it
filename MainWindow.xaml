@@ -6,6 +6,7 @@
     <Grid.KeyboardAccelerators>
       <KeyboardAccelerator Key="Escape" Invoked="Back_Accel"/>
       <KeyboardAccelerator Key="Left" Modifiers="Menu" Invoked="Back_Accel"/>
+      <KeyboardAccelerator Key="V" Modifiers="Control" Invoked="Paste_Accel"/>
     </Grid.KeyboardAccelerators>
     <!-- Narrow/wide layout is applied in code (ApplyLayout in MainWindow.xaml.cs) -->
 
@@ -611,6 +612,7 @@
                 </Grid>
               </Border>
               <TextBlock x:Name="RxStatus" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
+              <HyperlinkButton x:Name="RxDiagBtn" Content="Not working? Check why" Click="RxDiag_Click" HorizontalAlignment="Center" Visibility="Collapsed"/>
               <TextBlock x:Name="RxNote" Visibility="Collapsed" Style="{StaticResource MiCaption}" Opacity="1" Foreground="{StaticResource WarnBrush}" HorizontalAlignment="Center" TextAlignment="Center"/>
             </StackPanel>
           </ScrollViewer>
@@ -927,6 +929,7 @@
                   </StackPanel>
                   <TextBlock Text="Move files, folders and your app list between Windows laptops over WiFi. Nothing goes through the internet." Style="{StaticResource MiBody}" Opacity="0.8"/>
                   <TextBlock Text="What works: laptop to laptop (both directions) and phone / tablet to this laptop via QR code. Sending from this laptop to a phone is not supported: the phone only opens a web page and can only send." Style="{StaticResource MiCaption}"/>
+                  <HyperlinkButton Content="Contact: moveitwindows@gmail.com" NavigateUri="mailto:moveitwindows@gmail.com" Padding="0"/>
                 </StackPanel>
               </Border>
             </StackPanel>

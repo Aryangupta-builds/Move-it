@@ -49,11 +49,21 @@ public sealed class QuickTunnel : IDisposable
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
         p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         var rx = new Regex(@"https://[a-z0-9-]+\.trycloudflare\.com", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // cloudflared prints the address a few seconds BEFORE the tunnel works (a QR scanned at once gives Cloudflare error 1033 or "expired").
+        // So the address is given out when it says "Registered tunnel connection", or after 12 s at the latest.
+        var reg = new Regex("Registered tunnel connection", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        int seen = 0;
+        void RaiseReady() { if (Url != "" && Interlocked.Exchange(ref done, 1) == 0) Ready?.Invoke(Url); }
         DataReceivedEventHandler onLine = (_, e) =>
         {
             if (e.Data == null) return;
             var m = rx.Match(e.Data);
-            if (m.Success && Interlocked.Exchange(ref done, 1) == 0) { Url = m.Value.TrimEnd('/'); Ready?.Invoke(Url); }
+            if (m.Success && Interlocked.Exchange(ref seen, 1) == 0)
+            {
+                Url = m.Value.TrimEnd('/');
+                _ = Task.Run(async () => { await Task.Delay(12000); RaiseReady(); });
+            }
+            if (Url != "" && reg.IsMatch(e.Data)) RaiseReady();
         };
         p.ErrorDataReceived += onLine; p.OutputDataReceived += onLine;
         p.Exited += (_, _) => { if (Interlocked.Exchange(ref done, 1) == 0) Failed?.Invoke("The tunnel program stopped before it gave a link. Check your internet and try again."); else if (Url != "") Failed?.Invoke("The internet link stopped working."); };

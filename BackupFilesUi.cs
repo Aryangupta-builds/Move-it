@@ -125,10 +125,25 @@ public sealed partial class MainWindow
         };
         panel.Children.Add(FilesToDriveAnim());
         panel.Children.Add(new TextBlock { Text = "Choose the files to back up", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-        var hint = Caption($"Pick files or a folder, or drag and drop them anywhere on this page. They will be saved on {drive}."); hint.TextAlignment = TextAlignment.Center; panel.Children.Add(hint);
+        var hint = Caption($"Pick files or a folder, drag and drop them anywhere on this page, or copy them in File Explorer and press Ctrl+V. They will be saved on {drive}."); hint.TextAlignment = TextAlignment.Center; panel.Children.Add(hint);
         panel.Children.Add(pick); panel.Children.Add(folder); panel.Children.Add(summary); panel.Children.Add(scroll); panel.Children.Add(clear); panel.Children.Add(status); panel.Children.Add(go);
         Refresh();
-        var page = ShowToolPage("Back up files", panel, null, () => tcs.TrySetResult(null));
+        // Ctrl+V: files or folders copied in File Explorer are added the same way as dropped ones
+        async Task PasteItems(IReadOnlyList<Windows.Storage.IStorageItem> items)
+        {
+            try
+            {
+                status.Text = "Reading what you pasted...";
+                foreach (var si in items)
+                {
+                    if (string.IsNullOrEmpty(si.Path)) continue;
+                    if (si is Windows.Storage.StorageFolder) { var r = si.Path; await Task.Run(() => AddFolder(r)); } else Add(si.Path, "");
+                }
+                status.Text = ""; Refresh();
+            }
+            catch (Exception ex) { status.Text = "Could not read what you pasted: " + ex.Message; }
+        }
+        var page = ShowToolPage("Back up files", panel, () => toolPaste = PasteItems, () => tcs.TrySetResult(null));
         var res = await tcs.Task; await page; return res;
     }
 }

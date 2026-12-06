@@ -102,7 +102,7 @@ public static class AppInfo
 {
     public static string Version
     {
-        get { var v = Assembly.GetExecutingAssembly().GetName().Version; return v == null ? "1.4.0" : $"{v.Major}.{v.Minor}.{v.Build}"; }
+        get { var v = Assembly.GetExecutingAssembly().GetName().Version; return v == null ? "2.0.0" : $"{v.Major}.{v.Minor}.{v.Build}"; }
     }
 
     public static string Fmt(double n)

@@ -1,5 +1,5 @@
 import { useReveal, RELEASES_URL } from "../hooks.js";
-import { FAQ_GROUPS, STORY, FEATURES, HOW, CTA, FOOT, ISSUES, GH } from "../content.js";
+import { FAQ_GROUPS, STORY, FEATURES, HOW, CTA, FOOT, ISSUES, EMAIL, GH } from "../content.js";
 import * as I from "./Icons.jsx";
 import { WinBtn, AndBtn } from "./Dl.jsx";
 
@@ -232,7 +232,7 @@ export function Footer() {
       <div className="foot">
         <div className="foot-brand"><a className="brand" href="#home"><img src="logo.png" alt="" width="28" height="28" />Move It</a><p>{FOOT.tag}</p></div>
         <nav aria-label="Explore"><h4>Explore</h4><ul><li><a href="#story">About</a></li><li><a href="#features">Features</a></li><li><a href="#how">How It Works</a></li></ul></nav>
-        <nav aria-label="Support"><h4>Support</h4><ul><li><a href="#faq">FAQ</a></li><li><a href={ISSUES}>Help &amp; contact</a></li></ul></nav>
+        <nav aria-label="Support"><h4>Support</h4><ul><li><a href="#faq">FAQ</a></li><li><a href={ISSUES}>Help &amp; contact</a></li><li><a href={"mailto:" + EMAIL}>{EMAIL}</a></li></ul></nav>
         <nav aria-label="Legal"><h4>Legal</h4><ul><li><a href="privacy.html">Privacy Policy</a></li><li><a href="terms.html">Terms of Use</a></li><li><a href={GH}>GitHub</a></li></ul></nav>
       </div>
       <p className="last">{FOOT.last}</p>

@@ -442,6 +442,7 @@ public partial class MainWindow : Window
         progressVisible = true;
         await Go(PageProgress);
         string? err = null; string unins = Path.Combine(installDir, "unins000.exe");
+        try { fbVersion = FileVersionInfo.GetVersionInfo(Path.Combine(installDir, "MoveIt.exe")).FileVersion ?? ""; } catch { }   // for the optional feedback: read now, the file is gone after the uninstall
         try
         {
             await Task.Run(() => { foreach (var p in Process.GetProcessesByName("MoveIt")) { try { p.Kill(true); p.WaitForExit(4000); } catch { } } });
@@ -495,9 +496,12 @@ public partial class MainWindow : Window
         await Go(PageDone); PlayTick(false);
     }
 
-    // ---------------------------------------------------------------- uninstall feedback (optional, nothing is sent by this program itself)
-    // The answer is put into a new GitHub issue page that opens in the browser. The person reads it and decides to submit or not.
-    // No account, no server of our own, no hidden upload (the privacy policy says Move It has no server).
+    // ---------------------------------------------------------------- uninstall feedback (optional and anonymous)
+    // Only when the person presses "Send feedback". Sent: the ticked reasons, the star rating, the comment (max 500 characters), a random id made right now
+    // (it is kept nowhere), the Move It version and the Windows build. No name, no e-mail, no file names, no IP stored by Move It.
+    // It goes to the Move It Worker (/feedback), which passes it on to a Google Apps Script that collects it into ONE summary e-mail per month.
+    const string FeedbackUrl = "https://cold-king-5e4f.moveitwindows.workers.dev/feedback";
+    string fbVersion = "";
     int fbRating;
     void FbStar_Click(object s, RoutedEventArgs e)
     {
@@ -509,16 +513,35 @@ public partial class MainWindow : Window
     async void FbSend_Click(object s, RoutedEventArgs e)
     {
         var reasons = new List<string>();
-        foreach (var (box, text) in new[] { (FbR1, "It was too slow"), (FbR2, "It did not work for me"), (FbR3, "A feature I need is missing"), (FbR4, "It was hard to use"), (FbR5, "I only needed it once") })
-            if (box.IsChecked == true) reasons.Add(text);
-        string comment = FbText.Text.Trim(); if (comment.Length > 600) comment = comment[..600];
+        foreach (var (box, code) in new[] { (FbR1, "slow"), (FbR2, "broken"), (FbR3, "missing"), (FbR4, "hard"), (FbR5, "once") })
+            if (box.IsChecked == true) reasons.Add(code);
+        string comment = FbText.Text.Trim(); if (comment.Length > 500) comment = comment[..500];
         if (fbRating > 0 || reasons.Count > 0 || comment.Length > 0)
         {
-            string body = "Why I removed Move It\n\n" + (fbRating > 0 ? "Rating: " + fbRating + "/5\n\n" : "") + string.Join("\n", reasons.Select(r => "- " + r)) + (comment.Length > 0 ? "\n\nWhat else:\n" + comment : "");
-            string url = "https://github.com/Aryangupta-builds/Move-it/issues/new?title=" + Uri.EscapeDataString("Uninstall feedback") + "&body=" + Uri.EscapeDataString(body);
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            FbSendBtn.IsEnabled = false; FbSkipBtn.IsEnabled = false; FbSendBtn.Content = "Sending…";
+            await PostFeedback(reasons, fbRating, comment);   // never throws; gives up after 6 seconds
         }
         await Go(PageDone); PlayTick(true);
+    }
+
+    async Task PostFeedback(List<string> reasons, int rating, string comment)
+    {
+        try
+        {
+            var body = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                id = Guid.NewGuid().ToString("N"),
+                version = fbVersion,
+                windows = Environment.OSVersion.Version.ToString(),
+                rating,
+                reasons,
+                comment
+            });
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+            using var content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var resp = await http.PostAsync(FeedbackUrl, content);
+        }
+        catch { /* feedback is optional: no internet or a server problem must never stop the uninstall */ }
     }
 
     async void FbSkip_Click(object s, RoutedEventArgs e) { await Go(PageDone); PlayTick(true); }

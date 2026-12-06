@@ -11,7 +11,7 @@ object Theme {
     const val R_PRIMARY = 22
     const val R_BTN = 20
     const val R_CHIP = 8
-    const val VERSION = "1.4.0"
+    const val VERSION = "2.0.0"
     @Volatile var dark = false
     fun systemDark(c: Context) = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     /** 0 = follow the phone, 1 = light, 2 = dark (Settings > Appearance) */

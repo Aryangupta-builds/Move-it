@@ -33,8 +33,12 @@ public sealed partial class MainWindow
     readonly Dictionary<string, ShareRow> lsRows = new();   // one row per file + visitor, updated in place (no rebuild, no flicker)
     static string ShareNoticeFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "share-notice.txt");
 
+    string lsClosedWhy = "";   // why the server was closed (shown on the "Server has been closed" screen)
+
     void BuildSharePage()
     {
+        // "Stop sharing" in the notification: works with the window hidden in the tray
+        Toasts.StopShareRequested += () => DispatcherQueue.TryEnqueue(() => ShareClose("Sharing stopped from the notification. The link no longer works."));
         shareBody = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 720, Width = 640, Spacing = 16, Margin = new Thickness(12, 8, 12, 28) };
         // AllowDrop + a transparent background: files can be dropped anywhere on the page
         SharePage = new Grid { Visibility = Visibility.Collapsed, AllowDrop = true, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -199,7 +203,7 @@ public sealed partial class MainWindow
     void RenderSharePick()
     {
         lsTimer?.Stop(); lsWait?.Stop(); lsWaitText = null; lsDlList = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear(); lsRowSub.Clear();
-        shareBody.Children.Clear();
+        shareBody.Children.Clear(); ShareWide(false);
         var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
 
         // header card: the promise in one line
@@ -240,7 +244,7 @@ public sealed partial class MainWindow
             dz.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Stroke = accent, StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 5, 4 }, RadiusX = 20, RadiusY = 20, Opacity = 0.55 });
             var inner = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16) };
             inner.Children.Add(new FontIcon { Glyph = "\uE898", FontSize = 40, Foreground = accent, HorizontalAlignment = HorizontalAlignment.Center });
-            inner.Children.Add(Centered("Drag files or folders here", "MiSubhead"));
+            inner.Children.Add(Centered("Drag files or folders here, or press Ctrl+V to paste copied files", "MiSubhead"));
             var orText = Centered("or choose them with a button", "MiCaption"); orText.Opacity = 0.8; inner.Children.Add(orText);
             var br = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
             br.Children.Add(addFiles); br.Children.Add(addFolder); inner.Children.Add(br);
@@ -255,7 +259,7 @@ public sealed partial class MainWindow
             fc.Children.Add(new ScrollViewer { Content = list, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
             var br = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
             br.Children.Add(addFiles); br.Children.Add(addFolder); fc.Children.Add(br);
-            fc.Children.Add(ATb("You can also drag more files or folders onto this page.", "MiCaption", 0.7, true));
+            fc.Children.Add(ATb("You can also drag more files or folders onto this page, or copy them in File Explorer and press Ctrl+V.", "MiCaption", 0.7, true));
         }
         shareBody.Children.Add(ShareCard(fc));
 
@@ -350,11 +354,11 @@ public sealed partial class MainWindow
         var s = new LinkShare(items, DeviceName, lsPw, TimeSpan.FromHours(lsHours)) { StopWhenDone = lsStopWhenDone, KeepAfterDone = TimeSpan.FromMinutes(lsKeepMin) };
         try { s.Start(); } catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
         lshare = s; lsUrl = ""; lsQr = null;
-        s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = "Sharing finished. The link has expired."; if (current == SharePage) RenderSharePick(); });
+        s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareClose("Sharing finished. The link has expired."); });
         // all files sent (or time up): the link already shows "expired" to visitors; the server and tunnel close by themselves after the grace time (LinkShare.Grace)
-        s.Expired = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; lsNote = "The link has expired."; try { Toasts.Notify("Link expired", "The link has ended. Visitors now see that it has expired."); } catch { } if (lsStopsText != null) lsStopsText.Text = "Expired"; });   // NOT ShareStop(): the server and tunnel must stay up for the grace time so visitors see the expired page, not Cloudflare's Error 1033
+        s.Expired = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; lsNote = "The link has expired."; try { Toasts.Notify("Link expired", "The link has ended. Visitors now see that it has expired."); } catch { } if (current == SharePage) RenderShareLive(); });   // NOT ShareStop(): the server and tunnel must stay up for the grace time so visitors see the expired page, not Cloudflare's Error 1033
         var t = new QuickTunnel(); ltunnel = t;
-        t.Ready = url => DispatcherQueue.TryEnqueue(async () => { if (lshare != s) return; lsDirect = LinkShare.DirectLink(url, s.Token); lsUrl = LinkShare.ShortLink(cfg.WorkerUrl, url, s.Token); await LoadShareQr(); if (lshare == s && current == SharePage) RenderShareLive(); });
+        t.Ready = url => DispatcherQueue.TryEnqueue(async () => { if (lshare != s) return; lsDirect = LinkShare.DirectLink(url, s.Token); lsUrl = LinkShare.ShortLink(cfg.WorkerUrl, url, s.Token); await LoadShareQr(); if (lshare != s) return; Toasts.ShareOn($"{s.Items.Count:N0} file(s) can be downloaded with your link. Press Stop sharing to close it."); if (current == SharePage) RenderShareLive(); });
         t.Failed = msg => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = msg; if (current == SharePage) RenderSharePick(); });
         t.Start(s.Port);
         RenderShareLive();
@@ -379,6 +383,7 @@ public sealed partial class MainWindow
         lsWait?.Stop(); lsWaitText = null; lsSummaryText = null; lsRowSub.Clear(); lsRows.Clear(); lsEmpty = null; lsPwText = null;
         if (lsUrl == "")
         {
+            ShareWide(false);
             // one centred column: title, spinner, status line, Cancel (everything on the same centre line)
             var col = new StackPanel { Spacing = 18, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 420, Margin = new Thickness(0, 40, 0, 40) };
             col.Children.Add(Centered("Opening a secure link…", "MiTitle"));
@@ -395,17 +400,33 @@ public sealed partial class MainWindow
             return;
         }
 
-        shareBody.Children.Add(Centered("Sharing", "MiTitle"));
-        var sub = Centered("Your files are available while this window stays open.", "MiCaption"); sub.Opacity = 0.8; shareBody.Children.Add(sub);
+        if (s.IsExpired) { RenderShareEnded(s); return; }   // all files sent or the time is up: show that clearly, do not keep the live screen
+
+        // the live screen uses the whole 16:9 window: left = link, facts, password; right = downloads + Stop (one column when the window is narrow)
+        ShareWide(true);
+        // status row: a green dot that gently pulses + "Server is open"
+        var statusRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 14, Height = 14, Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 34, 197, 94)), VerticalAlignment = VerticalAlignment.Center };
+        try
+        {
+            var pulse = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation { From = 1, To = 0.3, Duration = new Duration(TimeSpan.FromMilliseconds(900)), AutoReverse = true, RepeatBehavior = Microsoft.UI.Xaml.Media.Animation.RepeatBehavior.Forever };
+            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(pulse, dot); Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(pulse, "Opacity");
+            var sbp = new Microsoft.UI.Xaml.Media.Animation.Storyboard(); sbp.Children.Add(pulse); sbp.Begin();
+        }
+        catch { }
+        statusRow.Children.Add(dot); statusRow.Children.Add(ATb("Server is open", "MiTitle", 1, false));
+        shareBody.Children.Add(statusRow);
+        var sub = ATb("Your files can be downloaded now. If you close this window, sharing keeps running in the tray until you press Stop sharing here, in the tray menu or in the notification.", "MiCaption", 0.8, true); shareBody.Children.Add(sub);
+        var lcol = new StackPanel { Spacing = 16 }; var rcol = new StackPanel { Spacing = 16 };
 
         // link card: QR on the left; link, Copy and Share on the right
         var lg = new Grid { ColumnSpacing = 20 };
         lg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var qr = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(12), VerticalAlignment = VerticalAlignment.Center, Child = new Image { Source = lsQr, Width = 176, Height = 176 } };
+        var qr = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(12), VerticalAlignment = VerticalAlignment.Center, Child = new Image { Source = lsQr, Width = 200, Height = 200 } };
         lg.Children.Add(qr);
         var rt = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-        rt.Children.Add(ATb("Your link", "MiSubhead", 1, false));
+        rt.Children.Add(ATb("Scan with a phone camera, or copy the link", "MiSubhead", 1, true));
         rt.Children.Add(new TextBlock { Text = lsUrl, FontFamily = new FontFamily("Consolas"), FontSize = 13, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap });
         var copy = new Button { Content = "Copy link", Style = Sty("MiPrimaryButton") };
         copy.Click += async (_, _) =>
@@ -434,23 +455,24 @@ public sealed partial class MainWindow
         };
         rt.Children.Add(direct);
         Grid.SetColumn(rt, 1); lg.Children.Add(rt);
-        shareBody.Children.Add(ShareCard(lg));
+        lcol.Children.Add(ShareCard(lg));
 
         // facts card: stops in, password, what is shared
         long total = s.Items.Sum(i => i.Size);
         var facts = new Grid { ColumnSpacing = 16 };
         for (int i = 0; i < 3; i++) facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        StackPanel Fact(string value, string caption, int column, out TextBlock valueBox)
+        StackPanel Fact(string value, string caption, int column, string glyph, out TextBlock valueBox)
         {
             var sp = new StackPanel { Spacing = 2 };
+            sp.Children.Add(new FontIcon { Glyph = glyph, FontSize = 18, Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6) });
             valueBox = new TextBlock { Text = value, FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
             sp.Children.Add(valueBox); sp.Children.Add(new TextBlock { Text = caption, Style = Sty("MiCaption"), TextTrimming = TextTrimming.CharacterEllipsis });
-            Grid.SetColumn(sp, column); facts.Children.Add(sp); return sp;
+            var fcard = ShareCard(sp); fcard.Padding = new Thickness(16); Grid.SetColumn(fcard, column); facts.Children.Add(fcard); return sp;
         }
-        Fact("", "Link stops in", 0, out var stops); lsStopsText = stops;
-        Fact(s.HasPassword ? "On" : "Off", "Password", 1, out var pwv); lsPwText = pwv;
-        Fact($"{s.Items.Count:N0} ({Fmt(total)})", "Files shared", 2, out _);
-        shareBody.Children.Add(ShareCard(facts));
+        Fact("", "Link stops in", 0, "\uE916", out var stops); lsStopsText = stops;
+        Fact(s.HasPassword ? "On" : "Off", "Password", 1, "\uE72E", out var pwv); lsPwText = pwv;
+        Fact($"{s.Items.Count:N0} ({Fmt(total)})", "Files shared", 2, "\uE8A5", out _);
+        lcol.Children.Add(facts);
 
         // password card: on / off / change while sharing (the link stays the same, nothing is stopped)
         var pc = new StackPanel { Spacing = 10 };
@@ -479,20 +501,79 @@ public sealed partial class MainWindow
             pwApply.IsEnabled = true; pwSwitch.IsEnabled = true; pwNew.IsEnabled = true;
         };
         pc.Children.Add(pwSwitch); pc.Children.Add(pwNew); pc.Children.Add(pwApply); pc.Children.Add(pwBar); pc.Children.Add(pwInfo);
-        shareBody.Children.Add(ShareCard(pc));
+        lcol.Children.Add(ShareCard(pc));
 
         // downloads card
         var dc = new StackPanel { Spacing = 10 };
         dc.Children.Add(ATb("Downloads", "MiSubhead", 1, false));
         lsDlList = new StackPanel { Spacing = 10 }; dc.Children.Add(lsDlList);
-        shareBody.Children.Add(ShareCard(dc));
+        var dlCard = ShareCard(dc); dlCard.MinHeight = 360; rcol.Children.Add(dlCard);
 
-        var stop = RedButton("Stop sharing", () => { ShareStop(); lsNote = "Sharing stopped. The link no longer works."; RenderSharePick(); });
+        var stop = RedButton("Stop sharing", () => ShareClose("You stopped sharing. The link no longer works."));
         stop.HorizontalAlignment = HorizontalAlignment.Stretch;
-        shareBody.Children.Add(stop);
+        rcol.Children.Add(stop);
+
+        var mainGrid = new Grid { ColumnSpacing = 20, RowSpacing = 16 };
+        mainGrid.Children.Add(lcol); mainGrid.Children.Add(rcol);
+        bool? shareNarrow = null;
+        void ShareArrange(double w)
+        {
+            bool nw = w < 880;
+            if (shareNarrow == nw) return;
+            shareNarrow = nw;
+            mainGrid.ColumnDefinitions.Clear(); mainGrid.RowDefinitions.Clear();
+            if (nw)
+            {
+                mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(lcol, 0); Grid.SetColumn(lcol, 0); Grid.SetRow(rcol, 1); Grid.SetColumn(rcol, 0);
+            }
+            else
+            {
+                mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star) });
+                mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6, GridUnitType.Star) });
+                Grid.SetRow(lcol, 0); Grid.SetColumn(lcol, 0); Grid.SetRow(rcol, 0); Grid.SetColumn(rcol, 1);
+            }
+        }
+        ShareArrange(2000);
+        mainGrid.SizeChanged += (_, e) => ShareArrange(e.NewSize.Width);
+        shareBody.Children.Add(mainGrid);
 
         lsTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         lsTimer.Tick -= ShareTick; lsTimer.Tick += ShareTick; lsTimer.Start(); ShareTick(null, null);
+    }
+
+    // the wide (16:9) live screen, or the narrow column used by the pick page and the waiting screen
+    void ShareWide(bool wide)
+    {
+        if (wide)
+        {
+            shareBody.Width = double.NaN; shareBody.MaxWidth = 1280; shareBody.HorizontalAlignment = HorizontalAlignment.Stretch;
+            shareBody.VerticalAlignment = VerticalAlignment.Top; shareBody.Margin = new Thickness(28, 16, 28, 28);
+        }
+        else
+        {
+            shareBody.Width = 640; shareBody.MaxWidth = 720; shareBody.HorizontalAlignment = HorizontalAlignment.Center;
+            shareBody.VerticalAlignment = VerticalAlignment.Center; shareBody.Margin = new Thickness(12, 8, 12, 28);
+        }
+    }
+
+    // the link is finished (every file was downloaded, or the time is up). The server stays on in the background for the grace time only to show visitors
+    // "This link has been expired"; this screen is free at once: Share more files / Done, no "Stop sharing?" question.
+    void RenderShareEnded(LinkShare s)
+    {
+        lsTimer?.Stop(); lsWait?.Stop(); lsWaitText = null; lsDlList = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear();
+        shareBody.Children.Clear(); ShareWide(false);
+        int got = 0; try { got = s.Downloads().Count(d => d.Done); } catch { }
+        bool all = s.Items.Count > 0 && got >= s.Items.Count;
+        var col = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 460, Margin = new Thickness(0, 40, 0, 40) };
+        var tile = ATile(all ? "\uE73E" : "\uE121", "TileBlue", 72); tile.HorizontalAlignment = HorizontalAlignment.Center; col.Children.Add(tile);
+        col.Children.Add(Centered(all ? "All files were downloaded" : "This link has expired", "MiTitle"));
+        var info = Centered($"{got:N0} of {s.Items.Count:N0} file(s) downloaded. People who open the link now see \"This link has been expired\".", "MiCaption"); info.Opacity = 0.85; col.Children.Add(info);
+        var again = ABtn("Share more files", () => { ShareStop(); lsNote = ""; RenderSharePick(); }, true); again.HorizontalAlignment = HorizontalAlignment.Center; again.MinWidth = 200; col.Children.Add(again);
+        var done = ABtn("Done", () => { ShowPage(TxChoosePage); }); done.HorizontalAlignment = HorizontalAlignment.Center; done.MinWidth = 200; col.Children.Add(done);
+        var note = Centered("The link closes completely a few minutes from now.", "MiCaption"); note.Opacity = 0.65; col.Children.Add(note);
+        shareBody.Children.Add(col);
     }
 
     void ShareWaitTick(object? o, object? e)
@@ -549,11 +630,39 @@ public sealed partial class MainWindow
         var s = lshare; var t = ltunnel; lshare = null; ltunnel = null; lsUrl = ""; lsDirect = ""; lsQr = null;
         try { s?.Stop(); } catch { }
         try { t?.Dispose(); } catch { }
+        if (s != null) Toasts.ShareOff();
+    }
+
+    // The server is closed (the person stopped it, the notification or tray button stopped it, or the link ended): stop everything, then say it clearly.
+    // On screen: "Server has been closed". In the notification area: the same text, so it is also seen when the window is hidden.
+    void ShareClose(string why)
+    {
+        bool wasOpen = lshare != null;
+        ShareStop(); lsNote = "";
+        if (!wasOpen) return;
+        lsClosedWhy = why;
+        Toasts.ShareOff(true);
+        if (current == SharePage) RenderShareClosed();
+        AfterShareClosed();
+    }
+
+    void RenderShareClosed()
+    {
+        lsTimer?.Stop(); lsWait?.Stop(); lsWaitText = null; lsDlList = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear();
+        shareBody.Children.Clear(); ShareWide(false);
+        var col = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 460, Margin = new Thickness(0, 40, 0, 40) };
+        var tile = ATile("\uE711", "TileBlue", 72); tile.HorizontalAlignment = HorizontalAlignment.Center; col.Children.Add(tile);
+        col.Children.Add(Centered("Server has been closed", "MiTitle"));
+        var info = Centered(lsClosedWhy, "MiCaption"); info.Opacity = 0.85; col.Children.Add(info);
+        var gone = Centered("Anyone who opens the link now sees that it is closed. Your files stay on this laptop.", "MiCaption"); gone.Opacity = 0.65; col.Children.Add(gone);
+        var again = ABtn("Share more files", () => { lsNote = ""; RenderSharePick(); }, true); again.HorizontalAlignment = HorizontalAlignment.Center; again.MinWidth = 200; col.Children.Add(again);
+        var done = ABtn("Done", () => { ShowPage(TxChoosePage); }); done.HorizontalAlignment = HorizontalAlignment.Center; done.MinWidth = 200; col.Children.Add(done);
+        shareBody.Children.Add(col);
     }
 
     async Task ShareBack()
     {
-        if (lshare != null && !lshare.Stopped)
+        if (lshare != null && !lshare.Stopped && !lshare.IsExpired)
         {
             if (!await Confirm("Stop sharing?", "If you leave this page the link stops working.", "Stop sharing", "Keep sharing")) return;
             ShareStop(); lsNote = "";

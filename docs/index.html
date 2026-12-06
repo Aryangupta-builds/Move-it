@@ -311,7 +311,7 @@ header .bar{transition:height .25s}header.scrolled .bar{height:56px}
 <footer><div class="w">
 <div class="foot">
 <div><a class="brand" href="#home"><img src="logo.png" alt="">MOVE IT</a><p>Move files between Android and Windows, and between two Android phones. Direct, with no account.</p></div>
-<ul><li><a href="#home">Home</a></li><li><a href="#features">Features</a></li><li><a href="#download">Download</a></li><li><a href="#faq">FAQ</a></li><li><a href="privacy.html">Privacy Policy</a></li><li><a href="https://github.com/Aryangupta-builds/Move-it/issues">Contact and support</a></li><li><a href="https://github.com/Aryangupta-builds/Move-it">GitHub</a></li></ul>
+<ul><li><a href="#home">Home</a></li><li><a href="#features">Features</a></li><li><a href="#download">Download</a></li><li><a href="#faq">FAQ</a></li><li><a href="privacy.html">Privacy Policy</a></li><li><a href="https://github.com/Aryangupta-builds/Move-it/issues">Contact and support</a></li><li><a href="mailto:moveitwindows@gmail.com">moveitwindows@gmail.com</a></li><li><a href="https://github.com/Aryangupta-builds/Move-it">GitHub</a></li></ul>
 </div>
 <div class="copy">&copy; 2026 MOVE IT. All rights reserved. Made by Aryan Gupta.</div>
 </div></footer>
@@ -329,7 +329,7 @@ fetch('apk.json',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}
 if(!j)return;
 if(j.url)document.querySelectorAll('.dl-link').forEach(function(a){a.href=j.url});
 var mb=j.size?(j.size/1048576).toFixed(1)+' MB \u00b7 ':'';
-document.getElementById('meta').textContent='Version '+(j.version||'1.4.0')+' \u00b7 '+mb+(j.built?'Updated '+j.built+' \u00b7 ':'')+'Android 7.0+';
+document.getElementById('meta').textContent='Version '+(j.version||'2.0.0')+' \u00b7 '+mb+(j.built?'Updated '+j.built+' \u00b7 ':'')+'Android 7.0+';
 if(j.sha256)document.getElementById('sha').textContent=j.sha256;
 }).catch(function(){document.getElementById('sha').textContent='not available yet'});
 })();

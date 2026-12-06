@@ -397,7 +397,7 @@ public sealed partial class MainWindow
             // LEFT = step 1 (what to send). RIGHT = step 2 (which phone). No boxes inside, the page uses the full width.
             var left = new StackPanel { Spacing = 10 };
             left.Children.Add(Head("1", "Choose what to send"));
-            left.Children.Add(Hint("Pick files or a folder. You can pick more than once, or drag and drop files and folders anywhere on this page."));
+            left.Children.Add(Hint("Pick files or a folder. You can pick more than once, drag and drop files and folders anywhere on this page, or copy them in File Explorer and press Ctrl+V."));
             left.Children.Add(pick); left.Children.Add(folderBtn); left.Children.Add(chosen); left.Children.Add(previewScroll); left.Children.Add(clearBtn);
             var right = new StackPanel { Spacing = 10 };
             right.Children.Add(Head("2", "Choose the phone"));
@@ -546,7 +546,24 @@ public sealed partial class MainWindow
                 if (ip.Length > 0) await Send(new PhoneFound(ip, ip, PhoneSender.DefaultPort));
             };
             // Close or Back while sending cancels the transfer and leaves the page
-            await ShowToolPage("Send files to Android", panel, null, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } ToolStageShow(null, false); });
+            // Ctrl+V: files or folders copied in File Explorer are added the same way as dropped ones
+            async Task PasteItems(IReadOnlyList<Windows.Storage.IStorageItem> items)
+            {
+                if (sending != null) return;
+                try
+                {
+                    status.Text = "Reading what you pasted...";
+                    foreach (var si in items)
+                    {
+                        if (string.IsNullOrEmpty(si.Path)) continue;
+                        if (si is Windows.Storage.StorageFolder) { var root = si.Path; var (found, _) = await Task.Run(() => PhoneSender.ReadFolder(root)); AddItems(found); }
+                        else AddItems(new[] { new PhoneItem(si.Path, "") });
+                    }
+                    RefreshChosen(); status.Text = "";
+                }
+                catch (Exception ex) { status.Text = "Could not read what you pasted: " + ex.Message; }
+            }
+            await ShowToolPage("Send files to Android", panel, () => toolPaste = PasteItems, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } ToolStageShow(null, false); });
         }
         finally { finding.Cancel(); sending?.Cancel(); dialogOpen = false; }
     }

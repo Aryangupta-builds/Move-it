@@ -228,8 +228,8 @@
                 <CheckBox x:Name="FbR3" Content="A feature I need is missing" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
                 <CheckBox x:Name="FbR4" Content="It was hard to use" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
                 <CheckBox x:Name="FbR5" Content="I only needed it once" Style="{StaticResource Switch}" Margin="0,0,0,12"/>
-                <TextBox x:Name="FbText" Style="{StaticResource DarkBox}" Height="64" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="600" VerticalScrollBarVisibility="Auto"/>
-                <TextBlock Text="Move It sends nothing by itself. The button opens a page in your browser with your answer filled in. You decide if you submit it." Foreground="{DynamicResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,16"/>
+                <TextBox x:Name="FbText" Style="{StaticResource DarkBox}" Height="64" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="500" VerticalScrollBarVisibility="Auto"/>
+                <TextBlock Text="Optional and anonymous. Only your answers are sent, with the Move It and Windows version. No name, no e-mail, no files. Skip sends nothing." Foreground="{DynamicResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,16"/>
                 <Button x:Name="FbSendBtn" Content="Send feedback" Style="{StaticResource BigBtn}" Click="FbSend_Click"/>
                 <Button x:Name="FbSkipBtn" Content="Skip" Style="{StaticResource LinkBtn}" HorizontalAlignment="Center" Margin="0,14,0,0" Click="FbSkip_Click"/>
               </StackPanel>

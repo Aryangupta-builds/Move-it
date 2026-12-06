@@ -1,7 +1,7 @@
 ; Inno Setup 6.3+ script - builds inner-out\MOVE-IT-Inner.exe (embedded in the custom MOVE-IT-Setup.exe window, see Setup\)
 ; Features used: WizardStyle=modern, several image files per setting (100/125/150/200 % scaling, Inno 6.0+), [Messages], CreateCustomPage, ShellExec.
 ; NOT used: 'modern dynamic' (needs 6.4+) and custom wizard fonts. The images come from tools\make_wizard_images.py (run it, then commit the Assets\wizard-*.bmp files).
-#define AppVer "1.4.0"
+#define AppVer "2.0.0"
 #ifndef PublishDir
   #define PublishDir "publish"
 #endif

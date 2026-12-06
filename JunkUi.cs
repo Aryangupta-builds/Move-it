@@ -39,12 +39,14 @@ public sealed partial class MainWindow
     {
         long used = Math.Max(0, total - free); double f = total > 0 ? (double)used / total : 0;
         var col = f >= .9 ? StepAnim.Red : f >= .75 ? StepAnim.Amber : StepAnim.Blue;
-        var sp = new StackPanel { Spacing = 6 };
+        var sp = new StackPanel { Spacing = 8, Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(16), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 20) };
         var top = ClnCols(ClnStar, ClnAuto);
         top.Children.Add(new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         var r = new TextBlock { Text = $"{CleanFmt.Bytes(free)} free of {CleanFmt.Bytes(total)}" }; Grid.SetColumn(r, 1); top.Children.Add(r);
         sp.Children.Add(top);
-        sp.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = f * 100, Height = 6, Foreground = ClnBr(col) });
+        sp.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = f * 100, Height = 8, CornerRadius = new CornerRadius(4), Foreground = ClnBr(col) });
+        if (f >= .9) sp.Children.Add(new TextBlock { Text = "This drive is almost full. Cleaning now will help.", FontSize = 12, Foreground = ClnBr(StepAnim.Red), TextWrapping = TextWrapping.Wrap });
+        else sp.Children.Add(new TextBlock { Text = $"{CleanFmt.Bytes(used)} used", Style = (Style)Application.Current.Resources["MiCaption"] });
         return sp;
     }
 
@@ -127,15 +129,17 @@ public sealed partial class MainWindow
             // ---------- 2: results ----------
             void Results()
             {
-                var p = Page();
+                // two columns on a wide window: LEFT = summary + the Clean button (always in view, no scrolling), RIGHT = what was found. One column when narrow.
+                var left = new StackPanel { Spacing = 14 };
+                var p = new StackPanel { Spacing = 10 };
                 long safeTotal = cats.Where(c => c.Safety == CleanSafety.Safe && !c.Blocked).Sum(c => c.Size);
                 long reviewTotal = cats.Where(c => c.Safety == CleanSafety.Review).Sum(c => c.Size);
-                p.Children.Add(StepAnim.TileRow(
+                left.Children.Add(StepAnim.TileRow(
                     StepAnim.Tile(CleanFmt.Bytes(safeTotal), "Safe to clean", StepAnim.Green, "\uE73E"),
                     StepAnim.Tile(CleanFmt.Bytes(reviewTotal), "Your call", StepAnim.Amber, "\uE7BA"),
                     StepAnim.Tile(CleanFmt.Bytes(cfg.JunkFreedTotal), "Freed so far", StepAnim.Blue, "\uE74D")));
-                try { if (drive != null && drive.IsReady) p.Children.Add(ClnDriveBar($"This laptop ({CleanEnv.SystemRoot.TrimEnd('\\')})", drive.TotalSize, drive.AvailableFreeSpace)); } catch { }
-                p.Children.Add(Caption("Safe items are ticked: apps and Windows build them again by themselves. \"Your call\" items are never ticked, because only you know if you still need them. Files that are in use are skipped."));
+                try { if (drive != null && drive.IsReady) left.Children.Add(ClnDriveBar($"This laptop ({CleanEnv.SystemRoot.TrimEnd('\\')})", drive.TotalSize, drive.AvailableFreeSpace)); } catch { }
+                left.Children.Add(Caption("Safe items are ticked: apps and Windows build them again by themselves. \"Your call\" items are never ticked, because only you know if you still need them. Files that are in use are skipped."));
 
                 var sum = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 14 };
                 var clean = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false }; ToolStyle(clean, true);
@@ -149,11 +153,12 @@ public sealed partial class MainWindow
                     clean.IsEnabled = !busy && picked.Count > 0;
                 }
 
+                long maxCat = cats.Where(k => !k.Blocked).Select(k => k.Size).DefaultIfEmpty(0).Max();
                 FrameworkElement CatCard(CleanupCategory c)
                 {
                     bool safe = c.Safety == CleanSafety.Safe;
                     var col = c.Blocked ? ClnGrey : safe ? StepAnim.Green : StepAnim.Amber;
-                    var card = new StackPanel { Spacing = 8, Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(12), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 20) };
+                    var card = new StackPanel { Spacing = 8, Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(16), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 20), BorderBrush = ClnBr(col, 60), BorderThickness = new Thickness(1) };
                     var head = ClnCols(ClnAuto, ClnAuto, ClnStar, ClnAuto, ClnAuto);
                     var details = new StackPanel { Spacing = 6, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 0, 0) };
 
@@ -170,15 +175,16 @@ public sealed partial class MainWindow
                         };
                         head.Children.Add(catBox);
                     }
-                    var ic = ClnIcon(c.Glyph, col); Grid.SetColumn(ic, 1); head.Children.Add(ic);
+                    var ic = ClnIcon(c.Glyph, col, 44); Grid.SetColumn(ic, 1); head.Children.Add(ic);
                     var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
                     var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                     titleRow.Children.Add(new TextBlock { Text = c.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
                     titleRow.Children.Add(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center, Background = ClnBr(col, 40),
                         Child = new TextBlock { Text = c.Blocked ? "NEEDS ADMIN" : safe ? "SAFE" : "YOUR CALL", FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = ClnBr(col) } });
                     tx.Children.Add(titleRow); tx.Children.Add(Caption(c.Description));
+                    if (!c.Blocked && c.Size > 0 && maxCat > 0) tx.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = 100.0 * c.Size / maxCat, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 4, 0, 0), Foreground = ClnBr(col) });   // how big it is compared with the biggest
                     Grid.SetColumn(tx, 2); head.Children.Add(tx);
-                    var size = new TextBlock { Text = c.Blocked ? "N/A" : CleanFmt.Bytes(c.Size), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                    var size = new TextBlock { Text = c.Blocked ? "N/A" : CleanFmt.Bytes(c.Size), FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
                     Grid.SetColumn(size, 3); head.Children.Add(size);
 
                     bool hasDetails = (c.ShowItems && c.Items.Count > 0) || c.Note != null || c.Action == CleanAction.OpenSettings || c.Action == CleanAction.TurnOffHibernation;
@@ -254,9 +260,10 @@ public sealed partial class MainWindow
                 }
 
                 if (cats.Count == 0) p.Children.Add(Caption("This laptop has nothing to clean in the places Move It checks."));
-                bool sawReview = false;
+                bool sawReview = false, sawSafe = false;
                 foreach (var c in cats)
                 {
+                    if (!sawSafe && c.Safety == CleanSafety.Safe) { sawSafe = true; p.Children.Add(ToolHead("Safe to clean")); }
                     if (!sawReview && c.Safety == CleanSafety.Review) { sawReview = true; p.Children.Add(ToolHead("Your call")); p.Children.Add(Caption("Move It cannot know if you still need these. Look at them and tick only what you are sure about.")); }
                     p.Children.Add(CatCard(c));
                 }
@@ -288,15 +295,40 @@ public sealed partial class MainWindow
                     else if (!sure) { sure = true; clean.Content = $"Press again to clean {CleanFmt.Bytes(picked.Sum(i => i.Size))}"; return; }
                     await DoClean(jobs, toBin);
                 };
-                p.Children.Add(sum); p.Children.Add(clean); Sum();
+                left.Children.Add(sum); left.Children.Add(clean); Sum();
 
                 // automatic clean: ONLY the safe caches, about once a week, while Move It is running
                 var auto = new ToggleSwitch { Header = "Clean automatically", OnContent = "On: about once a week, only temporary files, browser and app caches, crash reports", OffContent = "Off: clean only when you press the button", IsOn = cfg.AutoJunkOn, Margin = new Thickness(0, 10, 0, 0) };
                 auto.Toggled += (_, _) => { cfg.AutoJunkOn = auto.IsOn; SaveSettings(); RefreshAutoSummary(); };
-                p.Children.Add(auto);
-                p.Children.Add(Caption("Automatic cleaning needs Move It to be running. It never empties the Recycle Bin and never touches your Downloads. You can pause everything in Automatic updates."));
-                var again = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again); again.Click += async (_, _) => await ScanAll(); p.Children.Add(again);
-                Show(p);
+                left.Children.Add(auto);
+                left.Children.Add(Caption("Automatic cleaning needs Move It to be running. It never empties the Recycle Bin and never touches your Downloads. You can pause everything in Automatic updates."));
+                var again = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again); again.Click += async (_, _) => await ScanAll(); left.Children.Add(again);
+
+                var wrap = new Grid { ColumnSpacing = 28, RowSpacing = 18, MaxWidth = 1080, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 24) };
+                wrap.Children.Add(left); wrap.Children.Add(p);
+                bool? narrowJ = null;
+                void Arrange(double w)
+                {
+                    bool nw = w < 860;
+                    if (narrowJ == nw) return;
+                    narrowJ = nw;
+                    wrap.ColumnDefinitions.Clear(); wrap.RowDefinitions.Clear();
+                    if (nw)
+                    {
+                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
+                        wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                        Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(p, 1); Grid.SetColumn(p, 0);
+                    }
+                    else
+                    {
+                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4, GridUnitType.Star) });
+                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6, GridUnitType.Star) });
+                        Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(p, 0); Grid.SetColumn(p, 1);
+                    }
+                }
+                Arrange(2000);
+                wrap.SizeChanged += (_, ev) => Arrange(ev.NewSize.Width);
+                Show(wrap);
             }
 
             // ---------- 3: cleaning ----------

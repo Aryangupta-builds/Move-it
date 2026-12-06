@@ -78,7 +78,7 @@ public class WebShare
     public Func<string, int, long, string, Task<bool>>? ApproveUpload { get; set; }   // (sender, file count, total size, first file name): asked once per batch (RECEIVE > Website > From anywhere); null = no question
     int pairBusy;
     bool turboOn;
-    public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); Nearby.ReceiverOn(); } try { ThreadPool.GetMinThreads(out var mw, out var mi); if (mw < 64) ThreadPool.SetMinThreads(64, Math.Max(mi, 64)); } catch { } l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } l.Start(); _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
+    public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); Nearby.ReceiverOn(); } try { ThreadPool.GetMinThreads(out var mw, out var mi); if (mw < 64) ThreadPool.SetMinThreads(64, Math.Max(mi, 64)); } catch { } l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } try { l.Start(); } catch { if (turboOn) { turboOn = false; Turbo.Off(); Nearby.ReceiverOff(); } try { l.Stop(); } catch { } l = null; throw; } _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
     public void Stop() { if (turboOn) { turboOn = false; Turbo.Off(); Nearby.ReceiverOff(); } cts.Cancel(); CancelUploads(); DropParts(""); try { l?.Stop(); } catch { } }
 
     // PC-side cancel: marks the running batch cancelled; the phone learns about it from its next /status poll.

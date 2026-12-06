@@ -48,6 +48,7 @@ class ShareService : Service() {
             return START_NOT_STICKY
         }
         try {
+            channel(this)   // the notification channel must exist BEFORE startForeground, or Android kills the app ("Bad notification for startForeground")
             val n = build(this)
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             else if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -83,6 +84,7 @@ class ShareService : Service() {
         private const val ACT_EXTEND = "com.moveit.companion.SHARE_EXTEND"
 
         fun start(c: Context) {
+            try { channel(c) } catch (e: Exception) { }   // create the channel first (see onStartCommand)
             val i = Intent(c, ShareService::class.java)
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
         }

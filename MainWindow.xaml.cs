@@ -44,7 +44,7 @@ public sealed partial class MainWindow : Window
         DeviceGrid.ItemsSource = devices;
         ItemList.ItemsSource = items;
         items.CollectionChanged += (_, _) => RefreshItemsUi();
-        AboutVersion.Text = "Version " + AppInfo.Version;
+        AboutVersion.Text = "Version " + AppInfo.Version + " (pre-release)";   // the first public release will be Move It 2; until then this is a working version
         InitSchedule();
         rxTimer = DispatcherQueue.CreateTimer(); rxTimer.Interval = TimeSpan.FromMilliseconds(120); rxTimer.Tick += (_, _) => RxTick();
         rxPanelTimer = DispatcherQueue.CreateTimer(); rxPanelTimer.Interval = TimeSpan.FromSeconds(4);
@@ -78,7 +78,7 @@ public sealed partial class MainWindow : Window
         tray = new TrayIcon(WindowNative.GetWindowHandle(this), Path.Combine(AppContext.BaseDirectory, "Assets", "logo.ico"),
             TrayStatus, ShowFromTray, () => { ShowFromTray(); RefreshSettingsUi(); ShowPage(SettingsPage); }, () => { ShowFromTray(); exitRequested = true; Close(); });
         tray.IsSharing = () => lshare != null && !lshare.Stopped && !lshare.IsExpired;
-        tray.StopShare = () => { ShareStop(); lsNote = "Sharing stopped. The link no longer works."; if (current == SharePage) RenderSharePick(); };
+        tray.StopShare = () => ShareClose("Sharing stopped from the tray menu. The link no longer works.");
         if (cfg.TrayEnabled) tray.Show();
         RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtons();
         RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); _ = AutoUpdateOnStart(); StartAutoScheduler(); };
@@ -169,6 +169,18 @@ public sealed partial class MainWindow : Window
 
     // Closing the window EXITS MoveIt (no tray yet). If a transfer is running, ask first so it is never ended by accident.
     bool closeConfirmed, exitRequested;
+    bool trayForShare;   // the tray icon was added only to keep a share link running while the window is closed
+
+    // after the server is closed: if the window was hidden only because of the share, Move It has nothing left to do, so it ends (or shows itself if it is still busy)
+    void AfterShareClosed()
+    {
+        if (!trayForShare) return;
+        trayForShare = false;
+        if (cfg.TrayEnabled) return;
+        if (AppWindow.IsVisible) { tray?.Hide(); return; }
+        if (rxReceiving || Sending || queueRunning || bgBusy) { tray?.Hide(); AppWindow.Show(); Activate(); return; }
+        exitRequested = true; Close();
+    }
     TrayIcon? tray;
     string TrayStatus() => rxReceiving ? "Receiving files…" : Sending || queueRunning ? "Sending files…" : lshare != null && !lshare.Stopped && !lshare.IsExpired ? "Sharing a link…" : "Idle - no transfer running";
     public bool StartHiddenOk => cfg.TrayEnabled && tray is { Visible: true };
@@ -191,6 +203,13 @@ public sealed partial class MainWindow : Window
     async void AppWindow_Closing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs e)
     {
         if (cfg.TrayEnabled && tray is { Visible: true } && !exitRequested && !closeConfirmed) { e.Cancel = true; AppWindow.Hide(); return; }   // hide to tray, transfers keep running
+        // a share link is open: closing the window must NOT close the server. Move It hides in the tray (the icon is added now if the person turned the tray off)
+        // and the server keeps running; "Stop sharing" in the tray menu or the notification closes it.
+        if (!exitRequested && !closeConfirmed && lshare != null && !lshare.Stopped && !lshare.IsExpired)
+        {
+            if (tray is { Visible: false }) { tray.Show(); if (tray.Visible && !cfg.TrayEnabled) trayForShare = true; }
+            if (tray is { Visible: true }) { e.Cancel = true; AppWindow.Hide(); return; }
+        }
         if (queueRunning) { e.Cancel = true; return; }   // close the queue window first (that cancels it)
         if (!closeConfirmed && bgBusy && !(rxReceiving || Sending))
         {
@@ -1055,6 +1074,7 @@ public sealed partial class MainWindow : Window
         RxName.Text = $"Visible as {DeviceName}  •  {Net.LocalIp()}" + (linkActive ? useCable ? "  •  Cable" : "  •  Wireless" : "");
         ApplyLinkTexts();
         RxName.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
+        RxDiagBtn.Visibility = phone ? Visibility.Visible : Visibility.Collapsed;
         RxInstallHint.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         if (!phone) RxWhere.Visibility = Visibility.Collapsed;
         ResetRxView(phone ? "" : "Waiting for the other laptop…");
@@ -1065,7 +1085,14 @@ public sealed partial class MainWindow : Window
         {
             web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = rxAnywhere ? null : AskPairAsync, ApproveUpload = rxAnywhere ? AskWebUploadAsync : null };
             try { web.Start(); StartWebQr(code); }
-            catch (Exception ex) { web = null; RxStatus.Text = "Could not start phone sharing: " + ex.Message; }
+            catch (Exception ex)
+            {
+                try { web?.Stop(); } catch { }   // otherwise the port stays taken and the next try fails too
+                web = null;
+                RxStatus.Text = ex is System.Net.Sockets.SocketException se && se.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse
+                    ? $"Port {WebShare.Port} is already used by another program or by another Move It window. Close it and try again."
+                    : "Could not start phone sharing: " + ex.Message;
+            }
             return;
         }
         rx = new Receiver(code, recvDir, raise, prog, DeviceName) { Approve = AskReceiveAsync };

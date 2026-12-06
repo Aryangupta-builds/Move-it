@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     {
         var t = toolTcs; toolTcs = null;
         try { toolOnClose?.Invoke(); } catch { }
-        toolOnClose = null; ToolHost.Content = null;
+        toolOnClose = null; toolPaste = null; ToolHost.Content = null;
         ShowPage(toolReturn ?? SettingsPage); toolReturn = null;
         t?.TrySetResult();
     }

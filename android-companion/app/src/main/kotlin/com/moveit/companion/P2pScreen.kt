@@ -226,9 +226,12 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     // ---------------- step 1: Wireless or Wired ----------------
-    fun showLinkType() {
+    private var linkRecv = false   // true when the person came from Receive (the same steps follow: connection type, find the phone, then ask)
+
+    fun showLinkType(recv: Boolean = false) {
+        linkRecv = recv
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
-        screen("Send to Android") { stopAll(); a.chooseSend() }
+        screen(if (recv) "Receive from Android" else "Send to Android") { stopAll(); if (recv) a.chooseReceive() else a.chooseSend() }
         host.addView(text("How will the two phones connect?", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) })
         host.addView(text("Wireless is the easy way. Choose Wired only if wireless does not work.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
@@ -242,7 +245,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     /** the cable way: USB tethering turns the cable into a small network, then the same pairing steps as Wireless follow */
     private fun showWired() {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
-        screen("Wired connection") { showLinkType() }
+        screen("Wired connection") { showLinkType(linkRecv) }
         host.addView(text("Connect with a USB cable", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(8)) })
         card("Do these steps", "1. Join the two phones with a USB cable that carries data (a charge-only cable will not work). Some phones need a USB-C to USB-C cable or an OTG adapter.\n2. On ONE of the phones turn on USB tethering: Settings > Hotspot & tethering > USB tethering.\n3. Open Move It on both phones and tap the button below.\n\nUSB tethering may use mobile data on the phone that shares it. Turn it off after the transfer.") {
             addView(a.ghostButton("Open tethering settings") {
@@ -257,7 +260,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     // ---------------- menu (step 2: find and pair with the other phone, Wireless) ----------------
     fun showMenu() {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
-        screen("Connect the phones") { stopAll(); showLinkType() }
+        screen("Connect the phones") { stopAll(); showLinkType(linkRecv) }
         val g = gen
         host.addView(text("Both phones must be on the same Wi-Fi (or one phone joins the other's hotspot, or the cable is connected). Open Move It on the other phone and come to this same screen.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(8)) })
         val anim = ScanView(a)
@@ -431,12 +434,14 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     // ---------------- receive ----------------
+    private val showDirectOnReceive = false   // the Wi-Fi Direct card is not shown on the phone-to-phone receive screen any more (the phones are already connected); true brings it back
+
     fun showReceive(fromPc: Boolean) {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showMenu() }
         progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this ${a.deviceWord}" else "From another phone to this ${a.deviceWord}")
         val ips = P2p.localIps()
-        card(if (fromPc) "On the laptop" else "On the other phone",
+        if (fromPc) card(if (fromPc) "On the laptop" else "On the other phone",
             if (fromPc) "Open Move It, click \"Send files to a phone\", then choose \"" + deviceName + "\" or type the address below."
             else "Choose \"" + deviceName + "\" in the list, scan this code, or type the address.") {
             val line = if (ips.isEmpty()) "This ${a.deviceWord} is not on a network. Join Wi-Fi or turn on a hotspot, then open this screen again." else "Address: " + ips.joinToString("  or  ")
@@ -448,7 +453,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 } catch (e: Exception) { }
             }
         }
-        if (!fromPc) card("No shared Wi-Fi? Use Wi-Fi Direct", "This ${a.deviceWord} makes its own direct link. The other phone scans the new QR code and joins it (Android 10 or newer on the sending phone). Not tested on all phones yet.") {
+        if (!fromPc && showDirectOnReceive) card("No shared Wi-Fi? Use Wi-Fi Direct", "This ${a.deviceWord} makes its own direct link. The other phone scans the new QR code and joins it (Android 10 or newer on the sending phone). Not tested on all phones yet.") {
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             val st = text("", 13f, Theme.grey)
             addView(a.ghostButton("Start Wi-Fi Direct") {

@@ -107,8 +107,40 @@ public static class Net
     public static string LocalIp()
     {
         if (ShareIp != null) return ShareIp;
-        try { using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0); s.Connect("8.8.8.8", 80); return ((IPEndPoint)s.LocalEndPoint!).Address.ToString(); }
-        catch { return "127.0.0.1"; }
+        string? route = null;
+        try { using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0); s.Connect("8.8.8.8", 80); route = ((IPEndPoint)s.LocalEndPoint!).Address.ToString(); }
+        catch { }   // no internet (for example a phone hotspot or a Wi-Fi without internet): the adapters are looked at below instead of giving 127.0.0.1
+        return BestLanIp(route) ?? route ?? "127.0.0.1";
+    }
+
+    // the address a phone on the same network can reach: a private IPv4 on a real Wi-Fi / Ethernet adapter that is up (not a VPN, virtual machine, WSL or Bluetooth adapter)
+    static string? BestLanIp(string? route)
+    {
+        try
+        {
+            string? best = null; int bestScore = int.MinValue;
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel) continue;
+                var d = (ni.Description + " " + ni.Name).ToLowerInvariant();
+                bool virt = d.Contains("virtual") || d.Contains("vmware") || d.Contains("vbox") || d.Contains("hyper-v") || d.Contains("vethernet") || d.Contains("wsl") || d.Contains("bluetooth") || d.Contains("tap-") || d.Contains("wireguard") || d.Contains("vpn") || d.Contains("pseudo");
+                var props = ni.GetIPProperties();
+                bool gw = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+                bool real = ni.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 or System.Net.NetworkInformation.NetworkInterfaceType.Ethernet;
+                foreach (var u in props.UnicastAddresses)
+                {
+                    if (u.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    var b = u.Address.GetAddressBytes();
+                    if (b[0] == 127 || (b[0] == 169 && b[1] == 254)) continue;
+                    bool priv = b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
+                    int score = (priv ? 10 : 0) + (virt ? -20 : 0) + (gw ? 5 : 0) + (real ? 3 : 0) + (u.Address.ToString() == route ? 2 : 0);
+                    if (score > bestScore) { bestScore = score; best = u.Address.ToString(); }
+                }
+            }
+            return best;
+        }
+        catch { return null; }
     }
 
     static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)

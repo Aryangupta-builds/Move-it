@@ -11,7 +11,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1   // grows with every GitHub build, so a new APK can replace the old one
-        versionName = "1.4.0"
+        versionName = "2.0.0"
     }
     // ONE fixed key for every build: without it GitHub makes a new random debug key each time and Android refuses to install the new APK over the old app
     signingConfigs {

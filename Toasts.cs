@@ -17,12 +17,44 @@ public static class Toasts
     public static void Init()
     {
         // button clicks of the question notification (Update / Skip / Always update); the handler must be added before Register()
-        try { AppNotificationManager.Default.NotificationInvoked += (_, e) => { try { if (e.Arguments.TryGetValue("act", out var act)) Answered?.Invoke(act); } catch { } }; } catch { }
+        try { AppNotificationManager.Default.NotificationInvoked += (_, e) => { try { if (e.Arguments.TryGetValue("act", out var act)) { if (act == "stopshare") StopShareRequested?.Invoke(); else Answered?.Invoke(act); } } catch { } }; } catch { }
         try { AppNotificationManager.Default.Register(); ok = true; } catch { ok = false; }
+        ShareOff();   // a "Server is open" notification left by a Move It that was killed: nothing is shared now
     }
 
     /// <summary>The person pressed a button of the question notification: "update", "skip" or "always".</summary>
     public static event Action<string>? Answered;
+
+    /// <summary>The person pressed "Stop sharing" in the notification of an open share link (works while the window is hidden in the tray).</summary>
+    public static event Action? StopShareRequested;
+
+    const string ShareTag = "moveit-share";
+
+    // While a share link is open a notification stays in the Action Center (scenario Reminder = it does not disappear by itself) with a Stop sharing button.
+    // It is shown even when "transfer finished" notifications are off, because an open server is something the person must always be able to see and stop.
+    public static void ShareOn(string text)
+    {
+        if (!ok) return;
+        try
+        {
+            var n = new AppNotificationBuilder().SetScenario(AppNotificationScenario.Reminder)
+                .AddText("Server is open").AddText(text)
+                .AddButton(new AppNotificationButton("Stop sharing").AddArgument("act", "stopshare"))
+                .BuildNotification();
+            n.Tag = ShareTag; n.Group = Group; n.ExpiresOnReboot = true;
+            AppNotificationManager.Default.Show(n);
+        }
+        catch { }
+    }
+
+    // removes the "Server is open" notification; tellClosed also shows a plain "Server has been closed" notification (so a hidden window still says it)
+    public static void ShareOff(bool tellClosed = false)
+    {
+        if (!ok) return;
+        try { _ = AppNotificationManager.Default.RemoveByTagAsync(ShareTag); } catch { }
+        if (!tellClosed) return;
+        try { AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText("Server has been closed").AddText("Sharing has stopped. The link no longer works.").BuildNotification()); } catch { }
+    }
 
     // a notification with three buttons: Update, Skip, Always update (used when an app has a new version)
     public static void Ask(string title, string text)

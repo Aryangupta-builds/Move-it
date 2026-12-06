@@ -33,7 +33,7 @@ static class AppIconStore
     static HttpClient MakeHttp()
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("MoveIt-icons/1.4");
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("MoveIt-icons/2.0");
         return h;
     }
 

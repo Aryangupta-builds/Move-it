@@ -1,6 +1,7 @@
 // Page copy for the 7-section site (edit here): 1 Hero, 2 Story, 3 Features, 4 How it works, 5 FAQ, 6 Final download, 7 Footer.
 export const GH = "https://github.com/Aryangupta-builds/Move-it";
 export const ISSUES = GH + "/issues";
+export const EMAIL = "moveitwindows@gmail.com";
 
 export const PRIVACY_NOTE = "Phone to Phone, PC to Phone and laptop to laptop transfers are encrypted, and Phone to Phone and PC to Phone show a 4-digit code on both screens to compare. Phone to PC is encrypted too when the phone and the laptop both run the latest Move It: the file contents and the list of what you send are protected. File names, the pairing code and progress texts still travel unprotected on your local network, so use your own home or hotspot network. If the laptop has an older Move It, the app tells you that files go without encryption.";
 export const SAMSUNG_NOTE = "If Auto Blocker stops the install, open Settings &rarr; Security and privacy &rarr; Auto Blocker and switch it off for now. The app is not on the Play Store, so Android asks these extra questions. That is normal.";
