@@ -15,8 +15,8 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
       - name: Pin SDK 8
@@ -70,7 +70,7 @@ jobs:
             Select-Object -First 10 | ForEach-Object { $_.TimeCreated; $_.Message; '---' }
       - name: Upload diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: xaml-diagnostics
           path: |
@@ -80,7 +80,7 @@ jobs:
             xc_err.txt
             **/obj/x64/Release/**/*.json
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: MoveIt-Portable
           path: publish/
@@ -163,14 +163,14 @@ jobs:
             if (-not $p.WaitForExit(60000)) { $p.Kill() }
           }
           Get-ChildItem setup-shots -Recurse
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         continue-on-error: true
         with:
           name: MoveIt-Setup-Screenshots
           path: setup-shots/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: MoveIt-Setup
           path: |
