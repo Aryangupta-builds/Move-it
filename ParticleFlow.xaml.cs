@@ -304,14 +304,18 @@ public sealed partial class ParticleFlow : UserControl
     }
 
     // ---- frame loop ----
-    void Hook() { if (hooked) return; last = clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; hooked = true; }
+    bool paused;   // window minimised / in the background: nobody sees the animation, so the frame loop stops (no CPU, no GPU)
+    public void SetPaused(bool p) { if (p == paused) return; paused = p; if (p) Unhook(); else if (mode != Mode.Off) Hook(); }
+    void Hook() { if (hooked || paused) return; last = clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; hooked = true; }
     void Unhook() { if (!hooked) return; CompositionTarget.Rendering -= OnFrame; hooked = false; }
 
     static readonly bool LowEnd = Environment.ProcessorCount <= 4;
     void OnFrame(object? sender, object e)
     {
         double now = clock.Elapsed.TotalSeconds;
-        if (LowEnd && now - last < 0.028) return;   // weak PCs (4 cores or fewer): about 30 frames per second is enough and halves the CPU/GPU work
+        // weak PCs (4 cores or fewer): about 30 frames per second is enough and halves the CPU/GPU work. The same for the calm states (waiting / connected):
+        // only a slow glow moves there. Full speed stays for the real transfer, where the particles fly.
+        if ((LowEnd || mode == Mode.Idle || mode == Mode.Linked) && now - last < 0.028) return;
         double dt = Math.Min(now - last, 0.05); last = now;
         if (dt <= 0) return;
         modeT += dt; hue += dt * 0.05;

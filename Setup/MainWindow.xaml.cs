@@ -325,10 +325,10 @@ public partial class MainWindow : Window
         if (MenuChk.IsChecked == true) tasks.Add("startmenu");
         if (StartChk.IsChecked == true) tasks.Add("startup");
 
-        busy = true; target = 0; shown = 0; lastPct = -1; speedTarget = 3.2;
+        busy = true; target = 3; shown = 0; lastPct = -1; speedTarget = 3.2;   // target 3: the bar moves from the first frame (it used to sit at 0% while the setup files were unpacked)
         ProgLabel.Text = "Installing Move It"; StatusTxt.Text = "Getting things ready…"; DetailTxt.Text = "";
         progressVisible = true;
-        await Go(PageProgress);
+        _ = Go(PageProgress);   // not awaited: the page change must not hold back the unpacking below
 
         string tmp = Path.Combine(Path.GetTempPath(), "MoveIt-setup-" + Guid.NewGuid().ToString("N"));
         string exe = tmp + ".exe", log = tmp + ".log";
@@ -338,11 +338,11 @@ public partial class MainWindow : Window
         Task? poll = null;
         try
         {
+            poll = PollInstall(log, fresh, cts.Token);   // started BEFORE the unpacking, so the percentage already creeps forward during it
             using (var rs = Assembly.GetExecutingAssembly().GetManifestResourceStream("inner.exe") ?? throw new FileNotFoundException("Setup files are missing from this installer."))
-            using (var fs = File.Create(exe)) await rs.CopyToAsync(fs);
+            using (var fs = new FileStream(exe, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.Asynchronous)) await rs.CopyToAsync(fs, 1 << 20);   // 1 MB blocks: much quicker than the 80 KB default for a 120 MB file
             var psi = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
             foreach (var a in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CLOSEAPPLICATIONS", "/LOG=" + log, "/DIR=" + installDir, "/TASKS=" + string.Join(",", tasks) }) psi.ArgumentList.Add(a);
-            poll = PollInstall(log, fresh, cts.Token);
             proc = Process.Start(psi)!;
             await proc.WaitForExitAsync(); code = proc.ExitCode;
         }
@@ -469,9 +469,10 @@ public partial class MainWindow : Window
             if (File.Exists(unins)) throw new IOException("Windows could not remove everything. Close Move It and try again.");
 
             StatusTxt.Text = "Cleaning up…";
+            bool wipeSettings = DelChk.IsChecked == true;   // read on the UI thread: a control cannot be touched inside Task.Run (that was the "different thread owns it" error)
             await Task.Run(() =>
             {
-                if (DelChk.IsChecked == true)
+                if (wipeSettings)
                 {
                     string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt");
                     foreach (var f in new[] { "settings.json", "history.json", "crash.log" }) { try { File.Delete(Path.Combine(d, f)); } catch { } }
@@ -497,15 +498,23 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------- uninstall feedback (optional, nothing is sent by this program itself)
     // The answer is put into a new GitHub issue page that opens in the browser. The person reads it and decides to submit or not.
     // No account, no server of our own, no hidden upload (the privacy policy says Move It has no server).
+    int fbRating;
+    void FbStar_Click(object s, RoutedEventArgs e)
+    {
+        fbRating = int.Parse((string)((Button)s).Tag);
+        var on = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24)); var off = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF));
+        foreach (var b in FbStars.Children.OfType<Button>()) b.Foreground = int.Parse((string)b.Tag) <= fbRating ? on : off;
+    }
+
     async void FbSend_Click(object s, RoutedEventArgs e)
     {
         var reasons = new List<string>();
         foreach (var (box, text) in new[] { (FbR1, "It was too slow"), (FbR2, "It did not work for me"), (FbR3, "A feature I need is missing"), (FbR4, "It was hard to use"), (FbR5, "I only needed it once") })
             if (box.IsChecked == true) reasons.Add(text);
         string comment = FbText.Text.Trim(); if (comment.Length > 600) comment = comment[..600];
-        if (reasons.Count > 0 || comment.Length > 0)
+        if (fbRating > 0 || reasons.Count > 0 || comment.Length > 0)
         {
-            string body = "Why I removed Move It\n\n" + string.Join("\n", reasons.Select(r => "- " + r)) + (comment.Length > 0 ? "\n\nWhat else:\n" + comment : "");
+            string body = "Why I removed Move It\n\n" + (fbRating > 0 ? "Rating: " + fbRating + "/5\n\n" : "") + string.Join("\n", reasons.Select(r => "- " + r)) + (comment.Length > 0 ? "\n\nWhat else:\n" + comment : "");
             string url = "https://github.com/Aryangupta-builds/Move-it/issues/new?title=" + Uri.EscapeDataString("Uninstall feedback") + "&body=" + Uri.EscapeDataString(body);
             try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
         }

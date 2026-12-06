@@ -45,7 +45,7 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
                 ln(12f, 7.5f, 12f, 12f); ln(12f, 12f, 15.5f, 14f)
             }
             "settings", "gear" -> {
-                // the gear of the laptop app (Windows E713): 8 teeth around a ring with a round hole. Used for the Settings tab and for More features.
+                // the gear of the laptop app (Windows E713): 8 teeth around a ring with a round hole. Used for the Settings tab.
                 val gp = Path()
                 for (k in 0 until 8) {
                     val a = k * 45.0

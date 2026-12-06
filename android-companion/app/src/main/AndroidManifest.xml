@@ -14,6 +14,8 @@
     <!-- keeps the transfer running when the screen turns off (a small notification is shown meanwhile) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Share with a link keeps running for hours or days; Android 15 limits "data sync" to about 6 hours, so it uses "special use" -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- "Start a hotspot on this phone" button only (private local-only hotspot, no internet). Asked when that button is tapped. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
@@ -95,5 +97,9 @@
         </service>
         <receiver android:name=".InstallReceiver" android:exported="false" />
         <service android:name=".TransferService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".BackupService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".ShareService" android:exported="false" android:foregroundServiceType="dataSync|specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Temporary file-sharing link server that the user starts and stops" />
+        </service>
     </application>
 </manifest>

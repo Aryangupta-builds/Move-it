@@ -73,7 +73,7 @@ Name: "{autodesktop}\Move It"; Filename: "{app}\MoveIt.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; Check: IsAdminInstallMode
-Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MoveIt"" dir=in action=allow program=""{app}\MoveIt.exe"" profile=private enable=yes"; Flags: runhidden; Check: IsAdminInstallMode
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MoveIt"" dir=in action=allow program=""{app}\MoveIt.exe"" profile=any remoteip=localsubnet enable=yes"; Flags: runhidden; Check: IsAdminInstallMode
 ; one fixed value name = no duplicate startup entries; written for the signed-in user
 Filename: "reg.exe"; Parameters: "add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v MoveIt /t REG_SZ /d ""\""{app}\MoveIt.exe\"" --startup"" /f"; Flags: runhidden runasoriginaluser; Tasks: startup
 Filename: "reg.exe"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v MoveIt /f"; Flags: runhidden runasoriginaluser; Tasks: not startup
@@ -233,7 +233,7 @@ begin
   FactsPage.Surface.Color := Bg;
   Y := ScaleY(4);
   Y := AddFact(FactsPage, Y, #$2194, 'Direct transfers', 'Files go straight between your devices on your local network.');
-  Y := AddFact(FactsPage, Y, #$25C6, 'Firewall', 'An administrator install adds a Windows Firewall rule for private networks. An "Only for me" install adds none: allow access when Windows asks.');
+  Y := AddFact(FactsPage, Y, #$25C6, 'Firewall', 'An administrator install adds a Windows Firewall rule so your phone and laptops on the same Wi-Fi can reach Move It (home, work or public Wi-Fi, but only devices on your own network, never the internet). An "Only for me" install adds none: allow access when Windows asks.');
   Y := AddFact(FactsPage, Y, #$25B6, 'Starting with Windows', 'Off, unless you tick it on the next page.');
   Y := AddFact(FactsPage, Y, #$25CF, 'Your settings', 'Settings and history live in %LOCALAPPDATA%\MoveIt. Uninstall keeps them unless you choose to delete them.');
 

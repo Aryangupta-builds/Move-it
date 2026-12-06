@@ -125,7 +125,7 @@ class MainActivity : Activity() {
     private var homeV: View? = null           // the home screen with the three transfer cards
     private var histV: LinearLayout? = null   // History screen
     private var transV: LinearLayout? = null  // Transfers tab
-    private val usb by lazy { UsbBackup(this) }
+    private val backup by lazy { DeviceBackup(this) }
     private var setV: LinearLayout? = null    // Settings screen
     private var p2pV: LinearLayout? = null           // Phone to Phone screens
     private lateinit var p2p: P2pScreen              // all Phone to Phone / receive screens
@@ -134,8 +134,6 @@ class MainActivity : Activity() {
     private var navBar: LinearLayout? = null  // bottom bar: Home / History / Settings
     private var navSel = -1                   // selected bottom tab, -1 = bar hidden
     private var homeCards: LinearLayout? = null
-    private var homeUtilCard: View? = null
-    private var homeUtilLink: View? = null
     private var qrCallback: ((String) -> Unit)? = null   // null = the scanned code is a laptop pairing code
     private var qrPrompt = "Point at the QR code on the laptop"
     private lateinit var modeChip: TextView   // "Wireless" / "USB cable" + Change, on the pairing card
@@ -504,7 +502,6 @@ class MainActivity : Activity() {
 
     internal fun showHome() {
         stage = 0; pickMode = false
-        updateUtilitiesHome()
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
         headView?.visibility = View.VISIBLE; backPill?.visibility = View.GONE; headRight?.visibility = View.VISIBLE; titleV?.visibility = View.GONE; aurora.visibility = View.GONE
@@ -567,17 +564,7 @@ class MainActivity : Activity() {
         val recv = winBigCard(tileIcon("download", Theme.TILE_GREEN), 56, "Receive on this $who", "", 15f) { chooseReceive() }
         send.minimumHeight = dp(if (tablet) 210 else 150); recv.minimumHeight = dp(if (tablet) 210 else 150)
         cards.addView(send, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
-        cards.addView(recv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
-        // third card: the extra tools; the big card shows until the first finished transfer, then a small link (Settings can hide both)
-        val util = winBigCard(tileIcon("gear", Theme.TILE_VIOLET), 56, "More features", "Cleaner, backup and more", 15f) { showUtilities() }
-        util.minimumHeight = dp(if (tablet) 210 else 150)
-        cards.addView(util, LinearLayout.LayoutParams(-1, -2))
-        val utilLink = label("Utilities: cleaner, backup and more", 14f, Theme.acc, true).apply {
-            gravity = Gravity.CENTER; setPadding(dp(12), dp(12), dp(12), dp(12)); isClickable = true; contentDescription = "Open Utilities"; setOnClickListener { showUtilities() }
-        }
-        cards.addView(utilLink, LinearLayout.LayoutParams(-1, -2))
-        homeUtilCard = util; homeUtilLink = utilLink
-        updateUtilitiesHome()
+        cards.addView(recv, LinearLayout.LayoutParams(-1, -2))
         homeCards = cards
 
         val row = AdaptiveRow(this, 840, if (tablet) 56 else 40)
@@ -615,7 +602,7 @@ class MainActivity : Activity() {
             addView(label("Choose the device that receives from this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
             val row = AdaptiveRow(this@MainActivity, 1000, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
             row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { chooseMode(false) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Over Wi-Fi, on the same network.") { p2p.showMenu() })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Wireless, or with a USB cable.") { p2p.showLinkType() })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
@@ -719,7 +706,7 @@ class MainActivity : Activity() {
         q.removeAllViews()
         val items = listOf<Pair<String, () -> Unit>>(
             "Transfer history" to { showHistory() },
-            "Phone to phone" to { p2p.showMenu() },
+            "Phone to phone" to { p2p.showLinkType() },
             "Save text messages" to { saveSmsCopy() },
             "Restore text messages" to { smsRestoreStart() },
             "Settings" to { showSettings() }
@@ -895,8 +882,6 @@ class MainActivity : Activity() {
     private fun sectionHead(title: String, sub: String): View {
         val (kind, colour) = when (title) {
             "This ${deviceWord}" -> "phone" to 0xFF2F7BF5.toInt()
-            "More features" -> "gear" to Theme.TILE_VIOLET
-            "Clean up this ${deviceWord}" -> "trash" to Theme.TILE_AMBER
             "Backup" -> "usb" to Theme.TILE_GREEN
             "Appearance" -> "sun" to 0xFF8B5CF6.toInt()
             "General" -> "sliders" to Theme.TILE_BLUE
@@ -947,81 +932,7 @@ class MainActivity : Activity() {
         isClickable = true; setOnClickListener { sw.toggle() }
     }
 
-    // ---------- Utilities (the Windows "More features" page; only what exists on a phone / tablet) ----------
-    internal fun updateUtilitiesHome() {
-        val sp = getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
-        val show = sp.getBoolean("show_utilities", true); val done = sp.getBoolean("has_transferred", false)
-        homeUtilCard?.visibility = if (show && !done) View.VISIBLE else View.GONE
-        homeUtilLink?.visibility = if (show && done) View.VISIBLE else View.GONE
-    }
-
-    private fun LinearLayout.addCleanRows(refresh: () -> Unit) {
-        val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
-        addView(label("Move It temporary files: " + fmtBytes(cacheBytes), 12f, GREY, false), lp(top = 8))
-        addView(actionRow("trash", "Clear Move It temporary files", "") {
-            try { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } } catch (e: Exception) { }
-            refresh()
-        }, lp(top = 8))
-        addView(actionRow("phone", "Open Android storage cleaner", "") {
-            try { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
-        }, lp(top = 8))
-    }
-
-    private fun LinearLayout.addBackupRows() {
-        addView(actionRow("folder", "Back up files to a USB drive", "") { usb.start() }, lp(top = 8))
-        addView(actionRow("download", "Save a copy of text messages", "Written to a file on this ${deviceWord}. Nothing is sent.") { saveSmsCopy() }, lp(top = 8))
-        addView(actionRow("upload", "Put text messages back", "Move It is the default SMS app for a moment.") { smsRestoreStart() }, lp(top = 8))
-    }
-
-    /** One Utilities card (the laptop's Utilities page): coloured icon tile, bold title, short line. */
-    private fun utilCard(kind: String, tile: Int, title: String, line: String, click: () -> Unit): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)); minimumHeight = dp(132)
-        background = rip(box(Theme.card, Theme.R_BIG))
-        val t = FrameLayout(this@MainActivity).apply { background = GradientDrawable().apply { cornerRadius = dp(13).toFloat(); setColor(tile) } }
-        t.addView(GlyphIcon(this@MainActivity, kind).apply { tint = Color.WHITE }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-        addView(t, lp(44, 44, bottom = 10))
-        addView(label(title, 14f, Theme.ink, true))
-        if (line.isNotEmpty()) addView(label(line, 12f, Theme.grey), lp(top = 4))
-        isClickable = true; contentDescription = if (line.isEmpty()) title else "$title. $line"
-        setOnClickListener { click() }
-    }
-
-    /** cards two per row, like the laptop's grid; a lone last card keeps its half width */
-    private fun LinearLayout.utilGrid(vararg cards: View) {
-        var i = 0
-        while (i < cards.size) {
-            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(cards[i], LinearLayout.LayoutParams(0, -1, 1f).also { it.marginEnd = dp(6) })
-            if (i + 1 < cards.size) row.addView(cards[i + 1], LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(6) })
-            else row.addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f).also { it.marginStart = dp(6) })
-            addView(row, lp(top = 12))
-            i += 2
-        }
-    }
-
-    internal fun showUtilities() {
-        showPage("Utilities", { showHome() }) {
-            val cacheBytes = try { (cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) + (externalCacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L) } catch (e: Exception) { 0L }
-            addView(label("These are extra tools that a normal file-transfer app does not have.", 13f, Theme.grey), lp(top = 4, bottom = 4))
-            addView(label("Tidy up", 16f, Theme.ink, true), lp(top = 12))
-            utilGrid(
-                utilCard("trash", Theme.TILE_AMBER, "Clear Move It temporary files", "Using " + fmtBytes(cacheBytes) + " now.") {
-                    try { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; externalCacheDir?.listFiles()?.forEach { it.deleteRecursively() } } catch (e: Exception) { }
-                    showUtilities()
-                },
-                utilCard("devices", Theme.TILE_BLUE, "Android storage cleaner", "Opens the storage page of Android.") {
-                    try { startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e2: Exception) { } }
-                }
-            )
-            addView(label("Keep safe", 16f, Theme.ink, true), lp(top = 20))
-            utilGrid(
-                utilCard("usb", Theme.TILE_GREEN, "Back up to a USB drive", "Copies chosen files to a USB drive.") { usb.start() },
-                utilCard("download", Theme.TILE_TEAL, "Save a copy of text messages", "Written to a file on this ${deviceWord}. Nothing is sent.") { saveSmsCopy() },
-                utilCard("upload", Theme.TILE_VIOLET, "Put text messages back", "Move It is the default SMS app for a moment.") { smsRestoreStart() }
-            )
-        }
-    }
-
+    // ---------- Clean up / Backup rows (used by Settings) ----------
     private fun showSettings() {
         val s = setV ?: return
         s.removeAllViews()
@@ -1029,11 +940,12 @@ class MainActivity : Activity() {
         val bg = try { (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { false }
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
         fun add(c: View) = s.addView(c, lp(bottom = 12))
-        add(settingsGroup("More features", "Extra tools that a plain file-transfer app does not have.") { addView(actionRow("gear", "Open Utilities", "Clean up and back up this ${deviceWord}") { showUtilities() }, lp(top = 8)) })
-        // Clean up this phone
-        add(settingsGroup("Clean up this ${deviceWord}", "Free up space.") { addCleanRows { showSettings() } })
-        // Backup
-        add(settingsGroup("Backup", "Copies that stay with you.") { addBackupRows() })
+        // Backup: the only tool section in Settings
+        add(settingsGroup("Backup", "Copies that stay with you: on this ${deviceWord}, a USB drive or a folder you choose.") {
+            addView(actionRow("usb", "Backup full device", "Files, contacts, calls, calendar and texts.") { backup.fullStart() }, lp(top = 8))
+            addView(actionRow("folder", "Backup one file", "Copy a single file to a drive or folder.") { backup.oneStart() }, lp(top = 8))
+            addView(actionRow("upload", "Restore from a backup", "Put things back from a Move It backup.") { backup.restoreStart() }, lp(top = 8))
+        })
         // Appearance
         add(settingsGroup("Appearance", "System, light or dark.") {
             addView(Segmented(this@MainActivity, listOf("System", "Light", "Dark"), Theme.pref(this@MainActivity)) { i ->
@@ -1041,7 +953,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         // General
-        add(settingsGroup("General", "The name other devices see, and the home page.") {
+        add(settingsGroup("General", "The name other devices see.") {
             addView(label("The name other devices see", 12f, GREY, false), lp(top = 12))
             val nameBox = field(this, Build.MANUFACTURER + " " + Build.MODEL, InputType.TYPE_CLASS_TEXT)
             nameBox.setText(sp.getString("device_name", "") ?: "")
@@ -1056,7 +968,6 @@ class MainActivity : Activity() {
             }
             nameSaveBtn[0] = nb
             addView(nb, lp(top = 8))
-            addView(switchRow("Show Utilities on the home page", "Off hides the More features card from the home screen. Utilities stays in Settings.", sp.getBoolean("show_utilities", true)) { v -> sp.edit().putBoolean("show_utilities", v).apply(); updateUtilitiesHome() }, lp(top = 8))
         })
         // Notifications
         add(settingsGroup("Notifications", "What Move It tells you while it works.") {
@@ -1113,6 +1024,37 @@ class MainActivity : Activity() {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Aryangupta-builds/Move-it/releases"))) } catch (e: Exception) { }
     }
 
+    /** the text messages as an SMS Backup & Restore XML file: bytes + how many messages. Needs READ_SMS. */
+    internal fun buildSmsXml(): Pair<ByteArray, Int> {
+        var count = 0
+        fun esc(s: String?): String {
+            val sb = StringBuilder()
+            for (ch in s ?: "") {
+                when {
+                    ch == '&' -> sb.append("&amp;")
+                    ch == '<' -> sb.append("&lt;")
+                    ch == '>' -> sb.append("&gt;")
+                    ch == '"' -> sb.append("&quot;")
+                    ch.code < 32 && ch != '\n' && ch != '\r' && ch != '\t' -> { }
+                    else -> sb.append(ch)
+                }
+            }
+            return sb.toString()
+        }
+        val rows = StringBuilder()
+        contentResolver.query(Uri.parse("content://sms"), arrayOf("address", "body", "date", "type", "read"), null, null, "date ASC")?.use { c ->
+            while (c.moveToNext()) {
+                count++
+                rows.append("  <sms protocol=\"0\" address=\"").append(esc(c.getString(0))).append("\" date=\"").append(c.getLong(2)).append("\" type=\"").append(c.getInt(3))
+                    .append("\" read=\"").append(c.getInt(4)).append("\" body=\"").append(esc(c.getString(1))).append("\" />\n")
+            }
+        }
+        val bytes = ("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<smses count=\"" + count + "\">\n" + rows + "</smses>\n").toByteArray(Charsets.UTF_8)
+        return Pair(bytes, count)
+    }
+
+    internal fun smsRestoreFrom(u: Uri) { smsFile = u; smsAskDefault() }
+
     /** Settings > "Save a copy of text messages": writes Downloads/MOVE IT/MOVE IT messages.xml (SMS Backup & Restore XML format). Nothing is sent. The file can then be sent like any file. */
     private fun saveSmsCopy() {
         if (!has(Manifest.permission.READ_SMS)) { requestPermissions(arrayOf(Manifest.permission.READ_SMS), 11); return }
@@ -1120,29 +1062,7 @@ class MainActivity : Activity() {
         Thread {
             var count = 0; var err = ""
             try {
-                fun esc(s: String?): String {
-                    val sb = StringBuilder()
-                    for (ch in s ?: "") {
-                        when {
-                            ch == '&' -> sb.append("&amp;")
-                            ch == '<' -> sb.append("&lt;")
-                            ch == '>' -> sb.append("&gt;")
-                            ch == '"' -> sb.append("&quot;")
-                            ch.code < 32 && ch != '\n' && ch != '\r' && ch != '\t' -> { }
-                            else -> sb.append(ch)
-                        }
-                    }
-                    return sb.toString()
-                }
-                val rows = StringBuilder()
-                contentResolver.query(Uri.parse("content://sms"), arrayOf("address", "body", "date", "type", "read"), null, null, "date ASC")?.use { c ->
-                    while (c.moveToNext()) {
-                        count++
-                        rows.append("  <sms protocol=\"0\" address=\"").append(esc(c.getString(0))).append("\" date=\"").append(c.getLong(2)).append("\" type=\"").append(c.getInt(3))
-                            .append("\" read=\"").append(c.getInt(4)).append("\" body=\"").append(esc(c.getString(1))).append("\" />\n")
-                    }
-                }
-                val bytes = ("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<smses count=\"" + count + "\">\n" + rows + "</smses>\n").toByteArray(Charsets.UTF_8)
+                val (bytes, n) = buildSmsXml(); count = n
                 if (Build.VERSION.SDK_INT >= 29) {
                     val cv = android.content.ContentValues()
                     cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "MOVE IT messages.xml"); cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/xml")
@@ -1331,7 +1251,7 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
-    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms() }
+    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
     override fun onPause() { nearOn = false; findOn = false; try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
@@ -1368,7 +1288,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
         AlertDialog.Builder(this).setTitle("Use this phone's hotspot")
@@ -1558,7 +1478,7 @@ class MainActivity : Activity() {
         if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
         if (rq == 32) { smsAfterRole(); return }
         if (rq == P2pScreen.REQ_PICK) { p2p.onPicked(rs, data); return }
-        if (usb.onResult(rq, rs, data)) return
+        if (backup.onResult(rq, rs, data)) return
         val text = IntentIntegrator.parseActivityResult(rq, rs, data)?.contents
         if (text == null) { super.onActivityResult(rq, rs, data); return }
         onQrText(text)

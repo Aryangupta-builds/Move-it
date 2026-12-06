@@ -318,7 +318,7 @@ public sealed partial class MainWindow
         };
         // --accept-package-agreements is only passed after the user pressed "Continue" in EnsureWingetTerms
         string wlog = Path.Combine(Path.GetTempPath(), "moveit-winget-" + Guid.NewGuid().ToString("N") + ".log");   // winget's own log: its tail goes to update-log.txt when something goes wrong
-        foreach (var x in new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements", "--verbose-logs", "--log", wlog }) psi.ArgumentList.Add(x);
+        foreach (var x in new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements", "--log", wlog }) psi.ArgumentList.Add(x);
         lock (logGate) recentLog.Clear();
         UpdLog("==== update start ====");
         UpdLog("command: winget " + string.Join(" ", psi.ArgumentList));
@@ -326,7 +326,8 @@ public sealed partial class MainWindow
         UpdLog("running as administrator: " + DriverEngine.IsAdmin());
         UpdLog("download folder at start: " + WingetFolderSnapshot());
         var startUtc = DateTime.UtcNow;
-        var sizeTask = WingetInstallerSize(id, ct);   // runs next to the update; the answer is used by the heartbeat below
+        // the size is only for the % text. It starts after 8 s: a second winget started at the same moment fights the update for winget's source database and made the start slow
+        var sizeTask = Task.Run(async () => { await Task.Delay(8000, ct); return await WingetInstallerSize(id, ct); }, ct);
         using var p = Process.Start(psi)!;
         p.StandardInput.Close();
         using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });   // true = the installer winget started is stopped too
@@ -520,10 +521,27 @@ public sealed partial class MainWindow
             var overall = new ProgressBar { Minimum = 0, Maximum = list.Count, Value = 0, Visibility = Visibility.Collapsed };
             var overallText = new TextBlock { Style = (Style)Application.Current.Resources["MiCaption"], HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
             bool busy = false, syncing = false, stopQueue = false; Button? activeBtn = null;
+            var pending = new List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)>();    // apps whose Update was pressed while another update was running: they start one after the other
+            var batchRows = new List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)>();  // rows of a running "Update selected": they are already in line, a second click must not add them again
             void Refresh()
             {
                 int n = rowsUi.Count(r => r.cb.IsChecked == true && r.b.IsEnabled);
                 go.Content = n == 0 ? "Choose at least one app" : $"Update selected ({n})"; go.IsEnabled = n > 0 && !busy;
+            }
+            async Task<int> DrainPending()
+            {
+                int okCount = 0;
+                while (pending.Count > 0)
+                {
+                    if (stopQueue)   // Cancel pressed or winget missing: the waiting apps go back to "Update"
+                    {
+                        foreach (var q in pending) { q.st.Text = $"{q.a.Version}  >  {q.a.Available}"; q.b.Content = "Update"; q.b.IsEnabled = true; }
+                        pending.Clear(); break;
+                    }
+                    var n = pending[0]; pending.RemoveAt(0);
+                    try { if (await UpdateOne(n)) okCount++; } catch (Exception ex) { UpdLog("queue error: " + ex); }
+                }
+                return okCount;
             }
             async Task<bool> UpdateOne((CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb) r)
             {
@@ -655,7 +673,13 @@ public sealed partial class MainWindow
                 cb.Checked += (_, _) => { if (!syncing) Refresh(); }; cb.Unchecked += (_, _) => { if (!syncing) { syncing = true; selectAll.IsChecked = false; syncing = false; Refresh(); } };
                 b.Click += async (_, _) =>
                 {
-                    if (busy) { if (ReferenceEquals(activeBtn, b)) running?.Cancel(); return; }   // while this row updates, its button is "Cancel"
+                    if (busy)
+                    {
+                        if (ReferenceEquals(activeBtn, b)) { running?.Cancel(); return; }   // while this row updates, its button is "Cancel"
+                        if (batchRows.Contains(r) || !b.IsEnabled) return;
+                        if (pending.Contains(r)) { pending.Remove(r); st.Text = $"{a.Version}  >  {a.Available}"; b.Content = "Update"; return; }   // second click on "Queued" takes it out of the line
+                        pending.Add(r); st.Text = "Queued. Starts after the update that is running."; b.Content = "Queued"; return;   // this was the dead button: it used to do nothing
+                    }
                     if (keepSw.IsOn) { await RunBg(new List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)> { r }); return; }
                     if (bgBusy) { await Msg("An update is already running", "Wait until the background update is finished, or stop it first."); return; }
                     busy = true; stopQueue = false;
@@ -665,6 +689,7 @@ public sealed partial class MainWindow
                     {
                         if (!await EnsureWingetTerms()) { st.Text = "Not started. Press Update when you are ready."; pb.Visibility = Visibility.Collapsed; b.IsEnabled = true; return; }
                         await UpdateOne(r);
+                        await DrainPending();
                     }
                     catch (Exception ex) { UpdLog("click error: " + ex); st.Text = "Update could not start: " + ex.Message; pb.Visibility = Visibility.Collapsed; b.Content = "Try again"; b.IsEnabled = true; cb.IsEnabled = true; }
                     finally { busy = false; Refresh(); }
@@ -684,7 +709,7 @@ public sealed partial class MainWindow
                 bool agreed; try { agreed = await EnsureWingetTerms(); } catch (Exception ex) { UpdLog("terms error: " + ex); agreed = false; overallText.Text = "Could not ask for permission: " + ex.Message; }
                 if (!agreed) { busy = false; Refresh(); if (overallText.Text == "Starting...") overallText.Text = "Not started."; return; }   // asked once per session; no second question
                 overall.Maximum = todo.Count; overall.Value = 0; overall.Visibility = Visibility.Visible; overallText.Visibility = Visibility.Visible;
-                int done = 0, ok = 0;
+                int done = 0, ok = 0; batchRows.Clear(); batchRows.AddRange(todo);
                 foreach (var r in todo)
                 {
                     if (stopQueue) break;   // Cancel pressed (or winget missing): the rest stays untouched
@@ -692,6 +717,7 @@ public sealed partial class MainWindow
                     try { if (await UpdateOne(r)) ok++; } catch (Exception ex) { UpdLog("queue error: " + ex); }
                     done++; overall.Value = done;
                 }
+                batchRows.Clear(); ok += await DrainPending();   // apps queued by single clicks while this ran
                 overallText.Text = (stopQueue ? "Stopped: " : "Finished: ") + $"{ok} of {todo.Count} app(s) updated.";
                 Toasts.Notify(stopQueue ? "App updates stopped" : "App updates finished", $"{ok} of {todo.Count} app(s) updated.");
                 busy = false; Refresh();

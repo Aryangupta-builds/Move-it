@@ -19,7 +19,7 @@ object TransferHistory {
             var i = 0
             while (i < old.length() && out.length() < 50) { out.put(old.get(i)); i++ }
             val ed = sp.edit().putString(KEY, out.toString())
-            if (status == "Completed" || status == "Partial") ed.putBoolean("has_transferred", true)   // the home "More features" card becomes a small link after the first real transfer
+            if (status == "Completed" || status == "Partial") ed.putBoolean("has_transferred", true)
             ed.apply()
         } catch (e: Exception) { }
     }

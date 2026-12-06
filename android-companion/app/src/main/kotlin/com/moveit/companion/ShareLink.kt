@@ -50,6 +50,57 @@ class LinkFile(rel: String, val size: Long, val uri: Uri) {
     val name: String get() = rel.substringAfterLast('/')
 }
 
+/** The one running link share. The state lives here (not in the screen), so the share goes on when the app is closed. [ShareService] keeps the process alive and shows the notification. */
+object ShareRun {
+    @Volatile var server: LinkServer? = null
+    @Volatile var tunnel: LinkTunnel? = null
+    @Volatile var publicUrl: String? = null
+    @Volatile var tunnelState = 0   // 0 none, 1 connecting, 2 ready, 3 failed
+    @Volatile var tunnelNote: String? = null
+    /** set by the share screen while it is on show; null when the app is closed */
+    @Volatile var uiStop: ((String) -> Unit)? = null
+    /** why the last share ended, kept until the share screen is opened again */
+    @Volatile var lastStop: String? = null
+
+    val running: Boolean get() = server?.alive() == true
+
+    @Volatile private var failures = 0
+    @Volatile private var retryAt = 0L
+
+    /** (re)make the public link. No screen needed: it is also used by the automatic retry below. */
+    fun startTunnel(srv: LinkServer) {
+        try { tunnel?.stop() } catch (e: Exception) { }
+        tunnelState = 1; publicUrl = null; tunnelNote = null
+        val t = LinkTunnel(srv.port) { url, err ->
+            publicUrl = url; tunnelNote = err; tunnelState = if (url != null) 2 else 3
+            if (url != null) failures = 0
+            else { failures++; retryAt = SystemClock.elapsedRealtime() + minOf(120_000L, 10_000L * failures) }   // 10 s, 20 s, 30 s ... at most 2 min
+        }
+        tunnel = t; srv.attach(t); t.start()
+    }
+
+    /** called every few seconds by ShareService: if the public link dropped (Wi-Fi changed, no network for a while), make it again. The address changes then, the live page shows the new one. */
+    fun retryIfNeeded() {
+        val s = server ?: return
+        if (tunnelState == 3 && s.alive() && SystemClock.elapsedRealtime() >= retryAt) startTunnel(s)
+    }
+
+    fun begin(c: Context, srv: LinkServer) {
+        val app = c.applicationContext
+        lastStop = null
+        server = srv
+        srv.onStop = { reason -> ended(app, reason) }
+        ShareService.start(app)
+    }
+
+    private fun ended(app: Context, reason: String) {
+        server = null; tunnel = null; publicUrl = null; tunnelState = 0; tunnelNote = null
+        ShareService.stopNow(app, reason)
+        val ui = uiStop
+        if (ui != null) ui(reason) else lastStop = reason
+    }
+}
+
 /** one download, shown in the live list */
 class LinkDownload(val id: Int, val name: String, val total: Long, val who: String) {
     @Volatile var sent = 0L
@@ -63,7 +114,7 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
     private val ss = ServerSocket(0)
     val port: Int = ss.localPort
     val token: String = ByteArray(32).also { SecureRandom().nextBytes(it) }.let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
-    private val deadline = SystemClock.elapsedRealtime() + ttlMs
+    @Volatile private var deadline = SystemClock.elapsedRealtime() + ttlMs
     @Volatile private var pwHash: ByteArray? = password?.takeIf { it.isNotEmpty() }?.let { sha(it) }
     val hasPassword: Boolean get() = pwHash != null
 
@@ -77,6 +128,18 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         private set
     val downloads = CopyOnWriteArrayList<LinkDownload>()
     var onStop: ((String) -> Unit)? = null
+    /** called once, when every file has been downloaded completely */
+    var onAllDone: (() -> Unit)? = null
+    /** true = stop by itself after the last download (after [keepAfterMs]); false = keep going until the link expires */
+    @Volatile var autoStop = true
+    @Volatile var keepAfterMs = 0L
+    private val doneFiles = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    val filesDone: Int get() = doneFiles.size
+    @Volatile var allDoneAt = 0L
+        private set
+    @Volatile private var autoStopAt = 0L
+    private var expiryTask: java.util.concurrent.ScheduledFuture<*>? = null
+    private var autoStopTask: java.util.concurrent.ScheduledFuture<*>? = null
     private var tunnel: LinkTunnel? = null
     private val pool = Executors.newCachedThreadPool()
     private val sched = Executors.newSingleThreadScheduledExecutor()
@@ -93,7 +156,45 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
 
     fun start() {
         pool.execute { acceptLoop() }
-        sched.schedule({ stop("The link expired") }, ttlMs, TimeUnit.MILLISECONDS)
+        expiryTask = sched.schedule({ stop("The link expired") }, ttlMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** milliseconds until the link stops for any reason (time is up, or the auto-stop after the last download) */
+    fun stopsInMs(): Long {
+        val t = msLeft()
+        val a = autoStopAt
+        return if (a != 0L) minOf(t, maxOf(0L, a - SystemClock.elapsedRealtime())) else t
+    }
+
+    /** more time for the link (the Extend button); also moves a pending auto-stop later */
+    @Synchronized fun extend(ms: Long) {
+        if (stoppedReason != null || ms <= 0L) return
+        deadline += ms
+        try {
+            expiryTask?.cancel(false)
+            expiryTask = sched.schedule({ stop("The link expired") }, msLeft(), TimeUnit.MILLISECONDS)
+            if (autoStopAt != 0L && autoStopTask != null) {
+                autoStopTask?.cancel(false)
+                autoStopAt += ms
+                autoStopTask = sched.schedule({ stop("All files were downloaded") }, maxOf(0L, autoStopAt - SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS)
+            }
+        } catch (e: Exception) { }
+    }
+
+    /** one file has been sent completely; when that was the last one, start the auto-stop timer */
+    private fun fileDone(i: Int) {
+        doneFiles.add(i)
+        if (doneFiles.size < files.size) return
+        synchronized(this) {
+            if (allDoneAt != 0L || stoppedReason != null) return
+            allDoneAt = SystemClock.elapsedRealtime()
+            try { onAllDone?.invoke() } catch (e: Exception) { }
+            if (autoStop) {
+                val wait = maxOf(keepAfterMs, 4000L)   // at least 4 s, so the web page can still show "Done"
+                autoStopAt = allDoneAt + wait
+                try { autoStopTask = sched.schedule({ stop("All files were downloaded") }, wait, TimeUnit.MILLISECONDS) } catch (e: Exception) { }
+            }
+        }
     }
 
     @Synchronized fun stop(reason: String) {
@@ -331,7 +432,7 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         val dl = LinkDownload(nextId++, f.name, len, ip)
         dl.fileIdx = i
         downloads.add(dl)
-        if (len == 0L) { dl.done = true; out.flush(); return }   // an empty file: nothing to send, but it is a finished download, so the web page shows "Done" and not "Did not start"
+        if (len == 0L) { dl.done = true; out.flush(); fileDone(i); return }   // an empty file: nothing to send, but it is a finished download, so the web page shows "Done" and not "Did not start"
         try {
             val ins = openAt(f.uri, start) ?: throw IOException("cannot open")
             ins.use {
@@ -343,7 +444,7 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
                 }
             }
             out.flush()
-            if (dl.sent == len) dl.done = true else dl.failed = true
+            if (dl.sent == len) { dl.done = true; if (end == total - 1) fileDone(i) } else dl.failed = true
         } catch (e: IOException) { dl.failed = true }
     }
 
@@ -449,6 +550,8 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
             }
             zip.finish(); bo.flush(); co.finish()
             dl.done = true
+            for (k in files.indices) doneFiles.add(k)
+            fileDone(0)
         } catch (e: IOException) { dl.failed = true }
     }
 
@@ -654,11 +757,26 @@ class ShareLinkScreen(private val a: MainActivity) {
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private val picked = ArrayList<LinkFile>()
     private var expiry = 1
-    private var server: LinkServer? = null
-    private var tunnel: LinkTunnel? = null
-    @Volatile private var publicUrl: String? = null
-    @Volatile private var tunnelState = 0   // 0 none, 1 connecting, 2 ready, 3 failed
-    @Volatile private var tunnelNote: String? = null
+    // the running share is kept in ShareRun, so it survives closing the app (ShareService)
+    private var server: LinkServer?
+        get() = ShareRun.server
+        set(v) { ShareRun.server = v }
+    private var tunnel: LinkTunnel?
+        get() = ShareRun.tunnel
+        set(v) { ShareRun.tunnel = v }
+    private var publicUrl: String?
+        get() = ShareRun.publicUrl
+        set(v) { ShareRun.publicUrl = v }
+    private var tunnelState: Int
+        get() = ShareRun.tunnelState
+        set(v) { ShareRun.tunnelState = v }
+    private var tunnelNote: String?
+        get() = ShareRun.tunnelNote
+        set(v) { ShareRun.tunnelNote = v }
+    private val prefs get() = a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
+    private var keepOn = false          // after the last download keep the link on for a while?
+    private var keepIdx = 1             // 0 = 5 min, 1 = 15 min, 2 = 1 hour, 3 = custom
+    private var keepCustom = 30
     private var summary: android.widget.TextView? = null
     private var startBtn: android.view.View? = null
     private var clearBtn: android.view.View? = null
@@ -682,9 +800,25 @@ class ShareLinkScreen(private val a: MainActivity) {
 
     private fun toast(t: String) = android.widget.Toast.makeText(a, t, android.widget.Toast.LENGTH_LONG).show()
 
-    fun show() { if (server?.alive() == true) showLive() else showSetup() }
+    fun show() {
+        keepOn = prefs.getBoolean("share_keep", false); keepIdx = prefs.getInt("share_keep_idx", 1); keepCustom = prefs.getInt("share_keep_custom", 30)
+        // when the share ends while this page is on screen, show the "stopped" page; otherwise remember the reason for next time
+        ShareRun.uiStop = { reason -> ui.post { if (statusV?.isAttachedToWindow == true) showStopped(reason) else ShareRun.lastStop = reason } }
+        val last = ShareRun.lastStop
+        if (server?.alive() == true) showLive()
+        else if (last != null) { ShareRun.lastStop = null; showStopped(last) }
+        else showSetup()
+    }
 
-    fun stopAll() { try { server?.stop("The app closed") } catch (e: Exception) { }; try { tunnel?.stop() } catch (e: Exception) { } }
+    /** the app screen is going away: the link is NOT stopped, it goes on in ShareService (Stop is in the notification and on the live page) */
+    fun stopAll() { ShareRun.uiStop = null }
+
+    /** minutes to keep the link on after the last download, 0 = stop right away */
+    private fun keepMs(): Long {
+        if (!keepOn) return 0L
+        val m = when (keepIdx) { 0 -> 5; 1 -> 15; 2 -> 60; else -> keepCustom.coerceIn(1, 1440) }
+        return m * 60_000L
+    }
 
     // ---------------- setup ----------------
     private fun showSetup() {
@@ -710,6 +844,27 @@ class ShareLinkScreen(private val a: MainActivity) {
             }, a.lp(bottom = 12))
             addView(a.settingsCard("Link works for", "It stops by itself after this time.") {
                 addView(Segmented(a, listOf("1 hour", "24 hours", "7 days"), expiry) { expiry = it }, a.lp(top = 12))
+            }, a.lp(bottom = 12))
+            addView(a.settingsCard("When everything is downloaded", "Stop sharing at once, or keep the link working a little longer.") {
+                val timeBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; visibility = if (keepOn) android.view.View.VISIBLE else android.view.View.GONE }
+                addView(Segmented(a, listOf("Stop right away", "Keep it on"), if (keepOn) 1 else 0) {
+                    keepOn = it == 1; prefs.edit().putBoolean("share_keep", keepOn).apply()
+                    timeBox.visibility = if (keepOn) android.view.View.VISIBLE else android.view.View.GONE
+                }, a.lp(top = 12))
+                timeBox.addView(a.label("Keep the link working for", 12.5f, Theme.grey), a.lp(top = 12))
+                val custom = a.field(timeBox, "Minutes (1 to 1440)", android.text.InputType.TYPE_CLASS_NUMBER).apply {
+                    setText(keepCustom.toString()); visibility = if (keepIdx == 3) android.view.View.VISIBLE else android.view.View.GONE
+                    addTextChangedListener(object : android.text.TextWatcher {
+                        override fun afterTextChanged(e: android.text.Editable?) { e?.toString()?.toIntOrNull()?.let { keepCustom = it.coerceIn(1, 1440); prefs.edit().putInt("share_keep_custom", keepCustom).apply() } }
+                        override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) { }
+                        override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
+                    })
+                }
+                timeBox.addView(Segmented(a, listOf("5 min", "15 min", "1 hour", "Custom"), keepIdx) {
+                    keepIdx = it; prefs.edit().putInt("share_keep_idx", it).apply()
+                    custom.visibility = if (it == 3) android.view.View.VISIBLE else android.view.View.GONE
+                }, 1, a.lp(top = 8))
+                addView(timeBox)
             }, a.lp(bottom = 12))
             addView(a.settingsCard("Password", "Optional. Leave it empty for no password.") {
                 val f = a.field(this, "Password", android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD).also { it.setText(password) }
@@ -821,27 +976,38 @@ class ShareLinkScreen(private val a: MainActivity) {
         pwField?.let { password = it.text.toString() }
         if (picked.isEmpty()) { toast("Choose at least one file first."); return }
         val sp = a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
-        if (sp.getBoolean("link_notice", false)) { go(); return }
+        if (sp.getBoolean("link_notice", false)) { goChecked(); return }
         a.showSheet("Before I share", "Anyone who has the link can download these files until the link stops. The public link goes through localhost.run, a free service run by someone else, so that service can see the traffic. Do not share secrets this way.",
-            listOf(Triple("I understand, create link", true, { sp.edit().putBoolean("link_notice", true).apply(); go() }), Triple("Cancel", false, { })))
+            listOf(Triple("I understand, create link", true, { sp.edit().putBoolean("link_notice", true).apply(); goChecked() }), Triple("Cancel", false, { })))
+    }
+
+    private var batteryAsked = false
+
+    /** battery saving can stop a long share when the screen is off: ask once (it never blocks the share) */
+    private fun goChecked() {
+        val ok = try { (a.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(a.packageName) } catch (e: Exception) { true }
+        if (ok || batteryAsked) { go(); return }
+        batteryAsked = true
+        a.showSheet("Keep the link running", "Battery saving on some phones stops sharing when the screen is off. Allow Move It to work in the background so the link keeps working.",
+            listOf(Triple("Allow, then share", true, {
+                try { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + a.packageName))) }
+                catch (e: Exception) { try { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (x: Exception) { } }
+                go()
+            }), Triple("Share anyway", false, { go() }), Triple("Cancel", false, { })))
     }
 
     private fun go() {
         val ttl = longArrayOf(3600000L, 86400000L, 604800000L)[expiry]
         val name = (a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: "").ifBlank { android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL }.trim().take(40)
         val srv = try { LinkServer(a, picked.toList(), password, ttl, name) } catch (e: Exception) { toast("Could not start the server."); return }
-        srv.onStop = { reason -> ui.post { a.keepRunning(false); a.boostWifi(false); server = null; tunnel = null; showStopped(reason) } }
-        server = srv; srv.start(); a.keepRunning(true); a.boostWifi(true)
+        srv.autoStop = true; srv.keepAfterMs = keepMs()   // "stop right away" = 0, otherwise the chosen time
+        ShareRun.begin(a, srv)                            // registers the share and starts ShareService (notification, wake lock, Wi-Fi lock)
+        srv.start()
         startTunnel(srv)
         showLive()
     }
 
-    private fun startTunnel(srv: LinkServer) {
-        try { tunnel?.stop() } catch (e: Exception) { }
-        tunnelState = 1; publicUrl = null; tunnelNote = null
-        val t = LinkTunnel(srv.port) { url, err -> publicUrl = url; tunnelNote = err; tunnelState = if (url != null) 2 else 3; ui.post { refreshLive() } }
-        tunnel = t; srv.attach(t); t.start()
-    }
+    private fun startTunnel(srv: LinkServer) { ShareRun.startTunnel(srv); refreshLive() }
 
     private fun askStop() {
         a.showSheet("Stop sharing?", "The link stops working right away.", listOf(Triple("Stop sharing", true, { server?.stop("You stopped sharing"); Unit }), Triple("Keep sharing", false, { })), danger = true)
@@ -862,7 +1028,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         val srv = server ?: return showSetup()
         a.showPage("Sharing", { askStop() }) {
             // same order as the Windows live page: promise line, link card (QR, link, Copy + Share), facts card, downloads, red Stop
-            addView(a.label("Your files are available while this app stays open.", 12.5f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(bottom = 12))
+            addView(a.label("Sharing runs in the background. You can close the app; the notification has Stop and +15 min.", 12.5f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(bottom = 12))
             addView(a.settingsCard("Your link", "") {
                 // QR on a white rounded tile (scans well in light and dark)
                 val qrImg = android.widget.ImageView(a); qrV = qrImg
@@ -936,6 +1102,7 @@ class ShareLinkScreen(private val a: MainActivity) {
                 }.also { offB = it; addView(it) }
             }, a.lp(bottom = 12))
             addView(a.settingsCard("Downloads", "Who is downloading right now.") { dlRows.clear(); dlEmpty = null; dlBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }; addView(dlBox) }, a.lp(bottom = 12))
+            addView(a.ghostButton("Add 15 more minutes") { server?.extend(15 * 60_000L); refreshLive(); toast("15 minutes added.") }, a.lp(bottom = 4))
             // red filled Stop button (Windows: RedButton)
             addView(a.primaryButton("Stop sharing") { askStop() }.apply { setTextColor(android.graphics.Color.WHITE); background = a.rip(a.box(Theme.err, Theme.R_PRIMARY, 0)) })
         }
@@ -965,7 +1132,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         statusV?.text = when (tunnelState) {
             1 -> "Making the public link… The same-Wi-Fi link works already."
             2 -> "Public link is ready. It works on any network (https)."
-            3 -> "No public link (" + (tunnelNote ?: "failed") + "). This link works on the same Wi-Fi only and is not encrypted."
+            3 -> "No public link (" + (tunnelNote ?: "failed") + "). Trying again by itself. Meanwhile this link works on the same Wi-Fi only and is not encrypted."
             else -> ""
         }
         statusV?.setTextColor(if (tunnelState == 3) Theme.warn else Theme.grey)
@@ -975,7 +1142,7 @@ class ShareLinkScreen(private val a: MainActivity) {
             shownLink = link
             try { val px = a.dp(188); qrV?.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
         }
-        metaV?.text = if (srv.msLeft() <= 0L) "Stopped" else a.fmtTime(srv.msLeft() / 1000)
+        metaV?.text = if (srv.msLeft() <= 0L) "Stopped" else a.fmtTime(srv.stopsInMs() / 1000)
         factPw?.text = if (srv.hasPassword) "On" else "Off"
         factFiles?.text = srv.files.size.toString() + " (" + a.fmtBytes(srv.files.sumOf { it.size }) + ")"
         val box = dlBox ?: return

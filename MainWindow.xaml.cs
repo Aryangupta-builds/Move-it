@@ -50,11 +50,18 @@ public sealed partial class MainWindow : Window
         rxPanelTimer = DispatcherQueue.CreateTimer(); rxPanelTimer.Interval = TimeSpan.FromSeconds(4);
         rxPanelTimer.Tick += (_, _) => rxPanelTimer.Stop();   // transfer details stay visible: they are never auto-hidden
         Particle.IconHover += inside => { rxHover = inside; if (inside) { rxPanelTimer.Stop(); if (rxPanelOk) ShowRxPanel(true); } };
-        Particle.IconTapped += () => { if (rxConnected || rxReceiving) ShowRxPanel(true); };   // the details stay on screen (never hidden by a tap)
+        Particle.IconTapped += () => { if (rxPanelOk && (rxConnected || rxReceiving)) ShowRxPanel(true); };   // the details stay on screen (never hidden by a tap)
         rxPollTimer = DispatcherQueue.CreateTimer(); rxPollTimer.Interval = TimeSpan.FromMilliseconds(500); rxPollTimer.Tick += (_, _) => RxPoll();
         Closed += (_, _) => { ShareStop(); tray?.Dispose(); StopAll(true); };
         AppWindow.Closing += AppWindow_Closing;
-        Activated += (_, a) => Aurora.SetPaused(a.WindowActivationState == WindowActivationState.Deactivated);
+        // Lean runs on a timer thread, but the screen state may only be read on the UI thread: ask it there and wait (at most 2 s)
+        Lean.Busy = () => { bool busyNow = true; using var got = new ManualResetEventSlim(); if (!DispatcherQueue.TryEnqueue(() => { try { busyNow = rxReceiving || Sending; } finally { got.Set(); } })) return true; got.Wait(2000); return busyNow; };
+        Activated += (_, a) =>
+        {
+            bool away = a.WindowActivationState == WindowActivationState.Deactivated;
+            Aurora.SetPaused(away); Particle.SetPaused(away); SendParticle.SetPaused(away);   // nothing animates while the window is in the background or minimised
+            if (away) Lean.Schedule(); else Lean.Cancel();   // after a few seconds in the background the memory is given back to Windows
+        };
         LoadSettings();
         HookAskUpdates();
         StartAutoScheduler();
@@ -70,6 +77,8 @@ public sealed partial class MainWindow : Window
         };
         tray = new TrayIcon(WindowNative.GetWindowHandle(this), Path.Combine(AppContext.BaseDirectory, "Assets", "logo.ico"),
             TrayStatus, ShowFromTray, () => { ShowFromTray(); RefreshSettingsUi(); ShowPage(SettingsPage); }, () => { ShowFromTray(); exitRequested = true; Close(); });
+        tray.IsSharing = () => lshare != null && !lshare.Stopped && !lshare.IsExpired;
+        tray.StopShare = () => { ShareStop(); lsNote = "Sharing stopped. The link no longer works."; if (current == SharePage) RenderSharePick(); };
         if (cfg.TrayEnabled) tray.Show();
         RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtons();
         RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); _ = AutoUpdateOnStart(); StartAutoScheduler(); };
@@ -161,7 +170,7 @@ public sealed partial class MainWindow : Window
     // Closing the window EXITS MoveIt (no tray yet). If a transfer is running, ask first so it is never ended by accident.
     bool closeConfirmed, exitRequested;
     TrayIcon? tray;
-    string TrayStatus() => rxReceiving ? "Receiving files…" : Sending || queueRunning ? "Sending files…" : "Idle - no transfer running";
+    string TrayStatus() => rxReceiving ? "Receiving files…" : Sending || queueRunning ? "Sending files…" : lshare != null && !lshare.Stopped && !lshare.IsExpired ? "Sharing a link…" : "Idle - no transfer running";
     public bool StartHiddenOk => cfg.TrayEnabled && tray is { Visible: true };
     void ShowFromTray() { AppWindow.Show(); Activate(); }
 
@@ -1112,10 +1121,12 @@ public sealed partial class MainWindow : Window
 
     void ShowWaitingForFiles()
     {
-        RxProgCard.Visibility = Visibility.Visible; RxCancelBtn.Visibility = Visibility.Visible; RxCancelBtn.IsEnabled = true;
-        RxPercent.Text = "0%"; RxBar.Value = 0; RxSpeed.Text = "—"; RxEta.Text = "Waiting for the files…";
+        // nothing is being received yet, so there is nothing to report: no "0% / Waiting for the files..." card, no empty File / Format / Size row, no Cancel bar.
+        // Only the connected device stays on screen (the chips at the top). The details panel appears by itself when the first file arrives (EnterReceiving).
+        RxProgCard.Visibility = Visibility.Collapsed; RxCancelBtn.Visibility = Visibility.Collapsed;
+        RxPercent.Text = "0%"; RxBar.Value = 0; RxSpeed.Text = "—"; RxEta.Text = "";
         RxStat.Text = peerName == "" ? "" : "Connected to " + peerName;
-        rxPanelOk = true; ShowRxPanel(true);
+        rxPanelOk = false; ShowRxPanel(false);
     }
 
     void EnterReceiving()
@@ -1402,6 +1413,7 @@ public sealed partial class MainWindow : Window
         S0Host.Children.Add(Row("\uE72E", "Private by design", "Files travel directly between your laptops on your WiFi. Nothing is uploaded anywhere."));
         S0Host.Children.Add(Row("\uE945", "Fast and simple", "No cables, no pen drives, no accounts. Just pair with a 6-digit code.", "#FF11998E", "#FF38EF7D"));
         S0Host.Children.Add(Row("\uE8B7", "Move everything", "Single files, whole folders, or your complete setup including your app list.", "#FF7A4DFF", "#FFB28DFF"));
+        S0Host.Children.Add(Row("\uE946", "Windows will ask for permission once", "A \"Windows Security Alert\" may appear. It is Windows Firewall asking if Move It may talk to other devices on your Wi-Fi. Tap Allow access, otherwise your phone and laptops cannot find this PC. It only opens a path on your own network, not the internet.", "#FFF59E0B", "#FFFCD34D"));
         S1Host.Children.Add(Row("\uE896", "1. Open Receive on the new laptop", "It shows a 6-digit pairing code and waits for the other laptop."));
         S1Host.Children.Add(Row("\uE898", "2. Open Send on the old laptop", "The new laptop appears on the radar. Tap it and type the code. Not showing up? Use 'Enter pairing code or IP address' on that screen.", "#FF11998E", "#FF38EF7D"));
         S1Host.Children.Add(Row("\uE8E5", "3. Choose what to send", "Pick your files and tap Send. Watch the transfer animate on both laptops.", "#FF7A4DFF", "#FFB28DFF"));

@@ -219,7 +219,10 @@
               <!-- UNINSTALL FEEDBACK (after Move It is removed; optional) -->
               <StackPanel x:Name="PageFeedback" VerticalAlignment="Center">
                 <TextBlock Text="Move It is removed" FontFamily="{StaticResource HeadFont}" FontSize="34" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
-                <TextBlock Text="One question, if you like: what did you not like? It helps make Move It better." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,16"/>
+                <TextBlock Text="Two quick questions, if you like. They help make Move It better." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,12"/>
+                <TextBlock Text="How would you rate Move It?" Foreground="{DynamicResource TextMain}" FontSize="14" FontWeight="SemiBold"/>
+                <StackPanel x:Name="FbStars" Orientation="Horizontal" Margin="-8,2,0,10"><Button x:Name="FbS1" Content="&#x2605;" Tag="1" Style="{StaticResource LinkBtn}" FontSize="30" Foreground="#55FFFFFF" Click="FbStar_Click"/><Button x:Name="FbS2" Content="&#x2605;" Tag="2" Style="{StaticResource LinkBtn}" FontSize="30" Foreground="#55FFFFFF" Click="FbStar_Click"/><Button x:Name="FbS3" Content="&#x2605;" Tag="3" Style="{StaticResource LinkBtn}" FontSize="30" Foreground="#55FFFFFF" Click="FbStar_Click"/><Button x:Name="FbS4" Content="&#x2605;" Tag="4" Style="{StaticResource LinkBtn}" FontSize="30" Foreground="#55FFFFFF" Click="FbStar_Click"/><Button x:Name="FbS5" Content="&#x2605;" Tag="5" Style="{StaticResource LinkBtn}" FontSize="30" Foreground="#55FFFFFF" Click="FbStar_Click"/></StackPanel>
+                <TextBlock Text="What went wrong? (pick any)" Foreground="{DynamicResource TextMain}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
                 <CheckBox x:Name="FbR1" Content="It was too slow" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
                 <CheckBox x:Name="FbR2" Content="It did not work for me" Style="{StaticResource Switch}" Margin="0,0,0,7"/>
                 <CheckBox x:Name="FbR3" Content="A feature I need is missing" Style="{StaticResource Switch}" Margin="0,0,0,7"/>

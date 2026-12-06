@@ -225,18 +225,50 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         }
     }
 
-    // ---------------- menu ----------------
+    // ---------------- step 1: Wireless or Wired ----------------
+    fun showLinkType() {
+        stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
+        screen("Send to Android") { stopAll(); a.chooseSend() }
+        host.addView(text("How will the two phones connect?", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) })
+        host.addView(text("Wireless is the easy way. Choose Wired only if wireless does not work.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
+        row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Wireless", "Both phones on the same Wi-Fi. No cable.") { showMenu() })
+        row.addView(a.winBigCard(a.tileIcon("usb", Theme.TILE_GREEN), 56, "Wired", "A USB cable between the two phones. Use it when wireless does not work.") { showWired() })
+        host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
+        a.popIn(List(row.childCount) { row.getChildAt(it) })
+        backButton()
+    }
+
+    /** the cable way: USB tethering turns the cable into a small network, then the same pairing steps as Wireless follow */
+    private fun showWired() {
+        stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
+        screen("Wired connection") { showLinkType() }
+        host.addView(text("Connect with a USB cable", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(8)) })
+        card("Do these steps", "1. Join the two phones with a USB cable that carries data (a charge-only cable will not work). Some phones need a USB-C to USB-C cable or an OTG adapter.\n2. On ONE of the phones turn on USB tethering: Settings > Hotspot & tethering > USB tethering.\n3. Open Move It on both phones and tap the button below.\n\nUSB tethering may use mobile data on the phone that shares it. Turn it off after the transfer.") {
+            addView(a.ghostButton("Open tethering settings") {
+                try { a.startActivity(Intent("android.settings.TETHER_SETTINGS")) }
+                catch (e: Exception) { try { a.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (x: Exception) { } }
+            })
+        }
+        host.addView(a.primaryButton("The cable is connected, continue") { showMenu() })
+        backButton()
+    }
+
+    // ---------------- menu (step 2: find and pair with the other phone, Wireless) ----------------
     fun showMenu() {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
-        screen("Phone to Phone") { stopAll(); a.showHome() }
+        screen("Connect the phones") { stopAll(); showLinkType() }
         val g = gen
-        host.addView(text("Both phones need Move It open on this screen, on the same Wi-Fi (or one phone joins the other's hotspot).", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        host.addView(text("Both phones must be on the same Wi-Fi (or one phone joins the other's hotspot, or the cable is connected). Open Move It on the other phone and come to this same screen.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(8)) })
+        val anim = ScanView(a)
+        host.addView(anim, LinearLayout.LayoutParams(-1, a.dp(if (a.tablet) 260 else 200)))
         val wait = text("Looking for the other phone…", 15f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) }
         host.addView(wait)
         // the two big boxes (like the Windows page) appear only while the other phone is found; "Show the options anyway" appears after a while so nobody is locked out
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
-        row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Transfer all data", "Photos, videos, files, contacts, call history, calendar and apps.") { showRole() })
-        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Send some files", "Choose only the files you want to send.") { showSendFiles() })
+        // after pairing: first who sends and who receives (the other phone switches by itself), then what to send
+        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_BLUE), 56, "This phone sends", "The files or data go from this phone to the other one.") { chooseSide("old") })
+        row.addView(a.winBigCard(a.tileIcon("download", Theme.TILE_GREEN), 56, "This phone receives", "The other phone sends. This phone gets the files or data.") { chooseSide("new") })
         row.visibility = View.GONE
         host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
         val anyway = a.ghostButton("Not found? Show the options anyway") { wait.text = "Options shown without the other phone."; row.visibility = View.VISIBLE }
@@ -245,14 +277,53 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val pairBtn = a.primaryButton("Pair with the other phone") { }
         pairBtn.visibility = View.GONE
         host.addView(pairBtn)
+        // QR way: the phone that is not found by itself can be found by scanning this code (or scan the other phone's code)
+        val qrBox = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; visibility = View.GONE }
+        val qrBtn = a.ghostButton("Use a QR code instead") { qrBox.visibility = if (qrBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        host.addView(qrBtn)
+        run {
+            val ip = P2p.localIps().firstOrNull()
+            if (ip == null) qrBox.addView(text("No network. Join Wi-Fi (or turn on a hotspot) first.", 13f, Theme.warn))
+            else {
+                val link = "moveit-phone://" + ip + ":" + P2p.TCP_PORT + "?n=" + java.net.URLEncoder.encode(deviceName, "UTF-8")
+                val img = ImageView(a)
+                try { val px = a.dp(180); img.setImageBitmap(BarcodeEncoder().encodeBitmap(link, BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+                val tile = FrameLayout(a).apply { background = a.box(android.graphics.Color.WHITE, 20, 0); setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12)); addView(img, FrameLayout.LayoutParams(a.dp(180), a.dp(180))) }
+                qrBox.addView(tile, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = a.dp(8) })
+                qrBox.addView(text("Let the other phone scan this code. Or scan the code on the other phone.", 13f, Theme.grey).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(8), 0, a.dp(4)) })
+            }
+            qrBox.addView(a.primaryButton("Scan the other phone's QR code") {
+                a.scanQr("Point at the QR code on the other phone") { t ->
+                    val u = try { Uri.parse(t) } catch (e: Exception) { null }
+                    if (u == null || u.scheme != "moveit-phone" || u.host.isNullOrBlank()) { wait.text = "That QR code is not from a Move It phone." }
+                    else pairWith(P2pFound(u.getQueryParameter("n") ?: "the other phone", u.host!!, if (u.port > 0) u.port else P2p.TCP_PORT))
+                }
+            })
+        }
+        host.addView(qrBox)
         // "Connected" means paired: both people accepted the same 4-digit check code (or they were paired before)
-        fun connected(name: String) { wait.text = "Connected to $name"; row.visibility = View.VISIBLE; anyway.visibility = View.GONE; pairBtn.visibility = View.GONE }
+        fun connected(name: String) { wait.text = "Connected to $name. Which phone sends and which receives?"; row.visibility = View.VISIBLE; anyway.visibility = View.GONE; pairBtn.visibility = View.GONE; anim.visibility = View.GONE; qrBox.visibility = View.GONE; qrBtn.visibility = View.GONE }
+        // asks the other phone to pair (the person there taps Pair; both see the same 4-digit code)
+        fun pairWith(f: P2pFound) {
+            pairBtn.visibility = View.GONE; wait.text = "Waiting for " + f.name + " to accept…"
+            Thread {
+                var ok = false; var reached = true
+                try { ok = P2pSender.sendPair(f.ip, f.port, deviceName) { code -> ui.post { if (g == gen) wait.text = "Waiting for " + f.name + " to accept. The code on both phones must be " + code + "." } } } catch (e: Exception) { reached = false }
+                ui.post {
+                    if (g == gen) {
+                        if (ok) { PairedPhones.add(a, f.name); connected(f.name) }
+                        else { wait.text = if (reached) f.name + " did not accept." else "Could not reach " + f.name + ". Both phones must be on the same Wi-Fi, hotspot or cable."; pairBtn.visibility = View.VISIBLE; pairBtn.setOnClickListener { pairWith(f) } }
+                    }
+                }
+            }.start()
+        }
         if ((P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.ghostButton("Received apps") { showApps() })
         backButton()
         // this phone answers the other phone's search (so both see each other); it refuses any file request on this screen
         try {
             val r = P2pReceiver(a.applicationContext, deviceName,
-                onRequest = { _, decide -> decide(false) }, refusal = { "Choose Transfer all data or Send some files on this phone first." }, onResume = { }, onProgress = { }, onFinish = { _, _ -> },
+                onRequest = { _, decide -> decide(false) }, refusal = { "Choose sends or receives on this phone first." }, onResume = { }, onProgress = { }, onFinish = { _, _ -> },
+                onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { showSenderChoice(); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } },
                 onPair = { name, code, decide ->
                     ui.post {
                         if (g != gen) decide(false)
@@ -275,19 +346,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 wait.text = "Found " + f.name + ". Pair the two phones to continue."
                 (pairBtn as? TextView)?.text = "Pair with " + f.name
                 pairBtn.visibility = View.VISIBLE; anyway.visibility = View.GONE
-                pairBtn.setOnClickListener {
-                    pairBtn.visibility = View.GONE; wait.text = "Waiting for " + f.name + " to accept…"
-                    Thread {
-                        var ok = false
-                        try { ok = P2pSender.sendPair(f.ip, f.port, deviceName) { code -> ui.post { if (g == gen) wait.text = "Waiting for " + f.name + " to accept. The code on both phones must be " + code + "." } } } catch (e: Exception) { }
-                        ui.post {
-                            if (g == gen) {
-                                if (ok) { PairedPhones.add(a, f.name); connected(f.name) }
-                                else { wait.text = f.name + " did not accept."; pairBtn.visibility = View.VISIBLE }
-                            }
-                        }
-                    }.start()
-                }
+                pairBtn.setOnClickListener { pairWith(f) }
             }
         }.start()
     }
@@ -309,6 +368,27 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { showOldPhone(); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } })
             r.start(); rx = r
         } catch (e: Exception) { }
+    }
+
+    /** step 3: the person tapped "sends" ("old") or "receives" ("new") on this phone; the other phone is told and switches to the opposite side by itself */
+    private fun chooseSide(role: String) {
+        if (role == "old") showSenderChoice() else showReceive(false)
+        myRole = role; roleGen = gen
+        tellPeer(role)
+    }
+
+    /** step 4, on the sending phone only: a few files, or everything (full migration) */
+    private fun showSenderChoice() {
+        stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
+        screen("What to send") { showMenu() }
+        host.addView(text("What do you want to send?", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) })
+        host.addView(text("The other phone is ready to receive.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
+        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Some files", "Choose only the files you want to send.") { showSendFiles() })
+        row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Everything", "Full migration: photos, videos, files, contacts, call history, calendar and apps.") { showOldPhone() })
+        host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
+        a.popIn(List(row.childCount) { row.getChildAt(it) })
+        backButton()
     }
 
     /** the person tapped OLD or NEW on this phone: show that screen first, then tell the other phone (it switches by itself) */

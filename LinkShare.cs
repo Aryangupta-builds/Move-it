@@ -33,7 +33,12 @@ public sealed class LinkShare
     public DateTime ExpiresUtc { get; }
     public IReadOnlyList<ShareItem> Items { get; }
     public bool Stopped => stopped;
-    public Action? Ended;   // raised once: Stop() or expiry
+    public Action? Ended;   // raised once: Stop() (the server and the tunnel are closed)
+    public Action? Expired;   // raised once: all files were sent, or the time ran out. The link already shows "expired"; the server stays up only for the grace time below
+    public TimeSpan KeepAfterDone { get; set; }   // "turn off when all files are downloaded": how long the link keeps working after the last file was sent (zero = a few seconds)
+    public TimeSpan Grace { get; set; } = TimeSpan.FromMinutes(10);   // how long the server stays on after expiry, only to show the "This link has been expired" page (also on refresh)
+    public bool IsExpired => expiredFlag == 1;
+    int expiredFlag;
 
     // "Turn off the server when all files are downloaded".
     // A file counts as downloaded when this computer has sent it from the first byte to the last (one download, or a resumed one that continues where the earlier part ended);
@@ -82,8 +87,20 @@ public sealed class LinkShare
         {
             await Task.Delay(4000);   // the last connection finishes first
             for (int i = 0; i < 120 && !stopped && ActiveCount > 0; i++) await Task.Delay(500);
-            Stop();
+            if (KeepAfterDone > TimeSpan.Zero) { var until = DateTime.UtcNow + KeepAfterDone; while (!stopped && DateTime.UtcNow < until) await Task.Delay(500); }   // the person asked to keep it on a while longer
+            Expire();
         });
+    }
+
+    // the link is finished (all files sent, or time is up): every visit now gets the "expired" page; after the grace time the server and the tunnel close.
+    // Why not Stop() at once: when the tunnel is closed Cloudflare shows its own "Error 1033" page, and this computer can no longer say anything.
+    void Expire()
+    {
+        if (stopped || Interlocked.Exchange(ref expiredFlag, 1) == 1) return;
+        try { expiry?.Dispose(); } catch { }
+        try { Expired?.Invoke(); } catch { }
+        var g = Grace < TimeSpan.Zero ? TimeSpan.Zero : Grace;
+        _ = Task.Run(async () => { await Task.Delay(g); Stop(); });
     }
 
     static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -128,7 +145,7 @@ public sealed class LinkShare
         l = new HttpListener(); l.Prefixes.Add($"http://127.0.0.1:{Port}/"); l.Start();   // a loopback prefix needs no administrator rights
         _ = Task.Run(Loop);
         var left = ExpiresUtc - DateTime.UtcNow; if (left < TimeSpan.FromSeconds(1)) left = TimeSpan.FromSeconds(1);
-        expiry = new Timer(_ => Stop(), null, left, Timeout.InfiniteTimeSpan);
+        expiry = new Timer(_ => Expire(), null, left, Timeout.InfiniteTimeSpan);
     }
 
     public void Stop()
@@ -203,7 +220,7 @@ public sealed class LinkShare
 
             var segs = (rq.Url?.AbsolutePath ?? "/").Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (segs.Length < 2 || segs[0] != "s" || !TokenOk(segs[1])) { await Text(rs, 404, "Not found"); return; }   // a wrong address says nothing
-            if (stopped || DateTime.UtcNow >= ExpiresUtc) { await Text(rs, 410, StoppedPage(), "text/html"); return; }   // only someone who has the real token sees "stopped"
+            if (stopped || expiredFlag == 1 || DateTime.UtcNow >= ExpiresUtc) { await Text(rs, 410, ExpiredPage(), "text/html"); return; }   // only someone who has the real token sees "stopped"
             string rest = segs.Length > 2 ? segs[2] : "";
             bool get = rq.HttpMethod == "GET" || rq.HttpMethod == "HEAD";
 
@@ -625,6 +642,7 @@ var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabl
         return sb.ToString();
     }
 
-    static string StoppedPage() =>
-        Head("Link stopped") + "<div class='card pw'>" + OffSvg + "<h2>This link has stopped</h2><p>The sender stopped sharing, or the link expired. Ask them to send you a new link.</p></div>" + Foot("");
+    // shown for every visit after the link is finished, also after a refresh: the Move It logo (in the header of Head) and the one line
+    static string ExpiredPage() =>
+        Head("Link expired") + "<div class='card pw'>" + OffSvg + "<h2>This link has been expired</h2><p>Ask the sender to share a new link.</p></div>" + Foot("");
 }

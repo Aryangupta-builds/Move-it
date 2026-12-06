@@ -40,6 +40,7 @@ public sealed class TrayIcon : IDisposable
     readonly IntPtr hwnd; readonly string iconPath;
     readonly Func<string> status; readonly Action open, settings, exit;
     readonly SubclassProc proc; IntPtr hIcon; bool added;
+    public Func<bool>? IsSharing; public Action? StopShare;   // a share link is live: the menu gets "Stop sharing link" (works with the window closed)
 
     public TrayIcon(IntPtr hwnd, string iconPath, Func<string> status, Action open, Action settings, Action exit)
     {
@@ -101,12 +102,13 @@ public sealed class TrayIcon : IDisposable
         AppendMenuW(m, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenuW(m, MF_STRING | MF_GRAYED, (UIntPtr)99, status());
         AppendMenuW(m, MF_SEPARATOR, UIntPtr.Zero, null);
+        if (IsSharing?.Invoke() == true && StopShare != null) AppendMenuW(m, MF_STRING, (UIntPtr)4, "Stop sharing link");
         AppendMenuW(m, MF_STRING, (UIntPtr)2, "Settings");
         AppendMenuW(m, MF_STRING, (UIntPtr)3, "Exit");
         GetCursorPos(out var p); SetForegroundWindow(hwnd);
         int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.X, p.Y, 0, hwnd, IntPtr.Zero);
         DestroyMenu(m);
-        if (cmd == 1) open(); else if (cmd == 2) settings(); else if (cmd == 3) exit();
+        if (cmd == 1) open(); else if (cmd == 2) settings(); else if (cmd == 3) exit(); else if (cmd == 4) StopShare?.Invoke();
     }
 
     public void Dispose() => Hide();

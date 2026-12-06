@@ -27,7 +27,7 @@ public sealed partial class MainWindow
     readonly Dictionary<string, BitmapImage> lsThumbs = new(StringComparer.OrdinalIgnoreCase);                  // small previews, kept so the page does not flicker when it is redrawn
     readonly Dictionary<string, (long Size, int Count)> lsInfo = new(StringComparer.OrdinalIgnoreCase);          // size + file count of each chosen path (folders are counted in the background)
     readonly Dictionary<string, TextBlock> lsRowSub = new(StringComparer.OrdinalIgnoreCase);                     // the small grey line of each row, updated when a folder has been counted
-    string lsUrl = "", lsDirect = "", lsNote = "", lsPw = ""; int lsHours = 24; bool lsStopWhenDone;   // lsUrl = the Move It link people get (QR, copy, email); lsDirect = the plain tunnel address
+    string lsUrl = "", lsDirect = "", lsNote = "", lsPw = ""; int lsHours = 24; bool lsStopWhenDone; int lsKeepMin;   // lsKeepMin: minutes the link keeps working after the last download (0 = turn off right away)   // lsUrl = the Move It link people get (QR, copy, email); lsDirect = the plain tunnel address
     BitmapImage? lsQr; StackPanel? lsDlList; TextBlock? lsSummaryText, lsStopsText, lsPwText, lsEmpty;
     sealed class ShareRow { public StackPanel Row = null!; public ProgressBar Bar = null!; public TextBlock Sub = null!; public bool Final; }
     readonly Dictionary<string, ShareRow> lsRows = new();   // one row per file + visitor, updated in place (no rebuild, no flicker)
@@ -302,7 +302,21 @@ public sealed partial class MainWindow
         var swDone = new ToggleSwitch { Header = "Turn off the server when all files are downloaded", OnContent = "On", OffContent = "Off", IsOn = lsStopWhenDone, Margin = new Thickness(0, 12, 0, 0) };
         swDone.Toggled += (_, _) => { lsStopWhenDone = swDone.IsOn; };
         oc.Children.Add(swDone);
-        oc.Children.Add(ATb("A file counts as downloaded once this computer has sent it completely. When every file has been sent, the link turns off after a few seconds.", "MiCaption", 0.75, true));
+        oc.Children.Add(ATb("A file counts as downloaded once this computer has sent it completely. When every file has been sent, the link turns off (visitors then see \"This link has been expired\").", "MiCaption", 0.75, true));
+        var keepHead = ATb("After the last download, keep the link working for", "MiSubhead", 1, false); keepHead.Margin = new Thickness(0, 6, 0, 0); oc.Children.Add(keepHead);
+        var keepSeg = new Grid { ColumnSpacing = 8 }; var keepBtns = new List<(Button B, int M)>(); int ki = 0;
+        foreach (var (label, mins) in new[] { ("Right away", 0), ("5 min", 5), ("15 min", 15), ("1 hour", 60) })
+        {
+            keepSeg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var kb = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 40, Style = Sty(mins == lsKeepMin ? "MiPrimaryButton" : "MiButton") };
+            AName(kb, "Keep the link working: " + label); int mm = mins;
+            kb.Click += (_, _) => { lsKeepMin = mm; foreach (var x in keepBtns) x.B.Style = Sty(x.M == lsKeepMin ? "MiPrimaryButton" : "MiButton"); };
+            Grid.SetColumn(kb, ki++); keepSeg.Children.Add(kb); keepBtns.Add((kb, mins));
+        }
+        keepHead.Opacity = keepSeg.Opacity = lsStopWhenDone ? 1 : 0.45; keepSeg.IsHitTestVisible = lsStopWhenDone;   // only meaningful when the switch above is on
+        swDone.Toggled += (_, _) => { keepHead.Opacity = keepSeg.Opacity = swDone.IsOn ? 1 : 0.45; keepSeg.IsHitTestVisible = swDone.IsOn; };
+        oc.Children.Add(keepSeg);
+        oc.Children.Add(ATb("Switch off: the link stays on until its time above is over. Windows shows a notification when the link ends. You can also stop it from the Move It tray icon.", "MiCaption", 0.75, true));
         shareBody.Children.Add(ShareCard(oc));
 
         var start = ABtn("Create link", ShareStart, true); start.HorizontalAlignment = HorizontalAlignment.Stretch; start.IsEnabled = QuickTunnel.Available && lsPicked.Count > 0;
@@ -333,10 +347,12 @@ public sealed partial class MainWindow
         var items = await Task.Run(() => LinkShare.Collect(lsPicked));
         if (items.Count == 0) { await Msg("Nothing to share", "I could not read any file from your choice."); return; }
         ShareStop();
-        var s = new LinkShare(items, DeviceName, lsPw, TimeSpan.FromHours(lsHours)) { StopWhenDone = lsStopWhenDone };
+        var s = new LinkShare(items, DeviceName, lsPw, TimeSpan.FromHours(lsHours)) { StopWhenDone = lsStopWhenDone, KeepAfterDone = TimeSpan.FromMinutes(lsKeepMin) };
         try { s.Start(); } catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
         lshare = s; lsUrl = ""; lsQr = null;
-        s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = "Sharing stopped. The link no longer works."; if (current == SharePage) RenderSharePick(); });
+        s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = "Sharing finished. The link has expired."; if (current == SharePage) RenderSharePick(); });
+        // all files sent (or time up): the link already shows "expired" to visitors; the server and tunnel close by themselves after the grace time (LinkShare.Grace)
+        s.Expired = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; lsNote = "The link has expired."; try { Toasts.Notify("Link expired", "The link has ended. Visitors now see that it has expired."); } catch { } if (lsStopsText != null) lsStopsText.Text = "Expired"; });   // NOT ShareStop(): the server and tunnel must stay up for the grace time so visitors see the expired page, not Cloudflare's Error 1033
         var t = new QuickTunnel(); ltunnel = t;
         t.Ready = url => DispatcherQueue.TryEnqueue(async () => { if (lshare != s) return; lsDirect = LinkShare.DirectLink(url, s.Token); lsUrl = LinkShare.BrandedLink(url, s.Token); await LoadShareQr(); if (lshare == s && current == SharePage) RenderShareLive(); });
         t.Failed = msg => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = msg; if (current == SharePage) RenderSharePick(); });
@@ -495,7 +511,7 @@ public sealed partial class MainWindow
         if (lsStopsText != null)
         {
             var left = s.ExpiresUtc - DateTime.UtcNow;
-            lsStopsText.Text = left.TotalSeconds <= 0 ? "Stopped" : UiKit.Duration(left.TotalSeconds);
+            lsStopsText.Text = s.IsExpired ? "Expired" : left.TotalSeconds <= 0 ? "Stopped" : UiKit.Duration(left.TotalSeconds);
         }
         var dls = s.Downloads();
         if (dls.Count == 0)
