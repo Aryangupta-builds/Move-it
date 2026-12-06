@@ -48,6 +48,41 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
+          # ---- A. check every .xaml file: first bytes + is it real XML? (the file with "XML ERROR" or "BAD" is the culprit)
+          function Test-XamlFile($p) {
+            if (-not (Test-Path -LiteralPath $p)) { Write-Host "MISSING  $p"; return }
+            $b = [System.IO.File]::ReadAllBytes($p)
+            $n = [Math]::Min(12, $b.Length)
+            $hex = '(empty file)'
+            if ($n -gt 0) { $hex = ($b[0..($n-1)] | ForEach-Object { $_.ToString('X2') }) -join ' ' }
+            $res = 'xml OK'
+            try { $d = New-Object System.Xml.XmlDocument; $d.Load($p) } catch { $res = 'XML ERROR: ' + $_.Exception.Message }
+            $first = ''
+            try { $first = (Get-Content -LiteralPath $p -TotalCount 1 -ErrorAction Stop) } catch {}
+            if ($first.Length -gt 60) { $first = $first.Substring(0, 60) }
+            $flag = ''
+            if ($res -ne 'xml OK' -or $b.Length -eq 0) { $flag = '   >>> BAD <<<' }
+            Write-Host "$p | $($b.Length) bytes | $hex | $res | line1: $first$flag"
+          }
+          Write-Host '== A. every xaml file in the repo (outside obj, bin, publish)'
+          Get-ChildItem -Recurse -File -Include *.xaml,*.xaml.* -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch '\\(obj|bin|publish|node_modules|\.git)\\' } |
+            ForEach-Object { Test-XamlFile $_.FullName }
+          # ---- B. the xaml files that the compiler was really given (input.json)
+          $obj0 = Get-ChildItem -Recurse -Directory -Filter 'win-x64' | Where-Object { $_.FullName -like '*\obj\x64\Release\*' } | Select-Object -First 1
+          if ($obj0) {
+            $in0 = Join-Path $obj0.FullName 'input.json'
+            if (Test-Path $in0) {
+              $raw0 = Get-Content $in0 -Raw
+              Write-Host '== B. xaml files listed in input.json'
+              [regex]::Matches($raw0, '"([^"]+\.xaml)"') | ForEach-Object { $_.Groups[1].Value.Replace('\\', '\') } | Sort-Object -Unique | ForEach-Object { Test-XamlFile $_ }
+            }
+          }
+          # ---- C. what MSBuild thinks the Page / ApplicationDefinition items are
+          Write-Host '== C. Page and ApplicationDefinition items (MSBuild)'
+          $proj0 = (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName
+          dotnet msbuild $proj0 -getItem:Page -getItem:ApplicationDefinition -p:Platform=x64 -p:RuntimeIdentifier=win-x64 2>&1 | Select-Object -First 80
+          Write-Host '== end of A/B/C, the old diagnostics follow'
           $obj = Get-ChildItem -Recurse -Directory -Filter 'win-x64' | Where-Object { $_.FullName -like '*\obj\x64\Release\*' } | Select-Object -First 1
           Write-Host "obj dir: $($obj.FullName)"
           Get-ChildItem $obj.FullName -Filter *.json | ForEach-Object { Write-Host "== $($_.Name) ($($_.Length) bytes)" }
