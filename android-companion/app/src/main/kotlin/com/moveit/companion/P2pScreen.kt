@@ -281,6 +281,23 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val qrBox = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; visibility = View.GONE }
         val qrBtn = a.ghostButton("Use a QR code instead") { qrBox.visibility = if (qrBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
         host.addView(qrBtn)
+        // "Connected" means paired: both people accepted the same 4-digit check code (or they were paired before)
+        fun connected(name: String) { wait.text = "Connected to $name. Which phone sends and which receives?"; row.visibility = View.VISIBLE; anyway.visibility = View.GONE; pairBtn.visibility = View.GONE; anim.visibility = View.GONE; qrBox.visibility = View.GONE; qrBtn.visibility = View.GONE }
+        // asks the other phone to pair (the person there taps Pair; both see the same 4-digit code)
+        fun pairWith(f: P2pFound) {
+            pairBtn.visibility = View.GONE; wait.text = "Waiting for " + f.name + " to accept…"
+            Thread {
+                var ok = false; var reached = true
+                try { ok = P2pSender.sendPair(f.ip, f.port, deviceName) { code -> ui.post { if (g == gen) wait.text = "Waiting for " + f.name + " to accept. The code on both phones must be " + code + "." } } } catch (e: Exception) { reached = false }
+                ui.post {
+                    if (g == gen) {
+                        if (ok) { PairedPhones.add(a, f.name); connected(f.name) }
+                        else { wait.text = if (reached) f.name + " did not accept." else "Could not reach " + f.name + ". Both phones must be on the same Wi-Fi, hotspot or cable."; pairBtn.visibility = View.VISIBLE; pairBtn.setOnClickListener { pairWith(f) } }
+                    }
+                }
+            }.start()
+        }
+        // the QR block is after pairWith on purpose: a local function must be declared before it is used
         run {
             val ip = P2p.localIps().firstOrNull()
             if (ip == null) qrBox.addView(text("No network. Join Wi-Fi (or turn on a hotspot) first.", 13f, Theme.warn))
@@ -301,22 +318,6 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             })
         }
         host.addView(qrBox)
-        // "Connected" means paired: both people accepted the same 4-digit check code (or they were paired before)
-        fun connected(name: String) { wait.text = "Connected to $name. Which phone sends and which receives?"; row.visibility = View.VISIBLE; anyway.visibility = View.GONE; pairBtn.visibility = View.GONE; anim.visibility = View.GONE; qrBox.visibility = View.GONE; qrBtn.visibility = View.GONE }
-        // asks the other phone to pair (the person there taps Pair; both see the same 4-digit code)
-        fun pairWith(f: P2pFound) {
-            pairBtn.visibility = View.GONE; wait.text = "Waiting for " + f.name + " to accept…"
-            Thread {
-                var ok = false; var reached = true
-                try { ok = P2pSender.sendPair(f.ip, f.port, deviceName) { code -> ui.post { if (g == gen) wait.text = "Waiting for " + f.name + " to accept. The code on both phones must be " + code + "." } } } catch (e: Exception) { reached = false }
-                ui.post {
-                    if (g == gen) {
-                        if (ok) { PairedPhones.add(a, f.name); connected(f.name) }
-                        else { wait.text = if (reached) f.name + " did not accept." else "Could not reach " + f.name + ". Both phones must be on the same Wi-Fi, hotspot or cable."; pairBtn.visibility = View.VISIBLE; pairBtn.setOnClickListener { pairWith(f) } }
-                    }
-                }
-            }.start()
-        }
         if ((P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.ghostButton("Received apps") { showApps() })
         backButton()
         // this phone answers the other phone's search (so both see each other); it refuses any file request on this screen
