@@ -163,12 +163,7 @@ public sealed partial class MainWindow
                 autoStatus = "Cleaning junk files...";
                 try
                 {
-                    long freed = await Task.Run(() =>
-                    {
-                        long f = 0;
-                        foreach (var g in JunkCleaner.Groups().Where(x => x.Default)) { JunkCleaner.Scan(g, ct); f += JunkCleaner.Clean(g, ct).freed; }
-                        return f;
-                    }, ct);
+                    long freed = await Task.Run(() => CleanRunner.AutoClean(ct), ct);
                     done.Add("Junk: freed " + Fmt(freed));
                 }
                 catch (OperationCanceledException) { throw; }
