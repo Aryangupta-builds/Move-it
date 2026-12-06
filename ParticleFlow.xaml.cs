@@ -309,7 +309,7 @@ public sealed partial class ParticleFlow : UserControl
     void Hook() { if (hooked || paused) return; last = clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; hooked = true; }
     void Unhook() { if (!hooked) return; CompositionTarget.Rendering -= OnFrame; hooked = false; }
 
-    static readonly bool LowEnd = Environment.ProcessorCount <= 4;
+    static readonly bool LowEnd = Environment.ProcessorCount <= 4 || Lean.LowRam;
     void OnFrame(object? sender, object e)
     {
         double now = clock.Elapsed.TotalSeconds;

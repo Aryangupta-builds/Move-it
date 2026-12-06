@@ -19,7 +19,7 @@ public sealed partial class MainWindow
     void StartAutoScheduler()
     {
         if (autoTimer != null) return;   // started once (from the constructor, so it also runs when Move It starts hidden in the tray)
-        autoTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };   // first look one minute after start, then every 10 minutes
+        autoTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(Lean.LowRam ? 3 : 1) };   // first look one minute after start, then every 10 minutes
         autoTimer.Tick += async (_, _) => { autoTimer!.Interval = TimeSpan.FromMinutes(10); await AutoTick(false); };
         autoTimer.Start();
         // the first line of update-log.txt after every start: proves the scheduler runs and shows the settings it works with

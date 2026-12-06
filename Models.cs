@@ -44,6 +44,7 @@ public class AppSettings
     public DateTime AutoLastDrivers { get; set; } = DateTime.MinValue;
     public DateTime AutoLastJunk { get; set; } = DateTime.MinValue;
     public string UpdateUrl { get; set; } = "https://api.github.com/repos/Aryangupta-builds/Move-it/releases/latest";   // only contacted when the user presses "Check for updates"; clear it to disable
+    public string WorkerUrl { get; set; } = LinkShare.DefaultWorker;   // "Short link address": the Cloudflare Worker that shows https://<worker>/<tunnel>/<token>; empty = the app shows the old Move It link instead
 }
 
 // One row in the Send file list

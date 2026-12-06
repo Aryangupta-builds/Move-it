@@ -899,6 +899,14 @@
               </Border>
               <Border Style="{StaticResource GlassCard}">
                 <StackPanel Spacing="10">
+                  <TextBlock Text="Short link address" Style="{StaticResource MiSubhead}"/>
+                  <TextBox x:Name="WorkerUrlBox" Header="Worker address (https)" PlaceholderText="https://your-worker.workers.dev" LostFocus="WorkerUrl_LostFocus"/>
+                  <TextBlock Text="&quot;Create link&quot; then shows https://&lt;this address&gt;/&lt;name&gt;/&lt;code&gt; instead of the long trycloudflare address. Leave it empty to use the old Move It link. Needs the Move It Cloudflare Worker (moveit-link-worker.js)." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="WorkerUrlNote" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource GlassCard}">
+                <StackPanel Spacing="10">
                   <TextBlock Text="About" Style="{StaticResource MiSubhead}"/>
                   <StackPanel Orientation="Horizontal" Spacing="14">
                     <Image Source="ms-appx:///Assets/logo.png" Width="52" Height="52"/>

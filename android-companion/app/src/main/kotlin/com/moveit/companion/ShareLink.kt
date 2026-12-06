@@ -691,6 +691,39 @@ var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabl
 object LinkBrand {
     const val SITE = "https://aryangupta-builds.github.io/Move-it/get/"
 
+    /** the Move It Cloudflare Worker (moveit-link-worker.js); the same address as the Windows app. Empty in Settings/the field below = the old Move It link */
+    const val DEFAULT_WORKER = "https://young-art-3fe2.rr-surprise.workers.dev"
+
+    /** "" when the text is empty or not a plain https address; otherwise https://host (no path, no slash at the end) */
+    fun normalizeWorker(text: String?): String {
+        var s = (text ?: "").trim()
+        if (s.isEmpty()) return ""
+        if (!s.contains("://")) s = "https://$s"
+        return try {
+            val u = Uri.parse(s)
+            val host = u.host ?: ""
+            if (u.scheme != "https" || host.isEmpty() || !host.contains('.')) "" else "https://" + host + (if (u.port > 0) ":" + u.port else "")
+        } catch (e: Exception) { "" }
+    }
+
+    /**
+     * Short link: <worker>/lhr/<name>/<token>. The phone's public address is xxxx.lhr.life (localhost.run), so the Worker needs the "lhr" prefix
+     * (the Windows app uses <worker>/<name>/<token> for trycloudflare). The Worker opens the real address for the visitor.
+     */
+    fun short(worker: String?, publicUrl: String, token: String): String {
+        val w = normalizeWorker(worker)
+        if (w.isEmpty()) return branded(publicUrl, token)
+        return try {
+            val u = Uri.parse(publicUrl)
+            val host = (u.host ?: "").lowercase()
+            val suffix = ".lhr.life"
+            if (u.scheme == "https" && host.endsWith(suffix) && host.length > suffix.length) {
+                val name = host.substring(0, host.length - suffix.length)
+                if (!name.contains('.')) "$w/lhr/$name/$token" else branded(publicUrl, token)
+            } else branded(publicUrl, token)
+        } catch (e: Exception) { branded(publicUrl, token) }
+    }
+
     fun direct(publicUrl: String, token: String): String = publicUrl.trimEnd('/') + "/s/" + token + "/"
 
     fun branded(publicUrl: String, token: String): String {
@@ -884,6 +917,16 @@ class ShareLinkScreen(private val a: MainActivity) {
                     }
                 }
                 addView(toggle)
+            }, a.lp(bottom = 12))
+            addView(a.settingsCard("Short link address", "Optional. The link you share looks like https://<this address>/lhr/<name>/<code>. Leave it empty for the old Move It link.") {
+                a.field(this, "https://your-worker.workers.dev", android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI).apply {
+                    setText(workerUrl())
+                    addTextChangedListener(object : android.text.TextWatcher {
+                        override fun afterTextChanged(e: android.text.Editable?) { prefs.edit().putString("worker_url", LinkBrand.normalizeWorker(e?.toString())).apply() }
+                        override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) { }
+                        override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
+                    })
+                }
             }, a.lp(bottom = 12))
             startBtn = a.primaryButton("Create link") { start() }.also { addView(it) }
             refreshSetup()
@@ -1118,9 +1161,12 @@ class ShareLinkScreen(private val a: MainActivity) {
         }
     }
 
-    private fun currentLink(): String? { val s = server ?: return null; return publicUrl?.let { LinkBrand.branded(it, s.token) } ?: lanLink(s) }
+    /** the Worker address chosen on the share setup screen (empty = old Move It link) */
+    private fun workerUrl(): String = prefs.getString("worker_url", LinkBrand.DEFAULT_WORKER) ?: LinkBrand.DEFAULT_WORKER
 
-    /** the plain address of the tunnel (no MOVE IT page in between), for people who want it */
+    private fun currentLink(): String? { val s = server ?: return null; return publicUrl?.let { LinkBrand.short(workerUrl(), it, s.token) } ?: lanLink(s) }
+
+    /** the long public address of the tunnel (no short link, no MOVE IT page in between), for people who want it */
     private fun directLink(): String? { val s = server ?: return null; return publicUrl?.let { LinkBrand.direct(it, s.token) } ?: lanLink(s) }
 
     private fun copyText(l: String) { (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Move It link", l)); toast("Link copied.") }

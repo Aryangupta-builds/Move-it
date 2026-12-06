@@ -308,7 +308,7 @@ public sealed partial class MainWindow : Window
         ThemeRadio.SelectedIndex = cfg.Theme == "Light" ? 1 : cfg.Theme == "Dark" ? 2 : 0;
         NameBox.Text = cfg.DeviceName; NameBox.PlaceholderText = Environment.MachineName;
         StartupSwitch.IsOn = StartupReg.IsEnabled(); TraySwitch.IsOn = cfg.TrayEnabled;
-        UpdateUrlBox.Text = cfg.UpdateUrl; AutoUpdateSwitch.IsOn = cfg.AutoUpdate;
+        UpdateUrlBox.Text = cfg.UpdateUrl; AutoUpdateSwitch.IsOn = cfg.AutoUpdate; WorkerUrlBox.Text = cfg.WorkerUrl ?? ""; WorkerUrlNote.Text = "";
         FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; Net.AllowPlainFallback = cfg.AllowPlain;
         JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
         // a name the person chose replaces the generic "This laptop" label everywhere
@@ -377,6 +377,14 @@ public sealed partial class MainWindow : Window
     void Open_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.OpenWhenDone = OpenSwitch.IsOn; SaveSettings(); }
     // ---------- updates (safe workflow: user starts it, https only, SHA-256 checked, user confirms before the installer runs) ----------
     UpdateInfo? pendingUpdate;
+    void WorkerUrl_LostFocus(object s, RoutedEventArgs e)
+    {
+        var raw = (WorkerUrlBox.Text ?? "").Trim();
+        var norm = LinkShare.NormalizeWorker(raw);
+        if (raw.Length > 0 && norm.Length == 0) { WorkerUrlNote.Text = "That is not a valid https address. The old Move It link is used."; cfg.WorkerUrl = ""; WorkerUrlBox.Text = ""; }
+        else { WorkerUrlNote.Text = norm.Length == 0 ? "Empty: the old Move It link is used." : "Saved. New links use this address."; cfg.WorkerUrl = norm; WorkerUrlBox.Text = norm; }
+        SaveSettings();
+    }
     void UpdateUrl_LostFocus(object s, RoutedEventArgs e) { cfg.UpdateUrl = UpdateUrlBox.Text.Trim(); SaveSettings(); }
 
     async void UpdateCheck_Click(object s, RoutedEventArgs e)

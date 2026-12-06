@@ -354,7 +354,7 @@ public sealed partial class MainWindow
         // all files sent (or time up): the link already shows "expired" to visitors; the server and tunnel close by themselves after the grace time (LinkShare.Grace)
         s.Expired = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; lsNote = "The link has expired."; try { Toasts.Notify("Link expired", "The link has ended. Visitors now see that it has expired."); } catch { } if (lsStopsText != null) lsStopsText.Text = "Expired"; });   // NOT ShareStop(): the server and tunnel must stay up for the grace time so visitors see the expired page, not Cloudflare's Error 1033
         var t = new QuickTunnel(); ltunnel = t;
-        t.Ready = url => DispatcherQueue.TryEnqueue(async () => { if (lshare != s) return; lsDirect = LinkShare.DirectLink(url, s.Token); lsUrl = LinkShare.BrandedLink(url, s.Token); await LoadShareQr(); if (lshare == s && current == SharePage) RenderShareLive(); });
+        t.Ready = url => DispatcherQueue.TryEnqueue(async () => { if (lshare != s) return; lsDirect = LinkShare.DirectLink(url, s.Token); lsUrl = LinkShare.ShortLink(cfg.WorkerUrl, url, s.Token); await LoadShareQr(); if (lshare == s && current == SharePage) RenderShareLive(); });
         t.Failed = msg => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = msg; if (current == SharePage) RenderSharePick(); });
         t.Start(s.Port);
         RenderShareLive();
@@ -425,7 +425,7 @@ public sealed partial class MainWindow
         });
         var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 }; btns.Children.Add(copy); btns.Children.Add(share);
         rt.Children.Add(btns);
-        // the plain tunnel address, for people who do not want the MOVE IT page in between
+        // the long tunnel address (trycloudflare), for people who do not want the short link
         var direct = new HyperlinkButton { Content = "Copy direct link", Padding = new Thickness(0), FontSize = 12 };
         direct.Click += async (_, _) =>
         {

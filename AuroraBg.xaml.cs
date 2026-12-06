@@ -16,7 +16,7 @@ public sealed partial class AuroraBg : UserControl
     bool dark = true, paused; double w = 1, h = 1;
     static readonly Windows.UI.ViewManagement.UISettings? ui = MakeUi();
     static Windows.UI.ViewManagement.UISettings? MakeUi() { try { return new Windows.UI.ViewManagement.UISettings(); } catch { return null; } }   // a failure here must never stop the app from starting
-    static bool Still { get { try { return ui != null && !ui.AnimationsEnabled; } catch { return false; } } }   // Windows "animation effects" off = no drifting clouds
+    static bool Still { get { try { return Lean.LowRam || (ui != null && !ui.AnimationsEnabled); } catch { return false; } } }   // Windows "animation effects" off, or a PC with 4 GB RAM or less = no drifting clouds
 
     public AuroraBg()
     {
