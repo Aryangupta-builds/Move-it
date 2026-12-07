@@ -41,6 +41,28 @@ public sealed partial class MainWindow
 {
     List<(string p, string rel)>? resumeFiles; List<string>? resumeDirs;
 
+    int autoTries;   // automatic resumes since the last finished transfer (at most 5, so a link that keeps dropping cannot loop forever)
+
+    // Automatic mode: the same steps as Resume_Click (compare with the other laptop by SHA-256, send only what is missing) but without a question. Never runs while a send is running or a dialog is open.
+    async Task AutoResume()
+    {
+        if (Sending || dialogOpen || targetIp == "") return;
+        var m = PendingStore.Load(); if (m == null || m.Files.Count == 0) return;
+        try
+        {
+            var all = m.Files.Where(f => f.Length == 2).Select(f => (p: f[0], rel: f[1])).ToList();
+            var existing = all.Where(f => File.Exists(f.p)).ToList();
+            HashSet<string> verified;
+            using (var to = new CancellationTokenSource(TimeSpan.FromMinutes(10))) verified = await Sender.FindVerified(targetIp, targetCode, existing, to.Token);
+            var rest = existing.Where(f => !verified.Contains(f.rel)).ToList();
+            if (rest.Count == 0) { PendingStore.Clear(); TxResDetails.Text += $"\n\nAfter reconnecting, all {verified.Count} file(s) were already on {targetName} and match (SHA-256 checked)."; return; }
+            if (Sending || dialogOpen) return;
+            resumeFiles = rest; resumeDirs = m.EmptyDirs;
+            Send_Click(SendBtn, new RoutedEventArgs());
+        }
+        catch (Exception ex) { TxResDetails.Text += "\n\nAutomatic resume could not start: " + ex.Message + ". Press \"Resume interrupted transfer\" to try again."; }
+    }
+
     async void Resume_Click(object s, RoutedEventArgs e)
     {
         if (Sending || dialogOpen) return;

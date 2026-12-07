@@ -18,10 +18,22 @@ android {
         getByName("debug") {
             storeFile = file("moveit-debug.jks"); storePassword = "android"; keyAlias = "moveit"; keyPassword = "android"
         }
+        // production key: only from the environment (GitHub Actions secrets), never from the repository
+        System.getenv("MOVEIT_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let { path ->
+            create("release") {
+                storeFile = file(path)
+                storePassword = System.getenv("MOVEIT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MOVEIT_KEY_ALIAS")
+                keyPassword = System.getenv("MOVEIT_KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
-        // Debug-signed on purpose: the APK is handed out by the user's own laptop (sideload), not by the Play Store.
-        release { isMinifyEnabled = false }
+        // Signed with the production key when the secrets exist, otherwise left unsigned. Debug builds keep the old fixed key.
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

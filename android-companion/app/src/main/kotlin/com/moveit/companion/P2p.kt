@@ -47,6 +47,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   per item: sender frame(meta: cat, name, rel, size, mtime, label, set) ; receiver 1 byte: 1 send, 0 already there, 2 cannot save
  *             if 1: chunks (int n > 0 + n bytes) ... then int 0 + 32 bytes SHA-256 = complete, or int -1 = abandoned by the sender
  *   end: sender int 0 ; receiver frame({saved, skipped, failed, bytes, problems})
+ * Optional extension "pl" (small-file pipelining): only when the sender put "pl":1 in its header AND the receiver answered "pl":1 in its ok frame. Then a file of up to P2p.SMALL bytes is sent with "pl":1 in its meta frame
+ *   WITHOUT waiting for the 1 byte answer (the answers are read later, in order); if the answer is 0 or 2 the receiver reads and drops that file's data frames. An older phone or laptop never sees the key.
+ * Optional extension "rs" (resume and identical-file check, migration only, same two-sided announcement): for a file that is not pipelined the receiver may answer 3 + long length + 32 bytes SHA-256 of what it
+ *   already has (an unfinished part, or a file of the same size). The sender hashes the same number of bytes and answers 1 (send only the rest) or 0 (send from the start). The final SHA-256 is always of the whole file.
+ * Optional extension "cz" (compression, same two-sided announcement): a file whose meta has "cz":1 sends each chunk as int n + int original length + n bytes (zlib; n == original length means stored as it is). SHA-256 is of the original data.
+ * "rs" also works for chosen files from the laptop (PhoneSend.cs): there only an unfinished file of the same send is offered.
+ * Optional extension "pc" (parallel connections for big files of a phone -> phone migration, two-sided announcement): see P2pParallel.kt. Meta "pc": number of streams; after answer 1 the sender sends 1 byte, 1 = parallel, 0 = normal.
  * Nothing is ever accepted without a tap on the receiving phone. The data is encrypted; the person compares the 4-digit code on both screens.
  */
 object P2p {
@@ -54,6 +61,9 @@ object P2p {
     const val UDP_PORT = 50510
     const val MAX_ITEMS = 200000
     const val CHUNK = 1 shl 18
+    const val RESERVE_MIN = 4L shl 20   // from this size the space for a received file is set aside before the data comes
+    const val SMALL = 256 shl 10        // up to this size a file may be sent pipelined (extension "pl")
+    const val BIG = 1 shl 20            // from this size a thread reads ahead (sender) or writes behind (receiver)
     const val FOLDER = "MOVE IT"
     val MAGIC = byteArrayOf(0x4D, 0x49, 0x50, 0x34)   // "MIP4"
 
@@ -136,12 +146,43 @@ class P2pItem(
     val label: String = "", val set: String = "", val entries: Int = 0
 )
 
+/** reads [length] bytes into [d]; false when the stream ends early */
+private fun feed(input: InputStream, length: Long, d: MessageDigest, stopped: () -> Boolean): Boolean {
+    val b = ByteArray(P2p.CHUNK); var left = length
+    while (left > 0) {
+        if (stopped()) throw IOException("Cancelled")
+        val n = input.read(b, 0, minOf(b.size.toLong(), left).toInt())
+        if (n < 0) return false
+        d.update(b, 0, n); left -= n
+    }
+    return true
+}
+
+private val COMPRESSIBLE = setOf("txt", "csv", "tsv", "json", "xml", "log", "html", "htm", "css", "js", "md", "sql", "svg", "vcf", "ics", "srt", "bmp", "wav")
+
+/** one zlib block; -1 when it does not save at least a tenth (the block is then sent as it is) */
+private fun pack(d: java.util.zip.Deflater, data: ByteArray, len: Int, out: ByteArray): Int {
+    d.reset(); d.setInput(data, 0, len); d.finish()
+    var n = 0
+    while (!d.finished() && n < out.size) n += d.deflate(out, n, out.size - n)
+    return if (d.finished() && n < len - len / 10) n else -1
+}
+
+private fun unpack(i: java.util.zip.Inflater, data: ByteArray, n: Int, out: ByteArray, raw: Int) {
+    i.reset(); i.setInput(data, 0, n)
+    var o = 0
+    try {
+        while (o < raw) { val k = i.inflate(out, o, raw - o); if (k == 0) break; o += k }
+    } catch (e: java.util.zip.DataFormatException) { throw IOException("Bad data from the other device.") }
+    if (o != raw) throw IOException("Bad data from the other device.")
+}
+
 class P2pFound(val name: String, val ip: String, val port: Int)
 class P2pRequest(
     val sender: String, val fromPc: Boolean, val migrate: Boolean, val code: String, val count: Int, val bytes: Long,
-    val cats: List<Triple<String, Int, Long>>, val preview: List<String>, val session: String
+    val cats: List<Triple<String, Int, Long>>, val preview: List<String>, val session: String, val resumable: Boolean = false
 )
-class P2pProgress(val done: Long, val total: Long, val file: String, val index: Int, val count: Int, val cat: String = "")
+class P2pProgress(val done: Long, val total: Long, val file: String, val index: Int, val count: Int, val cat: String = "", val ati: AtiStats? = null)
 
 /** kind: 1 finished, 2 failed, 3 rejected or cancelled */
 class P2pResult(
@@ -167,10 +208,17 @@ class P2pReceiver(
     private var udp: DatagramSocket? = null
     @Volatile private var active: Socket? = null
 
-    private class Sink(val stream: OutputStream, val finish: (Boolean) -> Unit)
+    /** something already here that may be offered to the sender: an unfinished part, or (migration) a file of the same size */
+    private class Have(val length: Long, val read: () -> InputStream, val drop: () -> Unit, val twin: File?)
+
+    /** keep: closes an unfinished file WITHOUT deleting it, so that it can be continued (null = cannot be continued) */
+    private class Sink(val stream: OutputStream, val keep: (() -> Unit)? = null, val finish: (Boolean) -> Unit)
+    private val verified = HashSet<String>()   // files of the running migration that arrived complete and passed the SHA-256 check: only these may be answered "already there" when the sender comes back
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        expireParts()   // unfinished files stay for 24 hours so that they can be continued
+        expireDownloads()
         try {
             val ss = ServerSocket()
             try { ss.receiveBufferSize = 1 shl 20 } catch (e: Exception) { }   // big TCP window = more speed on fast Wi-Fi (must be set before bind)
@@ -229,11 +277,12 @@ class P2pReceiver(
         val pa = h.optJSONArray("preview") ?: JSONArray()
         for (i in 0 until minOf(pa.length(), 8)) preview.add(pa.optString(i).take(160))
         return P2pRequest(h.optString("name", "Another device").take(60), h.optString("from") == "pc", h.optString("kind") == "migrate",
-            code, count, bytes, cats, preview, h.optString("session").take(64))
+            code, count, bytes, cats, preview, h.optString("session").take(64), h.optInt("rs") == 1 && h.optString("session").isNotEmpty())
     }
 
     private fun handle(c: Socket) {
         var req: P2pRequest? = null
+        val ati = Ati.begin(ctx, "receive", P2p.CHUNK)
         var saved = 0; var skipped = 0; var failed = 0; var bytes = 0L
         val notes = ArrayList<String>()
         val scan = ArrayList<String>()
@@ -241,7 +290,7 @@ class P2pReceiver(
         fun flushScan() { if (scan.isNotEmpty()) { MediaScannerConnection.scanFile(ctx, scan.toTypedArray(), null, null); scan.clear() } }
         try {
             c.soTimeout = 15000; c.tcpNoDelay = true
-            val rawIn = c.getInputStream().buffered(1 shl 18)
+            val rawIn = TimedIn(c.getInputStream(), ati).buffered(ati.ioBuf)   // the time spent waiting here is the network
             val rawOut = c.getOutputStream().buffered(1 shl 12)
             val hin = DataInputStream(rawIn)
             val magic = ByteArray(4); hin.readFully(magic)
@@ -269,8 +318,8 @@ class P2pReceiver(
             }
             val r = parseRequest(hdr, keys.code)
             req = r
-            var why = refusal(r)
-            val resumed = r.migrate && r.session.isNotEmpty() && r.session == allowed
+            val resumed = (r.migrate || r.resumable) && r.session.isNotEmpty() && r.session == allowed
+            var why = if (resumed && !r.migrate) null else refusal(r)   // a continued file send was already checked: part of it is on the phone
             if (why == null && resumed) onResume(r)
             if (why == null && !resumed) {
                 val q = ArrayBlockingQueue<Boolean>(1)
@@ -283,12 +332,18 @@ class P2pReceiver(
                 onFinish(r, P2pResult(3, reason))
                 return
             }
-            if (r.migrate) allowed = r.session
-            P2p.writeFrame(dout, JSONObject().put("ok", true)); dout.flush()
+            if (r.migrate || r.resumable) { if (r.session != allowed) verified.clear(); allowed = r.session }
+            val plOk = hdr.optInt("pl") == 1   // the sender announced small-file pipelining: answered only then (an older sender never sees the key)
+            val czOk = hdr.optInt("cz") == 1
+            val rsOk = r.resumable
+            val pcOk = r.migrate && hdr.optInt("pc") == 1
+            P2p.writeFrame(dout, JSONObject().put("ok", true).also { if (plOk) it.put("pl", 1); if (rsOk) it.put("rs", 1); if (czOk) it.put("cz", 1); if (pcOk) it.put("pc", 1) }); dout.flush()
+            ati.start()
             c.soTimeout = 90000   // a lost connection is noticed, so the sender can come back
             val digest = MessageDigest.getInstance("SHA-256")
             val buf = ByteArray(P2p.CHUNK)
-            var done = 0L; var lastTick = 0L; var index = 0
+            val zbuf = ByteArray(P2p.CHUNK); val inflater = java.util.zip.Inflater()
+            var done = 0L; var lastTick = 0L; var index = 0; var wireIn = 0L
             while (true) {
                 val m = P2p.readFrame(din) ?: break
                 if (!running.get()) throw IOException("Receiving was stopped.")
@@ -299,14 +354,72 @@ class P2pReceiver(
                 var answer = 1
                 var sink: Sink? = null
                 var mem: ByteArrayOutputStream? = null
+                val piped = plOk && m.optInt("pl") == 1
+                val packed = czOk && m.optInt("cz") == 1
+                val dlKey = if (rsOk && !r.migrate) hex(listOf(r.session, index.toString(), m.optString("rel"), name, size.toString(), m.optLong("mtime").toString()).joinToString("\u0000")) else ""
+                val open: (Long) -> Sink? = { offset ->
+                    if (!r.migrate && dlKey.isNotEmpty()) openDownloadPart(P2p.cleanName(name), P2p.cleanRel(m.optString("rel")) ?: "", dlKey, offset)
+                    else if (!r.migrate) openDownload(P2p.cleanName(name), P2p.cleanRel(m.optString("rel")) ?: "")
+                    else if (cat == "apps") openApp(m, size, rsOk, offset)
+                    else openShared(m, size, scan, rsOk, offset)
+                }
+                // "rs": offer what is already here (never for a pipelined file: its data is already on the way)
+                var offer: Have? = null; var have = 0L
+                digest.reset()
+                if (rsOk && !isData && !piped) {
+                    try {
+                        offer = if (!r.migrate) { if (verified.contains(dlKey)) null else downloadHave(dlKey, size) }
+                        else {
+                            val part = partFile(m, cat, size)
+                            if (part.isFile && part.length() in 1..size) Have(part.length(), { FileInputStream(part) }, { part.delete(); forgetPart(part) }, null)
+                            else twin(m, cat, size)?.takeIf { !verified.contains(it.absolutePath) }?.let { t -> Have(t.length(), { FileInputStream(t) }, { }, t) }
+                        }
+                        val o = offer
+                        if (o != null) {
+                            have = o.length
+                            val ok = o.read().use { feed(it, have, digest) { !running.get() } }
+                            if (!ok) offer = null
+                        }
+                    } catch (e: Exception) { if (!running.get()) throw e; offer = null }
+                    if (offer == null) { digest.reset(); have = 0L }
+                }
+                var got = 0L
+                var sameAsHere: File? = null
+                val offered = offer
+                if (offered != null) {
+                    dout.writeByte(3); dout.writeLong(have); dout.write((digest.clone() as MessageDigest).digest()); dout.flush()
+                    c.soTimeout = 900000   // the sender now hashes the same bytes: a very large file takes minutes
+                    val go = din.readByte().toInt()
+                    c.soTimeout = 90000
+                    if (go != 1) { digest.reset(); offered.drop() }
+                    try {
+                        if (go == 1 && offered.twin != null) {   // the file here is the same: nothing to write, only the final check follows
+                            sameAsHere = offered.twin; got = have
+                            if (cat == "apps") appDir(m)
+                        } else {
+                            val s = open(if (go == 1) have else 0L)
+                            sink = s
+                            if (go == 1) got = have
+                            if (s == null) throw IOException("it is already there")
+                            if (size >= P2p.RESERVE_MIN) reserve(s, size)
+                        }
+                    } catch (e: Exception) {
+                        if (isFull(e)) throw e
+                        note("$name: could not be saved (${e.message})"); failed++; done += size
+                        drainBody(din, buf, packed)
+                        continue
+                    }
+                    done += got
+                } else {
                 try {
                     if (isData) {
                         if (size > 64L * 1024 * 1024) throw IOException("too large")
                         mem = ByteArrayOutputStream()
                     } else {
-                        sink = if (!r.migrate) openDownload(P2p.cleanName(name), P2p.cleanRel(m.optString("rel")) ?: "") else if (cat == "apps") openApp(m, size) else openShared(m, size, index, scan)
+                        sink = open(0L)
                     }
                     if (!isData && sink == null) answer = 0
+                    if (sink != null && size >= P2p.RESERVE_MIN) reserve(sink, size)
                 } catch (e: Exception) {
                     if (isFull(e)) throw e
                     answer = 2; note("$name: could not be saved (${e.message})")
@@ -315,34 +428,95 @@ class P2pReceiver(
                 if (answer != 1) {
                     if (answer == 0) skipped++ else failed++
                     done += size
+                    if (piped) drainBody(din, buf, packed)   // a pipelined file: its data is already on the way, read it and drop it
                     continue
                 }
+                }
                 var broken: Exception? = null
-                var got = 0L; var complete = false
-                digest.reset()
+                var complete = false
+                var sum = ByteArray(0)
+                var parallel = false
+                val asked = m.optInt("pc")
+                if (offered == null && pcOk && asked in 2..P2pParallel.MAX_STREAMS) parallel = din.readByte().toInt() == 1
+                if (parallel) {
+                    val s = sink ?: throw IOException("Bad data from the other device.")
+                    val out = s.stream as? FileOutputStream ?: throw IOException("Bad data from the other device.")
+                    val before = done; val wireBefore = wireIn
+                    try {
+                        val ss = server ?: throw IOException("Receiving was stopped.")
+                        ati.streams = asked
+                        val joined = P2pParallel.receive(ss, out.channel, size, asked, keys.recv, index, ati, { !running.get() }) { n ->
+                            done = before + n; wireIn = wireBefore + n
+                            val now = System.currentTimeMillis()
+                            if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats)) }
+                        }
+                        val end = din.readInt()
+                        if (end == 0) { sum = ByteArray(32); din.readFully(sum); complete = joined != null && MessageDigest.isEqual(sum, joined) }
+                    } catch (e: Exception) {
+                        val keep = s.keep
+                        if (keep != null && !isFull(e)) keep() else s.finish(false)
+                        throw e
+                    } finally { ati.streams = 1 }
+                }
+                val wr: AtiWriter? = if (!parallel && sink != null && size >= P2p.BIG) AtiWriter(sink.stream, ati) { !running.get() } else null   // big file: writing to storage runs behind the network reading
                 try {
-                    while (true) {
+                    while (!parallel) {
                         val n = din.readInt()
                         if (n == 0) {
-                            val sum = ByteArray(32); din.readFully(sum)
+                            sum = ByteArray(32); din.readFully(sum)
                             complete = got == size && MessageDigest.isEqual(sum, digest.digest())
                             break
                         }
                         if (n < 0) break
-                        if (n > buf.size || got + n > size) throw IOException("Bad data from the other device.")
-                        din.readFully(buf, 0, n); got += n; done += n
-                        digest.update(buf, 0, n)
-                        if (broken == null) {
-                            try { if (mem != null) mem.write(buf, 0, n) else sink?.stream?.write(buf, 0, n) }
-                            catch (e: Exception) { if (isFull(e)) throw e; broken = e }
+                        val raw = if (packed) din.readInt() else n   // raw = bytes of the file, n = bytes on the wire
+                        if (n > buf.size || raw <= 0 || raw > buf.size || n > raw || got + raw > size) throw IOException("Bad data from the other device.")
+                        if (!ati.gate(n, { !running.get() }, { })) throw IOException("Receiving was stopped.")
+                        if (wr != null) {
+                            val blk = wr.take() ?: throw IOException("Receiving was stopped.")
+                            if (n < raw) { din.readFully(zbuf, 0, n); unpack(inflater, zbuf, n, blk.data, raw) } else din.readFully(blk.data, 0, n)
+                            got += raw; done += raw; wireIn += n
+                            digest.update(blk.data, 0, raw)
+                            wr.put(blk, raw)
+                            val we = wr.error
+                            if (we != null && isFull(we)) throw we
+                        } else {
+                            if (n < raw) { din.readFully(zbuf, 0, n); unpack(inflater, zbuf, n, buf, raw) } else din.readFully(buf, 0, n)
+                            got += raw; done += raw; wireIn += n
+                            digest.update(buf, 0, raw)
+                            if (broken == null) {
+                                val t0 = System.nanoTime()
+                                try { if (mem != null) mem.write(buf, 0, raw) else sink?.stream?.write(buf, 0, raw) }
+                                catch (e: Exception) { if (isFull(e)) throw e; broken = e }
+                                ati.waitedDisk(System.nanoTime() - t0)
+                            }
                         }
                         val now = System.currentTimeMillis()
-                        if (now - lastTick > 250) { lastTick = now; onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat)) }
+                        if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats)) }
                     }
-                } catch (e: Exception) { sink?.finish?.invoke(false); throw e }
+                    if (wr != null) { wr.finish(); val we = wr.error; if (we != null) { if (isFull(we)) throw we; broken = we } }
+                } catch (e: Exception) {
+                    wr?.abort()
+                    val keep = sink?.keep
+                    if (keep != null && !isFull(e)) keep() else sink?.finish?.invoke(false)   // "rs": a cut connection leaves the part for the next try
+                    throw e
+                }
                 if (!complete || broken != null) {
                     sink?.finish?.invoke(false); failed++
                     note(name + ": " + (broken?.message ?: "it did not arrive complete or the check did not match"))
+                    continue
+                }
+                var identical = sameAsHere
+                if (identical == null && r.migrate && (piped || !rsOk) && sink != null) {   // pipelined file or older sender: compared by SHA-256 after it arrived
+                    try {
+                        val t = twin(m, cat, size)
+                        if (t != null) {
+                            val d = MessageDigest.getInstance("SHA-256")
+                            if (FileInputStream(t).use { feed(it, size, d) { !running.get() } } && MessageDigest.isEqual(d.digest(), sum)) identical = t
+                        }
+                    } catch (e: Exception) { }
+                }
+                if (identical != null) {
+                    sink?.finish?.invoke(false); verified.add(identical.absolutePath); skipped++
                     continue
                 }
                 try {
@@ -362,7 +536,7 @@ class P2pReceiver(
             val sum = JSONObject().put("saved", saved).put("skipped", skipped).put("failed", failed).put("bytes", bytes)
                 .put("problems", JSONArray().also { a -> notes.forEach { a.put(it) } })
             try { P2p.writeFrame(dout, sum); dout.flush() } catch (e: Exception) { }
-            if (index >= r.count) allowed = ""
+            if (index >= r.count) { allowed = ""; if (r.migrate) clearParts() }
             val short = if (index < r.count) "Only $index of ${r.count} items arrived." else ""
             onFinish(r, P2pResult(if (index < r.count) 2 else 1, short, saved, skipped, failed, bytes, notes))
         } catch (e: Exception) {
@@ -370,7 +544,35 @@ class P2pReceiver(
             val m = e.message ?: ""
             val text = if (isFull(e)) "This phone is out of storage space." else if (!running.get()) "Receiving was stopped." else if (m.isEmpty()) "The connection was interrupted." else m
             if (req != null) onFinish(req, P2pResult(if (!running.get()) 3 else 2, text, saved, skipped, failed, bytes, notes))
+        } finally { ati.end() }
+    }
+
+    /** a pipelined file that was refused: its data frames are read and dropped up to the end mark */
+    private fun drainBody(din: DataInputStream, buf: ByteArray, packed: Boolean) {
+        while (true) {
+            val n = din.readInt()
+            if (n == 0) { din.readFully(buf, 0, 32); return }
+            if (n < 0) return
+            if (packed) din.readInt()
+            if (n > buf.size) throw IOException("Bad data from the other device.")
+            din.readFully(buf, 0, n)
         }
+    }
+
+    /** Big file: Android sets the space aside now, so a full phone is noticed before the data starts (and not after gigabytes). Only "no space" counts; a file system that cannot do this is simply ignored. */
+    private fun reserve(sink: Sink, size: Long) {
+        val out = sink.stream as? FileOutputStream ?: return
+        if (sink.keep != null) {   // a part that may be continued is not pre-sized (its length must stay what really arrived): only the free space is checked
+            val free = P2p.freeBytes()
+            if (free >= 0 && free < size - out.channel.position()) { sink.finish(false); throw IOException("ENOSPC: No space left on device") }
+            return
+        }
+        val fd = out.fd
+        try { android.system.Os.posix_fallocate(fd, 0L, size) }
+        catch (e: android.system.ErrnoException) {
+            if (e.errno == android.system.OsConstants.ENOSPC) { sink.finish(false); throw IOException("ENOSPC: No space left on device") }
+        }
+        catch (e: Exception) { }
     }
 
     private fun isFull(e: Exception): Boolean { val m = e.message ?: ""; return m.contains("ENOSPC") || m.contains("No space") }
@@ -410,39 +612,116 @@ class P2pReceiver(
         return Sink(os) { ok -> try { os.close() } catch (e: Exception) { }; if (!ok) f.delete() }
     }
 
-    /** migration: the file goes to the same folder as on the old phone. null = it is already there (same name and size). */
-    private fun openShared(m: JSONObject, size: Long, index: Int, scan: ArrayList<String>): Sink? {
+    // ---------- unfinished files (".moveit-part"): their paths are listed in an app-private file ----------
+    private fun registry() = File(ctx.filesDir, "moveit-parts.txt")
+    private fun listed(): List<String> = try { registry().readLines().filter { it.isNotEmpty() } } catch (e: Exception) { emptyList() }
+    private fun rememberPart(f: File) { try { if (f.absolutePath !in listed()) registry().appendText(f.absolutePath + "\n") } catch (e: Exception) { } }
+    private fun forgetPart(f: File) { try { registry().writeText(listed().filter { it != f.absolutePath }.joinToString("") { it + "\n" }) } catch (e: Exception) { } }
+    private fun expireParts() {
+        for (p in listed()) {
+            val f = File(p)
+            if (p.endsWith(".moveit-part") && System.currentTimeMillis() - f.lastModified() > 24L * 60 * 60 * 1000) { f.delete(); forgetPart(f) }
+        }
+    }
+    private fun clearParts() {
+        for (p in listed()) if (p.endsWith(".moveit-part")) try { File(p).delete() } catch (e: Exception) { }
+        try { registry().delete() } catch (e: Exception) { }
+    }
+
+    // ---------- unfinished chosen files from the laptop: "id TAB location TAB time" ----------
+    private fun hex(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).take(16).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    private fun dlRegistry() = File(ctx.filesDir, "moveit-downloads.txt")
+    private fun dlList(): List<List<String>> = try { dlRegistry().readLines().map { it.split('\t') }.filter { it.size == 3 } } catch (e: Exception) { emptyList() }
+    private fun dlSave(l: List<List<String>>) { try { dlRegistry().writeText(l.joinToString("") { it.joinToString("\t") + "\n" }) } catch (e: Exception) { } }
+    private fun dlFind(id: String): String? = dlList().firstOrNull { it[0] == id }?.get(1)
+    private fun dlRemember(id: String, where: String) = dlSave(dlList().filter { it[0] != id } + listOf(listOf(id, where, System.currentTimeMillis().toString())))
+    private fun dlForget(id: String) = dlSave(dlList().filter { it[0] != id })
+    private fun dlDelete(where: String) {
+        try { if (where.startsWith("content:")) ctx.contentResolver.delete(Uri.parse(where), null, null) else File(where).delete() } catch (e: Exception) { }
+    }
+    private fun expireDownloads() {
+        for (e in dlList()) if (System.currentTimeMillis() - (e[2].toLongOrNull() ?: 0L) > 24L * 60 * 60 * 1000) { dlDelete(e[1]); dlForget(e[0]) }
+    }
+
+    private fun downloadHave(id: String, size: Long): Have? {
+        val where = dlFind(id) ?: return null
+        val read: () -> InputStream
+        val length: Long
+        if (where.startsWith("content:")) {
+            val uri = Uri.parse(where)
+            length = ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: return null
+            read = { ctx.contentResolver.openInputStream(uri) ?: throw IOException("Could not read the unfinished file.") }
+        } else {
+            val f = File(where); length = f.length()
+            read = { FileInputStream(f) }
+        }
+        return if (length in 1..size) Have(length, read, { dlDelete(where); dlForget(id) }, null) else null
+    }
+
+    /** like openDownload, but a cut connection keeps the unfinished file. null = this send already delivered it. */
+    private fun openDownloadPart(name: String, rel: String, id: String, offset: Long): Sink? {
+        if (verified.contains(id)) return null
+        val folder = if (rel.isEmpty()) P2p.FOLDER else P2p.FOLDER + "/" + rel
+        var where = dlFind(id)
+        if (where != null && offset == 0L) { dlDelete(where); dlForget(id); where = null }
+        val os: FileOutputStream
+        val close: () -> Unit
+        val publish: () -> Unit
+        if (Build.VERSION.SDK_INT >= 29) {
+            val cr = ctx.contentResolver
+            val uri = if (where != null) Uri.parse(where) else {
+                val cv = ContentValues()
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, mime(name))
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/$folder")
+                cv.put(MediaStore.MediaColumns.IS_PENDING, 1)
+                cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: throw IOException("Could not create the file in Downloads.")
+            }
+            dlRemember(id, uri.toString())
+            val pfd = cr.openFileDescriptor(uri, "rw") ?: throw IOException("Could not open the file for writing.")
+            os = FileOutputStream(pfd.fileDescriptor)
+            close = { try { pfd.close() } catch (e: Exception) { } }
+            publish = { val v = ContentValues(); v.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(uri, v, null, null) }
+        } else {
+            val dir = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, folder)
+            dir.mkdirs()
+            val part = File(dir, "moveit-$id.moveit-part")
+            dlRemember(id, part.absolutePath)
+            val raf = java.io.RandomAccessFile(part, "rw")
+            os = FileOutputStream(raf.fd)
+            close = { try { raf.close() } catch (e: Exception) { } }
+            publish = {
+                var n = 0; var f = numbered(dir, name, 0)
+                while (f.exists()) f = numbered(dir, name, ++n)
+                if (!part.renameTo(f)) throw IOException("could not be renamed")
+            }
+        }
+        try { os.channel.truncate(offset); os.channel.position(offset) } catch (e: Exception) { close(); throw e }
+        val keep: () -> Unit = { try { os.channel.truncate(os.channel.position()) } catch (e: Exception) { }; close() }
+        return Sink(os, keep) { ok ->
+            close()
+            if (ok) { publish(); verified.add(id) } else dlFind(id)?.let { dlDelete(it) }
+            dlForget(id)
+        }
+    }
+
+    /** the folder of a migrated file and its checked name */
+    private fun sharedPlace(m: JSONObject): Pair<File, String> {
         val rel = P2p.cleanRel(m.optString("rel")) ?: throw IOException("this folder is not allowed")
         val name = P2p.segment(m.getString("name"))
         if (name.isEmpty() || name == "." || name == "..") throw IOException("bad file name")
         val root = Environment.getExternalStorageDirectory()
-        val dir = if (rel.isEmpty()) root else File(root, rel)
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("the folder could not be created")
-        val dot = name.lastIndexOf('.')
-        val base = if (dot > 0) name.substring(0, dot) else name
-        val ext = if (dot > 0) name.substring(dot) else ""
-        var f = File(dir, name); var n = 1
-        while (f.exists()) {
-            if (f.isFile && f.length() == size) return null
-            f = File(dir, "$base ($n)$ext"); n++
-        }
-        val target = f
-        val part = File(dir, "moveit-$index.moveit-part")
-        val os = FileOutputStream(part)
-        val time = m.optLong("mtime")
-        return Sink(os) { ok ->
-            try { os.close() } catch (e: Exception) { }
-            if (!ok) part.delete()
-            else {
-                if (!part.renameTo(target)) { part.delete(); throw IOException("could not be renamed") }
-                if (time > 0) target.setLastModified(time)
-                scan.add(target.absolutePath)
-            }
-        }
+        return Pair(if (rel.isEmpty()) root else File(root, rel), name)
     }
 
-    /** migration: app packages are kept in the app's own folder until the person installs them */
-    private fun openApp(m: JSONObject, size: Long): Sink? {
+    private fun numbered(dir: File, name: String, n: Int): File {
+        if (n == 0) return File(dir, name)
+        val dot = name.lastIndexOf('.')
+        return File(dir, if (dot > 0) name.substring(0, dot) + " ($n)" + name.substring(dot) else "$name ($n)")
+    }
+
+    /** the folder of one migrated app, with its label files */
+    private fun appDir(m: JSONObject): File {
         val pkg = m.optString("rel")
         val name = m.getString("name")
         if (!pkg.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) || !name.matches(Regex("[A-Za-z0-9_.\\-]+\\.apk"))) throw IOException("bad app file")
@@ -450,14 +729,76 @@ class P2pReceiver(
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("the folder could not be created")
         File(dir, "label.txt").writeText(m.optString("label", pkg).take(80))
         File(dir, "set.txt").writeText(m.optString("set"))
-        val target = File(dir, name)
-        if (target.isFile && target.length() == size) return null
-        val part = File(dir, "$name.moveit-part")
-        val os = FileOutputStream(part)
-        return Sink(os) { ok ->
-            try { os.close() } catch (e: Exception) { }
-            if (!ok) part.delete()
-            else { target.delete(); if (!part.renameTo(target)) throw IOException("could not be renamed") }
+        return dir
+    }
+
+    /** the same folder, name, size and time always give the same part file (also after a restart; the SHA-256 check decides whether it is used) */
+    private fun partFile(m: JSONObject, cat: String, size: Long): File {
+        val key = listOf(cat, m.optString("rel"), m.getString("name"), size.toString(), m.optLong("mtime").toString()).joinToString("\u0000")
+        val id = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).take(12).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        val dir = if (cat == "apps") appDir(m) else sharedPlace(m).first
+        return File(dir, "moveit-$id.moveit-part")
+    }
+
+    /** a file with this name (or "name (n)") and size; the one with the same time first. Same name and size is NOT proof: the caller compares the SHA-256. */
+    private fun twin(m: JSONObject, cat: String, size: Long): File? {
+        if (cat == "apps") return File(appDir(m), m.getString("name")).takeIf { it.isFile && it.length() == size }
+        val (dir, name) = sharedPlace(m)
+        val time = m.optLong("mtime")
+        var first: File? = null; var n = 0
+        while (true) {
+            val f = numbered(dir, name, n++)
+            if (!f.exists()) return first
+            if (f.isFile && f.length() == size) {
+                if (time > 0 && Math.abs(f.lastModified() - time) <= 2000) return f
+                if (first == null) first = f
+            }
+        }
+    }
+
+    /** opens the part file, new (offset 0) or to be continued after [offset] bytes */
+    private fun partSink(part: File, offset: Long, resumable: Boolean, done: () -> Unit): Sink {
+        val raf = java.io.RandomAccessFile(part, "rw")
+        val os: FileOutputStream
+        try { raf.setLength(offset); raf.seek(offset); os = FileOutputStream(raf.fd) }
+        catch (e: Exception) { try { raf.close() } catch (x: Exception) { }; throw e }
+        rememberPart(part)
+        fun close() { try { raf.close() } catch (e: Exception) { } }
+        // reserved space beyond the written bytes is cut off, so the length of a kept part is what really arrived
+        val keep: (() -> Unit)? = if (!resumable) null else ({ try { os.channel.truncate(os.channel.position()) } catch (e: Exception) { }; close() })
+        return Sink(os, keep) { ok ->
+            close()
+            try { if (ok) done() else part.delete() } finally { forgetPart(part) }
+        }
+    }
+
+    /** migration: the file goes to the same folder as on the old phone. null = it is already there. */
+    private fun openShared(m: JSONObject, size: Long, scan: ArrayList<String>, rs: Boolean, offset: Long): Sink? {
+        val (dir, name) = sharedPlace(m)
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("the folder could not be created")
+        val time = m.optLong("mtime")
+        var n = 0
+        var f = numbered(dir, name, 0)
+        while (f.exists()) {
+            if (f.isFile && f.length() == size && verified.contains(f.absolutePath)) return null   // delivered and checked by this migration
+            f = numbered(dir, name, ++n)
+        }
+        val target = f
+        val part = partFile(m, m.optString("cat", "other"), size)
+        return partSink(part, offset, rs) {
+            if (!part.renameTo(target)) { part.delete(); throw IOException("could not be renamed") }
+            if (time > 0) target.setLastModified(time)
+            scan.add(target.absolutePath); verified.add(target.absolutePath)
+        }
+    }
+
+    /** migration: app packages are kept in the app's own folder until the person installs them */
+    private fun openApp(m: JSONObject, size: Long, rs: Boolean, offset: Long): Sink? {
+        val target = File(appDir(m), m.getString("name"))
+        if (target.isFile && target.length() == size && verified.contains(target.absolutePath)) return null
+        val part = partFile(m, "apps", size)
+        return partSink(part, offset, rs) {
+            target.delete(); if (!part.renameTo(target)) throw IOException("could not be renamed"); verified.add(target.absolutePath)
         }
     }
 }
@@ -536,13 +877,16 @@ object P2pSender {
         var sent = 0; var skipped = 0; var failed = 0; var sentBytes = 0L
         val notes = ArrayList<String>()
         var accepted = false
+        val ati = Ati.begin(ctx, "send", P2p.CHUNK)
         try {
             if (cancel.get()) throw IOException("Cancelled")
             sock(s)
             try { s.sendBufferSize = 1 shl 20; s.receiveBufferSize = 1 shl 18 } catch (e: Exception) { }   // before connect: big TCP window
+            val t0 = System.nanoTime()
             s.connect(InetSocketAddress(ip, port), 6000)
+            ati.rttMs = (System.nanoTime() - t0) / 1_000_000   // one latency sample: the TCP connect
             s.tcpNoDelay = true; s.soTimeout = 75000
-            val rawOut = s.getOutputStream().buffered(1 shl 18)
+            val rawOut = TimedOut(s.getOutputStream(), ati).buffered(ati.ioBuf)   // the time spent in a network write is measured here
             val rawIn = s.getInputStream().buffered(1 shl 12)
             val hout = DataOutputStream(rawOut)
             val pair = P2pCrypto.newPair()
@@ -560,48 +904,149 @@ object P2pSender {
             val preview = JSONArray()
             for (f in items.take(8)) preview.put(f.name)
             P2p.writeFrame(dout, JSONObject().put("name", myName).put("from", "phone").put("kind", if (migrate) "migrate" else "files")
-                .put("session", session).put("count", items.size).put("bytes", total).put("cats", cats).put("preview", preview))
+                .put("session", session).put("count", items.size).put("bytes", total).put("cats", cats).put("preview", preview).put("pl", 1).put("cz", 1).also { if (migrate) { it.put("rs", 1); it.put("pc", 1) } })   // "pl": small-file pipelining, "rs": resume and identical-file check; an older receiver ignores the keys
             dout.flush()
             status("Waiting for the other phone to accept…  Check that it shows the code ${keys.code}.")
             val hello = P2p.readFrame(din) ?: throw IOException("Bad answer from the other phone.")
             if (!hello.optBoolean("ok")) return P2pResult(3, hello.optString("why", "The other phone rejected the transfer."))
+            val pipelined = hello.optInt("pl") == 1   // only when the receiver answered "pl" 1
+            val resumable = migrate && hello.optInt("rs") == 1
             accepted = true
-            s.soTimeout = 300000
+            s.soTimeout = if (resumable) 900000 else 300000   // "rs": the receiver may need minutes to hash a very large file
+            ati.start()
             status("Sending…")
             val digest = MessageDigest.getInstance("SHA-256")
-            val buf = ByteArray(P2p.CHUNK); var done = 0L; var lastTick = 0L
+            val buf = ByteArray(P2p.CHUNK); var done = 0L; var lastTick = 0L; var wire = 0L
+            val compress = hello.optInt("cz") == 1
+            val parallelOk = migrate && hello.optInt("pc") == 1
+            val deflater = java.util.zip.Deflater(java.util.zip.Deflater.BEST_SPEED); val zbuf = ByteArray(P2p.CHUNK)
+            fun block(data: ByteArray, len: Int, packed: Boolean) {
+                if (!packed) { dout.writeInt(len); dout.write(data, 0, len); wire += len; return }
+                val z = pack(deflater, data, len, zbuf)
+                val n = if (z < 0) len else z
+                dout.writeInt(n); dout.writeInt(len); dout.write(if (z < 0) data else zbuf, 0, n); wire += n
+            }
+            val pending = java.util.ArrayDeque<Long>()   // pipelined files whose answer is not read yet: their size, or -1 when already counted as failed
+            fun drain() {
+                while (pending.isNotEmpty()) {
+                    val sz: Long = pending.poll()
+                    val a = din.readByte().toInt()
+                    if (sz < 0) continue
+                    if (a == 1) { sent++; sentBytes += sz } else if (a == 0) skipped++ else failed++
+                }
+            }
+            fun tick(f: P2pItem, i: Int) {
+                val now = System.currentTimeMillis()
+                if (now - lastTick > 250) { lastTick = now; ati.observe(wire); progress(P2pProgress(done, total, f.name, i + 1, items.size, f.cat, ati.stats)) }
+            }
             for ((i, f) in items.withIndex()) {
                 if (cancel.get()) throw IOException("Cancelled")
-                P2p.writeFrame(dout, JSONObject().put("cat", f.cat).put("name", f.name).put("rel", f.rel).put("size", f.size)
-                    .put("mtime", f.mtime).put("label", f.label).put("set", f.set))
-                dout.flush()
-                val answer = din.readByte().toInt()
-                if (answer != 1) {
-                    if (answer == 0) skipped++ else failed++
-                    done += f.size
-                    continue
+                val pl = pipelined && f.size <= P2p.SMALL
+                val meta = JSONObject().put("cat", f.cat).put("name", f.name).put("rel", f.rel).put("size", f.size)
+                    .put("mtime", f.mtime).put("label", f.label).put("set", f.set)
+                if (pl) meta.put("pl", 1)
+                val packed = compress && ati.plan.tier >= 2 && f.size > 1024 && f.name.substringAfterLast('.', "").lowercase() in COMPRESSIBLE
+                if (packed) meta.put("cz", 1)
+                // parallel streams only after a measured fast link (tier 3 is earned, or chosen by the person), never for small or packed files
+                val source = f.file
+                val streams = if (parallelOk && !packed && source != null && f.size >= P2pParallel.MIN_SIZE && ati.plan.tier >= 3) 2 else 0
+                if (streams > 0) meta.put("pc", streams)
+                P2p.writeFrame(dout, meta)
+                var offset = 0L
+                var offered = false; var theirLen = 0L; val theirSum = ByteArray(32)
+                if (!pl) {
+                    dout.flush()
+                    drain()   // the answers of earlier pipelined files come first
+                    val answer = din.readByte().toInt()
+                    if (answer == 3 && resumable) {
+                        offered = true
+                        theirLen = din.readLong(); din.readFully(theirSum)
+                        if (theirLen < 0 || theirLen > f.size) throw IOException("Bad data from the other device.")
+                    } else if (answer != 1) {
+                        if (answer == 0) skipped++ else failed++
+                        done += f.size
+                        continue
+                    }
                 }
-                var left = f.size
+                if (!offered && streams > 0 && source != null) {   // here the answer was 1
+                    val socks = P2pParallel.connect(ip, port, i + 1, streams)
+                    dout.writeByte(if (socks != null) 1 else 0); dout.flush()
+                    if (socks != null) {
+                        val before = done; val wireBefore = wire
+                        ati.streams = streams
+                        val joined = try {
+                            P2pParallel.send(source, f.size, socks, keys.send, i + 1, ati, { cancel.get() }) { n -> done = before + n; wire = wireBefore + n; tick(f, i) }
+                        } finally { ati.streams = 1 }
+                        if (joined != null) { dout.writeInt(0); dout.write(joined); sent++; sentBytes += f.size }
+                        else { dout.writeInt(-1); failed++; done = before + f.size; if (notes.size < 20) notes.add(f.name + ": could not be read completely") }
+                        continue
+                    }
+                }
                 digest.reset()
                 var input: InputStream? = null
+                var okRead = false
+                var left = f.size
                 try {
-                    input = try { open(ctx, f) } catch (e: Exception) { null }
-                    while (input != null && left > 0) {
-                        if (cancel.get()) throw IOException("Cancelled")
-                        val n = try { input.read(buf, 0, minOf(buf.size.toLong(), left).toInt()) } catch (e: IOException) { -1 }
-                        if (n < 0) break
-                        if (n == 0) continue
-                        dout.writeInt(n); dout.write(buf, 0, n); left -= n; done += n
-                        digest.update(buf, 0, n)
-                        val now = System.currentTimeMillis()
-                        if (now - lastTick > 250) { lastTick = now; progress(P2pProgress(done, total, f.name, i + 1, items.size, f.cat)) }
+                    if (offered) {
+                        status("Checking what the other phone already has…")
+                        var same = false
+                        try {
+                            val first = open(ctx, f); input = first
+                            same = feed(first, theirLen, digest) { cancel.get() } && MessageDigest.isEqual((digest.clone() as MessageDigest).digest(), theirSum)
+                        } catch (e: Exception) { if (cancel.get()) throw e }
+                        if (same) { offset = theirLen; left -= offset; done += offset }
+                        else { digest.reset(); try { input?.close() } catch (e: Exception) { }; input = null }
+                        dout.writeByte(if (same) 1 else 0); dout.flush()
+                        status("Sending…")
+                    }
+                    if (input == null) input = try { open(ctx, f) } catch (e: Exception) { null }
+                    val inp = input
+                    if (inp != null) {
+                        if (left >= P2p.BIG) {
+                            // big file: a thread reads and hashes the next blocks while this thread encrypts and sends the earlier ones
+                            val rd = AtiReader(inp, left, digest, ati) { cancel.get() }
+                            try {
+                                while (true) {
+                                    val b = rd.next() ?: throw IOException("Cancelled")
+                                    if (b.len <= 0) { okRead = b.len == 0; break }
+                                    if (!ati.gate(b.len, cancel, status)) throw IOException("Cancelled")
+                                    block(b.data, b.len, packed)
+                                    left -= b.len; done += b.len
+                                    rd.release(b)
+                                    tick(f, i)
+                                }
+                            } finally { rd.abort() }
+                        } else {
+                            while (left > 0) {
+                                if (cancel.get()) throw IOException("Cancelled")
+                                val want = minOf(ati.chunk.toLong(), left).toInt()
+                                val t0 = System.nanoTime()
+                                val n = try { inp.read(buf, 0, want) } catch (e: IOException) { -1 }
+                                ati.waitedRead(System.nanoTime() - t0)
+                                if (n < 0) break
+                                if (n == 0) continue
+                                if (!ati.gate(n, cancel, status)) throw IOException("Cancelled")
+                                block(buf, n, packed); left -= n; done += n
+                                digest.update(buf, 0, n)
+                                tick(f, i)
+                            }
+                            okRead = left == 0L
+                        }
                     }
                 } finally { try { input?.close() } catch (e: Exception) { } }
-                if (input != null && left == 0L) { dout.writeInt(0); dout.write(digest.digest()); sent++; sentBytes += f.size }
-                else { dout.writeInt(-1); failed++; done += left; if (notes.size < 20) notes.add(f.name + ": could not be read completely") }
+                if (okRead) {
+                    dout.writeInt(0); dout.write(digest.digest())
+                    if (pl) pending.add(f.size) else { sent++; sentBytes += f.size }
+                } else {
+                    dout.writeInt(-1); failed++; done += left
+                    if (pl) pending.add(-1L)
+                    if (notes.size < 20) notes.add(f.name + ": could not be read completely")
+                }
+                if (pl && pending.size >= 64) { dout.flush(); drain() }
             }
             dout.writeInt(0); dout.flush()
-            progress(P2pProgress(done, total, "", items.size, items.size))
+            drain()   // the answers of the last pipelined files come before the summary
+            progress(P2pProgress(done, total, "", items.size, items.size, "", ati.stats))
             status("Finishing on the other phone…")
             val sum = P2p.readFrame(din) ?: throw IOException("The other phone did not confirm.")
             val pa = sum.optJSONArray("problems") ?: JSONArray()
@@ -612,7 +1057,7 @@ object P2pSender {
             val m = e.message ?: ""
             val text = if (e is SocketTimeoutException) "The other phone did not answer. Check that it shows Ready to Receive." else if (m.isEmpty()) "The connection was interrupted." else m
             return P2pResult(2, text, sent, skipped, failed, sentBytes, notes, accepted)
-        } finally { try { s.close() } catch (e: Exception) { } }
+        } finally { ati.end(); try { s.close() } catch (e: Exception) { } }
     }
 
     private fun open(ctx: Context, f: P2pItem): InputStream {

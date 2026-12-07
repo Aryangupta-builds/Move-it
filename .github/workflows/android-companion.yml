@@ -8,6 +8,8 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.MOVEIT_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -19,6 +21,20 @@ jobs:
       - name: Build debug APK
         working-directory: android-companion
         run: gradle assembleDebug --no-daemon --stacktrace
+      # Only when the release secrets exist. A SEPARATE artifact: the APK committed to the repo keeps its old signature, so installed apps can still update.
+      - name: Build signed release APK
+        if: env.KEYSTORE_B64 != ''
+        working-directory: android-companion
+        env:
+          MOVEIT_KEYSTORE_PASSWORD: ${{ secrets.MOVEIT_KEYSTORE_PASSWORD }}
+          MOVEIT_KEY_ALIAS: ${{ secrets.MOVEIT_KEY_ALIAS }}
+          MOVEIT_KEY_PASSWORD: ${{ secrets.MOVEIT_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          MOVEIT_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" gradle assembleRelease --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v6
+        if: env.KEYSTORE_B64 != ''
+        with: { name: MoveIt-Companion-release.apk, path: android-companion/app/build/outputs/apk/release/app-release.apk }
       - name: Put the APK where MOVE IT looks for it
         run: |
           mkdir -p Companion

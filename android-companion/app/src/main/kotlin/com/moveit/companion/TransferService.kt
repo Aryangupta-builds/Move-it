@@ -23,7 +23,7 @@ class TransferService : Service() {
         try {
             val n = build(this, "Move It is working. Files keep moving with the screen off.", -1)
             if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(1, n)
-            if (wl == null) {
+            if (wl?.isHeld != true) {
                 val pm = getSystemService(POWER_SERVICE) as PowerManager
                 wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "moveit:transfer").also { it.setReferenceCounted(false); it.acquire(6L * 60 * 60 * 1000) }
             }
@@ -31,14 +31,30 @@ class TransferService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Android 15 ends a dataSync foreground service after about 6 hours and calls this: the service must stop itself, otherwise the system stops the app.
+     *  (No "override": the project compiles against Android 14, where this method does not exist yet. The system still finds it by name. With compileSdk 35 or higher add "override".) */
+    fun onTimeout(startId: Int, fgsType: Int) {
+        release()
+        try {
+            channel(this).notify(3, builder(this).setContentText("Android stopped background transfer. Open Move It to check it.").setAutoCancel(true).build())
+        } catch (e: Exception) { }
+        try { stopSelf() } catch (e: Exception) { }
+    }
+
     override fun onDestroy() {
+        release()
+        lastNoteAt = 0L
+        super.onDestroy()
+    }
+
+    private fun release() {
         try { wl?.let { if (it.isHeld) it.release() } } catch (e: Exception) { }
         wl = null
-        super.onDestroy()
     }
 
     companion object {
         private const val CH = "moveit_transfer"
+        @Volatile private var lastNoteAt = 0L
 
         private fun channel(c: Context): NotificationManager {
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -63,6 +79,9 @@ class TransferService : Service() {
 
         /** updates the running notification (same id as the foreground one) */
         fun update(c: Context, file: String, pct: Int) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (pct < 100 && now - lastNoteAt < 700) return   // Android drops notifications that come too fast
+            lastNoteAt = now
             try { channel(c).notify(1, build(c, if (showFile(c)) file else "", pct)) } catch (e: Exception) { }
         }
 

@@ -20,7 +20,11 @@ public class AppSettings
     public bool HasTransferred { get; set; } = false;   // true after the first finished send or receive: the big "More features" card on the home page then becomes a small link
     public bool ShowUtilities { get; set; } = true;     // Settings switch: false hides the card and the link from the home page (the Utilities page stays in Settings)
     public bool MobileShare { get; set; } = true;
-    public bool AllowPlain { get; set; } = true;     // spec 26: allow unencrypted TCP with an older MoveIt that cannot encrypt
+    public int PerfMode { get; set; } = 0;           // transfer performance profile: 0 Adaptive (default), 1 Efficiency, 2 Balanced, 3 Turbo
+    public int CompressMode { get; set; } = 0;       // file compression while sending: 0 Auto (default), 1 Off, 2 Fast, 3 Balanced, 4 Strong
+    public bool AutoResume { get; set; } = true;     // when the connection drops: find the other laptop again (also on another route) and continue by itself. Off = the person presses "Resume interrupted transfer"
+    public bool AllowPlain { get; set; } = false;    // spec 26: opt-in only: unencrypted TCP with an older MoveIt that cannot encrypt
+    public int SecurityRev { get; set; } = 0;        // 1 = the old "unencrypted allowed" default has been switched off once
     public bool NoteShowFile { get; set; } = true;   // progress notification: also show the file name (false = percentage only)
     public bool SkipJunk { get; set; } = true;       // a migration leaves out junk files (temporary files, thumbnail caches, unfinished downloads)
     public bool NoteDone { get; set; } = true;       // notification when a transfer has finished

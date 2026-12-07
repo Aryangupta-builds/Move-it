@@ -20,26 +20,7 @@ public sealed partial class MainWindow
     bool useCable, linkActive, cableForPhone;
     string? savedBindIp;   // the Settings > "Connection for sending" choice, restored on Home
 
-    static List<NetCard> NetCards()
-    {
-        var list = new List<NetCard>();
-        try
-        {
-            var usable = Connections.Detect().Where(x => x.CanCarryTransfer).ToList();
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                var link = usable.FirstOrDefault(x => x.Name == ni.Name); if (link == null) continue;
-                var p = ni.GetIPProperties();
-                var u = p.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork); if (u == null) continue;
-                bool gateway = p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
-                var d = ni.Description ?? "";
-                bool phone = link.Kind == "Wired (USB network)" && (d.Contains("NDIS", StringComparison.OrdinalIgnoreCase) || d.Contains("NCM", StringComparison.OrdinalIgnoreCase));
-                list.Add(new NetCard(link.Kind, ni.Name, u.Address, u.IPv4Mask, gateway, phone));
-            }
-        }
-        catch { }
-        return list;
-    }
+    static List<NetCard> NetCards() => NetPaths.Discover().Select(x => new NetCard(x.Kind, x.Name, x.Local, x.Mask, x.HasGateway, x.PhoneUsb)).ToList();   // one source for the adapter list (NetIntel.cs, built on Connections.Detect)
 
     // Best card first: USB network, then a direct cable (no gateway), then Ethernet to a router.
     static List<NetCard> CableCards(bool phone) => NetCards()
@@ -48,14 +29,7 @@ public sealed partial class MainWindow
 
     static List<NetCard> WifiCards() => NetCards().Where(c => c.Kind == "Wi-Fi").OrderBy(c => c.HasGateway ? 0 : 1).ToList();
 
-    static bool SameSubnet(NetCard c, string ip)
-    {
-        if (!IPAddress.TryParse(ip, out var a) || a.AddressFamily != AddressFamily.InterNetwork) return false;
-        var x = a.GetAddressBytes(); var y = c.Address.GetAddressBytes(); var m = c.Mask.GetAddressBytes();
-        if (m.All(b => b == 0)) return false;
-        for (int i = 0; i < 4; i++) if ((x[i] & m[i]) != (y[i] & m[i])) return false;
-        return true;
-    }
+    static bool SameSubnet(NetCard c, string ip) => NetPaths.SameSubnet(c.Address, c.Mask, ip);
 
     // ---------- the question: a full page with two big boxes, like "Receive from which device?" ----------
     Grid LinkPage = null!; StackPanel linkBody = null!;

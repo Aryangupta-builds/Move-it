@@ -412,6 +412,8 @@
                   <ProgressBar x:Name="TxBar" Maximum="100" CornerRadius="4"/>
                   <TextBlock x:Name="TxFile" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                   <TextBlock x:Name="TxStat" HorizontalAlignment="Center" TextAlignment="Center" Opacity="0.8" TextWrapping="Wrap"/>
+                                    <HyperlinkButton x:Name="TxTechBtn" Content="Show transfer information" HorizontalAlignment="Center" Padding="4,0" FontSize="12" Click="TxTech_Click"/>
+                  <TextBlock x:Name="TxTech" HorizontalAlignment="Center" TextAlignment="Left" FontSize="12" Opacity="0.75" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed"/>
                   <Button x:Name="CancelBtn" Content="Cancel transfer" HorizontalAlignment="Center" Style="{StaticResource MiButton}" Click="Cancel_Click">
                     <Button.Resources>
                       <SolidColorBrush x:Key="ButtonBackground" Color="#FFDC2626"/><SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FFB91C1C"/><SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FF991B1B"/>
@@ -649,6 +651,8 @@
                       <TextBlock x:Name="RxEta" Text="Estimated time: —" Opacity="0.8"/>
                       <TextBlock x:Name="RxBatteryWarn" Visibility="Collapsed" Foreground="{StaticResource ErrBrush}" TextWrapping="Wrap" FontWeight="SemiBold"/>
                     </StackPanel>
+                    <HyperlinkButton x:Name="RxInfoBtn" Content="Show transfer information" HorizontalAlignment="Left" Padding="0" FontSize="12" Click="RxInfo_Click"/>
+                    <TextBlock x:Name="RxInfo" FontSize="12" Opacity="0.75" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed"/>
                   </StackPanel>
                   <Grid ColumnSpacing="16" RowSpacing="10">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -923,6 +927,47 @@
           <Grid ColumnSpacing="16">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Transfer performance" TextWrapping="Wrap"/>
+          <TextBlock Text="Adaptive (recommended) chooses the settings by itself from what it measures: memory, processor, battery, disk and network. Efficiency uses little memory and power. Turbo uses more of a capable PC." Style="{StaticResource MiCaption}"/>
+            </StackPanel>
+            <ComboBox x:Name="PerfCombo" Grid.Column="1" MinWidth="170" VerticalAlignment="Center" AutomationProperties.Name="Transfer performance" SelectionChanged="Perf_Changed">
+              <ComboBoxItem Content="Adaptive (recommended)"/>
+              <ComboBoxItem Content="Efficiency"/>
+              <ComboBoxItem Content="Balanced"/>
+              <ComboBoxItem Content="Turbo"/>
+            </ComboBox>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Compress files while sending" TextWrapping="Wrap"/>
+          <TextBlock Text="Automatic (recommended) compresses only files that shrink well, and only when the network is slow enough for it to help. Photos, videos and archives are never compressed. Files are always checked after they arrive. Compressed data is still encrypted, but its size on the network can hint at how repetitive a file is." Style="{StaticResource MiCaption}"/>
+            </StackPanel>
+            <ComboBox x:Name="CompressCombo" Grid.Column="1" MinWidth="170" VerticalAlignment="Center" AutomationProperties.Name="Compress files while sending" SelectionChanged="Compress_Changed">
+              <ComboBoxItem Content="Automatic (recommended)"/>
+              <ComboBoxItem Content="Off"/>
+              <ComboBoxItem Content="Fast"/>
+              <ComboBoxItem Content="Balanced"/>
+              <ComboBoxItem Content="Strong"/>
+            </ComboBox>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Reconnect and resume automatically" TextWrapping="Wrap"/>
+          <TextBlock Text="When the connection drops, Move It looks for the other laptop again (also on another network or cable) and continues by itself. Files that are already verified are not sent again. Turn this off to press Resume yourself." Style="{StaticResource MiCaption}"/>
+            </StackPanel>
+            <ToggleSwitch x:Name="AutoResumeSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Reconnect and resume automatically" Toggled="AutoResume_Toggled"/>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="Receive files from phone / tablet (QR code)" TextWrapping="Wrap"/>
           <TextBlock Text="Uploads from the Move It Android app (latest version) are encrypted. Uploads from a phone or tablet browser use plain HTTP on your Wi-Fi and are NOT encrypted. Turn this off when you do not need it." Style="{StaticResource MiCaption}"/>
             </StackPanel>
@@ -934,7 +979,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="Allow unencrypted connection to older Move It versions" TextWrapping="Wrap"/>
-          <TextBlock Text="Laptop to laptop transfers are encrypted when both sides run this version. Turn this off to refuse an older Move It that cannot encrypt." Style="{StaticResource MiCaption}"/>
+          <TextBlock Text="Off by default. Laptop to laptop transfers are encrypted. Only if one laptop runs an older Move It, switch this on on both: files and the pairing code then travel unprotected." Style="{StaticResource MiCaption}"/>
             </StackPanel>
             <ToggleSwitch x:Name="PlainSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Allow unencrypted connection to older Move It versions" Toggled="Plain_Toggled"/>
           </Grid>

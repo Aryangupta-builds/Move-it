@@ -14,6 +14,9 @@ public sealed partial class MainWindow
     void ShowSettingsSection(int index)
     {
         var all = SettingsSections();
+        // SelectedIndex="0" in XAML can raise SelectionChanged while InitializeComponent is still building the page:
+        // the sections do not exist yet then, and touching them stops the window from opening (XamlParseException).
+        if (SetNav == null || SetNavCombo == null || Array.Exists(all, x => x == null)) return;
         if (index < 0 || index >= all.Length) index = 0;
         for (int i = 0; i < all.Length; i++) all[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         settingsNavBusy = true;

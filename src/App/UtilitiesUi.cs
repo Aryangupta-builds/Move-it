@@ -42,6 +42,7 @@ public sealed partial class MainWindow
 
     void MarkTransferred()
     {
+        autoTries = 0;   // a finished transfer ends the automatic-resume count
         if (cfg.HasTransferred) return;
         cfg.HasTransferred = true; SaveSettings(); UpdateUtilitiesHome();
     }

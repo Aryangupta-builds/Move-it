@@ -307,6 +307,8 @@ public sealed partial class MainWindow : Window
     {
         try { if (File.Exists(SettingsFile)) cfg = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new(); }
         catch { cfg = new(); }
+        // settings saved by an earlier version have the old default (on): switch it off once, a later choice is kept
+        if (cfg.SecurityRev < 1) { cfg.AllowPlain = false; cfg.SecurityRev = 1; SaveSettings(); }
         // the old default worker is replaced by the current one (an address the person typed themselves is kept)
         if (string.Equals(LinkShare.NormalizeWorker(cfg.WorkerUrl), LinkShare.LegacyWorker, StringComparison.OrdinalIgnoreCase)) cfg.WorkerUrl = LinkShare.DefaultWorker;
         if (cfg.SaveFolder != "") dest = cfg.SaveFolder;
@@ -331,7 +333,9 @@ public sealed partial class MainWindow : Window
         NameBox.Text = cfg.DeviceName; NameBox.PlaceholderText = Environment.MachineName;
         StartupSwitch.IsOn = StartupReg.IsEnabled(); TraySwitch.IsOn = cfg.TrayEnabled;
         ShareCardSwitch.IsOn = cfg.ShareCardOn; ShareBrandSwitch.IsOn = cfg.ShareBrandOn; WorkerUrlBox.Text = cfg.WorkerUrl ?? ""; WorkerUrlNote.Text = "";
-        FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; Net.AllowPlainFallback = cfg.AllowPlain;
+        FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; AutoResumeSwitch.IsOn = cfg.AutoResume; Net.AllowPlainFallback = cfg.AllowPlain;
+        PerfCombo.SelectedIndex = Math.Clamp(cfg.PerfMode, 0, 3); Adaptive.Selected = (PerfProfile)PerfCombo.SelectedIndex;
+        CompressCombo.SelectedIndex = Math.Clamp(cfg.CompressMode, 0, 4); CzPolicy.Mode = (CzMode)CompressCombo.SelectedIndex;
         JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
         // a name the person chose replaces the generic "This laptop" label everywhere
         bool named = !string.IsNullOrWhiteSpace(cfg.DeviceName);
@@ -663,8 +667,58 @@ public sealed partial class MainWindow : Window
         if (!string.IsNullOrEmpty(p.File)) TxFile.Text = $"{p.File}  ({Fmt(p.FileSize)}, file {p.Index} of {p.Count}, {Math.Max(0, p.Count - p.Index)} more after this)";
         SendParticle.SetProgress(pct);
         TxStat.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)} ({Fmt(Math.Max(0, p.Total - p.Done))} left)  •  Speed {(speed > 0 ? Fmt(speed) + "/s" : "—")}  •  Average {(avg > 0 ? Fmt(avg) + "/s" : "—")}  •  Estimated time: {AppInfo.Eta(p.Total - p.Done, speed)}"
-            + (p.Count > 0 ? $"\nFiles: {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left" : "");
+            + (p.Count > 0 ? $"\nFiles: {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left" : "")
+            + (NetMonitor.Latest is { Warning.Length: > 0 } nl ? "\n" + nl.Warning : "");
+        ShowTxIntel(p, speed);
         lastTx = TxFile.Text + "\n" + TxStat.Text;
+    }
+
+    // Task 10: "transfer information", hidden until the person asks for it (same toggle on the send and the receive screen).
+    // Every value is real: Adaptive.Latest comes from the running AdaptiveSession; wire bytes (Prog.WireBytes) are counted from the bytes that crossed the network, bytes skipped because the other device already has them are not in it;
+    // original-data speed (Prog.OrigSpeed) exists only while compression really runs. A value that is not measured is not shown.
+    bool txTechOpen, rxInfoOpen;
+    Prog? lastTxProg, lastRxProg; double lastRxSpeed, lastRxAvg;
+    void TxTech_Click(object s, RoutedEventArgs e) { txTechOpen = !txTechOpen; TxTechBtn.Content = txTechOpen ? "Hide transfer information" : "Show transfer information"; TxTech.Visibility = txTechOpen ? Visibility.Visible : Visibility.Collapsed; if (txTechOpen && lastTxProg != null) ShowTxIntel(lastTxProg, 0); }
+    void RxInfo_Click(object s, RoutedEventArgs e) { rxInfoOpen = !rxInfoOpen; RxInfoBtn.Content = rxInfoOpen ? "Hide transfer information" : "Show transfer information"; RxInfo.Visibility = rxInfoOpen ? Visibility.Visible : Visibility.Collapsed; if (rxInfoOpen && lastRxProg != null) RxInfo.Text = TransferInfo(lastRxProg, lastRxSpeed, lastRxAvg, rxPeak); }
+
+    static string BottleneckText(Bottleneck b) => b switch
+    {
+        Bottleneck.Network => "Network is limiting transfer speed.",
+        Bottleneck.SourceDisk => "Storage on the sending device is limiting transfer speed.",
+        Bottleneck.DestinationDisk => "Storage on the receiving device is limiting transfer speed.",
+        Bottleneck.Cpu => "The processor is limiting transfer speed.",
+        Bottleneck.Memory => "Reducing memory consumption.",
+        _ => ""
+    };
+
+    void ShowTxIntel(Prog p, double uiSpeed)
+    {
+        lastTxProg = p;
+        if (!txTechOpen) return;   // nothing is built while the section is closed
+        TxTech.Text = TransferInfo(p, txRate.Speed, txPeakAvg(p), txPeak);
+    }
+    double txPeakAvg(Prog p) { double secs = (Environment.TickCount64 - txStartMs) / 1000.0; return secs >= 2 && p.Done > 0 ? p.Done / secs : 0; }
+
+    string TransferInfo(Prog p, double speed, double avg, double peak)
+    {
+        var st = Adaptive.ActiveSessions > 0 ? Adaptive.Latest : null;
+        var t = new List<string>();
+        string bt = st == null ? "" : BottleneckText(st.Bottleneck);
+        if (bt != "") t.Add(bt); else if (st != null && st.Explanation != "" && st.Explanation != "Starting") t.Add(st.Explanation);
+        if (p.OrigSpeed > 0 && p.WireBytes > 0) t.Add($"Using efficient compression: {Fmt(p.WireBytes)} on the network for the data so far ({Fmt(p.OrigSpeed)}/s of original data).");
+        t.Add($"Speed now {(speed > 0 ? Fmt(speed) + "/s" : "—")}   •   average {(avg > 0 ? Fmt(avg) + "/s" : "—")}   •   peak {(peak > 0 ? Fmt(peak) + "/s" : "—")}");
+        t.Add($"Original data: {Fmt(p.Total)}   •   done {Fmt(p.Done)}   •   left {Fmt(Math.Max(0, p.Total - p.Done))}");
+        t.Add(p.WireBytes > 0 ? $"On the network: {Fmt(p.WireBytes)} (bytes skipped because the other device already has them are not counted)" : "On the network: not measured yet");
+        if (p.Count > 0) t.Add($"Files: {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left of {p.Count}");
+        if (st != null)
+        {
+            t.Add($"Profile: {st.Selected}" + (st.Selected == PerfProfile.Adaptive ? $" (now acting as {st.Effective})" : "") + $"   •   tier {st.Tuning.Tier}");
+            t.Add($"Chunk {Fmt(st.Tuning.ChunkBytes)}   •   streams in use now {Math.Max(1, Adaptive.ActiveStreams)} (up to {st.ActiveStreams} for big files)   •   compression advice level {st.Tuning.CompressionLevel}");
+            if (st.PeakBps > 0) t.Add($"Measured by the engine on the network: peak {Fmt(st.PeakBps)}/s, average {Fmt(st.AverageBps)}/s");
+            if (st.Technical != "") t.Add(st.Technical);
+        }
+        else t.Add("Adaptive engine: no live measurement yet");
+        return string.Join("\n", t);
     }
 
     async void Cancel_Click(object s, RoutedEventArgs e)
@@ -874,7 +928,7 @@ public sealed partial class MainWindow : Window
         PickPanel.Visibility = Visibility.Collapsed; SendingPanel.Visibility = Visibility.Visible; SendStageFull.Visibility = Visibility.Visible; UpdateHeaderStage();
         TxResult.Visibility = Visibility.Collapsed; TxLive.Visibility = Visibility.Visible;
         CancelBtn.IsEnabled = true;
-        TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); txTotal = 0; txFiles = 0; txStartMs = Environment.TickCount64; txEndMs = 0; txPeak = 0; txReportPath = "";
+        TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); txTotal = 0; txFiles = 0; txStartMs = Environment.TickCount64; txEndMs = 0; txPeak = 0; txReportPath = ""; lastTxProg = null; if (txTechOpen) TxTech.Text = "";
         txAnimating = false; SendParticle.Start(); SendParticle.SetDevice("Laptop"); SendParticle.Connect();
         TxDevices.Text = $"From {DeviceName}  →  To {targetName}  •  {ActiveLink(targetIp)}";
         SetWiredWatch(targetIp);
@@ -903,9 +957,16 @@ public sealed partial class MainWindow : Window
             token.ThrowIfCancellationRequested();
             txFiles = files.Count;
             TxStat.Text = "Establishing Connection…";
-            try { using var cto = new CancellationTokenSource(TimeSpan.FromSeconds(8)); using var link = CancellationTokenSource.CreateLinkedTokenSource(cto.Token, token); await Sender.Probe(targetIp, targetCode, link.Token); TxStat.Text = "Connected (" + ActiveLink(targetIp) + "). Starting…"; }
+            try { using var cto = new CancellationTokenSource(TimeSpan.FromSeconds(8)); using var link = CancellationTokenSource.CreateLinkedTokenSource(cto.Token, token); netPeerInst = (await Sender.Probe(targetIp, targetCode, link.Token)).Inst; TxStat.Text = "Connected (" + ActiveLink(targetIp) + "). Starting…"; }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { TxStat.Text = "Establishing Connection… (no answer yet, trying to send anyway)"; }
+            try   // more than one route to the other laptop (for example Wi-Fi and a cable)? measure briefly and use the best one; with one route nothing happens
+            {
+                string routeNote = await NetRoutePick(token);
+                if (routeNote != "") { TxDevices.Text = $"From {DeviceName}  →  To {targetName}  •  {ActiveLink(targetIp)}"; TxStat.Text = routeNote; }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { }   // route choice is optional: the send goes on with the route it already had
             PendingStore.Save(targetName, files, resuming ? resumeDirSnap : plan?.EmptyDirs);
             var rep = await Sender.Send(targetIp, targetCode, DeviceName, files, prog, token, resuming ? resumeDirSnap : plan?.EmptyDirs);
             txFiles = rep.Sent; txEndMs = Environment.TickCount64;
@@ -928,6 +989,7 @@ public sealed partial class MainWindow : Window
                 + (rep.Encrypted ? "\nThe connection was encrypted (AES-256-GCM)." : "\nNOT encrypted: the other laptop runs an older Move It. Use only on a network you trust.")
                 + (rep.Checked ? "\nEvery file was verified with a SHA-256 checksum." : "\nChecksum verification was not available (the other laptop runs an older MoveIt).")
                 + (finalOk >= 0 ? $"\nFinal check: {finalOk} of {files.Count} file(s) verified on {targetName}" + (repaired > 0 ? $" ({repaired} sent again and fixed)" : "") + (stillMissing.Count > 0 ? $"\n{stillMissing.Count} file(s) are still missing, for example: " + string.Join(", ", stillMissing.Take(5)) : "") : "")
+                + (rep.Problems.Any(x => x.StartsWith("Warning:")) ? "\n" + string.Join("\n", rep.Problems.Where(x => x.StartsWith("Warning:")).Take(4)) : "")
                 + (clean ? "" : $"\n\nNOT sent ({rep.NotSent}):\n - " + string.Join("\n - ", rep.Problems.Take(8)) + (rep.Problems.Count > 8 ? $"\n - … and {rep.Problems.Count - 8} more (see the report)" : ""))
                 + (plan != null && plan.Blocked > 0 ? $"\n\n{plan.Blocked} item(s) were left out for safety (passwords, keys, tokens)." : "")
                                 + (full && plan != null ? MigrationSummary(plan, clean) : "")
@@ -1096,7 +1158,7 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
-        rx = new Receiver(code, recvDir, raise, prog, DeviceName) { Approve = AskReceiveAsync };
+        rx = new Receiver(code, recvDir, raise, prog, DeviceName) { Approve = AskReceiveAsync, CheckDir = stage != "" ? dest : null };
         rx.Start();
     }
 
@@ -1138,6 +1200,7 @@ public sealed partial class MainWindow : Window
         RxSpeed.Text = (speed > 0 ? Fmt(speed) + "/s" : "—") + (rxAvg > 0 ? "  •  avg " + Fmt(rxAvg) + "/s" : "");
         RxEta.Text = "Estimated time: " + AppInfo.Eta(p.Total - p.Done, speed) + (p.Count > 0 ? $"  •  {Fmt(p.FileSize)}  •  File {p.Index} of {p.Count}, {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left" : "");
         RxSize.Text = Fmt(p.Total);
+        lastRxProg = p; lastRxSpeed = speed; lastRxAvg = rxAvg; if (rxInfoOpen) RxInfo.Text = TransferInfo(p, speed, rxAvg, rxPeak);
         if (!string.IsNullOrEmpty(p.File)) { RxFile.Text = p.File; RxFormat.Text = AppInfo.FormatOf(p.File); }
         if (p.Count > 0) RxFiles.Text = $"{p.Index} of {p.Count}";
     }
@@ -1168,7 +1231,7 @@ public sealed partial class MainWindow : Window
     void EnterReceiving()
     {
         if (!rxConnected) { rxConnected = true; ShowRxLive(true); Particle.Start(); Particle.SetDevice(peerType); Particle.Connect(); }   // e.g. 2nd phone batch without a new Connected event
-        rxReceiving = true; rxPanelOk = true; HideRxPill(); Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64; rxPeak = 0;
+        rxReceiving = true; rxPanelOk = true; HideRxPill(); Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64; rxPeak = 0; lastRxProg = null; if (rxInfoOpen) RxInfo.Text = "";
         ShowRxResult(false); InstallBtn.Visibility = Visibility.Collapsed;
         RxProgCard.Visibility = Visibility.Visible; RxCancelBtn.Visibility = Visibility.Visible; RxCancelBtn.IsEnabled = true;
         RxStatus.Text = $"Receiving from {(peerName == "" ? "device" : peerName)}…"; SetRxState("Receiving");

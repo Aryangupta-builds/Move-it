@@ -15,18 +15,20 @@ public static class Turbo
     static readonly object gate = new();
     static volatile int users;
     static ProcessPriorityClass? oldPriority;
+    static bool timerBegun;
 
     public static void On()
     {
         lock (gate)
         {
             if (users++ > 0) return;
-            try { timeBeginPeriod(1); } catch { }
+            bool boost = Adaptive.PriorityBoostAllowed();   // not on Efficiency mode, battery saver, a low battery or a throttled CPU
+            if (boost) { try { timeBeginPeriod(1); timerBegun = true; } catch { } }
             try
             {
                 using var p = Process.GetCurrentProcess();
                 oldPriority = p.PriorityClass;
-                if (oldPriority == ProcessPriorityClass.Normal) p.PriorityClass = ProcessPriorityClass.AboveNormal;
+                if (boost && oldPriority == ProcessPriorityClass.Normal) p.PriorityClass = ProcessPriorityClass.AboveNormal;
             }
             catch { oldPriority = null; }
             // the sleep block belongs to the thread that sets it, so one long-lived thread keeps it alive
@@ -44,7 +46,7 @@ public static class Turbo
         {
             if (users <= 0) return;
             if (--users > 0) return;
-            try { timeEndPeriod(1); } catch { }
+            if (timerBegun) { timerBegun = false; try { timeEndPeriod(1); } catch { } }   // only undone when it was started
             try
             {
                 if (oldPriority == ProcessPriorityClass.Normal) { using var p = Process.GetCurrentProcess(); p.PriorityClass = ProcessPriorityClass.Normal; }

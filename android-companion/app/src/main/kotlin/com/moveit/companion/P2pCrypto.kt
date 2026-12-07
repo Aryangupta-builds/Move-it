@@ -58,10 +58,15 @@ object P2pCrypto {
     }
 }
 
-/** everything written is cut into encrypted records; [flush] sends the part record that is waiting */
+/**
+ * everything written is cut into encrypted records; [flush] sends the part record that is waiting.
+ * The bytes are exactly the same as before, but the arrays for the record, the nonce and the length are made once per stream (before: three new arrays for every 16 KB record).
+ */
 class SecureOut(private val out: OutputStream, key: ByteArray) : OutputStream() {
     private val k = SecretKeySpec(key, "AES")
     private val buf = ByteArray(P2pCrypto.RECORD)
+    private val rec = ByteArray(4 + P2pCrypto.RECORD + 16)   // one finished record: length + ciphertext + tag
+    private val nonce = ByteArray(12)
     private var n = 0
     private var counter = 0L
     private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -81,24 +86,27 @@ class SecureOut(private val out: OutputStream, key: ByteArray) : OutputStream() 
     override fun flush() { if (n > 0) seal(); out.flush() }
 
     private fun seal() {
-        val nonce = ByteArray(12)
+        // every record has its own nonce (the next counter value), so a nonce is never used twice with this key; GCMParameterSpec copies the nonce, so the array can be reused
         for (i in 0 until 8) nonce[11 - i] = (counter ushr (8 * i)).toByte()
         counter++
         cipher.init(Cipher.ENCRYPT_MODE, k, GCMParameterSpec(128, nonce))
-        val ct = cipher.doFinal(buf, 0, n)
+        val len = cipher.doFinal(buf, 0, n, rec, 4)
         n = 0
-        val len = ct.size
-        out.write(byteArrayOf((len ushr 24).toByte(), (len ushr 16).toByte(), (len ushr 8).toByte(), len.toByte()))
-        out.write(ct)
+        rec[0] = (len ushr 24).toByte(); rec[1] = (len ushr 16).toByte(); rec[2] = (len ushr 8).toByte(); rec[3] = len.toByte()
+        out.write(rec, 0, 4 + len)
     }
 
     override fun close() { try { flush() } catch (e: Exception) { }; out.close() }
 }
 
-/** reads and checks the records written by SecureOut (or by the laptop). A changed byte ends the connection. */
+/** reads and checks the records written by SecureOut (or by the laptop). A changed byte ends the connection. Its arrays are made once per stream. */
 class SecureIn(private val inp: InputStream, key: ByteArray) : InputStream() {
     private val k = SecretKeySpec(key, "AES")
-    private var cur = ByteArray(0)
+    private val head = ByteArray(4)
+    private val ct = ByteArray(P2pCrypto.RECORD + 16)   // one incoming record
+    private val cur = ByteArray(P2pCrypto.RECORD)       // its plain text
+    private val nonce = ByteArray(12)
+    private var curLen = 0
     private var pos = 0
     private var counter = 0L
     private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -114,38 +122,35 @@ class SecureIn(private val inp: InputStream, key: ByteArray) : InputStream() {
     }
 
     private fun fill(): Boolean {
-        val h = ByteArray(4)
-        if (!readFully(h, 4)) return false
-        val len = ((h[0].toInt() and 0xFF) shl 24) or ((h[1].toInt() and 0xFF) shl 16) or ((h[2].toInt() and 0xFF) shl 8) or (h[3].toInt() and 0xFF)
+        if (!readFully(head, 4)) return false
+        val len = ((head[0].toInt() and 0xFF) shl 24) or ((head[1].toInt() and 0xFF) shl 16) or ((head[2].toInt() and 0xFF) shl 8) or (head[3].toInt() and 0xFF)
         if (len < 16 || len > P2pCrypto.RECORD + 16) throw IOException("Bad data from the other device.")
-        val ct = ByteArray(len)
         if (!readFully(ct, len)) throw IOException("The connection was cut.")
-        val nonce = ByteArray(12)
         for (i in 0 until 8) nonce[11 - i] = (counter ushr (8 * i)).toByte()
         counter++
         try {
             cipher.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, nonce))
-            cur = cipher.doFinal(ct)
-        } catch (e: Exception) { throw IOException("The data was changed on the way. The transfer was stopped.") }
+            curLen = cipher.doFinal(ct, 0, len, cur, 0)
+        } catch (e: Exception) { curLen = 0; pos = 0; throw IOException("The data was changed on the way. The transfer was stopped.") }
         pos = 0
         return true
     }
 
     override fun read(): Int {
-        while (pos >= cur.size) if (!fill()) return -1
+        while (pos >= curLen) if (!fill()) return -1
         return cur[pos++].toInt() and 0xFF
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
         if (len == 0) return 0
-        while (pos >= cur.size) if (!fill()) return -1
-        val c = minOf(len, cur.size - pos)
+        while (pos >= curLen) if (!fill()) return -1
+        val c = minOf(len, curLen - pos)
         System.arraycopy(cur, pos, b, off, c)
         pos += c
         return c
     }
 
-    override fun available(): Int = cur.size - pos
+    override fun available(): Int = curLen - pos
     override fun close() { inp.close() }
 }
 

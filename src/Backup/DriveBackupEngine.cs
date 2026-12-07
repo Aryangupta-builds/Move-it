@@ -1,12 +1,13 @@
 namespace MoveIt;
 
 // BACKUP TO AN EXTERNAL DRIVE engine (no screen yet). Copies chosen folders to <drive>\MOVE IT Backup\<yyyy-MM-dd>\<folder>.
-// Skips files in use, can resume (a file with the same size and time is not copied again), verifies by size after copying.
+// Skips files in use, can resume (a file is not copied again only when its SHA-256 matches), verifies every new copy by SHA-256
+// and writes the same manifest.json as BackupService, so "Restore a backup" can read it.
 public static class DriveBackupEngine
 {
     public sealed class Result
     {
-        public int Copied, Skipped, InUse, Failed, VerifyBad; public long Bytes;
+        public int Copied, Skipped, InUse, Failed, VerifyBad; public long Bytes; public bool Complete;
         public List<string> Problems = new();
     }
 
@@ -57,54 +58,98 @@ public static class DriveBackupEngine
         var target = Path.Combine(driveRoot, "MOVE IT Backup", DateTime.Now.ToString("yyyy-MM-dd"));
         Directory.CreateDirectory(target);
         var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        int done = 0; long lastTick = 0;
+        int done = 0; long lastTick = 0, lastSave = Environment.TickCount64;
         var buf = new byte[1 << 20];
-        foreach (var root in folders)
+
+        // an earlier run of the same day is continued: its entries and folder names are kept
+        var old = File.Exists(Path.Combine(target, BackupService.ManifestName)) ? BackupService.Load(target) : null;
+        var m = old ?? new BackupManifest { Kind = "drive", StoreFolder = "", Created = DateTime.Now, Id = Path.GetFileName(target) };
+        m.Version = BackupManifest.CurrentVersion; m.Complete = false; m.SourceMachine = Environment.MachineName; m.Destination = target;
+        var entries = m.Entries.ToDictionary(e => e.StoredName, StringComparer.OrdinalIgnoreCase);
+        void SaveManifest() { m.Entries = entries.Values.ToList(); BackupService.Save(target, m); lastSave = Environment.TickCount64; }
+
+        // two chosen folders with the same name must not share one folder in the backup
+        string FolderFor(DirectoryInfo top)
         {
-            var top = new DirectoryInfo(root); if (!top.Exists) continue;
-            var destRoot = Path.Combine(target, Net.CleanSegment(top.Name));
-            IEnumerable<FileInfo> files; try { files = top.EnumerateFiles("*", opt).ToList(); } catch { continue; }
-            foreach (var fi in files)
+            foreach (var kv in m.Roots) if (string.Equals(kv.Value, top.FullName, StringComparison.OrdinalIgnoreCase)) return kv.Key;
+            var wanted = Net.CleanSegment(top.Name); var name = wanted;
+            for (int i = 2; m.Roots.Keys.Contains(name, StringComparer.OrdinalIgnoreCase); i++) name = $"{wanted} ({i})";
+            m.Roots[name] = top.FullName; return name;
+        }
+
+        SaveManifest();
+        bool finished = false;
+        try
+        {
+            foreach (var root in folders)
             {
-                ct.ThrowIfCancellationRequested();
-                try
+                var top = new DirectoryInfo(root); if (!top.Exists) { res.Failed++; res.Problems.Add("Folder not found: " + root); continue; }
+                var folder = FolderFor(top);
+                var destRoot = Path.Combine(target, folder);
+                List<FileInfo> files; try { files = top.EnumerateFiles("*", opt).ToList(); } catch (Exception ex) { res.Failed++; res.Problems.Add(root + ": " + ex.Message); continue; }
+                foreach (var fi in files)
                 {
-                    var rel = Path.GetRelativePath(root, fi.FullName);
-                    var dest = Path.Combine(destRoot, rel);
-                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                    if (resumeToday && File.Exists(dest))
-                    {
-                        var d = new FileInfo(dest);
-                        if (d.Length == fi.Length && Math.Abs((d.LastWriteTimeUtc - fi.LastWriteTimeUtc).TotalSeconds) < 3) { res.Skipped++; done++; continue; }
-                    }
-                    var part = dest + ".part";
+                    ct.ThrowIfCancellationRequested();
+                    string? part = null;
                     try
                     {
-                        using (var src = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
-                        using (var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+                        var rel = Path.GetRelativePath(top.FullName, fi.FullName);
+                        var stored = Path.Combine(folder, rel);
+                        var dest = Path.Combine(destRoot, rel);
+                        var modified = fi.LastWriteTimeUtc;
+                        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                        if (resumeToday && File.Exists(dest) && new FileInfo(dest).Length == fi.Length)
                         {
-                            int k;
-                            while ((k = src.Read(buf, 0, buf.Length)) > 0)
+                            var have = BackupService.Sha(dest, ct);
+                            if (have == BackupService.Sha(fi.FullName, ct))
                             {
-                                ct.ThrowIfCancellationRequested();
-                                dst.Write(buf, 0, k); res.Bytes += k;
-                                long now = Environment.TickCount64;
-                                if (progress != null && now - lastTick > 250) { lastTick = now; progress(done, res.Bytes, fi.Name); }
+                                entries[stored] = new BackupEntry(fi.FullName, stored, new FileInfo(dest).Length, have, modified);
+                                res.Skipped++; done++; continue;
                             }
                         }
+                        part = dest + ".part";
+                        long size = 0; string sha;
+                        using (var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256))
+                        {
+                            using (var src = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
+                            using (var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
+                            {
+                                int k;
+                                while ((k = src.Read(buf, 0, buf.Length)) > 0)
+                                {
+                                    ct.ThrowIfCancellationRequested();
+                                    dst.Write(buf, 0, k); hash.AppendData(buf, 0, k); size += k; res.Bytes += k;
+                                    long now = Environment.TickCount64;
+                                    if (progress != null && now - lastTick > 250) { lastTick = now; progress(done, res.Bytes, fi.Name); }
+                                }
+                                dst.Flush(true);
+                            }
+                            sha = Convert.ToHexString(hash.GetHashAndReset());
+                        }
+                        // read the copy back: a copy that differs is thrown away and never replaces an earlier good one
+                        if (BackupService.Sha(part, ct) != sha) { res.VerifyBad++; res.Problems.Add("Copy did not match: " + fi.FullName); done++; continue; }
+                        File.Move(part, dest, true); part = null;
+                        try { File.SetLastWriteTimeUtc(dest, modified); } catch { }
+                        entries[stored] = new BackupEntry(fi.FullName, stored, size, sha, modified);
+                        res.Copied++;
                     }
-                    catch (IOException) { Net.TryDelete(part); res.InUse++; res.Problems.Add("In use, skipped: " + fi.FullName); done++; continue; }
-                    catch (UnauthorizedAccessException) { Net.TryDelete(part); res.InUse++; res.Problems.Add("No access, skipped: " + fi.FullName); done++; continue; }
-                    if (File.Exists(dest)) File.Delete(dest);
-                    File.Move(part, dest);
-                    try { File.SetLastWriteTimeUtc(dest, fi.LastWriteTimeUtc); } catch { }
-                    if (new FileInfo(dest).Length != fi.Length) { res.VerifyBad++; res.Problems.Add("Size differs after copy: " + fi.FullName); }
-                    else res.Copied++;
+                    catch (OperationCanceledException) { throw; }
+                    catch (IOException ex) { res.InUse++; res.Problems.Add("Skipped (in use or cannot be written): " + fi.FullName + ": " + ex.Message); }
+                    catch (UnauthorizedAccessException) { res.InUse++; res.Problems.Add("No access, skipped: " + fi.FullName); }
+                    catch (Exception ex) { res.Failed++; res.Problems.Add(fi.FullName + ": " + ex.Message); }
+                    finally { if (part != null) Net.TryDelete(part); }
+                    done++;
+                    if (Environment.TickCount64 - lastSave > 15000) SaveManifest();
                 }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex) { res.Failed++; res.Problems.Add(fi.FullName + ": " + ex.Message); }
-                done++;
             }
+            finished = true;
+        }
+        finally
+        {
+            // complete only when every chosen file is in the backup and verified
+            m.Complete = finished && res.Failed == 0 && res.VerifyBad == 0 && res.InUse == 0;
+            res.Complete = m.Complete;
+            if (finished) SaveManifest(); else { try { SaveManifest(); } catch { } }
         }
         progress?.Invoke(done, res.Bytes, "");
         return res;

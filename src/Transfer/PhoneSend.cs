@@ -40,40 +40,50 @@ static class Mip4
 }
 
 // Mip4Stream: one stream for both directions: writes are cut into encrypted records (the part record waits for FlushAsync), reads check and open the records.
+// The bytes on the wire are exactly the same as before (so the Android app needs no change), but nothing is allocated per record any more and up to four finished records
+// leave in ONE socket write instead of four.
 sealed class Mip4Stream : Stream
 {
+    const int MaxRec = 4 + Mip4.Record + 16;   // one sealed record: length + data + tag
     readonly Stream net; readonly AesGcm snd, rcv;
-    readonly byte[] wbuf = new byte[Mip4.Record]; int wn; ulong sc, rc;
-    byte[] rbuf = Array.Empty<byte>(); int rpos;
+    readonly byte[] wbuf = new byte[Mip4.Record]; int wn; ulong sc, rc;   // plaintext waiting to become a record
+    readonly byte[] obuf = new byte[4 * MaxRec]; int on;                    // sealed records waiting for one socket write (on + MaxRec <= obuf.Length is always true when idle)
+    readonly byte[] rhead = new byte[4], rrec = new byte[Mip4.Record + 16], rplain = new byte[Mip4.Record];
+    int rlen, rpos;
 
     public Mip4Stream(Stream net, byte[] sendKey, byte[] recvKey) { this.net = net; snd = new AesGcm(sendKey, 16); rcv = new AesGcm(recvKey, 16); }
 
-    byte[] Seal()
+    // Seals the waiting plaintext into obuf. Each record uses the next counter value, so a nonce is never used twice with this key.
+    void Seal()
     {
         Span<byte> nonce = stackalloc byte[12]; nonce.Clear();
         BinaryPrimitives.WriteUInt64BigEndian(nonce[4..], sc++);
-        var rec = new byte[4 + wn + 16];
-        BinaryPrimitives.WriteInt32BigEndian(rec, wn + 16);
-        snd.Encrypt(nonce, wbuf.AsSpan(0, wn), rec.AsSpan(4, wn), rec.AsSpan(4 + wn, 16));
-        wn = 0;
-        return rec;
+        BinaryPrimitives.WriteInt32BigEndian(obuf.AsSpan(on), wn + 16);
+        snd.Encrypt(nonce, wbuf.AsSpan(0, wn), obuf.AsSpan(on + 4, wn), obuf.AsSpan(on + 4 + wn, 16));
+        on += 4 + wn + 16; wn = 0;
     }
 
-    byte[] Open(byte[] ct)
+    async ValueTask Push(CancellationToken ct)
+    {
+        if (on == 0) return;
+        int k = on; on = 0;
+        await net.WriteAsync(obuf.AsMemory(0, k), ct);
+    }
+
+    void Open(int len)
     {
         Span<byte> nonce = stackalloc byte[12]; nonce.Clear();
         BinaryPrimitives.WriteUInt64BigEndian(nonce[4..], rc++);
-        var plain = new byte[ct.Length - 16];
-        try { rcv.Decrypt(nonce, ct.AsSpan(0, plain.Length), ct.AsSpan(plain.Length, 16), plain); }
+        try { rcv.Decrypt(nonce, rrec.AsSpan(0, len - 16), rrec.AsSpan(len - 16, 16), rplain.AsSpan(0, len - 16)); }
         catch (CryptographicException) { throw new IOException("The data was changed on the way. The transfer was stopped."); }
-        return plain;
+        rlen = len - 16; rpos = 0;
     }
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> src, CancellationToken ct = default)
     {
         while (src.Length > 0)
         {
-            if (wn == wbuf.Length) await net.WriteAsync(Seal(), ct);
+            if (wn == wbuf.Length) { Seal(); if (on + MaxRec > obuf.Length) await Push(ct); }
             int c = Math.Min(src.Length, wbuf.Length - wn);
             src.Slice(0, c).CopyTo(wbuf.AsMemory(wn)); wn += c; src = src.Slice(c);
         }
@@ -81,23 +91,24 @@ sealed class Mip4Stream : Stream
 
     public override async Task FlushAsync(CancellationToken ct)
     {
-        if (wn > 0) await net.WriteAsync(Seal(), ct);
+        if (wn > 0) Seal();
+        await Push(ct);
         await net.FlushAsync(ct);
     }
 
     public override async ValueTask<int> ReadAsync(Memory<byte> dest, CancellationToken ct = default)
     {
         if (dest.Length == 0) return 0;
-        while (rpos >= rbuf.Length)
+        while (rpos >= rlen)
         {
-            var head = new byte[4]; await net.ReadExactlyAsync(head.AsMemory(), ct);
-            int len = BinaryPrimitives.ReadInt32BigEndian(head);
+            await net.ReadExactlyAsync(rhead.AsMemory(), ct);
+            int len = BinaryPrimitives.ReadInt32BigEndian(rhead);
             if (len < 16 || len > Mip4.Record + 16) throw new IOException("Bad data from the phone.");
-            var ct2 = new byte[len]; await net.ReadExactlyAsync(ct2.AsMemory(), ct);
-            rbuf = Open(ct2); rpos = 0;
+            await net.ReadExactlyAsync(rrec.AsMemory(0, len), ct);
+            Open(len);
         }
-        int n = Math.Min(dest.Length, rbuf.Length - rpos);
-        rbuf.AsMemory(rpos, n).CopyTo(dest); rpos += n;
+        int n = Math.Min(dest.Length, rlen - rpos);
+        rplain.AsMemory(rpos, n).CopyTo(dest); rpos += n;
         return n;
     }
 
@@ -227,16 +238,36 @@ public static class PhoneSender
         return JsonDocument.Parse(b);
     }
 
+    sealed class Resume { public bool Supported; public bool Accepted; public readonly string Session = Guid.NewGuid().ToString("N"); }
+
     // Returns the text to show. Throws on a broken connection; OperationCanceledException when cancelled or timed out.
+    // A phone that answered "rs" 1: a cut connection is retried (up to 12 times in a row) and the unfinished file is continued.
     public static async Task<string> SendAsync(string ip, int port, string myName, string code, IReadOnlyList<PhoneItem> items,
         Action<string> status, IProgress<PhoneProgress> progress, CancellationToken ct)
     {
-        var chosen = items.Select(i => (Info: new FileInfo(i.Path), i.Folder)).Where(x => x.Info.Exists).ToList();
+        var chosen = await Task.Run(() => items.Select(i => (Info: new FileInfo(i.Path), i.Folder)).Where(x => x.Info.Exists).ToList(), ct);   // up to 195,000 files: never on the window's thread
         var files = chosen.Select(x => x.Info).ToList();
         if (files.Count == 0) return "The chosen files no longer exist.";
+        var resume = new Resume();
+        for (int tries = 0; ;)
+        {
+            resume.Accepted = false;
+            try { return await SendOnce(chosen, files, resume); }
+            catch (Exception ex) when (resume.Supported && !ct.IsCancellationRequested && (ex is IOException || ex is SocketException || ex is OperationCanceledException))
+            {
+                if (resume.Accepted) tries = 0;
+                if (++tries > 12) throw;
+                status($"Connection lost. Trying again ({tries} of 12)...");
+                await Task.Delay(10000, ct);
+            }
+        }
+
+        async Task<string> SendOnce(List<(FileInfo Info, string Folder)> chosen, List<FileInfo> files, Resume resume)
+        {
         long total = files.Sum(f => f.Length);
-        using var tcp = new TcpClient { NoDelay = true };
+        using var tcp = new TcpClient { NoDelay = true, SendBufferSize = 1 << 20, ReceiveBufferSize = 1 << 18 };   // a bigger TCP window keeps a fast Wi-Fi link full
         using (var c = CancellationTokenSource.CreateLinkedTokenSource(ct)) { c.CancelAfter(6000); await tcp.ConnectAsync(ip, port, c.Token); }
+        Net.KeepAlive(tcp.Client);   // a phone that vanishes (Wi-Fi off, cable out) is noticed in about 20 seconds, not after the 10 minute idle limit
         var raw = tcp.GetStream();
         await raw.WriteAsync("MIP4"u8.ToArray().AsMemory(), ct);
         using var ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
@@ -252,20 +283,28 @@ public static class PhoneSender
         var (sendKey, recvKey, sas) = Mip4.Derive(ecdh, theirPub, true);
         using var net = new Mip4Stream(raw, sendKey, recvKey);   // from here on everything is encrypted
         var o = net;
-        await WriteFrame(o, new { name = myName, from = "pc", kind = "files", count = files.Count, bytes = total, preview = files.Take(8).Select(f => f.Name).ToArray() }, ct);
+        await WriteFrame(o, new { name = myName, from = "pc", kind = "files", count = files.Count, bytes = total, preview = files.Take(8).Select(f => f.Name).ToArray(), pl = 1, rs = 1, session = resume.Session }, ct);
         await o.FlushAsync(ct);
         status($"Tap Accept on the phone. It should show the code {sas}. If the codes differ, cancel.");
+        bool pipelined;   // only when the phone answered "pl" 1: small files are sent without waiting for each answer
         using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             wait.CancelAfter(75000);
             using var hello = await ReadFrame(net, wait.Token);
             var h = hello.RootElement;
             if (!h.GetProperty("ok").GetBoolean()) return h.TryGetProperty("why", out var w) ? w.GetString() ?? "The phone rejected the transfer." : "The phone rejected the transfer.";
+            pipelined = h.TryGetProperty("pl", out var plv) && plv.TryGetInt32(out var plOn) && plOn == 1;
+            if (h.TryGetProperty("rs", out var rsv) && rsv.TryGetInt32(out var rsOn) && rsOn == 1) { resume.Supported = true; resume.Accepted = true; }
         }
         status("Sending...");
-        var buf = new byte[Chunk];
-        long done = 0, lastTick = 0; int index = 0;
+        // The phone's block limit is Chunk (256 KB, P2p.CHUNK on Android): the adaptive engine may only go lower, never below 64 KB.
+        using var ati = Adaptive.Begin("send", tcp.Client, null, Chunk);
+        int cap = Math.Clamp(ati.Capacity, Adaptive.MinChunk, Chunk);
+        int ChunkNow() => Math.Clamp(Math.Min(ati.Tuning.ChunkBytes, Chunk), Adaptive.MinChunk, cap);
+        var buf = new byte[cap]; var buf2 = new byte[cap];   // two blocks: one is read from the disk while the other is hashed, encrypted and sent
+        long done = 0, lastTick = 0, wire = 0; int index = 0;   // wire = bytes really sent (skipped files are not counted)
         var answer = new byte[1];
+        int pending = 0;   // pipelined files whose answer is not read yet (the phone's summary does the counting)
         // a phone that stops answering for 10 minutes ends the transfer
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -274,47 +313,109 @@ public static class PhoneSender
             index++;
             idle.CancelAfter(TimeSpan.FromMinutes(10));
             long size = f.Length;
-            await WriteFrame(o, new { cat = "other", name = f.Name, rel = folder, size, mtime = new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds() }, idle.Token);
-            await o.FlushAsync(idle.Token);
-            await net.ReadExactlyAsync(answer.AsMemory(), idle.Token);
-            if (answer[0] != 1) { done += size; continue; }
+            bool offered = false; long have = 0; var theirs = new byte[40];
+            bool pl = pipelined && size <= 256 << 10;
+            long mtime = new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds();
+            object meta = pl ? new { cat = "other", name = f.Name, rel = folder, size, mtime, pl = 1 } : new { cat = "other", name = f.Name, rel = folder, size, mtime };
+            await WriteFrame(o, meta, idle.Token);
+            if (!pl)
+            {
+                await o.FlushAsync(idle.Token);
+                for (; pending > 0; pending--) await net.ReadExactlyAsync(answer.AsMemory(), idle.Token);
+                await net.ReadExactlyAsync(answer.AsMemory(), idle.Token);
+                if (answer[0] == 3 && resume.Supported)
+                {
+                    await net.ReadExactlyAsync(theirs.AsMemory(), idle.Token);   // 8 bytes length + 32 bytes SHA-256 of what the phone has
+                    have = BinaryPrimitives.ReadInt64BigEndian(theirs);
+                    if (have < 0 || have > size) throw new IOException("Bad answer from the phone.");
+                    offered = true;
+                }
+                else if (answer[0] != 1) { done += size; continue; }
+            }
             FileStream? input = null;
-            try { input = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, true); }
+            try { input = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan); }   // no extra FileStream buffer: blocks of 256 KB are read directly
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             long left = size;
+            if (offered)
+            {
+                bool same = false;
+                if (input != null)
+                {
+                    try
+                    {
+                        long todo = have;
+                        while (todo > 0)
+                        {
+                            int n = await input.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, todo)), idle.Token);
+                            if (n <= 0) break;
+                            hash.AppendData(buf, 0, n); todo -= n;
+                        }
+                        same = todo == 0 && hash.GetCurrentHash().AsSpan().SequenceEqual(theirs.AsSpan(8));
+                    }
+                    catch (IOException) { }
+                    if (same) { left -= have; done += have; }
+                    else { hash.GetHashAndReset(); input.Position = 0; }
+                }
+                answer[0] = (byte)(same ? 1 : 0);
+                await o.WriteAsync(answer.AsMemory(), idle.Token);
+                await o.FlushAsync(idle.Token);
+            }
             if (input != null)
             {
                 await using (input)
                 {
-                    while (left > 0)
+                    // READ-AHEAD: the next block is already being read from the disk while this one is hashed, encrypted and sent (a read error ends the file like before)
+                    static async Task<int> ReadBlock(FileStream fs, byte[] b, int want, CancellationToken t)
+                    { try { return await fs.ReadAsync(b.AsMemory(0, want), t); } catch (IOException) { return 0; } }
+                    var cb = buf; var ob = buf2;
+                    Task<int> rd = left > 0 ? ReadBlock(input, cb, (int)Math.Min(ChunkNow(), left), idle.Token) : Task.FromResult(0);
+                    try
                     {
-                        int n;
-                        try { n = await input.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)), idle.Token); }
-                        catch (IOException) { n = 0; }
-                        if (n <= 0) break;
-                        idle.CancelAfter(TimeSpan.FromMinutes(10));
-                        await WriteInt(o, n, idle.Token);
-                        await o.WriteAsync(buf.AsMemory(0, n), idle.Token);
-                        hash.AppendData(buf, 0, n);
-                        left -= n; done += n;
-                        long now = Environment.TickCount64;
-                        if (now - lastTick > 250) { lastTick = now; progress.Report(new PhoneProgress(done, total, f.Name, index, files.Count)); }
+                        while (left > 0)
+                        {
+                            long tkd = System.Diagnostics.Stopwatch.GetTimestamp();
+                            int n = await rd;
+                            ati.DiskWait(System.Diagnostics.Stopwatch.GetTimestamp() - tkd);
+                            if (n <= 0) { rd = Task.FromResult(0); break; }
+                            long after = left - n;
+                            rd = after > 0 ? ReadBlock(input, ob, (int)Math.Min(ChunkNow(), after), idle.Token) : Task.FromResult(0);
+                            idle.CancelAfter(TimeSpan.FromMinutes(10));
+                            await WriteInt(o, n, idle.Token);
+                            var wr = o.WriteAsync(cb.AsMemory(0, n), idle.Token);   // the block is encrypted and sent ...
+                            hash.AppendData(cb, 0, n);                                // ... while its checksum is calculated
+                            long tkn = System.Diagnostics.Stopwatch.GetTimestamp();
+                            await wr;
+                            ati.NetWait(System.Diagnostics.Stopwatch.GetTimestamp() - tkn);
+                            (cb, ob) = (ob, cb);
+                            left = after; done += n; wire += n;
+                            long now = Environment.TickCount64;
+                            if (now - lastTick > 250) { lastTick = now; ati.Observe(wire); progress.Report(new PhoneProgress(done, total, f.Name, index, files.Count)); }
+                        }
                     }
+                    finally { try { await rd; } catch { } }   // a read that was started ahead must end before the file is closed
                 }
             }
             var digest = hash.GetHashAndReset();   // also clears a file that was abandoned
-            if (input != null && left == 0) { await WriteInt(o, 0, idle.Token); await o.WriteAsync(digest.AsMemory(), idle.Token); }
+            if (input != null && left == 0) { await WriteInt(o, 0, idle.Token); await o.WriteAsync(digest.AsMemory(), idle.Token); ati.FileDone(); }
             else { await WriteInt(o, -1, idle.Token); done += left; }
+            if (pl && ++pending >= 64)
+            {
+                await o.FlushAsync(idle.Token);
+                for (; pending > 0; pending--) await net.ReadExactlyAsync(answer.AsMemory(), idle.Token);
+            }
         }
         await WriteInt(o, 0, idle.Token);
         await o.FlushAsync(idle.Token);
+        for (; pending > 0; pending--) await net.ReadExactlyAsync(answer.AsMemory(), idle.Token);
         progress.Report(new PhoneProgress(done, total, "", files.Count, files.Count));
         using var sum = await ReadFrame(net, idle.Token);
         var r = sum.RootElement;
-        int saved = r.GetProperty("saved").GetInt32(), failed = r.GetProperty("failed").GetInt32();
+        // "skipped" = delivered on an earlier connection of this send
+        int saved = r.GetProperty("saved").GetInt32() + (resume.Supported && r.TryGetProperty("skipped", out var sk) ? sk.GetInt32() : 0), failed = r.GetProperty("failed").GetInt32();
         return failed == 0 ? $"Transfer completed: {saved} file(s) are on the phone in Downloads/MOVE IT."
             : $"Finished: {saved} file(s) saved, {failed} failed. Check the phone for details.";
+        }
     }
 }
 

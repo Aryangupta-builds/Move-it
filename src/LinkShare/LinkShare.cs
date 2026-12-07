@@ -51,6 +51,8 @@ public sealed class LinkShare
 
     readonly string deviceName;
     volatile byte[]? pwHash;   // can change while sharing (SetPassword)
+    readonly byte[] pwSalt = RandomNumberGenerator.GetBytes(16);
+    byte[] HashPassword(string pw) => Rfc2898DeriveBytes.Pbkdf2(pw, pwSalt, 100_000, HashAlgorithmName.SHA256, 32);
     readonly HashSet<string> sessions = new();
     readonly ConcurrentDictionary<int, ShareDl> dls = new();
     readonly SemaphoreSlim slots = new(8);
@@ -62,7 +64,7 @@ public sealed class LinkShare
     public LinkShare(IEnumerable<ShareItem> items, string deviceName, string password, TimeSpan life)
     {
         Items = items.ToList(); this.deviceName = deviceName;
-        pwHash = string.IsNullOrEmpty(password) ? null : SHA256.HashData(Encoding.UTF8.GetBytes(password));
+        pwHash = string.IsNullOrEmpty(password) ? null : HashPassword(password);
         ExpiresUtc = DateTime.UtcNow + life;
         prefix = new long[Items.Count]; fileDone = new bool[Items.Count];
     }
@@ -167,7 +169,7 @@ public sealed class LinkShare
     // turn the password on, change it, or remove it (empty text) without stopping the link; everybody who was let in has to log in again
     public void SetPassword(string password)
     {
-        pwHash = string.IsNullOrEmpty(password) ? null : SHA256.HashData(Encoding.UTF8.GetBytes(password));
+        pwHash = string.IsNullOrEmpty(password) ? null : HashPassword(password);
         lock (sessions) sessions.Clear();
         Interlocked.Exchange(ref fails, 0);
     }
@@ -275,7 +277,7 @@ public sealed class LinkShare
         string body; using (var r = new StreamReader(rq.InputStream, Encoding.UTF8, false, 1024, true)) { var buf = new char[512]; int n = await r.ReadAsync(buf, 0, buf.Length); body = new string(buf, 0, n); }
         string pw = "";
         foreach (var kv in body.Split('&')) { var p = kv.Split('=', 2); if (p.Length == 2 && p[0] == "p") pw = Uri.UnescapeDataString(p[1].Replace('+', ' ')); }
-        if (CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(pw)), pwHash ?? Array.Empty<byte>()))
+        if (CryptographicOperations.FixedTimeEquals(HashPassword(pw), pwHash ?? Array.Empty<byte>()))
         {
             Interlocked.Exchange(ref fails, 0);
             var sid = Base64Url(RandomNumberGenerator.GetBytes(24));
@@ -302,6 +304,8 @@ public sealed class LinkShare
             var p = rh[6..].Split('-', 2);
             bool okA = long.TryParse(p[0], out var a);
             bool okB = long.TryParse(p.Length > 1 ? p[1] : "", out var b);
+            // anything that is not a number (or empty) is refused instead of being read as "to the end"
+            if (p.Length != 2 || (p[0].Length > 0 && (!okA || a < 0)) || (p[1].Length > 0 && (!okB || b < 0))) { await Text(rs, 416, "Bad range"); return; }
             if (!okA && okB) { start = Math.Max(0, len - b); end = len - 1; }   // "-N" = the last N bytes
             else if (okA) { start = a; end = okB ? Math.Min(b, len - 1) : len - 1; }
             else { await Text(rs, 416, "Bad range"); return; }
@@ -325,14 +329,32 @@ public sealed class LinkShare
             rs.AddHeader("Content-Disposition", "attachment; filename*=UTF-8''" + Uri.EscapeDataString(Path.GetFileName(it.Rel)));
             if (partial) rs.AddHeader("Content-Range", $"bytes {start}-{end}/{len}");
             rs.ContentLength64 = end - start + 1;
-            using var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 18, true);
+            using var fs = new FileStream(fi.FullName, new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 0, Options = FileOptions.Asynchronous | FileOptions.SequentialScan });   // BufferSize 0: we read blocks of 256 KB ourselves
             fs.Seek(start, SeekOrigin.Begin);
-            var buf = new byte[1 << 18]; long left = d.Total;
-            while (left > 0 && !stopped)
+            // a visitor who stops reading (but does not close the connection) must not keep one of the 8 download places forever: 2 minutes without progress ends it
+            using var idle = new CancellationTokenSource(); idle.CancelAfter(TimeSpan.FromMinutes(2));
+            using var idleReg = idle.Token.Register(() => { try { rs.Abort(); } catch { } });
+            const int Blk = 1 << 18;
+            var cur = System.Buffers.ArrayPool<byte>.Shared.Rent(Blk); var oth = System.Buffers.ArrayPool<byte>.Shared.Rent(Blk);   // two pooled blocks: the next one is read from the disk while this one is sent
+            long left = d.Total;
+            Task<int> rd = left > 0 ? fs.ReadAsync(cur.AsMemory(0, (int)Math.Min(Blk, left))).AsTask() : Task.FromResult(0);
+            try
             {
-                int n = await fs.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)));
-                if (n <= 0) break;
-                await rs.OutputStream.WriteAsync(buf.AsMemory(0, n)); left -= n; d.Sent += n;
+                while (left > 0 && !stopped)
+                {
+                    int n = await rd;
+                    if (n <= 0) break;
+                    long after = left - n;
+                    rd = after > 0 ? fs.ReadAsync(oth.AsMemory(0, (int)Math.Min(Blk, after))).AsTask() : Task.FromResult(0);
+                    await rs.OutputStream.WriteAsync(cur.AsMemory(0, n)); left = after; d.Sent += n;
+                    idle.CancelAfter(TimeSpan.FromMinutes(2));
+                    (cur, oth) = (oth, cur);
+                }
+            }
+            finally
+            {
+                try { await rd; } catch { }   // neither the file nor the blocks are released while a read is still running
+                System.Buffers.ArrayPool<byte>.Shared.Return(cur); System.Buffers.ArrayPool<byte>.Shared.Return(oth);
             }
             d.Done = left == 0; d.Failed = left != 0;
             rs.Close();
@@ -361,7 +383,7 @@ public sealed class LinkShare
                     if (!File.Exists(it.Path)) continue;
                     var entry = zip.CreateEntry(SafeEntry(it.Rel), CompressionLevel.NoCompression);   // stored, not compressed: fastest, and most big files are already compressed
                     using var es = entry.Open();
-                    using var fs = new FileStream(it.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 18, true);
+                    using var fs = new FileStream(it.Path, new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 0, Options = FileOptions.Asynchronous | FileOptions.SequentialScan });   // we read 256 KB blocks ourselves: no second buffer
                     int n; while ((n = await fs.ReadAsync(buf)) > 0) { await es.WriteAsync(buf.AsMemory(0, n)); d.Sent += n; }
                 }
             }

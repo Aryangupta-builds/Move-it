@@ -15,7 +15,7 @@ public sealed class SecureStream : Stream
     const int MaxPlain = 64 * 1024, Tag = 16;
     readonly Stream inner; readonly AesGcm sendAes, recvAes;
     readonly SemaphoreSlim writeLock = new(1, 1);
-    ulong sendCtr, recvCtr; byte[] plain = Array.Empty<byte>(); int pos, len;
+    ulong sendCtr, recvCtr; byte[] plain = Array.Empty<byte>(); int pos, len; readonly byte[] rh = new byte[4];   // record header, reused (Fill never runs twice at the same time)
 
     SecureStream(Stream inner, byte[] sendKey, byte[] recvKey) { this.inner = inner; sendAes = new AesGcm(sendKey, Tag); recvAes = new AesGcm(recvKey, Tag); }
 
@@ -65,9 +65,22 @@ public sealed class SecureStream : Stream
 
     static void Nonce(Span<byte> n, ulong ctr) { n.Clear(); BinaryPrimitives.WriteUInt64BigEndian(n[4..], ctr); }
 
+    // The nonce lives on the stack (no new array for every 64 KB record). Each record uses the next counter value of its direction, so a nonce is never used twice with one key.
+    void OpenRecord(byte[] rec, int n, byte[] aad)
+    {
+        Span<byte> nonce = stackalloc byte[12]; Nonce(nonce, recvCtr);
+        recvAes.Decrypt(nonce, rec.AsSpan(0, n - Tag), rec.AsSpan(n - Tag, Tag), plain.AsSpan(0, n - Tag), aad);
+    }
+
+    void SealRecord(ReadOnlySpan<byte> src, byte[] frame, int k)
+    {
+        Span<byte> nonce = stackalloc byte[12]; Nonce(nonce, sendCtr++);
+        sendAes.Encrypt(nonce, src, frame.AsSpan(4, k), frame.AsSpan(4 + k, Tag), frame.AsSpan(0, 4));
+    }
+
     async Task<bool> Fill(CancellationToken ct)
     {
-        var h = new byte[4]; int got = 0;
+        var h = rh; int got = 0;
         while (got < 4) { int r = await inner.ReadAsync(h.AsMemory(got, 4 - got), ct); if (r == 0) { if (got == 0) return false; throw new EndOfStreamException(); } got += r; }
         int n = BinaryPrimitives.ReadInt32BigEndian(h);
         if (n < Tag || n > MaxPlain + Tag) throw new IOException("Bad secure record");
@@ -76,8 +89,7 @@ public sealed class SecureStream : Stream
         {
             await inner.ReadExactlyAsync(ct2.AsMemory(0, n), ct);
             if (plain.Length < n - Tag) plain = new byte[MaxPlain];
-            var nonce = new byte[12]; Nonce(nonce, recvCtr);
-            try { recvAes.Decrypt(nonce, ct2.AsSpan(0, n - Tag), ct2.AsSpan(n - Tag, Tag), plain.AsSpan(0, n - Tag), h); }
+            try { OpenRecord(ct2, n, h); }
             catch (CryptographicException ex) { throw new IOException("Secure channel error: wrong pairing code or data was changed", ex); }
         }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(ct2); }
@@ -101,8 +113,7 @@ public sealed class SecureStream : Stream
                 try
                 {
                     BinaryPrimitives.WriteInt32BigEndian(frame, k + Tag);
-                    var nonce = new byte[12]; Nonce(nonce, sendCtr++);
-                    sendAes.Encrypt(nonce, data.Span.Slice(off, k), frame.AsSpan(4, k), frame.AsSpan(4 + k, Tag), frame.AsSpan(0, 4));
+                    SealRecord(data.Span.Slice(off, k), frame, k);
                     await inner.WriteAsync(frame.AsMemory(0, 4 + k + Tag), ct);
                 }
                 finally { System.Buffers.ArrayPool<byte>.Shared.Return(frame); }

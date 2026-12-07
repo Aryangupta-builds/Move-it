@@ -216,8 +216,8 @@ public sealed partial class MainWindow
                     status.Text = $"{done:N0}" + (files > 0 ? $" of {files:N0}" : "") + $" files  -  {Fmt(copied)} copied\n{name}{w}";
                 }), ct));
                 bar.IsIndeterminate = false; bar.Value = 1000;
-                p.Children.Insert(0, StepAnim.Badge(r.Failed == 0 && r.VerifyBad == 0, (r.Failed == 0 && r.VerifyBad == 0) ? null : StepAnim.Amber));
-                status.Text = $"Backup finished.\nCopied: {r.Copied}\nAlready there: {r.Skipped}\nSkipped (in use or no access): {r.InUse}\nFailed: {r.Failed}\nSize check failed: {r.VerifyBad}\nData: {Fmt(r.Bytes)}{w}"
+                p.Children.Insert(0, StepAnim.Badge(r.Complete, r.Complete ? null : StepAnim.Amber));
+                status.Text = $"{(r.Complete ? "Backup finished and verified." : "Backup is INCOMPLETE: see the numbers below.")}\nCopied: {r.Copied}\nAlready there: {r.Skipped}\nSkipped (in use or no access): {r.InUse}\nFailed: {r.Failed}\nVerification failed: {r.VerifyBad}\nData: {Fmt(r.Bytes)}{w}"
                     + (r.Problems.Count > 0 ? "\n\n" + string.Join("\n", r.Problems.Take(10)) : "");
             }
             catch (OperationCanceledException) { status.Text = "Backup stopped. Run it again today to continue: copied files are skipped."; }

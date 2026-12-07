@@ -53,6 +53,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var dialog: android.app.Dialog? = null
     private var status: TextView? = null
     private var fileLine: TextView? = null
+    private var whyLine: TextView? = null      // Task 10: why the speed is what it is (from the real measurements of AtiSession)
+    private var techBtn: TextView? = null
+    private var techLine: TextView? = null
+    private var techOpen = false
+    private var lastAti: AtiStats? = null
     private var bar: ProgressBar? = null
     private var permBox: LinearLayout? = null
     private var permNeeds: List<Need> = emptyList()
@@ -96,7 +101,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private fun screen(title: String, back: () -> Unit) {
         gen++; stopFind.set(true); scanStop.set(true)
-        status = null; fileLine = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null; roleNote = null
+        status = null; fileLine = null; whyLine = null; techBtn = null; techLine = null; lastAti = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null; roleNote = null
         backTo = back
         host.removeAllViews()
         host.gravity = Gravity.TOP; host.minimumHeight = 0
@@ -150,9 +155,40 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             val s = text("", 14f, Theme.ink).apply { setPadding(0, 0, 0, 0) }
             val b = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; visibility = View.GONE }
             val l = text("", 12f, Theme.grey).apply { setPadding(0, 0, 0, 0) }
+            val w = text("", 12f, Theme.grey).apply { setPadding(0, 0, 0, 0); visibility = View.GONE }
+            val tb = text("Show transfer information", 12f, Theme.grey).apply { setPadding(0, a.dp(8), 0, a.dp(4)); paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG; visibility = View.GONE }
+            val tl = text("", 12f, Theme.grey).apply { setPadding(0, 0, 0, 0); visibility = View.GONE }
+            tb.setOnClickListener { techOpen = !techOpen; showTech() }
+            whyLine = w; techBtn = tb; techLine = tl
             status = s; bar = b; fileLine = l
             addView(s); addView(b, LinearLayout.LayoutParams(-1, a.dp(12)).also { it.topMargin = a.dp(12) }); addView(l, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
+            addView(w, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(4) }); addView(tb); addView(tl)
         }
+    }
+
+    // Task 10: only real values. AtiStats comes from the running AtiSession (measured wire speed, real RAM / battery / heat reads). Nothing here is invented.
+    private fun showAti(st: AtiStats?) {
+        if (st != null) lastAti = st
+        val w = whyLine ?: return
+        val x = st ?: lastAti
+        if (x == null) { w.visibility = View.GONE; techBtn?.visibility = View.GONE; techLine?.visibility = View.GONE; return }
+        w.visibility = View.GONE   // nothing is shown until the person opens "transfer information"
+        techBtn?.visibility = View.VISIBLE
+        showTech()
+    }
+
+    private fun showTech() {
+        val t = techLine ?: return
+        val x = lastAti
+        techBtn?.text = if (techOpen) "Hide transfer information" else "Show transfer information"
+        if (!techOpen || x == null) { t.visibility = View.GONE; return }
+        val prof = when (x.selected) { PerfProfile.ADAPTIVE -> "Adaptive"; PerfProfile.EFFICIENCY -> "Efficiency"; PerfProfile.BALANCED -> "Balanced"; PerfProfile.TURBO -> "Turbo" }
+        val lines = ArrayList<String>()
+        if (x.explanation.isNotEmpty()) lines.add(x.explanation)
+        lines.add("Profile: " + prof + "  \u2022  level " + x.tier)
+        lines.add("Network speed: now " + a.fmtBytes(x.speedBps.toLong()) + "/s, average " + a.fmtBytes(x.averageBps.toLong()) + "/s, peak " + a.fmtBytes(x.peakBps.toLong()) + "/s")
+        lines.add("TCP streams for the current file: " + x.streams + (if (x.rttMs >= 0) "  \u2022  connect time " + x.rttMs + " ms" else ""))
+        t.text = lines.joinToString("\n"); t.visibility = View.VISIBLE
     }
 
     private fun progress(p: P2pProgress) {
@@ -178,6 +214,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         }
         val perCat = if (catCounts.isEmpty()) "" else "\n" + catCounts.entries.joinToString("  \u2022  ") { P2pData.title(it.key) + " " + it.value }
         fileLine?.text = if (p.file.isEmpty()) "" else "File ${p.index} of ${p.count}  •  ${maxOf(0, p.index - 1)} finished, ${maxOf(0, p.count - p.index + 1)} left\n${p.file}" + perCat
+        showAti(p.ati)
         if (SystemClock.elapsedRealtime() - lastNote > 1000) {
             lastNote = SystemClock.elapsedRealtime()
             TransferService.update(a.applicationContext, p.file.ifEmpty { "Finishing…" }, pct / 10)
@@ -611,11 +648,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         if (!was) { status?.text = res.message + "\n\nStill waiting for a transfer."; return }
         val full = r?.migrate == true
         record(r, res, false, r?.sender ?: "Another device", full)
-        if (full && res.kind == 2 && rx?.isListening == true) {
+        if ((full || r?.resumable == true) && res.kind == 2 && rx?.isListening == true) {
             // keep listening: the old phone reconnects by itself and files that arrived are skipped
             a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             bar?.visibility = View.GONE; fileLine?.text = ""
-            status?.text = res.message + "\n\nWaiting for the other phone to connect again. Keep this screen open."
+            status?.text = res.message + "\n\nWaiting for the other device to connect again. Keep this screen open."
             return
         }
         TransferService.finished(a.applicationContext, if (res.kind == 1) "Transfer completed" else "Transfer stopped", "${res.saved} item(s) received")

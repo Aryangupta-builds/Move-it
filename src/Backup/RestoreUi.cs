@@ -14,7 +14,14 @@ public sealed partial class MainWindow
     {
         try
         {
-            if (File.Exists(Path.Combine(dir, "manifest.json"))) return dir;
+            if (File.Exists(Path.Combine(dir, "manifest.json")) || BackupService.IsLegacyDrive(dir)) return dir;
+            // the "MOVE IT Backup" folder of a drive: one folder per date, newest first
+            if (string.Equals(new DirectoryInfo(dir).Name, "MOVE IT Backup", StringComparison.OrdinalIgnoreCase))
+            {
+                var day = Directory.GetDirectories(dir).OrderByDescending(x => x, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault(x => File.Exists(Path.Combine(x, "manifest.json")) || BackupService.IsLegacyDrive(x));
+                if (day != null) return day;
+            }
             var sub = Directory.GetDirectories(dir, "MoveIt_Backup_*").OrderByDescending(x => x, StringComparer.OrdinalIgnoreCase).FirstOrDefault(x => File.Exists(Path.Combine(x, "manifest.json")));
             if (sub != null) return sub;
             var inner = Path.Combine(dir, "MOVE IT Backup");
@@ -41,7 +48,7 @@ public sealed partial class MainWindow
             p.Children.Add(new Microsoft.UI.Xaml.Controls.Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 64, Height = 64, HorizontalAlignment = HorizontalAlignment.Center });
             p.Children.Add(Title("Bring your files back"));
             var sub = Caption("Restore puts files from an earlier Move It backup back at their original places. It is safe: nothing changes until you press Restore now."); sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
-            p.Children.Add(StepAnim.Step(1, "\uE8B7", StepAnim.Blue, "bob", "Choose the backup folder", "Pick the MoveIt_Backup_… folder on your drive. You can also pick the MOVE IT Backup folder and the newest backup inside is used."));
+            p.Children.Add(StepAnim.Step(1, "\uE8B7", StepAnim.Blue, "bob", "Choose the backup folder", "Pick a MoveIt_Backup_… folder, or the MOVE IT Backup folder on your drive (the newest backup inside is used)."));
             p.Children.Add(StepAnim.Step(2, "\uE9D9", StepAnim.Violet, "pulse", "Move It checks it", "Every file is compared with its saved fingerprint. You see how many files are good, damaged or missing."));
             p.Children.Add(StepAnim.Step(3, "\uE777", StepAnim.Green, "slide", "Restore with one press", "Files are copied back and checked one more time. Damaged copies are skipped, never restored."));
             var pick = new Button { Content = "Choose backup folder", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(pick, true);
@@ -50,12 +57,23 @@ public sealed partial class MainWindow
             Show(p);
         }
 
+        // Msg() stays silent while a tool page is open, so problems are shown on the page
+        void Problem(string title, string text)
+        {
+            var p = Page(); p.Children.Add(Title(title));
+            var c = Caption(text); c.TextAlignment = TextAlignment.Center; p.Children.Add(c);
+            var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back, true); back.Click += (_, _) => ShowSteps();
+            p.Children.Add(back); Show(p);
+        }
+
         async Task Pick()
         {
             var dir = await PickDir(); if (dir == null || closed) return;
             var b = FindBackupDir(dir);
-            var m = b == null ? null : BackupService.Load(b);
-            if (b == null || m == null || m.Entries.Count == 0) { await Msg("Not a backup folder", "Choose a MoveIt_Backup_… folder that contains manifest.json."); return; }
+            var m = b == null ? null : await Task.Run(() => BackupService.Load(b));
+            if (closed) return;
+            if (b == null || m == null || m.Entries.Count == 0) { Problem("Not a backup folder", "Choose a MoveIt_Backup_… folder or the MOVE IT Backup folder."); return; }
+            if (m.Version > BackupManifest.CurrentVersion) { Problem("Newer backup", "This backup was made by a newer Move It. Update Move It to restore it."); return; }
             // checking animation
             var wait = Page();
             wait.Children.Add(CheckingAnim());
@@ -72,27 +90,41 @@ public sealed partial class MainWindow
         {
             int good = Math.Max(0, m.Entries.Count - bad.Count);
             long size = m.Entries.Sum(x => x.Size);
-            int exist = m.Entries.Count(x => File.Exists(x.OriginalPath));
+            int exist = m.Entries.Count(x => x.OriginalPath.Length > 0 && File.Exists(x.OriginalPath));
+            bool old = m.Version == 0;   // old drive backup: no fingerprints, original places unknown
             var p = Page();
             p.Children.Add(StepAnim.Badge(bad.Count == 0, bad.Count == 0 ? null : StepAnim.Amber));
-            p.Children.Add(Title(bad.Count == 0 ? "The backup is healthy" : "Some files in the backup are damaged"));
+            p.Children.Add(Title(bad.Count > 0 ? "Some files are damaged or missing" : old ? "Older backup found" : m.Complete ? "The backup is healthy" : "This backup is incomplete"));
             var cap = Caption($"Made on {m.Created:d MMM yyyy, HH:mm}  •  {Path.GetFileName(b)}"); cap.TextAlignment = TextAlignment.Center; p.Children.Add(cap);
             p.Children.Add(StepAnim.TileRow(StepAnim.Tile(m.Entries.Count.ToString("N0"), "Files in backup", StepAnim.Blue, "\uE8A5"), StepAnim.Tile(Fmt(size), "Total size", StepAnim.Violet, "\uEDA2")));
             p.Children.Add(StepAnim.TileRow(StepAnim.Tile(good.ToString("N0"), "Good and ready", StepAnim.Green, "\uE73E"), StepAnim.Tile(bad.Count.ToString("N0"), "Damaged (will be skipped)", bad.Count == 0 ? StepAnim.Green : StepAnim.Red, "\uE7BA")));
-            var rep = Caption($"{exist:N0} of these files still exist on this laptop and will be replaced by the backup version. Later changes to them will be lost.");
+            var rep = Caption(old ? "This backup has no fingerprints, so damage inside a file cannot be detected. You will choose a folder to restore into."
+                : (m.Complete ? "" : "The backup was interrupted or had failures: only the listed files can be restored. ")
+                  + $"{exist:N0} of these files exist on this laptop. Identical files are left alone. For different ones, choose below.");
             rep.TextAlignment = TextAlignment.Center; p.Children.Add(rep);
             var list = new Expander { Header = "Show the files", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-            list.Content = new TextBlock { Text = Some(m.Entries.Select(x => x.OriginalPath)), TextWrapping = TextWrapping.Wrap, FontSize = 12, IsTextSelectionEnabled = true };
+            list.Content = new TextBlock { Text = Some(m.Entries.Select(x => BackupService.Label(x))), TextWrapping = TextWrapping.Wrap, FontSize = 12, IsTextSelectionEnabled = true };
             p.Children.Add(list);
-            var go = new Button { Content = good == 0 ? "Nothing can be restored" : $"Restore {good:N0} files now", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = good > 0 }; ToolStyle(go, true);
-            go.Click += async (_, _) => await Restore(b, m);
+            var go = new Button { Content = good == 0 ? "Nothing can be restored" : $"Restore {good:N0} files (keep existing files)", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = good > 0 }; ToolStyle(go, true);
+            go.Click += async (_, _) =>
+            {
+                if (!old) { await Restore(b, m, false, null); return; }
+                var to = await PickDir(); if (to != null && !closed) await Restore(b, m, false, to);
+            };
+            var over = new Button { Content = "Restore and replace changed files", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = good > 0, Visibility = !old && exist > 0 ? Visibility.Visible : Visibility.Collapsed }; ToolStyle(over);
+            bool armed = false;   // second press confirms (a pop-up cannot be opened on a tool page)
+            over.Click += async (_, _) =>
+            {
+                if (!armed) { armed = true; over.Content = "Press again to replace. Later changes will be lost."; return; }
+                await Restore(b, m, true, null);
+            };
             var other = new Button { Content = "Choose another backup", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(other);
             other.Click += (_, _) => ShowSteps();
-            p.Children.Add(go); p.Children.Add(other);
+            p.Children.Add(go); p.Children.Add(over); p.Children.Add(other);
             Show(p);
         }
 
-        async Task Restore(string b, BackupManifest m)
+        async Task Restore(string b, BackupManifest m, bool replace, string? into)
         {
             cts = new CancellationTokenSource();
             var p = Page();
@@ -107,9 +139,9 @@ public sealed partial class MainWindow
             RestoreReport r;
             try
             {
-                r = await Task.Run(() => BackupService.Restore(b, cts.Token, (done, name) => q.TryEnqueue(() => { bar.Value = done; count.Text = $"{done:N0} of {m.Entries.Count:N0} files"; now.Text = name; })));
+                r = await Task.Run(() => BackupService.Restore(b, cts.Token, (done, name) => q.TryEnqueue(() => { bar.Value = done; count.Text = $"{done:N0} of {m.Entries.Count:N0} files"; now.Text = name; }), replace, into));
             }
-            catch (OperationCanceledException) { if (!closed) { await Msg("Restore stopped", "You stopped the restore. Files that were already copied are fine; the others are unchanged."); ShowSteps(); } return; }
+            catch (OperationCanceledException) { if (!closed) Problem("Restore stopped", "Files that were already copied are fine; the others are unchanged. Run the restore again to continue."); return; }
             if (closed) return;
             ShowDone(r, m, (DateTime.Now - t0).TotalSeconds);
         }
@@ -121,6 +153,7 @@ public sealed partial class MainWindow
             p.Children.Add(StepAnim.Badge(ok, ok ? null : StepAnim.Amber));
             p.Children.Add(Title(ok ? "Restore complete" : "Restore finished with problems"));
             p.Children.Add(StepAnim.TileRow(StepAnim.Tile(r.Restored.ToString("N0"), "Restored and checked", StepAnim.Green, "\uE73E"), StepAnim.Tile(r.Failed.Count.ToString("N0"), "Failed or skipped", ok ? StepAnim.Blue : StepAnim.Red, "\uE7BA"), StepAnim.Tile(UiKit.Duration(secs), "Time", StepAnim.Violet, "\uE916")));
+            if (r.AlreadyThere > 0 || r.KeptBoth > 0) { var info = Caption($"{r.AlreadyThere:N0} file(s) were already identical. {r.KeptBoth:N0} were saved with \"(restored)\" in the name."); info.TextAlignment = TextAlignment.Center; p.Children.Add(info); }
             if (!ok) { var f = new Expander { Header = "Show the problems", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Content = new TextBlock { Text = Some(r.Failed), TextWrapping = TextWrapping.Wrap, FontSize = 12, IsTextSelectionEnabled = true } }; p.Children.Add(f); }
             var done = new Button { Content = "Done", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(done, true); done.Click += (_, _) => CloseToolPage();
             p.Children.Add(done);

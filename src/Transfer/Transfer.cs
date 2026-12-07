@@ -10,7 +10,8 @@ using Microsoft.Win32;
 namespace MoveIt;
 
 // Progress snapshot. File/Index/Count are optional so older call sites keep working.
-public record Prog(long Done, long Total, double Speed, string File = "", int Index = 0, int Count = 0, long FileSize = 0);
+// Speed = bytes ON THE WIRE per second. WireBytes / OrigSpeed are filled only while compression is active: WireBytes = bytes that really crossed the wire, OrigSpeed = original-file bytes per second (0 = not measured separately, same as Speed).
+public record Prog(long Done, long Total, double Speed, string File = "", int Index = 0, int Count = 0, long FileSize = 0, long WireBytes = 0, double OrigSpeed = 0);
 
 public enum RxState { Listening, Connected, Receiving, Complete, Cancelled, Failed, Disconnected }
 public record ReceivedFile(string Name, long Size);
@@ -22,16 +23,17 @@ public class RemoteCancelledException : Exception { public RemoteCancelledExcept
 public static class Net
 {
     public static string? BindIp;   // null = Windows chooses; otherwise outgoing transfers use this adapter address
-    public static TcpClient NewClient()
+    public static TcpClient NewClient(string? bind = null)   // bind = a route test or a reconnect check that must use one specific adapter address; null = the global choice (BindIp)
     {
-        var t = BindIp == null ? new TcpClient() : new TcpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Parse(BindIp), 0));
+        bind ??= BindIp;
+        var t = bind == null ? new TcpClient() : new TcpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Parse(bind), 0));
         try { t.NoDelay = true; t.SendBufferSize = 1 << 21; t.ReceiveBufferSize = 1 << 21; } catch { }   // SPEED: a big TCP window keeps a fast Wi-Fi / cable link full
         return t;
     }
     public const int Port = 50505, DiscPort = 50506, Chunk = 1 << 20;
 
     // Spec 26: encrypted connection when the other laptop supports it. An older MoveIt cannot, so we fall back to plain TCP and the caller is told (secure = false).
-    public static bool AllowPlainFallback = true;
+    public static bool AllowPlainFallback = false;
     public static Func<string, Task<bool>>? PlainWarning;   // set by the UI: asks the user before an unencrypted connection is used
     static readonly HashSet<string> plainAccepted = new(StringComparer.OrdinalIgnoreCase);
     static bool PlainKnown(string host) { lock (plainAccepted) return plainAccepted.Contains(host); }
@@ -54,27 +56,35 @@ public static class Net
     }
     public static void CleanPartials()   // partial files nobody resumed within 7 days
     {
-        try { if (Directory.Exists(PartialRoot)) foreach (var f in Directory.GetFiles(PartialRoot, "*.part")) if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-7)) TryDelete(f); } catch { }
+        try { if (Directory.Exists(PartialRoot)) foreach (var pat in new[] { "*.part", "*.ppart", "*.pmap" }) foreach (var f in Directory.GetFiles(PartialRoot, pat)) if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-7)) TryDelete(f); } catch { }   // .ppart / .pmap = chunked (parallel) transfers
     }
-    public static async Task<(TcpClient c, Stream s, bool secure)> OpenAsync(string host, string code, CancellationToken ct)
+    public static async Task<(TcpClient c, Stream s, bool secure)> OpenAsync(string host, string code, CancellationToken ct, string? bind = null)
     {
-        var c = NewClient();
+        var c = NewClient(bind);
+        // "cannot connect" is not "cannot encrypt": a failed connect is reported as it is and never leads to a downgrade.
+        // Only the TCP connect is tried again (a short network hiccup); nothing has been sent yet, so a retry cannot repeat any data.
+        var (tries, retryDelay) = Adaptive.ConnectPolicy;
+        for (int attempt = 1; ; attempt++)
+        {
+            try { await c.ConnectAsync(host, Port, ct); KeepAlive(c.Client); break; }
+            catch (SocketException) when (attempt < tries && !ct.IsCancellationRequested) { c.Dispose(); await Task.Delay(retryDelay, ct); c = NewClient(bind); }
+            catch { c.Dispose(); throw; }
+        }
         try
         {
-            await c.ConnectAsync(host, Port, ct); KeepAlive(c.Client);
             return (c, await SecureStream.Client(c.GetStream(), code, ct), true);
         }
         catch (Exception ex) when (ex is IOException or EndOfStreamException or SocketException)
         {
             c.Dispose();
-            if (!AllowPlainFallback) throw new Exception("The other laptop does not support encrypted transfers. Update Move It on both laptops.");
-            // Never downgrade silently: ask once per laptop and session. No hook (tests, background jobs) keeps the old behaviour.
-            if (PlainWarning != null && !PlainKnown(host))
+            if (!AllowPlainFallback) throw new Exception("An encrypted connection could not be set up. Check that both laptops run the latest Move It, or wait a few minutes after many wrong codes.");
+            // Never downgrade silently: ask once per laptop and session. Without a way to ask, nothing is sent unencrypted.
+            if (!PlainKnown(host))
             {
-                if (!await PlainWarning(host)) throw new Exception("Cancelled: the other laptop cannot encrypt, so nothing was sent.");
+                if (PlainWarning == null || !await PlainWarning(host)) throw new Exception("Cancelled: the other laptop cannot encrypt, so nothing was sent.");
                 lock (plainAccepted) plainAccepted.Add(host);
             }
-            var p = NewClient(); await p.ConnectAsync(host, Port, ct); KeepAlive(p.Client);
+            var p = NewClient(bind); await p.ConnectAsync(host, Port, ct); KeepAlive(p.Client);
             return (p, p.GetStream(), false);
         }
         catch { c.Dispose(); throw; }
@@ -99,8 +109,13 @@ public static class Net
         var h = new byte[4]; await s.ReadExactlyAsync(h, ct);
         int n = BinaryPrimitives.ReadInt32BigEndian(h);
         if (n < 0 || n > (1 << 20)) throw new IOException("Bad message");
-        var d = new byte[n]; await s.ReadExactlyAsync(d, ct);
-        using var doc = JsonDocument.Parse(d); return doc.RootElement.Clone();   // Clone, then free the pooled parser memory (matters on weak PCs)
+        var d = System.Buffers.ArrayPool<byte>.Shared.Rent(Math.Max(n, 1));   // pooled: one control message per file must not mean one new array per file
+        try
+        {
+            await s.ReadExactlyAsync(d.AsMemory(0, n), ct);
+            using var doc = JsonDocument.Parse(d.AsMemory(0, n)); return doc.RootElement.Clone();   // Clone, then free the pooled parser memory (matters on weak PCs)
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(d); }
     }
 
     public static string? ShareIp;   // set by the Wireless / Cable choice: the address shown to the other device
@@ -189,10 +204,38 @@ public static class Net
     }
 
     public static void TryDelete(string? path) { try { if (!string.IsNullOrEmpty(path) && File.Exists(path)) File.Delete(path); } catch { } }
+
+    // Opens a .part file for writing. We always write blocks of 256 KB to 1 MB ourselves, so FileStream gets NO buffer of its own (one 64 KB array less per file: matters with thousands of small files).
+    // Files from 4 MB up reserve their disk space first: a full disk is noticed when the file starts, not after gigabytes, and the file is less fragmented (helps hard disks).
+    // The reserved size is only an allocation; the file length still grows with the data. Used with FileMode.Create only (a resumed partial file is opened as it is).
+    public const long PreallocMin = 4L << 20;
+    // A file up to 256 KB is one block: it is read and written directly on the thread that already works for it (no overlapped I/O, no extra tasks per file). Bigger files are overlapped.
+    public const long SmallFile = 256L << 10;
+    public static FileStream OpenPart(string path, FileMode mode, long size)
+    {
+        var o = new FileStreamOptions { Mode = mode, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 0, Options = size > SmallFile ? FileOptions.Asynchronous | FileOptions.SequentialScan : FileOptions.SequentialScan };
+        if (mode == FileMode.Create && size >= PreallocMin) o.PreallocationSize = size;
+        return new FileStream(path, o);
+    }
+
+    // A short, honest reason for the report ("not enough free space" instead of a bare "could not be written").
+    public static string Why(Exception e)
+    {
+        int code = e.HResult & 0xFFFF;
+        if (e is IOException && (code == 0x70 || code == 0x27)) return "not enough free space";   // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
+        if (e is UnauthorizedAccessException) return "no permission to write there";
+        if (e is PathTooLongException) return "path too long";
+        return e.Message;
+    }
+
+    // Waits for a write that is still running (its result does not matter any more) so that the file is never closed under it.
+    public static async Task Settle(Task? t) { if (t == null) return; try { await t; } catch { } }
 }
 
 public class Receiver
 {
+    public static readonly string InstanceId = Guid.NewGuid().ToString("N");   // random per run, only given to a peer that passed the pairing code
+    public string? CheckDir { get; init; }   // the folder files finally land in (the receive screen saves into a staging folder first); the resume check also looks here, after the sender is approved
     readonly string code, dest, deviceName;
     readonly Action<RxEvent> raise; readonly Action<Prog> prog;
     readonly CancellationTokenSource cts = new();
@@ -201,6 +244,7 @@ public class Receiver
     /// <summary>Asks the person on this laptop (name of the sender, file count, total bytes) before a transfer starts. null = no question. Once allowed, the same sender address is not asked again until Stop().</summary>
     public Func<string, int, long, Task<bool>>? Approve;
     readonly HashSet<string> allowedPeers = new();
+    readonly SemaphoreSlim preAuth = new(6);   // at most 6 connections may be in the handshake / pairing-code stage at once; each one has 15 seconds. Others are closed at once.
 
     public Receiver(string code, string dest, Action<RxEvent> raise, Action<Prog> prog, string? name = null)
     { this.code = code; this.dest = dest; this.raise = raise; this.prog = prog; deviceName = string.IsNullOrWhiteSpace(name) ? Environment.MachineName : name; }
@@ -276,7 +320,9 @@ public class Receiver
     {
         var ct = cts.Token; bool busy; lock (gate) busy = active != null;
         var b = Battery.Read();
-        await Net.SendMsg(s, new { ok = true, v = 2, name = deviceName, os = Environment.OSVersion.VersionString, bat = b.Percent, charging = b.Charging, hasBattery = b.HasBattery, free = Net.FreeSpace(dest), busy }, ct);
+        var pinfo = new Dictionary<string, object> { ["ok"] = true, ["v"] = 2, ["name"] = deviceName, ["os"] = Environment.OSVersion.VersionString, ["bat"] = b.Percent, ["charging"] = b.Charging, ["hasBattery"] = b.HasBattery, ["free"] = Net.FreeSpace(dest), ["busy"] = busy };
+        if (h.TryGetProperty("net", out var netv) && netv.ValueKind == JsonValueKind.Number && netv.GetInt32() == 1) pinfo["inst"] = InstanceId;   // answered only when the asker announced "net" 1: a random id of this running Move It, so a route switch can check it reaches the same laptop
+        await Net.SendMsg(s, pinfo, ct);
         var buf = new byte[Net.Chunk];
         while (!ct.IsCancellationRequested)
         {
@@ -315,6 +361,11 @@ public class Receiver
                 try
                 {
                     var p = Safe(rel, true); var fi = new FileInfo(p);
+                    if ((!fi.Exists || fi.Length != size) && CheckDir != null)
+                    {
+                        var b2 = Path.GetFullPath(CheckDir); var p2 = Path.GetFullPath(Path.Combine(b2, Path.GetRelativePath(Path.GetFullPath(dest), p)));
+                        if (p2.StartsWith(b2, StringComparison.OrdinalIgnoreCase)) { p = p2; fi = new FileInfo(p); }   // same relative path under the final folder
+                    }
                     if (!fi.Exists || fi.Length != size) continue;
                     await using var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, true);
                     have.Add(new { path = rel, sha = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)) });
@@ -327,28 +378,52 @@ public class Receiver
     }
 
     // The .part file is still open when a transfer aborts: close it first, otherwise Windows refuses to delete it.
-    static async Task WriteBlock(FileStream fs, byte[] b, int n, IncrementalHash h, CancellationToken ct) { await fs.WriteAsync(b.AsMemory(0, n), ct); h.AppendData(b, 0, n); }
+    // The block is written and hashed AT THE SAME TIME on two threads (both only read it) while the next block is still arriving from the network.
+    // The caller waits for this task before the next block is written, so the hash always sees the blocks in file order and never from two threads at once.
+    // parallel = false (low-end PC, few cores, busy CPU: decided by the adaptive engine): the checksum is calculated right here while the disk write is already running, without a thread-pool hop.
+    static async Task WriteBlock(FileStream fs, byte[] b, int n, IncrementalHash h, bool parallel, CancellationToken ct)
+    {
+        var w = fs.WriteAsync(b.AsMemory(0, n), ct).AsTask();
+        if (parallel)
+        {
+            var hh = Task.Run(() => h.AppendData(b, 0, n));
+            await Task.WhenAll(w, hh);
+        }
+        else
+        {
+            try { h.AppendData(b, 0, n); }
+            catch { try { await w; } catch { } throw; }   // the buffer must not be reused while the write is still running
+            await w;
+        }
+    }
     static void CloseAndDelete(FileStream? f, string? part) { try { f?.Dispose(); } catch { } Net.TryDelete(part); }
 
     async Task Handle(TcpClient c)
     {
         bool mine = false, resumable = false; string? part = null; FileStream? f = null; var files = new List<ReceivedFile>();
         string peer = "Laptop"; int skipped = 0, failed = 0, dirsMade = 0; var problems = new List<string>();
+        bool preHeld = false; Task? wt = null; string? madeDir = null; AdaptiveSession? ati = null;   // ati: this transfer's adaptive session (created after the code and the approval, disposed in finally)   // wt: the block that is being written to disk (outside the file loop so the error paths can wait for it); madeDir: the folder created last
         using (c)
         {
             try
             {
-                var (s, secure) = await SecureStream.Accept(c.GetStream(), code, cts.Token);
+                var from = c.Client.RemoteEndPoint;
+                if (PairGuard.Blocked(from)) return;   // too many wrong codes from this address
+                if (!await preAuth.WaitAsync(0)) return;   // too many half-open connections: nothing is allocated for this one
+                preHeld = true;
+                using var hs = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); hs.CancelAfter(TimeSpan.FromSeconds(15));   // a silent or very slow connection cannot hold its place
+                var (s, secure) = await SecureStream.Accept(c.GetStream(), code, hs.Token);
                 if (!secure && !Net.AllowPlainFallback) { raise(new(RxState.Listening, "Rejected an unencrypted connection (turned off in Settings)")); return; }
                 JsonElement h;
-                try { h = await Net.RecvMsg(s, cts.Token); }
-                catch (IOException) when (secure) { raise(new(RxState.Listening, "Rejected a connection: wrong pairing code")); return; }
+                try { h = await Net.RecvMsg(s, hs.Token); }
+                catch (IOException) when (secure) { PairGuard.Failed(from); raise(new(RxState.Listening, "Rejected a connection: wrong pairing code")); return; }
                 var given = Encoding.UTF8.GetBytes(h.GetProperty("code").GetString() ?? "");
                 if (!CryptographicOperations.FixedTimeEquals(given, Encoding.UTF8.GetBytes(code)))
-                { await Net.SendMsg(s, new { ok = false, reason = "code" }, cts.Token); raise(new(RxState.Listening, "Rejected a connection: wrong pairing code")); return; }
+                { PairGuard.Failed(from); await Net.SendMsg(s, new { ok = false, reason = "code" }, cts.Token); raise(new(RxState.Listening, "Rejected a connection: wrong pairing code")); return; }
+                if (preHeld) { preHeld = false; preAuth.Release(); }   // the code is right: the handshake stage is over
                 string? mode = h.TryGetProperty("mode", out var md) && md.ValueKind == JsonValueKind.String ? md.GetString() : null;
+                if (mode == "pstream") { await PcRx.Stream(h, s, c.Client.RemoteEndPoint, null, cts.Token); return; }   // a data connection of a chunked file (no adaptive session here: it belongs to the control connection)
                 if (mode == "probe") { await Probe(s, h); return; }
-                if (mode == "have") { await Have(s); return; }
                 if (mode == "sync") { await SyncHost.Serve(s, deviceName, (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "Laptop", cts.Token); return; }
                 if (Approve != null)
                 {
@@ -369,20 +444,37 @@ public class Receiver
                         lock (gate) allowedPeers.Add(ip0);
                     }
                 }
+                if (mode == "have") { await Have(s); return; }   // answers with SHA-256 of files in the receive folder, so (like a transfer) only a sender this laptop has allowed may ask
                 lock (gate)
                 {
                     if (active == null) { active = c; activeStream = s; mine = true; userCancelled = false; session = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); }
                 }
                 if (!mine) { await Net.SendMsg(s, new { ok = false, reason = "busy" }, cts.Token); return; }
                 bool v2 = h.TryGetProperty("v", out var vv) && vv.ValueKind == JsonValueKind.Number && vv.GetInt32() >= 2;   // v2 peers: per-file SHA-256, empty folders, failure reports
-                await Net.SendMsg(s, new { ok = true, v = 2, rs = 1, bat = Battery.Read().Percent, free = Net.FreeSpace(dest) }, cts.Token);
+                // "ch" = the largest chunk a new sender will use. Only then are the receive buffers sized to it; without "ch" (older sender) the buffers stay at 1 MB so nothing breaks.
+                int peerCh = h.TryGetProperty("ch", out var chv) && chv.ValueKind == JsonValueKind.Number ? chv.GetInt32() : 0;
+                ati = Adaptive.Begin("receive", c.Client, dest, peerCh >= Adaptive.MinChunk ? peerCh : 0);
+                int rxChunk = peerCh >= Adaptive.MinChunk ? ati.Capacity : Net.Chunk;   // Capacity is never above what the sender announced
+                bool peerPc = h.TryGetProperty("pc", out var pcv) && pcv.ValueKind == JsonValueKind.Number && pcv.GetInt32() == 1;   // the sender speaks the chunked protocol extension "pc" 1
+                bool peerCz = v2 && h.TryGetProperty("cz", out var czv) && czv.ValueKind == JsonValueKind.Number && czv.GetInt32() == 1;   // the sender can send compressed files ("cz" 1)
+                int czAdv = peerCz ? CzPolicy.ReceiverAdvice() : 3;   // this PC's wish for the highest compression level right now (0 = none); only ever sent to a sender that announced "cz"
+                bool peerPcz = peerPc && peerCz && h.TryGetProperty("pcz", out var pzv) && pzv.ValueKind == JsonValueKind.Number && pzv.GetInt32() == 1;   // the sender can also compress the chunks of a chunked file ("pcz" 1)
+                var hello = new Dictionary<string, object> { ["ok"] = true, ["v"] = 2, ["rs"] = 1, ["bat"] = Battery.Read().Percent, ["free"] = Net.FreeSpace(dest) };
+                if (peerCh >= Adaptive.MinChunk) hello["ch"] = rxChunk;   // the sender never sends a chunk above this
+                if (peerCz) { hello["cz"] = 1; hello["czl"] = czAdv; }   // answered only when the sender asked: an older sender never sees the keys
+                if (peerPcz) hello["pcz"] = 1;   // same rule
+                bool rxAbt = v2 && h.TryGetProperty("abt", out var abv) && abv.ValueKind == JsonValueKind.Number && abv.GetInt32() == 1;   // the sender can say "this file changed while I sent it" ("abt" 1)
+                if (rxAbt) hello["abt"] = 1;   // same rule
+                if (peerPc) hello["pc"] = 1;   // answered only when the sender asked: an older sender never sees the key
+                await Net.SendMsg(s, hello, cts.Token);
                 var ct = session!.Token;
 
                 if (h.TryGetProperty("name", out var nm) && !string.IsNullOrWhiteSpace(nm.GetString())) peer = nm.GetString()!;
                 else peer = (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "Laptop";
-                long total = h.GetProperty("total").GetInt64(), done = 0, last = 0; int count = h.GetProperty("count").GetInt32(), idx = 0;
+                long total = h.GetProperty("total").GetInt64(), done = 0, last = 0, credited = 0; int count = h.GetProperty("count").GetInt32(), idx = 0;
                 raise(new(RxState.Connected, $"Connected to {peer}", peer, "Laptop", count, total));
-                var sw = Stopwatch.StartNew(); var buf = new byte[Net.Chunk]; var buf2 = new byte[Net.Chunk];
+                long czSaved = 0; byte[]? czIn = null;   // czSaved: original bytes minus wire bytes of compressed files; czIn: the compressed frame buffer, allocated only when a compressed file arrives
+                var sw = Stopwatch.StartNew(); var buf = new byte[rxChunk]; var buf2 = new byte[rxChunk]; var fh = new byte[4];   // allocated only now: after the code was checked and the person said yes
                 while (true)
                 {
                     var m = await Net.RecvMsg(s, ct);
@@ -394,16 +486,54 @@ public class Receiver
                         try { Directory.CreateDirectory(SafeDir(m.GetProperty("path").GetString() ?? "")); dirsMade++; } catch { }
                         continue;
                     }
+                    if (t == "pfile" && peerPc)   // one big file as parallel chunks (only after the sender announced "pc")
+                    {
+                        string prel = m.GetProperty("path").GetString() ?? "file", pfin; long psize = m.GetProperty("size").GetInt64(); idx++;
+                        f = null; part = null; resumable = false;
+                        var pshown = Path.GetFileName(prel);
+                        try
+                        {
+                            pfin = Safe(prel);
+                            var pdn = Path.GetDirectoryName(pfin)!;
+                            if (!string.Equals(pdn, madeDir, StringComparison.OrdinalIgnoreCase)) { Directory.CreateDirectory(pdn); madeDir = pdn; }
+                        }
+                        catch (Exception exp) when (exp is not OperationCanceledException)
+                        {
+                            string pwhy = Net.Why(exp);
+                            await Net.SendMsg(s, new { pc = 1, ok = false, why = pwhy }, ct);   // the sender waits for an answer
+                            skipped++; problems.Add(pshown + ": could not be written (" + pwhy + ")"); continue;
+                        }
+                        long doneBefore = done, creditedBefore = credited, pwire = 0, pOrigLast = 0;
+                        var pres = await PcRx.ReceiveFile(m, s, peer, prel, pfin, psize, c.Client.RemoteEndPoint, rxChunk, ati.Tuning.Streams, peerPcz && czAdv != 0, (pRes, pOrig, pWr) =>
+                        {
+                            pwire = pWr; pOrigLast = pOrig;   // pOrig = original bytes received, pWr = bytes that crossed the wire (smaller when the chunks were compressed)
+                            done = doneBefore + pRes + pOrig; credited = creditedBefore + pRes + (pOrig - pWr);   // done - credited = bytes on the wire
+                            ati.Observe(done - credited);
+                            long pSaved = czSaved + (pOrig - pWr);
+                            prog(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), pshown, idx, count, psize, pSaved != 0 ? done - credited : 0, pSaved != 0 ? (done - credited + pSaved) / Math.Max(sw.Elapsed.TotalSeconds, .1) : 0));
+                        }, () => !userCancelled, ct);
+                        if (pres.Outcome == PcRxOutcome.Fallback) { done = doneBefore; credited = creditedBefore; idx--; continue; }   // the sender now sends this file the normal way
+                        if (pres.Outcome == PcRxOutcome.Saved) { files.Add(new(Path.GetFileName(pfin), psize)); ati.FileDone(); }
+                        else if (pres.Outcome == PcRxOutcome.Rejected) { skipped++; problems.Add(pshown + ": could not be written" + (pres.Reason != null ? " (" + pres.Reason + ")" : "")); }
+                        else if (pres.Outcome == PcRxOutcome.Failed) { failed++; problems.Add(pshown + ": " + (pres.Reason ?? "failed")); }
+                        else problems.Add(pshown + ": changed while sending (not copied)");   // SenderChanged: the sender counts it itself
+                        done = doneBefore + psize; credited = creditedBefore + psize - Math.Min(pwire, psize);
+                        if (pres.Z) czSaved += pOrigLast - pwire;   // the saving of a compressed chunked file (original bytes minus wire bytes)
+                        continue;
+                    }
+                    if (t == "zfile" && !peerCz) throw new IOException("Bad data from the other laptop");   // compressed files only exist when both sides announced "cz"
+                    bool czFile = t == "zfile";
                     string rel = m.GetProperty("path").GetString() ?? "file", fin = "";
                     long left = m.GetProperty("size").GetInt64(), size = left; idx++;
-                    f = null; bool skip = false, abandoned = false;
+                    f = null; bool skip = false, abandoned = false; string? why = null;
                     using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                     long offset = 0; resumable = false;
                     bool wantRs = size >= Net.ResumeMin && m.TryGetProperty("rs", out var rsv) && rsv.ValueKind == JsonValueKind.Number && rsv.GetInt32() == 1;
                     try
                     {
                         fin = Safe(rel);
-                        Directory.CreateDirectory(Path.GetDirectoryName(fin)!);
+                        var dn = Path.GetDirectoryName(fin)!;
+                        if (!string.Equals(dn, madeDir, StringComparison.OrdinalIgnoreCase)) { Directory.CreateDirectory(dn); madeDir = dn; }   // thousands of files in one folder: one check, not one per file
                         if (wantRs)
                         {
                             long mt = m.TryGetProperty("mt", out var mtv) && mtv.ValueKind == JsonValueKind.Number ? mtv.GetInt64() : 0;
@@ -415,87 +545,128 @@ public class Receiver
                                 if (have > 0 && have < size) { await Net.HashPrefix(part, have, hash, ct); offset = have; }
                                 else Net.TryDelete(part);
                             }
-                            f = new FileStream(part, offset > 0 ? FileMode.Open : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true);
+                            f = Net.OpenPart(part, offset > 0 ? FileMode.Open : FileMode.Create, size);
                             if (offset > 0) f.Seek(0, SeekOrigin.End);
                         }
                         else
                         {
                             part = fin + ".part";
-                            f = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true);
+                            f = Net.OpenPart(part, FileMode.Create, size);
                         }
                     }
                     catch (OperationCanceledException) { throw; }
-                    catch { try { f?.Dispose(); } catch { } f = null; skip = true; part = null; offset = 0; resumable = false; hash.GetHashAndReset(); }
+                    catch (Exception ex0) { why = Net.Why(ex0); try { f?.Dispose(); } catch { } f = null; skip = true; part = null; offset = 0; resumable = false; hash.GetHashAndReset(); }
                     if (wantRs) await Net.SendMsg(s, new { off = offset }, ct);   // the sender waits for this answer
-                    left -= offset; done += offset;
+                    left -= offset; done += offset; credited += offset;
                     var shown = Path.GetFileName(rel);
-                    var fh = new byte[4];
                     // SPEED: two receive buffers. The disk writes (and hashes) chunk N while chunk N+1 is still arriving from the network.
-                    Task? wt = null; var cur = buf; var oth = buf2;
+                    wt = null; var cur = buf; var oth = buf2;
                     while (left > 0)
                     {
                         // file data arrives as chunks: [4-byte length][bytes]. Length -1 means "sender cancelled".
+                        long tk0 = Stopwatch.GetTimestamp();   // time spent waiting for the sender / the network (reported to the adaptive engine)
                         await s.ReadExactlyAsync(fh, ct);
+                        ati.NetWait(Stopwatch.GetTimestamp() - tk0);
                         int r = BinaryPrimitives.ReadInt32BigEndian(fh);
                         if (r == -1) throw new RemoteCancelledException();
-                        if (r == -2) { abandoned = true; done += left; left = 0; break; }   // sender could not finish this file (changed or unreadable): drop it, keep going
-                        if (r <= 0 || r > buf.Length || r > left) throw new IOException("Bad data from the other laptop");
-                        await s.ReadExactlyAsync(cur.AsMemory(0, r), ct);
+                        if (r == -2) { abandoned = true; done += left; credited += left; left = 0; break; }   // sender could not finish this file (changed or unreadable): drop it, keep going
+                        int czw = 0;   // wire bytes of this frame when the file is compressed
+                        if (czFile)
+                        {
+                            if (r < CzFrame.Overhead || r > buf.Length) throw new IOException("Bad data from the other laptop");
+                            czIn ??= new byte[buf.Length];
+                            tk0 = Stopwatch.GetTimestamp();
+                            await s.ReadExactlyAsync(czIn.AsMemory(0, r), ct);
+                            ati.NetWait(Stopwatch.GetTimestamp() - tk0);
+                            czw = 4 + r;
+                            r = CzFrame.Decode(czIn.AsSpan(0, r), cur, left);   // throws CzDataException for every damaged frame; cur is free (the pending write uses the other buffer)
+                        }
+                        else
+                        {
+                            if (r <= 0 || r > buf.Length || r > left) throw new IOException("Bad data from the other laptop");
+                            tk0 = Stopwatch.GetTimestamp();
+                            await s.ReadExactlyAsync(cur.AsMemory(0, r), ct);
+                            ati.NetWait(Stopwatch.GetTimestamp() - tk0);
+                        }
                         if (wt != null)   // the previous chunk must be on disk before the next write starts (keeps the file in order)
                         {
+                            long tkw = Stopwatch.GetTimestamp();   // time spent waiting for the disk
                             try { await wt; }
                             catch (OperationCanceledException) { throw; }
-                            catch { skip = true; try { if (f != null) await f.DisposeAsync(); } catch { } f = null; Net.TryDelete(part); part = null; } // disk full etc: keep protocol in sync, skip file
+                            catch (Exception ex1) { why = Net.Why(ex1); skip = true; try { if (f != null) await f.DisposeAsync(); } catch { } f = null; Net.TryDelete(part); part = null; } // disk full etc: keep protocol in sync, skip file
+                            ati.DiskWait(Stopwatch.GetTimestamp() - tkw);
                             wt = null;
                         }
                         if (!skip && f != null)
                         {
-                            wt = WriteBlock(f, cur, r, hash, ct);
-                            (cur, oth) = (oth, cur);
+                            if (!f.IsAsync)   // small file: one direct write and the checksum, no tasks
+                            {
+                                try { long tkp = Stopwatch.GetTimestamp(); f.Write(cur, 0, r); ati.DiskWait(Stopwatch.GetTimestamp() - tkp); hash.AppendData(cur, 0, r); }
+                                catch (Exception exS) { why = Net.Why(exS); skip = true; try { f.Dispose(); } catch { } f = null; Net.TryDelete(part); part = null; }
+                            }
+                            else
+                            {
+                                wt = WriteBlock(f, cur, r, hash, ati.Tuning.ParallelHash, ct);
+                                (cur, oth) = (oth, cur);
+                            }
                         }
                         left -= r; done += r;
-                        if (sw.ElapsedMilliseconds - last > 200)
-                        { last = sw.ElapsedMilliseconds; prog(new(done, total, done / Math.Max(sw.Elapsed.TotalSeconds, .1), shown, idx, count, size)); }
+                        if (czFile) { credited += r - czw; czSaved += r - czw; }   // done - credited stays "bytes on the wire"
+                        if (sw.ElapsedMilliseconds - last > ati.Tuning.UiMs)
+                        { last = sw.ElapsedMilliseconds; ati.Observe(done - credited); prog(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), shown, idx, count, size, czSaved != 0 ? done - credited : 0, czSaved != 0 ? (done - credited + czSaved) / Math.Max(sw.Elapsed.TotalSeconds, .1) : 0)); }   // done - credited = bytes that really crossed the wire
                     }
                     if (wt != null)   // last chunk: wait until it is on disk
                     {
+                        long tkw2 = Stopwatch.GetTimestamp();
                         try { await wt; }
                         catch (OperationCanceledException) { throw; }
-                        catch { skip = true; try { if (f != null) await f.DisposeAsync(); } catch { } f = null; Net.TryDelete(part); part = null; }
+                        catch (Exception ex2) { why = Net.Why(ex2); skip = true; try { if (f != null) await f.DisposeAsync(); } catch { } f = null; Net.TryDelete(part); part = null; }
+                        ati.DiskWait(Stopwatch.GetTimestamp() - tkw2);
                         wt = null;
                     }
-                    string? sum = null;
-                    if (v2 && !abandoned) { var sm = await Net.RecvMsg(s, ct); if (sm.TryGetProperty("sha256", out var shv)) sum = shv.GetString(); }
+                    string? sum = null; bool srcGone = false;
+                    if (v2 && !abandoned) { var sm = await Net.RecvMsg(s, ct); if (sm.TryGetProperty("sha256", out var shv)) sum = shv.GetString(); srcGone = rxAbt && sm.TryGetProperty("src", out var srv) && srv.GetString() == "changed"; }
                     if (abandoned) { CloseAndDelete(f, part); f = null; part = null; failed++; problems.Add(shown + ": sender could not finish it"); }
+                    else if (f != null && srcGone) { await f.DisposeAsync(); Net.TryDelete(part); part = null; problems.Add(shown + ": changed on the other laptop while it was being sent, not saved"); }   // not a damaged transfer: not counted as failed
                     else if (f != null)
                     {
                         await f.DisposeAsync();
                         if (v2 && sum != null && !string.Equals(Convert.ToHexString(hash.GetHashAndReset()), sum, StringComparison.OrdinalIgnoreCase))
                         { Net.TryDelete(part); part = null; failed++; problems.Add(shown + ": checksum mismatch"); }   // checksum mismatch: never keep a damaged file
-                        else { File.Move(part!, fin); files.Add(new(Path.GetFileName(fin), size)); part = null; }
+                        else
+                        {
+                            try { File.Move(part!, fin); }
+                            catch (IOException) when (File.Exists(fin)) { fin = Net.UniquePath(fin); File.Move(part!, fin); }   // a file with that name appeared meanwhile: never overwrite it, use the next free name
+                            files.Add(new(Path.GetFileName(fin), size)); part = null; ati.FileDone();
+                        }
                     }
-                    else { skipped++; problems.Add(shown + ": could not be written"); }
+                    else { skipped++; problems.Add(shown + ": could not be written" + (why != null ? " (" + why + ")" : "")); }
                 }
                 await Net.SendMsg(s, new { ok = true, saved = files.Count, skipped, failed, dirs = dirsMade }, ct);
                 prog(new(total, total, 0, "", count, count));
                 int bad = skipped + failed;
-                raise(new(RxState.Complete, bad == 0 ? $"{files.Count} file(s) saved" : $"{files.Count} saved, {bad} could not be saved", peer, "Laptop", files.Count, total, files, problems));
+                raise(new(RxState.Complete, (bad == 0 ? $"{files.Count} file(s) saved" : $"{files.Count} saved, {bad} could not be saved") + (secure ? " (encrypted)" : " (NOT encrypted)"), peer, "Laptop", files.Count, total, files, problems));
             }
-            catch (RemoteCancelledException) { CloseAndDelete(f, part); raise(new(RxState.Cancelled, "Cancelled by the sender", peer)); }   // a deliberate cancel throws the partial file away
+            catch (RemoteCancelledException) { await Net.Settle(wt); CloseAndDelete(f, part); raise(new(RxState.Cancelled, "Cancelled by the sender", peer)); }   // a deliberate cancel throws the partial file away
+            catch (CzDataException ez) { await Net.Settle(wt); CloseAndDelete(f, part); if (mine) raise(new(RxState.Failed, "The compressed data from the other laptop was damaged. Nothing was kept (" + ez.Message + ").", peer)); }   // not an IOException on purpose: a damaged stream never keeps a partial file
             catch (OperationCanceledException)
             {
+                await Net.Settle(wt);   // never close the file while a block is still being written into it
                 if (resumable && !userCancelled) { try { f?.Dispose(); } catch { } }   // interrupted, not cancelled: keep the partial big file so it can continue
                 else CloseAndDelete(f, part);
                 if (userCancelled) raise(new(RxState.Cancelled, "Transfer cancelled", peer));
             }
             catch (Exception e)
             {
+                await Net.Settle(wt);
                 if (resumable && e is IOException) { try { f?.Dispose(); } catch { } }   // connection lost: keep the partial big file for a resume
                 else CloseAndDelete(f, part);
                 if (mine) raise(new(RxState.Failed, e is IOException ? "Connection lost. The transfer was interrupted." : "Error: " + e.Message, peer));
             }
             finally
             {
+                if (preHeld) { preHeld = false; try { preAuth.Release(); } catch { } }
+                try { ati?.Dispose(); } catch { } ati = null;   // ends the adaptive session (also on every error and cancel path)
                 if (mine) lock (gate) { active = null; activeStream = null; try { session?.Dispose(); } catch { } session = null; }
             }
         }
@@ -578,6 +749,15 @@ public static class Sender
         return res;
     }
 
+    // Reads the next block of a file into b (after a 4-byte gap for the length). A read error is not thrown: it counts as "the file ended" (0), and the caller then drops this one file and carries on.
+    static Task<int> ReadBlk(FileStream fs, byte[] b, int want, CancellationToken t)
+    {
+        if (!fs.IsAsync) { try { return Task.FromResult(fs.Read(b, 4, want)); } catch (IOException) { return Task.FromResult(0); } }   // small file: read on this thread
+        return ReadBlkAsync(fs, b, want, t);
+    }
+    static async Task<int> ReadBlkAsync(FileStream fs, byte[] b, int want, CancellationToken t)
+    { try { return await fs.ReadAsync(b.AsMemory(4, want), t); } catch (IOException) { return 0; } }
+
     // Throws OperationCanceledException (local cancel), RemoteCancelledException (receiver cancelled) or IOException/Exception (errors).
     // Returns an honest report: files that were unreadable, changed while sending, or rejected by the receiver are NOT counted as sent.
     public static async Task<SendReport> Send(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null)
@@ -588,13 +768,20 @@ public static class Sender
     }
     static async Task<SendReport> SendCore(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null)
     {
-        var problems = new List<string>(); int unreadable = 0, changed = 0;
+        var problems = new List<string>(); int unreadable = 0, changed = 0, forcedBad = 0;   // forcedBad: files this sender itself made the receiver discard (source changed while it was sent)
         var sized = new List<(string p, string rel, long len)>();
-        foreach (var (p, rel) in files) { try { sized.Add((p, rel, new FileInfo(p).Length)); } catch { unreadable++; problems.Add("Cannot read: " + Path.GetFileName(p)); } }
-        long total = sized.Sum(x => x.len), done = 0, last = 0;
+        // thousands of files: the sizes are read on a worker thread, never on the window's thread
+        await Task.Run(() => { foreach (var (p, rel) in files) { try { sized.Add((p, rel, new FileInfo(p).Length)); } catch (Exception ex) { unreadable++; problems.Add("Cannot read: " + Path.GetFileName(p) + " (" + Net.Why(ex) + ")"); } } }, ct);
+        long total = sized.Sum(x => x.len), done = 0, last = 0, credited = 0;
         var (c, s0, secure) = await Net.OpenAsync(host, code, ct); using var cDispose = c;
+        using var ati = Adaptive.Begin("send", c.Client, sized.Count > 0 ? sized[0].p : null);   // the drive of the first file tells the engine whether the source is a spinning disk   // adaptive session of this send: reads real speed, disk and network waits
+        using var netMon = NetMonitor.Start(c.Client, ati);   // link stability (round trip, resent data, adapter state); it only limits the stream count, and stops when this send ends
         var co = new CoalescingStream(s0); Stream s = co;   // Hold stays false until the handshake is answered
-        await Net.SendMsg(s, new { code, total, count = sized.Count, name = deviceName, v = 2 }, ct);
+        bool czAsked = CzPolicy.Mode != CzMode.Off;   // "cz" is only announced when compression is not switched off
+        var czHello = new Dictionary<string, object> { ["code"] = code, ["total"] = total, ["count"] = sized.Count, ["name"] = deviceName, ["v"] = 2, ["ch"] = ati.Capacity, ["pc"] = 1 };
+        czHello["abt"] = 1;
+        if (czAsked) { czHello["cz"] = 1; czHello["pcz"] = 1; }   // "pcz": compressed chunks of a chunked file (only used when the receiver answers it too)
+        await Net.SendMsg(s, czHello, ct);   // "ch": the largest chunk this sender will use (older receivers ignore it)
         var reply = await Net.RecvFirst(s, secure, ct);
         if (!reply.GetProperty("ok").GetBoolean())
         {
@@ -605,12 +792,21 @@ public static class Sender
         int peerBat = reply.TryGetProperty("bat", out var pb) && pb.ValueKind == JsonValueKind.Number ? pb.GetInt32() : -1;
         long peerFree = reply.TryGetProperty("free", out var pf) && pf.ValueKind == JsonValueKind.Number ? pf.GetInt64() : -1;
         bool rsOk = reply.TryGetProperty("rs", out var rsx) && rsx.ValueKind == JsonValueKind.Number && rsx.GetInt32() == 1;   // receiver can continue a big file from a partial copy
+        // a new receiver answers with the chunk size its buffers have; an older one says nothing and has 1 MB buffers (this sender never goes above its own Capacity, at most 1 MB)
+        bool pcOk = reply.TryGetProperty("pc", out var pcx) && pcx.ValueKind == JsonValueKind.Number && pcx.GetInt32() == 1 && v2 && rsOk;   // chunked transfer only when the receiver answered "pc" 1
+        bool czOk = czAsked && v2 && reply.TryGetProperty("cz", out var czx) && czx.ValueKind == JsonValueKind.Number && czx.GetInt32() == 1;   // compressed files only when the receiver answered "cz" 1
+        bool abtOk = reply.TryGetProperty("abt", out var abx) && abx.ValueKind == JsonValueKind.Number && abx.GetInt32() == 1;   // the receiver understands "changed while sending"
+        int czPeerMax = reply.TryGetProperty("czl", out var clx) && clx.ValueKind == JsonValueKind.Number ? Math.Clamp(clx.GetInt32(), 0, 3) : 3;   // the receiver's wish for the highest level; no answer = no limit
+        if (czPeerMax == 0) czOk = false;   // the receiver asked for no compressed files right now
+        bool pczOk = czOk && pcOk && reply.TryGetProperty("pcz", out var pzx) && pzx.ValueKind == JsonValueKind.Number && pzx.GetInt32() == 1;   // compressed chunks only when the receiver answered "pcz" 1
+        int cap = ati.Capacity;
+        if (reply.TryGetProperty("ch", out var rch) && rch.ValueKind == JsonValueKind.Number && rch.GetInt32() >= Adaptive.MinChunk) cap = Math.Min(cap, rch.GetInt32());
         TaskCompletionSource<long>? offWait = null;
         co.Hold = true;   // from here on, small writes are packed into 64 KB records (flushed before every wait for the receiver)
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var ack = new TaskCompletionSource<JsonElement?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool remoteCancel = false, inBody = false; var fh = new byte[4];
+        bool remoteCancel = false, inBody = false; var fh = new byte[4]; var pcc = new PcControl();
         // One background reader owns all incoming messages: a "cancel" from the receiver, or the final summary.
         _ = Task.Run(async () =>
         {
@@ -621,10 +817,11 @@ public static class Sender
                     var m = await Net.RecvMsg(s, linked.Token);
                     if (m.TryGetProperty("t", out var t) && t.GetString() == "cancel") { remoteCancel = true; linked.Cancel(); return; }
                     if (m.TryGetProperty("off", out var o) && o.ValueKind == JsonValueKind.Number) { offWait?.TrySetResult(o.GetInt64()); continue; }   // answer to a big-file header
+                    if (m.TryGetProperty("pc", out var pcn) && pcn.ValueKind == JsonValueKind.Number) { pcc.Tcs?.TrySetResult(m); continue; }   // answer of the chunked transfer
                     ack.TrySetResult(m); return;
                 }
             }
-            catch { ack.TrySetResult(null); offWait?.TrySetException(new IOException("Connection lost")); if (!linked.IsCancellationRequested) try { linked.Cancel(); } catch { } }
+            catch { ack.TrySetResult(null); offWait?.TrySetException(new IOException("Connection lost")); pcc.Tcs?.TrySetException(new IOException("Connection lost")); if (!linked.IsCancellationRequested) try { linked.Cancel(); } catch { } }
         });
 
         try
@@ -635,25 +832,66 @@ public static class Sender
                 if (v2) foreach (var d in emptyDirs) { await Net.SendMsg(s, new { t = "dir", path = d }, linked.Token); dirs++; }
                 else problems.Add("The other laptop runs an older Move It: empty folders were not sent");
             }
-            var sw = Stopwatch.StartNew(); var buf = new byte[Net.Chunk]; var wbuf = new byte[Net.Chunk + 4]; var wbuf2 = new byte[Net.Chunk + 4]; int idx = 0;
+            long czSavedAll = 0;   // original bytes minus wire bytes of all compressed files so far (for the separate original-data speed)
+            double czProbeBps = 0; long czProbeAt = 0;   // the real wire speed that the gate of an earlier file measured (used for at most a minute, only while the session has no median of its own yet)
+            var sw = Stopwatch.StartNew(); var buf = new byte[cap]; var wbuf = new byte[cap + 4]; var wbuf2 = new byte[cap + 4]; int idx = 0;   // buffers are sized once to the agreed maximum, the chunk in use (ChunkNow) is chosen by the adaptive engine
+            int ChunkNow() => Math.Clamp(ati.Tuning.ChunkBytes, Adaptive.MinChunk, cap);   // read before every chunk; never changes in the middle of one
             foreach (var (p, rel, len) in sized)
             {
                 linked.Token.ThrowIfCancellationRequested(); idx++;
+                CzDecision? czDec = null; bool czLight = false;   // the compression decision of THIS file, made once (a gate may pick the level after a short real measurement, and then it never changes); czLight = fewer self-checks
+                if (czOk && len >= CzPolicy.MinFile && !CzPolicy.IsSkipExt(p))
+                {
+                    var czTun = ati.Tuning; var czHw = Adaptive.Hw.Read(); var czLat = Adaptive.Latest;
+                    bool czCpu = (czHw.Cpu < 0 || czHw.Cpu < 50) && !czHw.LowBattery && !czHw.Saver && !czHw.Throttled;
+                    bool czSt = czLat != null && (czLat.Bottleneck is Bottleneck.SourceDisk or Bottleneck.DestinationDisk);
+                    double czWireNow = ati.MeasuredWireBps; bool czEff = Adaptive.Selected == PerfProfile.Efficiency;
+                    if (czWireNow <= 0 && czProbeBps > 0 && Environment.TickCount64 - czProbeAt < 60_000) czWireNow = czProbeBps;
+                    czLight = czEff || !czCpu;
+                    var czTry = await Task.Run(() => CzPolicy.Decide(p, len, czTun.CompressionLevel, czWireNow, czCpu, czEff, czSt, czPeerMax), linked.Token);   // reads a small sample of the file: never on the window's thread
+                    if (czTry.Use) czDec = czTry;
+                }
+                bool pcWant = pcOk && ati.Tuning.Streams >= 2 && PcPolicy.Fits(len, ChunkNow()) && (czDec == null || pczOk);   // big file: verified chunks over several streams (a compressed file only when the receiver answered "pcz")
+                if (pcWant)
+                {
+                    long doneBefore = done, creditedBefore = credited, pOrigEnd = 0; var pshown = Path.GetFileName(rel); int pidx = idx, pcStreams = ati.Tuning.Streams;
+                    if (czDec?.Gate is { Decided: false } pg) pg.Warm = 2L * Math.Max(c.Client.SendBufferSize, 1 << 20) * pcStreams;   // the first bytes only fill the TCP send buffers of every data connection
+                    var pres = await ParallelSend.SendFile(host, code, p, rel, len, ChunkNow(), cap, pcStreams, s, co, pcc, ati, czDec, czLight, (pRes, pOrig, pWr) =>
+                    {
+                        pOrigEnd = pOrig;   // original bytes sent; pWr = bytes on the wire
+                        done = doneBefore + pRes + pOrig; credited = creditedBefore + pRes + (pOrig - pWr);   // done - credited = bytes on the wire
+                        ati.Observe(done - credited);
+                        long pSv = czSavedAll + (pOrig - pWr);
+                        prog.Report(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), pshown, pidx, sized.Count, len, done - credited, pSv != 0 ? (done - credited + pSv) / Math.Max(sw.Elapsed.TotalSeconds, .1) : 0));
+                    }, linked.Token);
+                    if (czDec?.Gate is { Decided: true, MeasuredBps: > 0.0 } pg2) { czProbeBps = pg2.MeasuredBps; czProbeAt = Environment.TickCount64; }
+                    if (pres.Warning != null) problems.Add("Warning: " + Path.GetFileName(rel) + ": " + pres.Warning);
+                    if (pres.Outcome == PcTxOutcome.Fallback) { done = doneBefore; credited = creditedBefore; }   // the normal code below sends it
+                    else
+                    {
+                        done = doneBefore + len; credited = creditedBefore + len - Math.Min(pres.Wire, len);
+                        if (czDec != null) czSavedAll += Math.Max(0, pOrigEnd - pres.Wire);
+                        if (pres.Outcome == PcTxOutcome.Sent) ati.FileDone();
+                        else if (pres.Outcome == PcTxOutcome.Changed) { changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel)); }
+                        continue;   // Failed: the receiver counts it and reports it in its summary
+                    }
+                }
                 FileStream? f;
-                try { f = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan | FileOptions.Asynchronous); }   // we read 1 MB at a time ourselves, so no extra buffer
-                catch { unreadable++; problems.Add("Cannot read: " + Path.GetFileName(p)); done += len; continue; }
+                try { f = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, len > Net.SmallFile ? FileOptions.SequentialScan | FileOptions.Asynchronous : FileOptions.SequentialScan); }   // we read 1 MB at a time ourselves, so no extra buffer; a small file is read directly
+                catch (Exception exo) { unreadable++; problems.Add("Cannot read: " + Path.GetFileName(p) + " (" + Net.Why(exo) + ")"); done += len; credited += len; continue; }
                 bool rsFile = rsOk && len >= Net.ResumeMin; long off = 0;
                 if (rsFile)
                 {
                     long mt = 0; try { mt = File.GetLastWriteTimeUtc(p).Ticks; } catch { }
                     offWait = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    await Net.SendMsg(s, new { t = "file", path = rel, size = len, mt, rs = 1 }, CancellationToken.None);
+                    await Net.SendMsg(s, new { t = czDec != null ? "zfile" : "file", path = rel, size = len, mt, rs = 1 }, CancellationToken.None);
                     await co.FlushNow(linked.Token);
                     off = await offWait.Task.WaitAsync(TimeSpan.FromMinutes(10), linked.Token);
                     if (off < 0 || off >= len) throw new IOException("Bad resume offset from the other laptop");
                 }
-                else await Net.SendMsg(s, new { t = "file", path = rel, size = len }, CancellationToken.None);
-                bool abandoned = false;
+                else await Net.SendMsg(s, new { t = czDec != null ? "zfile" : "file", path = rel, size = len }, CancellationToken.None);
+                bool abandoned = false, srcChanged = false; DateTime? srcMt = null;
+                try { srcMt = File.GetLastWriteTimeUtc(p); } catch { }
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 await using (f)
                 {
@@ -670,38 +908,71 @@ public static class Sender
                         if (tooShort)
                         {
                             BinaryPrimitives.WriteInt32BigEndian(fh, -2); await s.WriteAsync(fh, CancellationToken.None);
-                            done += len; abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
+                            done += len; credited += len; abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
                         }
-                        else { sent = off; done += off; }
+                        else { sent = off; done += off; credited += off; }
                     }
+                    if (czDec != null && !abandoned)   // compressed body: own pipeline (CzTx), the normal loop below is not used for this file
+                    {
+                        long czBase = done, czCredBase = credited, czPrev = czSavedAll; var czName = Path.GetFileName(rel); int czIdx = idx;
+                        if (czDec.Gate is { Decided: false } cg) cg.Warm = 2L * Math.Max(c.Client.SendBufferSize, 1 << 20);   // the first bytes only fill the TCP send buffer
+                        var czRes = await CzTx.SendBody(s, f, len, off, hash, czDec, ChunkNow, cap, ati, czLight, (czO, czW) =>
+                        {
+                            done = czBase + czO; credited = czCredBase + (czO - czW); ati.Observe(done - credited);   // done - credited = bytes on the wire
+                            if (sw.ElapsedMilliseconds - last > ati.Tuning.UiMs) { last = sw.ElapsedMilliseconds; prog.Report(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), czName, czIdx, sized.Count, len, done - credited, (done - credited + czPrev + (czO - czW)) / Math.Max(sw.Elapsed.TotalSeconds, .1))); }
+                        }, linked.Token);
+                        done = czBase + (len - off); credited = czCredBase + (len - off) - czRes.Wire; czSavedAll = czPrev + ((len - off) - czRes.Wire);
+                        if (czRes.Abandoned) { abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel)); }
+                        if (czRes.VerifyFailed) problems.Add("Warning: " + czName + ": the compression self-check failed, so the rest of this file was sent without compression");
+                        if (czDec.Gate is { Decided: true, MeasuredBps: > 0.0 } cg2) { czProbeBps = cg2.MeasuredBps; czProbeAt = Environment.TickCount64; }
+                    }
+                    else
+                    {
                     // SPEED: two send buffers. While chunk N is hashed, encrypted and sent, chunk N+1 is already being read from the disk.
                     var cb = wbuf; var ob = wbuf2;
-                    Task<int> rd = (sent < len && !abandoned) ? f.ReadAsync(cb.AsMemory(4, (int)Math.Min(buf.Length, len - sent)), linked.Token).AsTask() : Task.FromResult(0);
+                    Task<int> rd = (sent < len && !abandoned) ? ReadBlk(f, cb, (int)Math.Min(ChunkNow(), len - sent), linked.Token) : Task.FromResult(0);
+                    try
+                    {
                     while (sent < len && !abandoned)
                     {
                         linked.Token.ThrowIfCancellationRequested();   // cancel is only checked between chunks, so a chunk is never half-written
+                        long tkd = Stopwatch.GetTimestamp();
                         int r = await rd;   // data goes after a 4-byte gap so header + data leave in ONE write
+                        ati.DiskWait(Stopwatch.GetTimestamp() - tkd);   // time spent waiting for the source disk
                         if (r == 0)   // file shrank while sending
                         {
                             if (!v2) throw new IOException("A file changed while it was being sent: " + Path.GetFileName(rel));
                             BinaryPrimitives.WriteInt32BigEndian(fh, -2);   // tell the receiver to drop this file, then carry on with the next one
                             await s.WriteAsync(fh, CancellationToken.None);
-                            done += len - sent; abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
+                            done += len - sent; credited += len - sent; abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
                             break;
                         }
                         long after = sent + r;
-                        rd = after < len ? f.ReadAsync(ob.AsMemory(4, (int)Math.Min(buf.Length, len - after)), linked.Token).AsTask() : Task.FromResult(0);   // start reading the NEXT chunk now
-                        hash.AppendData(cb, 4, r);
+                        rd = after < len ? ReadBlk(f, ob, (int)Math.Min(ChunkNow(), len - after), linked.Token) : Task.FromResult(0);   // start reading the NEXT chunk now
                         BinaryPrimitives.WriteInt32BigEndian(cb, r);
-                        await s.WriteAsync(cb.AsMemory(0, 4 + r), CancellationToken.None);
+                        var wr = s.WriteAsync(cb.AsMemory(0, 4 + r), CancellationToken.None);   // the block is encrypted and sent ...
+                        hash.AppendData(cb, 4, r);   // ... while its checksum is calculated (both only read the buffer); meanwhile the next block is read from disk
+                        long tkn = Stopwatch.GetTimestamp();
+                        await wr;
+                        ati.NetWait(Stopwatch.GetTimestamp() - tkn);   // time spent waiting for the network
                         (cb, ob) = (ob, cb);
                         sent += r; done += r;
-                        if (sw.ElapsedMilliseconds - last > 200) { last = sw.ElapsedMilliseconds; prog.Report(new(done, total, done / Math.Max(sw.Elapsed.TotalSeconds, .1), Path.GetFileName(rel), idx, sized.Count, len)); }
+                        if (sw.ElapsedMilliseconds - last > ati.Tuning.UiMs) { last = sw.ElapsedMilliseconds; ati.Observe(done - credited); prog.Report(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), Path.GetFileName(rel), idx, sized.Count, len, done - credited)); }
                     }
-                    try { await rd; } catch { }   // a read that was started ahead must end before the file is closed
+                    }
+                    finally { try { await rd; } catch { } }   // a read that was started ahead must end before the file is closed, also when an error ends the loop
+                    }
                     inBody = false;
                 }
-                if (v2 && !abandoned) await Net.SendMsg(s, new { t = "sum", sha256 = Convert.ToHexString(hash.GetHashAndReset()) }, CancellationToken.None);
+                if (v2 && !abandoned && srcMt != null)   // the source may have been edited while it was being sent (a torn copy): compare size and time again
+                { try { var fiEnd = new FileInfo(p); srcChanged = fiEnd.Length != len || fiEnd.LastWriteTimeUtc != srcMt; } catch { srcChanged = true; } }
+                if (srcChanged)   // the receiver gets a checksum that cannot match, so it discards the file (the protocol has no other way to take data back); counted once, as "changed"
+                {
+                    hash.GetHashAndReset(); forcedBad++; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
+                    await Net.SendMsg(s, new Dictionary<string, object>(abtOk ? new[] { new KeyValuePair<string, object>("src", "changed") } : Array.Empty<KeyValuePair<string, object>>()) { ["t"] = "sum", ["sha256"] = new string('0', 64) }   /* "src" only for a receiver that announced "abt" */, CancellationToken.None);
+                }
+                else if (v2 && !abandoned) await Net.SendMsg(s, new { t = "sum", sha256 = Convert.ToHexString(hash.GetHashAndReset()) }, CancellationToken.None);
+                if (!abandoned && !srcChanged) ati.FileDone();
             }
             co.Hold = false;
             await Net.SendMsg(s, new { t = "end" }, linked.Token);
@@ -710,6 +981,7 @@ public static class Sender
             int rSkip = 0, rFail = 0;
             if (a.Value.TryGetProperty("skipped", out var k1) && k1.ValueKind == JsonValueKind.Number) rSkip = k1.GetInt32();
             if (a.Value.TryGetProperty("failed", out var k2) && k2.ValueKind == JsonValueKind.Number) rFail = k2.GetInt32();
+            if (!abtOk) rFail = Math.Max(0, rFail - forcedBad);   // those discards were caused by this sender and are already counted in `changed`
             if (rSkip > 0) problems.Add($"{rSkip} file(s) could not be saved on the other laptop (disk full or no permission)");
             if (rFail > 0) problems.Add($"{rFail} file(s) failed the integrity check and were discarded");
             prog.Report(new(total, total, 0, "", sized.Count, sized.Count));
@@ -735,7 +1007,7 @@ public static class Sender
     {
         var ok = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var (c, s, secure) = await Net.OpenAsync(host, code, ct); using var cDispose = c;
-        await Net.SendMsg(s, new { code, mode = "have", v = 2 }, ct);
+        await Net.SendMsg(s, new { code, mode = "have", v = 2, name = Environment.MachineName }, ct);
         var r = await Net.RecvFirst(s, secure, ct);
         if (!r.GetProperty("ok").GetBoolean()) throw new Exception("Wrong pairing code");
         for (int i = 0; i < files.Count; i += 500)
@@ -763,10 +1035,10 @@ public static class Sender
     }
 
     // ---- Probe: battery / free space / OS of the other laptop, latency and a real speed test (no files are written) ----
-    public static async Task<PeerInfo> Probe(string host, string code, CancellationToken ct)
+    public static async Task<PeerInfo> Probe(string host, string code, CancellationToken ct, string? bind = null)
     {
-        var (c, s, secure) = await Net.OpenAsync(host, code, ct); using var cDispose = c;
-        await Net.SendMsg(s, new { code, mode = "probe", v = 2 }, ct);
+        var (c, s, secure) = await Net.OpenAsync(host, code, ct, bind); using var cDispose = c;
+        await Net.SendMsg(s, new { code, mode = "probe", v = 2, net = 1 }, ct);
         var r = await Net.RecvFirst(s, secure, ct);
         if (!r.GetProperty("ok").GetBoolean()) throw new Exception("Wrong pairing code");
         int Int(string n, int d) => r.TryGetProperty(n, out var e) && e.ValueKind == JsonValueKind.Number ? e.GetInt32() : d;
@@ -774,17 +1046,18 @@ public static class Sender
         bool Bool(string n) => r.TryGetProperty(n, out var e) && e.ValueKind == JsonValueKind.True;
         try { await Net.SendMsg(s, new { t = "bye" }, CancellationToken.None); } catch { }
         return new PeerInfo(r.TryGetProperty("name", out var nm) ? nm.GetString() ?? "" : "", r.TryGetProperty("os", out var os) ? os.GetString() ?? "" : "",
-            Int("bat", -1), Bool("charging"), !r.TryGetProperty("hasBattery", out _) || Bool("hasBattery"), Lng("free"), Bool("busy"));
+            Int("bat", -1), Bool("charging"), !r.TryGetProperty("hasBattery", out _) || Bool("hasBattery"), Lng("free"), Bool("busy")) { Inst = r.TryGetProperty("inst", out var ins) && ins.ValueKind == JsonValueKind.String ? ins.GetString() : null };
     }
 
     // Measured, not theoretical: 5 pings, then up to `mb` MB each way. Receiver caps the payload at 64 MB. Nothing is stored on disk.
-    public static async Task<SpeedResult> SpeedTest(string host, string code, int mb, CancellationToken ct)
+    public static async Task<SpeedResult> SpeedTest(string host, string code, int mb, CancellationToken ct, string? bind = null)
     {
         var started = Stopwatch.StartNew();
-        var (c, s, secure) = await Net.OpenAsync(host, code, ct); using var cDispose = c; c.NoDelay = true;
-        await Net.SendMsg(s, new { code, mode = "probe", v = 2 }, ct);
+        var (c, s, secure) = await Net.OpenAsync(host, code, ct, bind); using var cDispose = c; c.NoDelay = true;
+        await Net.SendMsg(s, new { code, mode = "probe", v = 2, net = 1 }, ct);
         var hello = await Net.RecvFirst(s, secure, ct);
         if (!hello.GetProperty("ok").GetBoolean()) throw new Exception("Wrong pairing code");
+        string? tInst = hello.TryGetProperty("inst", out var tiv) && tiv.ValueKind == JsonValueKind.String ? tiv.GetString() : null, tName = hello.TryGetProperty("name", out var tnv) && tnv.ValueKind == JsonValueKind.String ? tnv.GetString() : null;
         if (hello.TryGetProperty("busy", out var bz) && bz.ValueKind == JsonValueKind.True) throw new Exception("The other laptop is busy with a transfer");
         var lat = new List<double>(); int lost = 0;
         for (int i = 0; i < 5; i++)
@@ -795,7 +1068,7 @@ public static class Sender
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)   // a timed-out ping leaves the stream out of step: stop and report what was measured
             {
                 lost++;
-                return new SpeedResult(lat.Count == 0 ? -1 : lat.Average(), lat.Count < 2 ? 0 : lat.Max() - lat.Min(), lost, 0, 0, started.Elapsed);
+                return new SpeedResult(lat.Count == 0 ? -1 : lat.Average(), lat.Count < 2 ? 0 : lat.Max() - lat.Min(), lost, 0, 0, started.Elapsed) { PeerInst = tInst, PeerName = tName };
             }
         }
         long n = Math.Clamp(mb, 1, 64) * 1024L * 1024; var buf = new byte[Net.Chunk];
@@ -810,7 +1083,7 @@ public static class Sender
         for (long left = n; left > 0;) { int r = (int)Math.Min(buf.Length, left); await s.ReadExactlyAsync(buf.AsMemory(0, r), ct); left -= r; }
         w.Stop(); down = n / Math.Max(w.Elapsed.TotalSeconds, 0.001);
         try { await Net.SendMsg(s, new { t = "bye" }, CancellationToken.None); } catch { }
-        return new SpeedResult(lat.Count == 0 ? -1 : lat.Average(), lat.Count == 0 ? -1 : lat.Max() - lat.Min(), lost, up, down, started.Elapsed);
+        return new SpeedResult(lat.Count == 0 ? -1 : lat.Average(), lat.Count == 0 ? -1 : lat.Max() - lat.Min(), lost, up, down, started.Elapsed) { PeerInst = tInst, PeerName = tName };
     }
 }
 
@@ -820,6 +1093,6 @@ public record SendReport(int Sent, int Unreadable, int Changed, int PeerSkipped,
     public int NotSent => Unreadable + Changed + PeerSkipped + PeerFailed;
     public bool Clean => NotSent == 0;
 }
-public record PeerInfo(string Name, string Os, int Battery, bool Charging, bool HasBattery, long FreeBytes, bool Busy);
+public record PeerInfo(string Name, string Os, int Battery, bool Charging, bool HasBattery, long FreeBytes, bool Busy) { public string? Inst { get; init; } }   // Inst = random id of the other Move It run ("net" 1), null for an older version
 // Latency/jitter in ms (-1 = not available), speeds in bytes per second. LostPings is the number of pings that timed out (not a true packet-loss figure).
-public record SpeedResult(double LatencyMs, double JitterMs, int LostPings, double UploadBps, double DownloadBps, TimeSpan Duration);
+public record SpeedResult(double LatencyMs, double JitterMs, int LostPings, double UploadBps, double DownloadBps, TimeSpan Duration) { public string? PeerInst { get; init; } public string? PeerName { get; init; } }
