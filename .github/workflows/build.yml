@@ -134,14 +134,14 @@ jobs:
         run: |
           $tag = '${{ steps.tag.outputs.tag }}'.TrimStart('v')
           $proj = (Select-String -Path (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName -Pattern '<Version>([^<]+)</Version>').Matches[0].Groups[1].Value
-          $iss = (Select-String -Path installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value
-          Write-Host "tag=$tag csproj=$proj installer.iss=$iss"
+          $iss = (Select-String -Path installer/installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value
+          Write-Host "tag=$tag csproj=$proj installer/installer.iss=$iss"
           if ($tag -ne $proj -or $tag -ne $iss) { Write-Host "::error::Tag v$tag does not match MoveIt.csproj ($proj) and installer.iss ($iss). Fix the versions or use another tag."; exit 1 }
       - name: Check the winget ids used by the driver updater (warning only, never stops the build)
         continue-on-error: true
         shell: pwsh
         run: |
-          $ids = Select-String -Path DriverSetup.cs, DriverDevices.cs -Pattern '"([A-Za-z0-9]+\.[A-Za-z0-9][A-Za-z0-9.+-]*)"' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -match '^(Nvidia|Intel|Logitech|Razer|SteelSeries|AMD|Corsair)\.' } | Sort-Object -Unique
+          $ids = Select-String -Path src/Updates/DriverSetup.cs, src/Updates/DriverDevices.cs -Pattern '"([A-Za-z0-9]+\.[A-Za-z0-9][A-Za-z0-9.+-]*)"' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -match '^(Nvidia|Intel|Logitech|Razer|SteelSeries|AMD|Corsair)\.' } | Sort-Object -Unique
           if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host "::warning::winget is not on this runner, the ids were not checked: $($ids -join ', ')"; exit 0 }
           foreach ($id in $ids) {
             winget show --id $id --exact --source winget --accept-source-agreements --disable-interactivity | Out-Null
@@ -154,24 +154,24 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
           if (-not (Test-Path $iscc)) { Write-Host '::error::ISCC.exe not found after install'; exit 1 }
-          & $iscc "/DPublishDir=$PWD\publish" installer.iss
+          & $iscc "/DPublishDir=$PWD\publish" installer/installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # this plain Inno exe is NOT shipped: it is embedded in the custom MOVE IT setup window (Setup\)
-          New-Item -ItemType Directory -Force Setup/inner | Out-Null
-          Copy-Item inner-out/MOVE-IT-Inner.exe Setup/inner/MOVE-IT-Setup-inner.exe -Force
+          # this plain Inno exe is NOT shipped: it is embedded in the custom MOVE IT setup window (installer\setup-window\)
+          New-Item -ItemType Directory -Force installer/setup-window/inner | Out-Null
+          Copy-Item inner-out/MOVE-IT-Inner.exe installer/setup-window/inner/MOVE-IT-Setup-inner.exe -Force
           # total bytes the installer will write: the custom window divides the growing install folder by this = real progress
           $root = (Resolve-Path publish).Path
           $files = Get-ChildItem publish -Recurse -File
           $total = ($files | Measure-Object Length -Sum).Sum
           $lines = @("$total") + ($files | ForEach-Object { "$($_.Length)|$($_.FullName.Substring($root.Length + 1))" })
-          $lines | Out-File Setup/inner/size.txt -Encoding ascii
+          $lines | Out-File installer/setup-window/inner/size.txt -Encoding ascii
           $bytes = $total
-          (Select-String -Path installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value | Out-File Setup/inner/version.txt -Encoding ascii -NoNewline
+          (Select-String -Path installer/installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value | Out-File installer/setup-window/inner/version.txt -Encoding ascii -NoNewline
           Write-Host "payload bytes: $bytes"
       - name: Build the custom MOVE IT setup window (WPF) - this becomes the final MOVE-IT-Setup.exe
         shell: pwsh
         run: |
-          dotnet publish Setup/MoveItSetup.csproj -c Release -r win-x64 -o setup-out
+          dotnet publish installer/setup-window/MoveItSetup.csproj -c Release -r win-x64 -o setup-out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force installer-out | Out-Null
           Copy-Item setup-out/MOVE-IT-Setup.exe installer-out/MOVE-IT-Setup.exe -Force

@@ -30,6 +30,16 @@ import android.widget.TextView
 internal fun reducedMotion(c: Context): Boolean =
     try { Settings.Global.getFloat(c.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (e: Exception) { false }
 
+/**
+ * One motion language for the whole app, the same feel as the Windows app: a Fluent "decelerate" curve (fast start, long soft landing),
+ * no rubber-band bounce, no particle dust. [settle] has a tiny overshoot (about 4 percent) for badges and result cards.
+ */
+internal object Motion {
+    val decel: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)
+    val accel: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.7f, 0f, 1f, 0.5f)
+    val settle: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.34f, 1.25f, 0.64f, 1f)
+}
+
 /** Windows ToggleSwitch: 44 x 24 pill, outlined and grey when off, filled with the accent when on. */
 class WinSwitch(c: Context) : View(c) {
     var checked = false
@@ -47,7 +57,7 @@ class WinSwitch(c: Context) : View(c) {
         checked = v
         val to = if (v) 1f else 0f
         if (reduced) { pos = to; invalidate() }
-        else ValueAnimator.ofFloat(pos, to).apply { duration = 160L; addUpdateListener { pos = it.animatedValue as Float; invalidate() }; start() }
+        else ValueAnimator.ofFloat(pos, to).apply { duration = 200L; interpolator = Motion.decel; addUpdateListener { pos = it.animatedValue as Float; invalidate() }; start() }
         if (notify && was != v) onChange?.invoke(v)
     }
 
@@ -164,8 +174,8 @@ internal fun MainActivity.optionCard(kind: String, tile: Int, title: String, cap
     setOnClickListener { click() }
     if (!reducedMotion(this@optionCard)) setOnTouchListener { v, e ->
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90L).start()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110L).setInterpolator(Motion.decel).start()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(Motion.settle).start()
         }
         false
     }
@@ -200,8 +210,8 @@ internal fun MainActivity.winBigCard(icon: View, iconDp: Int, title: String, cap
         val reduced = reducedMotion(this@winBigCard)
         setOnTouchListener { v, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { bg.setStroke(dp(1), Theme.acc); if (!reduced) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90L).start() }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { bg.setStroke(dp(1), Theme.line); if (!reduced) v.animate().scaleX(1f).scaleY(1f).setDuration(140L).start() }
+                MotionEvent.ACTION_DOWN -> { bg.setStroke(dp(1), Theme.acc); if (!reduced) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110L).setInterpolator(Motion.decel).start() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { bg.setStroke(dp(1), Theme.line); if (!reduced) v.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(Motion.settle).start() }
             }
             false
         }
@@ -218,9 +228,9 @@ internal fun MainActivity.tileIcon(kind: String, tile: Int): View = FrameLayout(
 internal fun MainActivity.popIn(views: List<View>) {
     if (reducedMotion(this)) return
     for ((i, c) in views.withIndex()) {
-        c.alpha = 0f; c.translationY = dp(16).toFloat()
+        c.alpha = 0f; c.translationY = dp(22).toFloat(); c.scaleX = 0.98f; c.scaleY = 0.98f
         // like the Windows entrance: a smooth decelerate (no bounce), only fade + slide, drawn from one hardware layer so it stays light on weak phones
-        c.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(420L).setInterpolator(android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)).withLayer().start()
+        c.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(70L * i).setDuration(480L).setInterpolator(Motion.decel).withLayer().start()
     }
 }
 

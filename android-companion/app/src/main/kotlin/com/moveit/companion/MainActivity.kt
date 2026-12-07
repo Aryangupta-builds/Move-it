@@ -447,6 +447,15 @@ class MainActivity : Activity() {
         hideMainViews(); p2pV?.visibility = View.VISIBLE; backAction = { p2p.back() }; aurora.visibility = View.GONE; mainView.scrollTo(0, 0); p2pV?.let { fadeIn(it) }
     }
 
+    /** Windows-style chooser header for the phone-to-phone pages: the wide centred column, no header title, a big centred title and a grey line under it */
+    internal fun windowsChooserHeader(host: LinearLayout, title: String, sub: String) {
+        titleV?.visibility = View.GONE
+        setColumn(true)
+        if (tablet) host.centreOnTablet()
+        host.addView(label(title, 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
+        host.addView(label(sub, 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
+    }
+
     internal fun setPageTitle(t: String) { titleV?.text = t; titleV?.visibility = View.VISIBLE }
 
     /** A full page with the Windows header (Back pill + big title). [build] fills the page; [back] is what Back does. */
@@ -659,9 +668,9 @@ class MainActivity : Activity() {
         if (reduced) return
         for (i in 0 until row.childCount) {
             val c = row.getChildAt(i)
-            c.alpha = 0f; c.translationY = dp(16).toFloat()
-            c.animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(420L)
-                .setInterpolator(android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)).withLayer().start()
+            c.alpha = 0f; c.translationY = dp(22).toFloat(); c.scaleX = 0.98f; c.scaleY = 0.98f
+            c.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(70L * i).setDuration(480L)
+                .setInterpolator(Motion.decel).withLayer().start()
         }
     }
 
@@ -968,6 +977,11 @@ class MainActivity : Activity() {
             }
             nameSaveBtn[0] = nb
             addView(nb, lp(top = 8))
+        })
+        // Link sharing
+        add(settingsGroup("Link sharing", "What goes out with a shared link.") {
+            addView(switchRow("MOVE IT card", "Share a picture card with the link: a padlock when it has a password, otherwise a preview of the file.", ShareCard.cardOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_card", v).apply() }, lp(top = 8))
+            addView(switchRow("MOVE IT line before the link", "For apps that cannot send a picture: \"Shared with MOVE IT\" is put in front of the link.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).apply() }, lp(top = 8))
         })
         // Notifications
         add(settingsGroup("Notifications", "What Move It tells you while it works.") {
@@ -1488,8 +1502,10 @@ class MainActivity : Activity() {
     internal fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     /** short fade and slide when a screen appears (the phone's "remove animations" setting switches it off by itself) */
+    // a page eases in: fades up from 18 dp on the Windows decelerate curve (skipped when the phone has "remove animations" on)
     internal fun fadeIn(v: View) {
-        try { v.alpha = 0f; v.translationY = dp(12).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(220L).start() } catch (e: Exception) { v.alpha = 1f; v.translationY = 0f }
+        if (reducedMotion(this)) { v.alpha = 1f; v.translationY = 0f; return }
+        try { v.animate().cancel(); v.alpha = 0f; v.translationY = dp(18).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(360L).setInterpolator(Motion.decel).withLayer().start() } catch (e: Exception) { v.alpha = 1f; v.translationY = 0f }
     }
     private fun rounded(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     private fun dot(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
@@ -2013,20 +2029,18 @@ class MainActivity : Activity() {
                     if (kind == K_OK) sentChip(if (laptopName.isEmpty()) title else "$title · $laptopName")
                 }
             }
-            if (kind == K_CANCEL) {   // shot 1: the card first shrinks to a smaller rounded card, then crumbles to dust from left to right
-                ui.postDelayed({ finish() }, 3600L)
+            if (kind == K_CANCEL) {   // the card shrinks a little and fades out, then the result shows
+                ui.postDelayed({ finish() }, 1500L)   // safety: the result always shows
                 try {
                     panel.pivotX = panel.width / 2f; panel.pivotY = panel.height / 2f
-                    panel.animate().scaleX(0.86f).scaleY(0.86f).setDuration(260L).setInterpolator(android.view.animation.DecelerateInterpolator()).withEndAction {
-                        val ok = DustFx.dissolve(host, panel, DustFx.SWEEP, 0.86f) { finish() }
-                        panel.scaleX = 1f; panel.scaleY = 1f
-                        if (ok) panel.visibility = View.INVISIBLE else finish()
+                    panel.animate().scaleX(0.94f).scaleY(0.94f).alpha(0f).setDuration(320L).setInterpolator(Motion.accel).withLayer().withEndAction {
+                        panel.scaleX = 1f; panel.scaleY = 1f; panel.alpha = 1f
+                        finish()
                     }.start()
                     started = true
-                } catch (e: Exception) { panel.scaleX = 1f; panel.scaleY = 1f; started = false; dusting = false }
+                } catch (e: Exception) { panel.scaleX = 1f; panel.scaleY = 1f; panel.alpha = 1f; started = false; dusting = false }
             } else {
-                started = DustFx.dissolve(host, panel, DustFx.RISE) { finish() }
-                if (started) { panel.visibility = View.INVISIBLE; ui.postDelayed({ finish() }, 3200L) } else dusting = false
+                dusting = false
             }
         }
         if (!started) showDone(kind, title, lines, details)
@@ -2041,17 +2055,17 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
         }
         host.addView(chip, FrameLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; it.topMargin = dp(56) })
-        chip.translationY = -dp(14).toFloat()
-        chip.animate().alpha(1f).translationY(0f).setDuration(380L).setInterpolator(android.view.animation.DecelerateInterpolator())
-            .withEndAction { chip.animate().alpha(0f).setStartDelay(2200L).setDuration(300L).withEndAction { host.removeView(chip) }.start() }.start()
+        chip.translationY = -dp(22).toFloat(); chip.scaleX = 0.94f; chip.scaleY = 0.94f
+        chip.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(420L).setInterpolator(Motion.decel).withLayer()
+            .withEndAction { chip.animate().alpha(0f).translationY(-dp(10).toFloat()).setStartDelay(2200L).setDuration(300L).setInterpolator(Motion.accel).withEndAction { host.removeView(chip) }.start() }.start()
     }
 
     // the result screen grows in with a small spring overshoot (the card pop-in from the shot)
     private fun popIn(v: View) {
         try {
             v.pivotX = v.width / 2f; v.pivotY = dp(160).toFloat()
-            v.alpha = 0f; v.scaleX = 0.95f; v.scaleY = 0.95f
-            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(380L).setInterpolator(android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)).withLayer().start()   // one animator, no bounce
+            v.alpha = 0f; v.scaleX = 0.94f; v.scaleY = 0.94f
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(460L).setInterpolator(Motion.settle).withLayer().start()
         } catch (e: Exception) { v.alpha = 1f; v.scaleX = 1f; v.scaleY = 1f }
     }
 

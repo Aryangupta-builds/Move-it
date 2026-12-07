@@ -692,7 +692,7 @@ object LinkBrand {
     const val SITE = "https://aryangupta-builds.github.io/Move-it/get/"
 
     /** the Move It Cloudflare Worker (moveit-link-worker.js); the same address as the Windows app. Empty in Settings/the field below = the old Move It link */
-    const val DEFAULT_WORKER = "https://cold-king-5e4f.moveitwindows.workers.dev"
+    const val DEFAULT_WORKER = "https://young-art-3fe2.rr-surprise.workers.dev"
 
     /** "" when the text is empty or not a plain https address; otherwise https://host (no path, no slash at the end) */
     fun normalizeWorker(text: String?): String {
@@ -810,6 +810,7 @@ class ShareLinkScreen(private val a: MainActivity) {
     private var keepOn = false          // after the last download keep the link on for a while?
     private var keepIdx = 1             // 0 = 5 min, 1 = 15 min, 2 = 1 hour, 3 = custom
     private var keepCustom = 30
+    private var keepUnit = 0               // unit of the custom time: 0 = minutes, 1 = hours, 2 = days
     private var summary: android.widget.TextView? = null
     private var startBtn: android.view.View? = null
     private var clearBtn: android.view.View? = null
@@ -829,12 +830,14 @@ class ShareLinkScreen(private val a: MainActivity) {
     private var lockFx: android.view.View? = null           // padlock animation while the public link is being made
     private var retryBtn: android.view.View? = null
     private var shownLink = ""
+    private var sealing = false                            // true for the first moments after Create link: the lock animation plays, then the QR code appears
+    private var qrBoxV: android.view.View? = null
     private var polling = false
 
     private fun toast(t: String) = android.widget.Toast.makeText(a, t, android.widget.Toast.LENGTH_LONG).show()
 
     fun show() {
-        keepOn = prefs.getBoolean("share_keep", false); keepIdx = prefs.getInt("share_keep_idx", 1); keepCustom = prefs.getInt("share_keep_custom", 30)
+        keepOn = prefs.getBoolean("share_keep", false); keepIdx = prefs.getInt("share_keep_idx", 1); keepCustom = prefs.getInt("share_keep_custom", 30); keepUnit = prefs.getInt("share_keep_unit", 0).coerceIn(0, 2)
         // when the share ends while this page is on screen, show the "stopped" page; otherwise remember the reason for next time
         ShareRun.uiStop = { reason -> ui.post { if (statusV?.isAttachedToWindow == true) showStopped(reason) else ShareRun.lastStop = reason } }
         val last = ShareRun.lastStop
@@ -849,7 +852,7 @@ class ShareLinkScreen(private val a: MainActivity) {
     /** minutes to keep the link on after the last download, 0 = stop right away */
     private fun keepMs(): Long {
         if (!keepOn) return 0L
-        val m = when (keepIdx) { 0 -> 5; 1 -> 15; 2 -> 60; else -> keepCustom.coerceIn(1, 1440) }
+        val m = when (keepIdx) { 0 -> 5; 1 -> 15; 2 -> 60; else -> (keepCustom.coerceAtLeast(1).toLong() * (when (keepUnit) { 1 -> 60L; 2 -> 1440L; else -> 1L })).coerceIn(1L, 10080L).toInt() }
         return m * 60_000L
     }
 
@@ -885,17 +888,21 @@ class ShareLinkScreen(private val a: MainActivity) {
                     timeBox.visibility = if (keepOn) android.view.View.VISIBLE else android.view.View.GONE
                 }, a.lp(top = 12))
                 timeBox.addView(a.label("Keep the link working for", 12.5f, Theme.grey), a.lp(top = 12))
-                val custom = a.field(timeBox, "Minutes (1 to 1440)", android.text.InputType.TYPE_CLASS_NUMBER).apply {
+                val custom = a.field(timeBox, "Amount", android.text.InputType.TYPE_CLASS_NUMBER).apply {
                     setText(keepCustom.toString()); visibility = if (keepIdx == 3) android.view.View.VISIBLE else android.view.View.GONE
                     addTextChangedListener(object : android.text.TextWatcher {
-                        override fun afterTextChanged(e: android.text.Editable?) { e?.toString()?.toIntOrNull()?.let { keepCustom = it.coerceIn(1, 1440); prefs.edit().putInt("share_keep_custom", keepCustom).apply() } }
+                        override fun afterTextChanged(e: android.text.Editable?) { e?.toString()?.toIntOrNull()?.let { keepCustom = it.coerceIn(1, 10080); prefs.edit().putInt("share_keep_custom", keepCustom).apply() } }
                         override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) { }
                         override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
                     })
                 }
+                val unitSeg = Segmented(a, listOf("Minutes", "Hours", "Days"), keepUnit) { keepUnit = it; prefs.edit().putInt("share_keep_unit", it).apply() }
+                unitSeg.visibility = if (keepIdx == 3) android.view.View.VISIBLE else android.view.View.GONE
+                timeBox.addView(unitSeg, a.lp(top = 8))
                 timeBox.addView(Segmented(a, listOf("5 min", "15 min", "1 hour", "Custom"), keepIdx) {
                     keepIdx = it; prefs.edit().putInt("share_keep_idx", it).apply()
                     custom.visibility = if (it == 3) android.view.View.VISIBLE else android.view.View.GONE
+                    unitSeg.visibility = custom.visibility
                 }, 1, a.lp(top = 8))
                 addView(timeBox)
             }, a.lp(bottom = 12))
@@ -1037,6 +1044,8 @@ class ShareLinkScreen(private val a: MainActivity) {
         ShareRun.begin(a, srv)                            // registers the share and starts ShareService (notification, wake lock, Wi-Fi lock)
         srv.start()
         startTunnel(srv)
+        sealing = true                                    // lock animation first, then the QR code (like the Windows page)
+        ui.postDelayed({ sealing = false; refreshLive(); qrBoxV?.let { a.fadeIn(it) }; linkV?.let { a.fadeIn(it) } }, 3300L)
         showLive()
     }
 
@@ -1057,6 +1066,21 @@ class ShareLinkScreen(private val a: MainActivity) {
     // ---------------- live page ----------------
     private fun lanLink(srv: LinkServer): String? = P2p.localIps().firstOrNull()?.let { "http://$it:${srv.port}/s/${srv.token}/" }
 
+    /** Share: the MOVE IT card (picture) together with the link text; a short MOVE IT line goes in front of the link. Both can be switched off in Settings. */
+    private fun shareNow() {
+        val link = currentLink() ?: return
+        val srv = server
+        val text = ShareCard.brandedText(a, link)
+        var uri: android.net.Uri? = null
+        if (ShareCard.cardOn(a) && srv != null) {
+            try { uri = ShareCard.save(a, ShareCard.build(a, srv.files, srv.hasPassword, link)) } catch (e: Throwable) { }
+        }
+        val it = android.content.Intent(android.content.Intent.ACTION_SEND)
+        if (uri != null) { it.setType("image/png").putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } else it.setType("text/plain")
+        it.putExtra(android.content.Intent.EXTRA_TEXT, text)
+        try { a.startActivity(android.content.Intent.createChooser(it, "Share link")) } catch (e: Exception) { }
+    }
+
     private fun showLive() {
         val srv = server ?: return showSetup()
         a.showPage("Sharing", { askStop() }) {
@@ -1070,13 +1094,14 @@ class ShareLinkScreen(private val a: MainActivity) {
                     setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
                     addView(qrImg, android.widget.FrameLayout.LayoutParams(a.dp(188), a.dp(188)))
                 }
+                qrBoxV = qrBox
                 addView(qrBox, a.lp(w = -2, h = -2, top = 16).also { p -> p.gravity = android.view.Gravity.CENTER_HORIZONTAL })
                 linkV = a.label("", 13f, Theme.ink).also { it.setTextIsSelectable(true); it.typeface = android.graphics.Typeface.MONOSPACE; it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 16)) }
-                lockFx = LockFxView(a).also { it.visibility = android.view.View.GONE; addView(it, a.lp(h = 120, top = 8)) }
+                lockFx = LockFxView(a).also { it.visibility = android.view.View.GONE; addView(it, a.lp(h = 170, top = 8)) }
                 statusV = a.label("", 12f, Theme.grey).also { it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 8)) }
                 val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
                 row.addView(a.primaryButton("Copy link") { currentLink()?.let { l -> copyText(l) } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
-                row.addView(a.ghostButton("Share") { currentLink()?.let { l -> try { a.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, l), "Share link")) } catch (e: Exception) { } } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+                row.addView(a.ghostButton("Share") { shareNow() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
                 addView(row, a.lp(top = 8))
                 addView(a.ghostButton("Copy direct link") { directLink()?.let { l -> copyText(l) } })
                 retryBtn = a.ghostButton("Try the public link again") { server?.let { startTunnel(it); refreshLive() } }.also { it.visibility = android.view.View.GONE; addView(it) }
@@ -1172,7 +1197,10 @@ class ShareLinkScreen(private val a: MainActivity) {
             else -> ""
         }
         statusV?.setTextColor(if (tunnelState == 3) Theme.warn else Theme.grey)
-        lockFx?.visibility = if (tunnelState == 1) android.view.View.VISIBLE else android.view.View.GONE
+        lockFx?.visibility = if (sealing || tunnelState == 1) android.view.View.VISIBLE else android.view.View.GONE
+        qrBoxV?.visibility = if (sealing) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        linkV?.visibility = if (sealing) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        if (sealing) statusV?.text = "Locking the link with encryption…"
         retryBtn?.visibility = if (tunnelState == 3) android.view.View.VISIBLE else android.view.View.GONE
         if (link != null && link != shownLink) {
             shownLink = link

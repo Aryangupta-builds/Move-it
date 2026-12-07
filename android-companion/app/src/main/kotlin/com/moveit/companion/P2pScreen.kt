@@ -99,6 +99,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         status = null; fileLine = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null; roleNote = null
         backTo = back
         host.removeAllViews()
+        host.gravity = Gravity.TOP; host.minimumHeight = 0
         a.showP2pHost()
         a.setPageTitle(title)
     }
@@ -232,14 +233,12 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         linkRecv = recv
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen(if (recv) "Receive from Android" else "Send to Android") { stopAll(); if (recv) a.chooseReceive() else a.chooseSend() }
-        host.addView(text("How will the two phones connect?", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) })
-        host.addView(text("Wireless is the easy way. Choose Wired only if wireless does not work.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        a.windowsChooserHeader(host, "How will the two phones connect?", (if (recv) "Receiving from an Android phone or tablet. " else "Sending to an Android phone or tablet. ") + "Wireless is the easy way. Choose Wired only if wireless does not work.")
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
         row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Wireless", "Both phones on the same Wi-Fi. No cable.") { showMenu() })
         row.addView(a.winBigCard(a.tileIcon("usb", Theme.TILE_GREEN), 56, "Wired", "A USB cable between the two phones. Use it when wireless does not work.") { showWired() })
-        host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
+        host.addView(row, LinearLayout.LayoutParams(-1, -2))
         a.popIn(List(row.childCount) { row.getChildAt(it) })
-        backButton()
     }
 
     /** the cable way: USB tethering turns the cable into a small network, then the same pairing steps as Wireless follow */
@@ -644,9 +643,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             }, FrameLayout.LayoutParams(a.dp(76), a.dp(76), Gravity.CENTER))
         }
         host.addView(badge, 0, LinearLayout.LayoutParams(a.dp(110), a.dp(110)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(10); it.bottomMargin = a.dp(6) })
-        try {   // the badge pops in with a small spring, then a soft ring spreads out of it (the phone's "remove animations" setting skips it)
-            badge.scaleX = 0.2f; badge.scaleY = 0.2f; badge.alpha = 0f
-            badge.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(520L).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+        try {   // the badge settles in with a soft curve (no bounce) (the phone's "remove animations" setting skips it)
+            if (reducedMotion(a)) { badge.scaleX = 1f; badge.scaleY = 1f; badge.alpha = 1f } else {
+                badge.scaleX = 0.6f; badge.scaleY = 0.6f; badge.alpha = 0f
+                badge.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(520L).setInterpolator(Motion.settle).withLayer().start()
+            }
         } catch (e: Exception) { badge.scaleX = 1f; badge.scaleY = 1f; badge.alpha = 1f }
         // the other device: real Windows logo for a laptop, the Android robot for a phone / tablet (64 dp)
         host.addView(BigLogoView(a, if (!sending && lastFromPc) "windows" else "android"), LinearLayout.LayoutParams(a.dp(64), a.dp(64)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(8); it.bottomMargin = a.dp(8) })
@@ -698,27 +699,17 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         }
     }
 
-    // files arrived on this phone: loose dust flies in from the top and forms the result card, which then pops with a small spring
+    // files arrived on this phone: the result card rises into place on the Windows decelerate curve (no particles, no bounce)
     private fun arrive(t: View) {
-        val reduced = try { android.provider.Settings.Global.getFloat(a.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } catch (e: Exception) { false }
-        if (reduced) return
-        val root = a.window.decorView.findViewById<FrameLayout>(android.R.id.content) ?: return
-        t.alpha = 0f
-        var shown = false
-        val show: () -> Unit = {
-            if (!shown) {
-                shown = true; t.alpha = 1f
-                try {
-                    t.pivotX = t.width / 2f; t.pivotY = t.height / 2f; t.scaleX = 1.05f; t.scaleY = 1.05f
-                    t.animate().scaleX(1f).scaleY(1f).setDuration(420L).setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
-                } catch (e: Exception) { }
+        if (reducedMotion(a)) return
+        try {
+            t.alpha = 0f; t.translationY = a.dp(24).toFloat(); t.scaleX = 0.97f; t.scaleY = 0.97f
+            t.pivotX = 0f; t.pivotY = 0f
+            t.post {
+                t.pivotX = t.width / 2f; t.pivotY = t.height / 2f
+                t.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(480L).setInterpolator(Motion.settle).withLayer().start()
             }
-        }
-        t.postDelayed({
-            val ok = try { DustFx.gather(root, t) { show() } } catch (e: Throwable) { false }
-            if (!ok) show()
-        }, 80L)
-        t.postDelayed({ show() }, 3000L)   // safety: never leave the card hidden
+        } catch (e: Exception) { t.alpha = 1f; t.translationY = 0f; t.scaleX = 1f; t.scaleY = 1f }
     }
 
     // ---------------- received apps ----------------

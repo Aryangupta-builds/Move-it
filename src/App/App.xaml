@@ -1,0 +1,137 @@
+<Application x:Class="MoveIt.App"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/>
+      </ResourceDictionary.MergedDictionaries>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+          <SolidColorBrush x:Key="BgBrush" Color="#FF101114"/>
+          <SolidColorBrush x:Key="GlassBrush" Color="#FF1C1E23"/>
+          <SolidColorBrush x:Key="ScrimBrush" Color="#00000000"/>
+          <SolidColorBrush x:Key="GlassStroke" Color="#FF2A2D34"/>
+          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF3E91FF"/>
+          <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E63E91FF"/>
+          <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CC3E91FF"/>
+          <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FF0B1220"/>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="BgBrush" Color="#FFF3F5F9"/>
+          <SolidColorBrush x:Key="GlassBrush" Color="#FFFFFFFF"/>
+          <SolidColorBrush x:Key="ScrimBrush" Color="#00FFFFFF"/>
+          <SolidColorBrush x:Key="GlassStroke" Color="#FFE4E8EF"/>
+          <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF1A73E8"/>
+          <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E61A73E8"/>
+          <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CC1A73E8"/>
+          <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFFFF"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+
+      <!-- Dark panel behind the particle animation (same in light and dark theme) - same near-black as the web page (#060a18) -->
+      <LinearGradientBrush x:Key="StageBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF050506" Offset="0"/><GradientStop Color="#FF050506" Offset="1"/></LinearGradientBrush>
+      <SolidColorBrush x:Key="QrRing" Color="#FF2F7BF5"/>
+      <SolidColorBrush x:Key="TileBlue" Color="#FF2F7BF5"/>
+      <SolidColorBrush x:Key="TileViolet" Color="#FF8B5CF6"/>
+      <SolidColorBrush x:Key="TileTeal" Color="#FF14B8A6"/>
+      <SolidColorBrush x:Key="TilePink" Color="#FFEC4899"/>
+      <SolidColorBrush x:Key="TileGreen" Color="#FF16A34A"/>
+      <SolidColorBrush x:Key="TileAmber" Color="#FFF59E0B"/>
+      <SolidColorBrush x:Key="OkBrush" Color="#FF10B981"/>
+      <SolidColorBrush x:Key="WarnBrush" Color="#FFF59E0B"/>
+      <SolidColorBrush x:Key="ErrBrush" Color="#FFEF4444"/>
+
+      <!-- ===== Type scale: Title 28 / Heading 20 / Subhead 15 / Body 14 / Caption 12 ===== -->
+      <Style x:Key="MiTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="32"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+      <Style x:Key="MiHeading" TargetType="TextBlock"><Setter Property="FontSize" Value="20"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+      <Style x:Key="MiSubhead" TargetType="TextBlock"><Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+      <Style x:Key="MiBody" TargetType="TextBlock"><Setter Property="FontSize" Value="14"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+      <Style x:Key="MiCaption" TargetType="TextBlock"><Setter Property="FontSize" Value="12"/><Setter Property="Opacity" Value="0.65"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+
+      <!-- ===== Cards (spacing: 20 padding, 20 corner radius, subtle shadow) ===== -->
+      <Style x:Key="GlassCard" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource GlassBrush}"/>
+        <Setter Property="BorderBrush" Value="{ThemeResource GlassStroke}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="24"/>
+        <Setter Property="Padding" Value="22"/>
+      </Style>
+
+
+      <!-- ===== Windows-Settings look: one row = a rounded card, text on the left, the control on the right ===== -->
+      <Style x:Key="SettingCard" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource GlassBrush}"/>
+        <Setter Property="BorderBrush" Value="{ThemeResource GlassStroke}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="Padding" Value="18,12"/>
+        <Setter Property="MinHeight" Value="64"/>
+      </Style>
+      <Style x:Key="SettingGroupTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="2,14,0,2"/>
+      </Style>
+      <Style x:Key="SettingPageTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="26"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,6"/>
+      </Style>
+
+      <!-- ===== Buttons ===== -->
+      <Style x:Key="MiPrimaryButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+        <Setter Property="CornerRadius" Value="22"/><Setter Property="MinHeight" Value="44"/><Setter Property="Padding" Value="24,8"/><Setter Property="FontWeight" Value="SemiBold"/>
+      </Style>
+      <Style x:Key="MiButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="CornerRadius" Value="20"/><Setter Property="MinHeight" Value="40"/><Setter Property="Padding" Value="18,6"/>
+      </Style>
+
+      <!-- settings / action row: wide rounded card that behaves like a button (used by ActionRow) -->
+      <Style x:Key="SettingRowButton" TargetType="Button" BasedOn="{StaticResource MiButton}">
+        <Setter Property="CornerRadius" Value="10"/><Setter Property="MinHeight" Value="64"/><Setter Property="Padding" Value="18,12"/>
+        <Setter Property="Background" Value="{ThemeResource GlassBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource GlassStroke}"/><Setter Property="BorderThickness" Value="1"/>
+      </Style>
+
+      <!-- Big tappable card (Home / Receive choose): hover, press and keyboard-focus animation, works with Enter/Space -->
+      <Style x:Key="CardButton" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource GlassBrush}"/>
+        <Setter Property="BorderBrush" Value="{ThemeResource GlassStroke}"/>
+        <Setter Property="BorderThickness" Value="1.2"/>
+        <Setter Property="CornerRadius" Value="28"/>
+        <Setter Property="Padding" Value="24,20"/>
+        <Setter Property="MinHeight" Value="104"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="UseSystemFocusVisuals" Value="True"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Button">
+              <Grid x:Name="CardRoot" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform><CompositeTransform x:Name="Tf"/></Grid.RenderTransform>
+                <VisualStateManager.VisualStateGroups>
+                  <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal">
+                      <VisualState.Setters><Setter Target="Tf.ScaleX" Value="1"/><Setter Target="Tf.ScaleY" Value="1"/></VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="PointerOver">
+                      <VisualState.Setters><Setter Target="Tf.ScaleX" Value="1.01"/><Setter Target="Tf.ScaleY" Value="1.01"/><Setter Target="Bd.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}"/></VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Pressed">
+                      <VisualState.Setters><Setter Target="Tf.ScaleX" Value="0.97"/><Setter Target="Tf.ScaleY" Value="0.97"/><Setter Target="Bd.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}"/></VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="CardRoot.Opacity" Value="0.5"/></VisualState.Setters></VisualState>
+                  </VisualStateGroup>
+                  <VisualStateGroup x:Name="FocusStates">
+                    <VisualState x:Name="Unfocused"/>
+                    <VisualState x:Name="Focused"><VisualState.Setters><Setter Target="Bd.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Target="Bd.BorderThickness" Value="2"/></VisualState.Setters></VisualState>
+                    <VisualState x:Name="PointerFocused"/>
+                  </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"/>
+                <ContentPresenter x:Name="ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+              </Grid>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>
