@@ -38,4 +38,9 @@
     <EmbeddedResource Remove="installer\**" />
     <None Remove="installer\**" />
   </ItemGroup>
+  <!-- App.xaml lives in src\App\, not the project root, so it must be declared here: this is what generates Main() -->
+  <ItemGroup>
+    <Page Remove="src\App\App.xaml" />
+    <ApplicationDefinition Include="src\App\App.xaml" />
+  </ItemGroup>
 </Project>
