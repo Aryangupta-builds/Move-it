@@ -42,4 +42,59 @@ public sealed partial class MainWindow
         SetNavCol.Width = narrow ? new GridLength(0) : new GridLength(236);
         SetNavCombo.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    // ---- search: reads the texts of every section (also the hidden ones), so new settings are found without a list to maintain
+    sealed record SettingHit(string Label, string Words, int Section, FrameworkElement Target)
+    {
+        public override string ToString() => Label;
+    }
+
+    List<SettingHit> FindSettings(string query)
+    {
+        var hits = new List<SettingHit>();
+        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return hits;
+        var all = SettingsSections();
+        for (int i = 0; i < all.Length; i++)
+        {
+            var section = SetNavCombo.Items[i] as string ?? "";
+            void Add(string? title, string? more, FrameworkElement el)
+            {
+                if (string.IsNullOrWhiteSpace(title)) return;
+                var text = title + " " + more + " " + section;
+                if (words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                    hits.Add(new SettingHit(title + "  \u203A  " + section, text, i, el));
+            }
+            void Walk(object? o)
+            {
+                switch (o)
+                {
+                    case ActionRow a: Add(a.Title, a.Caption, a); break;
+                    case TextBlock t: Add(t.Text, "", t); break;
+                    case ToggleSwitch ts: Add(ts.Header as string, "", ts); Walk(ts.Header as UIElement); break;
+                    case ComboBox cb: Add(cb.Header as string, "", cb); break;
+                    case Panel p: foreach (var c in p.Children) Walk(c); break;
+                    case Border b: Walk(b.Child); break;
+                    case Expander ex: Walk(ex.Header); Walk(ex.Content); break;
+                    case ContentControl cc: if (cc.Content is string str) Add(str, "", cc); else Walk(cc.Content); break;
+                    case UserControl uc: Walk(uc.Content); break;
+                }
+            }
+            Walk(all[i]);
+        }
+        return hits.DistinctBy(h => h.Label).Take(12).ToList();
+    }
+
+    void SetSearch_TextChanged(AutoSuggestBox box, AutoSuggestBoxTextChangedEventArgs e)
+    {
+        if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) box.ItemsSource = FindSettings(box.Text);
+    }
+
+    void SetSearch_Submitted(AutoSuggestBox box, AutoSuggestBoxQuerySubmittedEventArgs e)
+    {
+        var hit = e.ChosenSuggestion as SettingHit ?? FindSettings(box.Text).FirstOrDefault();
+        if (hit == null) return;
+        ShowSettingsSection(hit.Section);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => hit.Target.StartBringIntoView());
+    }
 }

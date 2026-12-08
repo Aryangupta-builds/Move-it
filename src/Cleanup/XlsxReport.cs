@@ -162,9 +162,9 @@ public static class XlsxReport
         files.Rows.Add(new() { "File", "Size (GB)", "Last changed" });
         foreach (var x in bigFiles.OrderByDescending(x => x.Size)) files.Rows.Add(new() { x.FullPath, Mb(x.Size), x.Modified.ToString("yyyy-MM-dd", Inv) });
 
-        if (branded)   // light dashboard; the plain layout below is used when branding is off
+        // the same light dashboard with branding on or off; off = no logo, no Move It name, no footer
         {
-            XlsxTemplate.Write(path, $"{rootPath}  |  {stamp}  |  {device}", "Created with Move It", logo,
+            XlsxTemplate.Write(path, branded, $"{rootPath}  |  {stamp}  |  {device}", branded ? "Created with Move It" : "", logo,
                 top.Select(c => (c.Name, Mb(c.Size))), driveTotal is { } dt ? Mb(dt) : null, driveFree is { } df ? Mb(df) : null, Mb(root.Size),
                 folders.Rows.Skip(1), files.Rows.Skip(1));
             return;

@@ -11,7 +11,7 @@ static class XlsxTemplate
 {
     static string E(string s) => SecurityElement.Escape(new string(s.Where(c => c >= ' ' && !char.IsSurrogate(c)).ToArray())) ?? "";
 
-    public static void Write(string path, string info, string footer, byte[]? logo, IEnumerable<(string Name, double Gb)> top,
+    public static void Write(string path, bool branded, string info, string footer, byte[]? logo, IEnumerable<(string Name, double Gb)> top,
         double? driveGb, double? freeGb, double foundGb, IEnumerable<IEnumerable<object?>> folders, IEnumerable<IEnumerable<object?>> files)
     {
         var ms = new MemoryStream();
@@ -28,7 +28,7 @@ static class XlsxTemplate
             }
             void Text(string name, string xml) => Put(name, new UTF8Encoding(false).GetBytes(xml));
 
-            Text("xl/worksheets/sheet1.xml", Read("xl/worksheets/sheet1.xml").Replace("{{INFO}}", E(info)).Replace("{{FOOT}}", E(footer)));
+            Text("xl/worksheets/sheet1.xml", Read("xl/worksheets/sheet1.xml").Replace("Move It  |  Storage Dashboard", branded ? "Move It  |  Storage Dashboard" : "Storage Dashboard").Replace("{{INFO}}", E(info)).Replace("{{FOOT}}", E(footer)));
             if (logo != null) Put("xl/media/image1.png", logo);
 
             // data sheets: keep header rows, take the cell styles from template rows 4 (header) and 5 (data)

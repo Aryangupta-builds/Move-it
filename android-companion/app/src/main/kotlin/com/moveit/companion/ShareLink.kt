@@ -72,7 +72,7 @@ object ShareRun {
     /** (re)make the public link. No screen needed: it is also used by the automatic retry below. */
     fun startTunnel(srv: LinkServer) {
         try { tunnel?.stop() } catch (e: Exception) { }
-        tunnelState = 1; publicUrl = null; tunnelNote = null
+        tunnelState = 1; publicUrl = null
         val t = LinkTunnel(srv.port) { url, err ->
             publicUrl = url; tunnelNote = err; tunnelState = if (url != null) 2 else 3
             if (url != null) failures = 0
@@ -756,37 +756,45 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
     @Volatile private var stopped = false
     @Volatile private var sess: Session? = null
 
+    companion object { @Volatile var step = "starting" }
+
     fun start() { Thread({ run() }, "moveit-tunnel").also { it.isDaemon = true }.start() }
 
     fun stop() { stopped = true; try { sess?.disconnect() } catch (e: Exception) { } }
 
     private fun run() {
         try {
+            step = "connecting to localhost.run (port 22)"
             val s = JSch().getSession("nokey", "localhost.run", 22)
             s.setConfig("StrictHostKeyChecking", "no")   // the host key is not pinned yet (decision for the owner)
             s.setServerAliveInterval(30000)
             s.connect(15000)
             sess = s
-            s.setPortForwardingR(80, "localhost", localPort)
+            step = "asking for a tunnel"
+            s.setPortForwardingR(80, "127.0.0.1", localPort)
+            step = "opening the reply channel"
             val ch = s.openChannel("shell") as ChannelShell
             ch.setPty(false)
             val ins = ch.inputStream
+            val ext = ch.extInputStream
             ch.connect(30000)   // the shell reply of localhost.run can be slow; 10 s gave "channel request: timeout"
             val re = Regex("https://[A-Za-z0-9-]+\\.lhr\\.life")
             val acc = StringBuilder(); val b = ByteArray(1024)
             val until = SystemClock.elapsedRealtime() + 45000
+            step = "waiting for the public address"
             var url: String? = null
             while (!stopped && url == null && SystemClock.elapsedRealtime() < until && s.isConnected) {
-                if (ins.available() > 0) { val n = ins.read(b); if (n > 0) { acc.append(String(b, 0, n)); url = re.find(acc)?.value } }
-                else Thread.sleep(150)
+                for (src in listOf(ins, ext)) if (src.available() > 0) { val n = src.read(b); if (n > 0) acc.append(String(b, 0, n)) }
+                url = re.find(acc)?.value
+                if (url == null) Thread.sleep(150)
             }
             if (stopped) return
-            if (url == null) { result(null, "localhost.run did not answer"); try { s.disconnect() } catch (e: Exception) { }; return }
+            if (url == null) { result(null, "$step: localhost.run sent no address"); try { s.disconnect() } catch (e: Exception) { }; return }
             result(url, null)
-            while (!stopped && s.isConnected) { if (ins.available() > 0) ins.skip(ins.available().toLong()) else Thread.sleep(500) }
+            while (!stopped && s.isConnected) { for (src in listOf(ins, ext)) if (src.available() > 0) src.skip(src.available().toLong()); Thread.sleep(500) }
             if (!stopped) result(null, "the public link dropped")
         } catch (e: Throwable) {
-            if (!stopped) result(null, (e.message ?: e.javaClass.simpleName).take(80))
+            if (!stopped) result(null, step + ": " + (e.message ?: e.javaClass.simpleName).take(80))
         }
     }
 }
@@ -1244,21 +1252,22 @@ class ShareLinkScreen(private val a: MainActivity) {
     /** the Worker address: the same default as the Windows app (LinkBrand.DEFAULT_WORKER). Saved key "worker_url" in the "moveit" preferences overrides it when it holds a valid https address (there is no screen for it on the phone yet) */
     private fun workerUrl(): String = LinkBrand.normalizeWorker(prefs.getString("worker_url", null)).ifEmpty { LinkBrand.DEFAULT_WORKER }
 
-    private fun currentLink(): String? { val s = server ?: return null; if (ShareRun.local) return lanLink(s); return publicUrl?.let { LinkBrand.short(workerUrl(), it, s.token) } ?: lanLink(s) }
+    private fun currentLink(): String? { val s = server ?: return null; if (ShareRun.local) return lanLink(s); return publicUrl?.let { LinkBrand.short(workerUrl(), it, s.token) } }
 
     /** the long public address of the tunnel (no short link, no MOVE IT page in between), for people who want it */
-    private fun directLink(): String? { val s = server ?: return null; if (ShareRun.local) return lanLink(s); return publicUrl?.let { LinkBrand.direct(it, s.token) } ?: lanLink(s) }
+    private fun directLink(): String? { val s = server ?: return null; if (ShareRun.local) return lanLink(s); return publicUrl?.let { LinkBrand.direct(it, s.token) } }
 
     private fun copyText(l: String) { (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Move It link", l)); toast("Link copied.") }
 
     private fun refreshLive() {
         val srv = server ?: return
         val link = currentLink()
-        linkV?.text = link ?: "No network. Join Wi-Fi first."
+        linkV?.text = link ?: if (ShareRun.local) "No network. Join Wi-Fi first." else "Public link is not ready yet."
+        qrV?.visibility = if (link != null) android.view.View.VISIBLE else android.view.View.INVISIBLE
         statusV?.text = if (ShareRun.local) "Local link: works only for people on the same Wi-Fi or network. It is not encrypted (plain http). No internet is used." else when (tunnelState) {
-            1 -> "Making the public link… The same-Wi-Fi link works already."
+            1 -> "Making the public link: " + LinkTunnel.step + (tunnelNote?.let { "\nLast try failed at " + it } ?: "")
             2 -> "Public link is ready. It works on any network (https)."
-            3 -> "No public link (" + (tunnelNote ?: "failed") + "). Trying again by itself. Meanwhile this link works on the same Wi-Fi only and is not encrypted."
+            3 -> "No public link. Failed at " + (tunnelNote ?: "unknown step") + ". Trying again by itself."
             else -> ""
         }
         statusV?.setTextColor(if (!ShareRun.local && tunnelState == 3) Theme.warn else Theme.grey)

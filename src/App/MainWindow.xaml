@@ -824,6 +824,7 @@
             </Grid>
             <ScrollViewer x:Name="SetScroll" Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0" SizeChanged="SetScroll_SizeChanged">
               <StackPanel x:Name="SetColumn" HorizontalAlignment="Left" Margin="0,6,0,28" Spacing="12">
+                <AutoSuggestBox x:Name="SetSearch" PlaceholderText="Search settings" QueryIcon="Find" HorizontalAlignment="Stretch" TextChanged="SetSearch_TextChanged" QuerySubmitted="SetSearch_Submitted" AutomationProperties.Name="Search settings"/>
                 <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Clean up</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>Folder Sync</x:String><x:String>Link sharing</x:String><x:String>About</x:String></ComboBox>
       <StackPanel x:Name="SecGeneral" Spacing="8">
         <TextBlock Text="General" Style="{StaticResource SettingPageTitle}"/>

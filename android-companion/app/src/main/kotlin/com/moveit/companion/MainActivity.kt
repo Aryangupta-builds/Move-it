@@ -365,11 +365,9 @@ class MainActivity : Activity() {
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(28), dp(36), dp(28), dp(36)) }
         overlayScreen = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
-        // tablet: Windows-like sidebar on the left, page on the right
         val body = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            if (tablet) navBar = buildNav().also { it.visibility = View.GONE; addView(it, LinearLayout.LayoutParams(dp(200), -1)) }
-            addView(mainView, LinearLayout.LayoutParams(0, -1, 1f))
+            orientation = LinearLayout.VERTICAL
+            addView(mainView, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(immersive, FrameLayout.LayoutParams(-1, -1)); addView(body, FrameLayout.LayoutParams(-1, -1)); addView(overlayScreen) })
         setMode(false)
@@ -480,7 +478,7 @@ class MainActivity : Activity() {
     private fun updateNav(sel: Int) {
         navSel = sel
         val bar = navBar ?: return
-        bar.visibility = if (sel < 0 || resources.configuration.screenWidthDp < 840) View.GONE else View.VISIBLE
+        bar.visibility = if (sel < 0) View.GONE else View.VISIBLE
         for (i in 0 until bar.childCount) (bar.getChildAt(i) as? LinearLayout)?.let { item ->
             val on = i == sel
             (item.getChildAt(0) as? GlyphIcon)?.tint = if (on) ACC else GREY
@@ -490,15 +488,15 @@ class MainActivity : Activity() {
     }
 
     private fun buildNav(): LinearLayout {
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(CARD); setPadding(dp(12), dp(24), dp(12), dp(12)); elevation = dp(2).toFloat() }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD); setPadding(dp(12), dp(8), dp(12), dp(8)); elevation = dp(8).toFloat() }
         val kinds = listOf("home", "transfers", "devices", "history", "settings")
         for ((i, t) in listOf("Home", "Transfers", "Devices", "History", "Settings").withIndex()) bar.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(12), dp(10), dp(12))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8))
             contentDescription = t
             addView(GlyphIcon(this@MainActivity, kinds[i]), LinearLayout.LayoutParams(dp(24), dp(24)))
-            addView(TextView(this@MainActivity).apply { text = t; textSize = ts(14f); setTypeface(null, Typeface.BOLD); setPadding(dp(14), 0, 0, 0); maxLines = 1 })
+            addView(TextView(this@MainActivity).apply { text = t; textSize = ts(11f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0); maxLines = 1 })
             isClickable = true; setOnClickListener { when (i) { 0 -> showHome(); 1 -> showTransfers(); 2 -> showDevices(); 3 -> showHistory(); else -> showSettings() } }
-        }, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(4) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         return bar
     }
 
@@ -1038,7 +1036,7 @@ class MainActivity : Activity() {
         // tablet: two columns, groups placed left and right in turn
         setColumn(tablet)
         s.tabletSplit(0, (1 until s.childCount step 2).toSet())
-        hideMainViews(); setColumn(tablet); updateNav(4); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0); fadeIn(s)
+        hideMainViews(); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0); fadeIn(s)
     }
 
     private fun openReleases() {
@@ -1193,7 +1191,6 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(n: Configuration) {
         super.onConfigurationChanged(n); applyWide(); homeV?.requestLayout()
-        if (overlayScreen.visibility != View.VISIBLE) updateNav(navSel)
         if (transV?.visibility == View.VISIBLE) showTransfers()   // card row: side by side when wide, stacked otherwise
         redrawIfThemeChanged()
     }
