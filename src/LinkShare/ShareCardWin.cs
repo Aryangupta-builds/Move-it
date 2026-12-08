@@ -21,51 +21,83 @@ public sealed partial class MainWindow
     async Task<bool> CopyShareCardAsync(string url)
     {
         var s = lshare; if (s == null) return false;
-        Grid? card = null;
+        Canvas? stage = null;
         try
         {
-            long total = s.Items.Sum(i => i.Size); int n = s.Items.Count;
-            string title = n == 1 ? System.IO.Path.GetFileName(s.Items[0].Path) : $"{n:N0} files";
-            string hint = s.HasPassword ? "Password protected. Open the link to unlock." : "Open the link to download.";
+            // 9:16 card in the website's light or dark look, following the app's theme. Same positions as ShareCard.kt on the phone.
+            long total = s.Items.Sum(i => i.Size); int n = s.Items.Count; bool locked = s.HasPassword;
+            string first = System.IO.Path.GetFileName(s.Items[0].Path);
             string host = url.Contains("://") ? url[(url.IndexOf("://") + 3)..] : url; int sl = host.IndexOf('/'); if (sl > 0) host = host[..sl];
+            bool local = url.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
-            card = new Grid { Width = 1200, Height = 630, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4000, 0, 0, 0),
-                Background = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1),
-                    GradientStops = { new GradientStop { Color = Windows.UI.Color.FromArgb(255, 16, 17, 20), Offset = 0 }, new GradientStop { Color = Windows.UI.Color.FromArgb(255, 27, 36, 51), Offset = 1 } } },
-                RequestedTheme = ElementTheme.Dark };
-            var white = new SolidColorBrush(Microsoft.UI.Colors.White); var grey = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 174, 176, 181)); var blue = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 62, 145, 255));
-            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Margin = new Thickness(64, 52, 0, 0), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
-            head.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 88, Height = 88 });
-            head.Children.Add(new TextBlock { Text = "MOVE IT", FontSize = 40, FontWeight = Microsoft.UI.Text.FontWeights.Bold, CharacterSpacing = 120, Foreground = white, VerticalAlignment = VerticalAlignment.Center });
-            card.Children.Add(head);
-            var col = new StackPanel { Spacing = 12, Margin = new Thickness(64, 0, 0, 0), Width = 580, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-            col.Children.Add(new TextBlock { Text = title, FontSize = 54, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = white, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2, TextWrapping = TextWrapping.Wrap });
-            col.Children.Add(new TextBlock { Text = (n > 1 ? $"{n:N0} files  \u2022  " : "") + CleanFmt.Bytes(total), FontSize = 34, Foreground = grey });
-            col.Children.Add(new TextBlock { Text = hint, FontSize = 30, Foreground = blue, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 28, 0, 0) });
-            card.Children.Add(col);
-            card.Children.Add(new TextBlock { Text = host, FontSize = 28, Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 124, 127, 134)), Margin = new Thickness(64, 0, 0, 52), VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left });
+            static Windows.UI.Color C(uint v) => Windows.UI.Color.FromArgb((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v);
+            static SolidColorBrush F(uint v) => new(C(v));
+            static LinearGradientBrush G(double x, double y, params (uint c, double o)[] stops)
+            {
+                var g = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(x, y) };
+                foreach (var (c, o) in stops) g.GradientStops.Add(new GradientStop { Color = C(c), Offset = o });
+                return g;
+            }
+            bool dark = RootGrid.ActualTheme == ElementTheme.Dark;      // Settings theme; "system" resolves to what is on screen
+            uint Pick(uint light, uint night) => dark ? night : light;
+            var card = new Canvas { Width = 1080, Height = 1920, RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
+                Background = G(0, 1, (Pick(0xFFE4ECFD, 0xFF131A2E), 0), (Pick(0xFFEFEAFB, 0xFF17132A), 0.18), (Pick(0xFFF5F6FA, 0xFF09090B), 0.42), (Pick(0xFFF5F6FA, 0xFF09090B), 1)) };
+            void Put(FrameworkElement e, double x, double y) { Canvas.SetLeft(e, x); Canvas.SetTop(e, y); card.Children.Add(e); }
+            void Line(string text, double y, double size, Brush brush, bool bold = false, double x = 112, double w = 856) =>
+                Put(new TextBlock { Text = text, Width = w, FontSize = size, Foreground = brush, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextAlignment = TextAlignment.Center, FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal }, x, y);
+            var ink = F(Pick(0xFF0E1120, 0xFFF2F2F4)); var muted = F(Pick(0xFF5F6577, 0xFF9191A0));
+            var ink2 = F(Pick(0xFF41475A, 0xFFB9B9C2)); uint blue = Pick(0xFF2563EB, 0xFF4F8DFF);
 
-            var panel = new Border { Width = 436, Height = 436, CornerRadius = new CornerRadius(44), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 35, 38, 44)), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(700, 120, 0, 0) };
+            var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20 };
+            brand.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 96, Height = 96 });
+            brand.Children.Add(new TextBlock { Text = "MOVE IT", FontSize = 46, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ink, VerticalAlignment = VerticalAlignment.Center });
+            var headBox = new Grid { Width = 1080 }; brand.HorizontalAlignment = HorizontalAlignment.Center; headBox.Children.Add(brand);
+            Put(headBox, 0, 80);
+            Line(n == 1 ? "A file for you" : $"{n:N0} files for you", 214, 76, G(1, 0, (blue, 0), (0xFF8B5CF6, 0.55), (0xFFF43F5E, 1)), true, 60, 960);
+
+            Put(new Border { Width = 936, Height = 1130, CornerRadius = new CornerRadius(48), Background = F(Pick(0xFFFFFFFF, 0xFF121215)), BorderBrush = F(Pick(0x120E1120, 0x1AFFFFFF)), BorderThickness = new Thickness(2) }, 72, 370);
+            bool list = n > 1 && !locked;                              // a locked link never lists its file names
+            double ph = list ? 690 : 870;
+            var panel = new Border { Width = 856, Height = ph, CornerRadius = new CornerRadius(28), Background = F(Pick(0xFFF0F2F7, 0xFF1B1B20)) };
             bool shown = false;
-            if (!s.HasPassword)
+            if (!locked)
             {
                 try
                 {
                     var f = await Windows.Storage.StorageFile.GetFileFromPathAsync(s.Items[0].Path);
-                    using var th = await f.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 512);
+                    using var th = await f.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 1024);
                     if (th != null && th.Type == Windows.Storage.FileProperties.ThumbnailType.Image)
-                    { var bi = new BitmapImage(); await bi.SetSourceAsync(th); panel.Child = new Image { Source = bi, Stretch = Stretch.UniformToFill }; shown = true; }
+                    { var bi = new BitmapImage(); await bi.SetSourceAsync(th); panel.Child = new Image { Source = bi, Stretch = Stretch.Uniform, Margin = new Thickness(20) }; shown = true; }   // whole file, never cropped
                 }
                 catch { }
             }
             if (!shown)
-                panel.Child = new FontIcon { Glyph = s.HasPassword ? "\uE72E" : "\uE8A5", FontSize = 190, Foreground = blue, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            card.Children.Add(panel);
+                panel.Child = new FontIcon { Glyph = locked ? "\uE72E" : "\uE8A5", FontSize = 260, Foreground = F(blue), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            Put(panel, 112, 410);
 
-            RootGrid.Children.Add(card);
+            string title = n == 1 ? first : $"{n:N0} files";
+            Line(title, list ? 1130 : 1318, 48, ink, true);
+            Line(CleanFmt.Bytes(total), list ? 1202 : 1394, 34, muted);
+            if (list)
+            {
+                int rows = n > 3 ? 2 : n;
+                for (int i = 0; i < rows; i++) Line(System.IO.Path.GetFileName(s.Items[i].Path) + "   " + CleanFmt.Bytes(s.Items[i].Size), 1274 + i * 60, 32, ink2);
+                if (n > 3) Line($"and {n - 2:N0} more", 1394, 32, muted);
+            }
+
+            Put(new Border { Width = 760, Height = 120, CornerRadius = new CornerRadius(60), Background = ink }, 160, 1580);
+            Line(locked ? "Open the link and enter password" : "Open the link to download", 1614, 38, F(Pick(0xFFFFFFFF, 0xFF09090B)), true, 180, 720);
+            Line(local ? "Works on the same Wi-Fi only" : "Opens in any web browser", 1736, 32, ink2);
+            Line(host, 1804, 30, muted);
+
+            stage = new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };   // a Canvas does not clip a card taller than the window
+            Canvas.SetLeft(card, -4000); stage.Children.Add(card);
+
+            RootGrid.Children.Add(stage);
             await Task.Delay(250);                                     // let the layout and the picture load
             var rtb = new RenderTargetBitmap();
-            await rtb.RenderAsync(card, 1200, 630);
+            await rtb.RenderAsync(card, 1080, 1920);
             var pixels = await rtb.GetPixelsAsync();
             var ms = new InMemoryRandomAccessStream();
             var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms);
@@ -78,6 +110,6 @@ public sealed partial class MainWindow
             return true;
         }
         catch { return false; }
-        finally { if (card != null) { try { RootGrid.Children.Remove(card); } catch { } } }
+        finally { if (stage != null) { try { RootGrid.Children.Remove(stage); } catch { } } }
     }
 }

@@ -1220,7 +1220,7 @@ class MainActivity : Activity() {
 
     private fun styleMode(btn: TextView, selected: Boolean) {
         btn.alpha = if (selected) 1f else 0.7f
-        btn.setCompoundDrawablesWithIntrinsicBounds(null, linkIcon(btn === cableBtn, if (selected) ACC else GREY), null, null)
+        btn.setCompoundDrawablesWithIntrinsicBounds(null, linkIcon(btn === cableBtn, if (!selected) GREY else if (btn === cableBtn) 0xFF3DDC84.toInt() else 0xFF0078D4.toInt()), null, null)
         btn.background = ripple(GradientDrawable().apply { cornerRadius = dp(Theme.R_BIG).toFloat(); setColor(if (selected) (Theme.acc and 0x00FFFFFF) or 0x1A000000 else CARD); setStroke(dp(if (selected) 2 else 1), if (selected) ACC else LINE) })
     }
 
@@ -1241,13 +1241,25 @@ class MainActivity : Activity() {
         val g = Canvas(bmp); g.scale(size / 24f, size / 24f)
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.STROKE; strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.FILL }
+        // exact shapes of the Windows logos (LinkChoiceUi.LinkLogo, 24 x 24 grid); the colour is the Windows colour when selected, grey when not
         if (usb) {
+            line.strokeWidth = 1.8f
             g.drawPath(Path().apply { moveTo(8.5f, 8f); lineTo(8.5f, 2f); lineTo(15.5f, 2f); lineTo(15.5f, 8f) }, line)
-            g.drawRect(10f, 4f, 11.4f, 5.8f, fill); g.drawRect(12.6f, 4f, 14f, 5.8f, fill)
-            g.drawRoundRect(6f, 8f, 18f, 16f, 2.5f, 2.5f, fill)
+            val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.FILL }
+            g.drawRect(10f, 4f, 11.4f, 5.8f, black); g.drawRect(12.6f, 4f, 14f, 5.8f, black)
+            g.drawPath(Path().apply { moveTo(6f, 8f); lineTo(18f, 8f); lineTo(18f, 13f); quadTo(18f, 16f, 15f, 16f); lineTo(9f, 16f); quadTo(6f, 16f, 6f, 13f); close() }, fill)
+            line.strokeWidth = 2.2f
             g.drawPath(Path().apply { moveTo(12f, 16f); lineTo(12f, 18f); cubicTo(12f, 22.5f, 19f, 22.5f, 21f, 20f) }, line)
         } else {
-            for (r in listOf(4.5f, 9f, 13.5f)) g.drawArc(12f - r, 19.5f - r, 12f + r, 19.5f + r, 225f, 90f, false, line)
+            // "M x1,y A r,r 0 0 1 x2,y": small arc, clockwise over the top, centre below the chord
+            fun arc(x1: Float, x2: Float, y: Float, r: Float) {
+                val half = (x2 - x1) / 2f; val cx = (x1 + x2) / 2f
+                val cy = y + Math.sqrt((r * r - half * half).toDouble()).toFloat()
+                val a1 = Math.toDegrees(Math.atan2((y - cy).toDouble(), (x1 - cx).toDouble())).toFloat().let { if (it < 0f) it + 360f else it }
+                val a2 = Math.toDegrees(Math.atan2((y - cy).toDouble(), (x2 - cx).toDouble())).toFloat().let { if (it < 0f) it + 360f else it }
+                g.drawArc(cx - r, cy - r, cx + r, cy + r, a1, a2 - a1, false, line)
+            }
+            arc(2.5f, 21.5f, 10f, 13.5f); arc(5.6f, 18.4f, 13.1f, 9f); arc(8.8f, 15.2f, 16.3f, 4.5f)
             g.drawCircle(12f, 19.5f, 1.8f, fill)
         }
         return BitmapDrawable(resources, bmp)

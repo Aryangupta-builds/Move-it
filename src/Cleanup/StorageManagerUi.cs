@@ -39,8 +39,10 @@ public sealed partial class MainWindow
     }
 
     // ---- look of the Storage manager (rounded cards, a ring for the drive, soft colour chips) ----
-    static Border SmCard(UIElement child, double radius = 18, Thickness? pad = null)
-        => new() { Style = (Style)Application.Current.Resources["GlassCard"], CornerRadius = new CornerRadius(radius), Padding = pad ?? new Thickness(16), Child = child };
+    // a card like the ones on Clean junk files (JunkUi.cs): soft grey fill, radius 16, optional thin edge in the row colour
+    static Border SmPanel(UIElement child, Windows.UI.Color? edge = null, Thickness? pad = null)
+        => new() { CornerRadius = new CornerRadius(16), Padding = pad ?? new Thickness(16, 14, 16, 14), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 20),
+                   BorderBrush = edge == null ? null : ClnBr(edge.Value, 60), BorderThickness = new Thickness(edge == null ? 0 : 1), Child = child };
 
     // small rounded label, e.g. "41%" or "Almost full"
     static Border SmChip(string text, Windows.UI.Color col)
@@ -62,18 +64,6 @@ public sealed partial class MainWindow
     {
         double f = total > 0 ? (double)Math.Max(0, total - free) / total : 0;
         return f >= .9 ? ("Almost full", StepAnim.Red) : f >= .75 ? ("Getting full", StepAnim.Amber) : ("Plenty of space", StepAnim.Green);
-    }
-
-    // number + label on a card, with a coloured icon
-    static FrameworkElement SmStat(string glyph, Windows.UI.Color col, string value, string label)
-    {
-        var g = ClnCols(ClnAuto, ClnStar); g.ColumnSpacing = 12;
-        g.Children.Add(ClnIcon(glyph, col, 40));
-        var t = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
-        t.Children.Add(new TextBlock { Text = value, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        t.Children.Add(new TextBlock { Text = label, Style = (Style)Application.Current.Resources["MiCaption"], TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap });
-        Grid.SetColumn(t, 1); g.Children.Add(t);
-        return SmCard(g, 16, new Thickness(14, 12, 14, 12));
     }
 
     // plain-words answer to "what happens if I delete this?" for the (i) button; system and unknown places get a clear warning
@@ -106,6 +96,21 @@ public sealed partial class MainWindow
         var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 14 }, Width = 38, Height = 38, Padding = new Thickness(0), CornerRadius = new CornerRadius(19), VerticalAlignment = VerticalAlignment.Center };
         ToolStyle(b); b.CornerRadius = new CornerRadius(19); b.MinHeight = 38; b.Padding = new Thickness(0); b.Width = 38;
         ToolTipService.SetToolTip(b, tip); Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip);
+        return b;
+    }
+
+    // "..." button with a small menu: keeps a row short (no squeezed row of four buttons) and still offers every action
+    static Button SmMore(params (string glyph, string text, Action act)[] items)
+    {
+        var b = SmIconButton("\uE712", "More actions");
+        var fly = new MenuFlyout();
+        foreach (var (g, tx, act) in items)
+        {
+            var mi = new MenuFlyoutItem { Text = tx, Icon = new FontIcon { Glyph = g } };
+            var a = act; mi.Click += (_, _) => { try { a(); } catch { } };
+            fly.Items.Add(mi);
+        }
+        b.Flyout = fly;
         return b;
     }
 
@@ -252,8 +257,8 @@ public sealed partial class MainWindow
                     long? tot = hasDrive ? driveTotal : (long?)null, fr = hasDrive ? driveFree : (long?)null;
                     if (f.Path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
                     {
-                        var t0 = tree!; var bf = big.ToList();
-                        await Task.Run(() => XlsxReport.Write(f.Path, t0, rootPath, bf, tot, fr, DateTime.Now));
+                        var t0 = tree!; var bf = big.ToList(); var devName = DeviceName; bool brand = cfg.ReportBrandOn;
+                        await Task.Run(() => XlsxReport.Write(f.Path, t0, rootPath, bf, tot, fr, DateTime.Now, devName, brand));
                     }
                     else
                     {
@@ -266,78 +271,106 @@ public sealed partial class MainWindow
             }
 
             // ---------- 3: result ----------
+            // Same layout as Clean junk files (JunkUi.cs): LEFT = the drive, the numbers and the buttons that matter (always together), RIGHT = tabs and the list.
+            // One column below 860 px. Everything wraps or trims, nothing scrolls sideways.
             void Results()
             {
                 var t = tree!; var sc = scanner!;
-                var p = Page(720);
+                var left = new StackPanel { Spacing = 14 };
+                var p = new StackPanel { Spacing = 10 };
 
                 // summary: the drive as a ring (or the folder total) next to its numbers
                 {
-                    var hero = ClnCols(ClnAuto, ClnStar); hero.ColumnSpacing = 20;
+                    var hero = ClnCols(ClnAuto, ClnStar); hero.ColumnSpacing = 16;
                     var mid = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
                     if (hasDrive)
                     {
-                        hero.Children.Add(SmRing(driveTotal, driveFree, 92));
+                        hero.Children.Add(SmRing(driveTotal, driveFree, 80));
                         var (stText, stCol) = SmDriveState(driveTotal, driveFree);
-                        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-                        head.Children.Add(new TextBlock { Text = rootPath.TrimEnd('\\'), FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-                        head.Children.Add(SmChip(stText, stCol));
+                        var head = ClnCols(ClnAuto, ClnAuto); head.ColumnSpacing = 10;
+                        head.Children.Add(new TextBlock { Text = rootPath.TrimEnd('\\'), FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                        var chip = SmChip(stText, stCol); Grid.SetColumn(chip, 1); head.Children.Add(chip);
                         mid.Children.Add(head);
-                        mid.Children.Add(new TextBlock { Text = $"{CleanFmt.Bytes(driveFree)} free of {CleanFmt.Bytes(driveTotal)}" });
+                        mid.Children.Add(new TextBlock { Text = $"{CleanFmt.Bytes(driveFree)} free of {CleanFmt.Bytes(driveTotal)}", TextWrapping = TextWrapping.Wrap });
                         if (driveTotal > 0 && (double)(driveTotal - driveFree) / driveTotal >= .9) { var warn = Caption("This drive is almost full. Cleaning now will help."); warn.Foreground = ClnBr(StepAnim.Red); mid.Children.Add(warn); }
                     }
                     else
                     {
-                        hero.Children.Add(ClnIcon("\uE8B7", StepAnim.Blue, 72));
+                        hero.Children.Add(ClnIcon("\uE8B7", StepAnim.Blue, 64));
                         mid.Children.Add(new TextBlock { Text = t.Name, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
                         mid.Children.Add(new TextBlock { Text = $"{CleanFmt.Bytes(t.Size)} in this folder" });
                     }
                     Grid.SetColumn(mid, 1); hero.Children.Add(mid);
-                    p.Children.Add(SmCard(hero, 22, new Thickness(22, 18, 22, 18)));
+                    left.Children.Add(SmPanel(hero, null, new Thickness(16, 14, 16, 14)));
                 }
 
-                p.Children.Add(StepAnim.TileRow(
-                    SmStat("\uE8A5", StepAnim.Blue, sc.Files.ToString("N0"), "Files measured"),
-                    SmStat("\uEDA2", StepAnim.Violet, CleanFmt.Bytes(t.Size), "Found in total"),
-                    SmStat("\uE823", StepAnim.Amber, CleanFmt.Bytes(old.Sum(x => x.Size)), "In old files (listed)")));
-                if (sc.Unreadable > 0) p.Children.Add(Caption($"{sc.Unreadable:N0} folders could not be opened (system places or no permission). They are not counted."));
-                if (stale) p.Children.Add(Caption("You moved files to the Recycle Bin. Folder sizes below are from the scan. Press Rescan for fresh numbers."));
+                left.Children.Add(StepAnim.TileRow(
+                    StepAnim.Tile(sc.Files.ToString("N0"), "Files measured", StepAnim.Blue, "\uE8A5"),
+                    StepAnim.Tile(CleanFmt.Bytes(t.Size), "Found in total", StepAnim.Violet, "\uEDA2"),
+                    StepAnim.Tile(CleanFmt.Bytes(old.Sum(x => x.Size)), "In old files (listed)", StepAnim.Amber, "\uE823")));
+                if (sc.Unreadable > 0) left.Children.Add(Caption($"{sc.Unreadable:N0} folders could not be opened (system places or no permission). They are not counted."));
+                if (stale) left.Children.Add(Caption("You moved files to the Recycle Bin. Folder sizes are from the scan. Press Rescan for fresh numbers."));
 
-                // segmented switch: one pill, the chosen part is filled with the accent colour
-                var segHost = new Border { CornerRadius = new CornerRadius(24), Padding = new Thickness(4), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 30) };
+                // tabs: one pill, the chosen part is filled with the accent colour (same height and button style as the rest of the cleanup screens)
+                var segHost = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(4), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 30) };
                 var seg = new Grid { ColumnSpacing = 4 };
                 var names = new[] { "Folders", $"Big files ({big.Count})", $"Old files ({old.Count})" };
                 for (int i = 0; i < names.Length; i++)
                 {
                     seg.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
                     var ix = i; var b = new Button { Content = names[i], HorizontalAlignment = HorizontalAlignment.Stretch };
-                    if (i == viewIx) { b.Style = (Style)Application.Current.Resources["MiPrimaryButton"]; b.MinHeight = 38; }
-                    else { ToolStyle(b); b.Background = ClnBr(Microsoft.UI.Colors.Transparent, 0); b.BorderThickness = new Thickness(0); b.MinHeight = 38; }
-                    b.CornerRadius = new CornerRadius(20);
+                    if (i == viewIx) { b.Style = (Style)Application.Current.Resources["MiPrimaryButton"]; b.MinHeight = 36; }
+                    else { ToolStyle(b); b.Background = ClnBr(Microsoft.UI.Colors.Transparent, 0); b.BorderThickness = new Thickness(0); b.MinHeight = 36; }
+                    b.CornerRadius = new CornerRadius(18);
                     b.Click += (_, _) => { viewIx = ix; sure = false; Results(); };
                     Grid.SetColumn(b, i); seg.Children.Add(b);
                 }
                 segHost.Child = seg; p.Children.Add(segHost);
 
-                if (viewIx == 0) FoldersView(p); else FilesView(p, viewIx == 1 ? big : old, viewIx == 2);
+                if (viewIx == 0) FoldersView(p); else FilesView(p, left, viewIx == 1 ? big : old, viewIx == 2);
 
-                var bottom = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 8, 0, 0) };
-                var texts = new[] { "Export report", "Rescan", "Another drive" };
-                var icons = new[] { "\uE74E", "\uE72C", "\uEDA2" };
-                for (int i = 0; i < texts.Length; i++)
+                // the three actions, full width in the left column like "Scan again" on Clean junk files
+                Button Act(string text, string glyph, Func<Task> go, bool accent = false)
                 {
-                    bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
-                    var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center }; ToolStyle(b);
+                    var b = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center }; ToolStyle(b, accent);
                     var cc = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
-                    cc.Children.Add(new FontIcon { Glyph = icons[i], FontSize = 14 }); cc.Children.Add(new TextBlock { Text = texts[i], TextTrimming = TextTrimming.CharacterEllipsis });
-                    b.Content = cc;
-                    if (i == 0) b.Click += async (_, _) => await Export();
-                    else if (i == 1) b.Click += async (_, _) => await Scan(rootPath);
-                    else b.Click += (_, _) => Start();
-                    Grid.SetColumn(b, i); bottom.Children.Add(b);
+                    cc.Children.Add(new FontIcon { Glyph = glyph, FontSize = 14 }); cc.Children.Add(new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis });
+                    b.Content = cc; b.Click += async (_, _) => await go();
+                    return b;
                 }
-                p.Children.Add(bottom);
-                Show(p);
+                left.Children.Add(Act("Export report", "\uE74E", Export));
+                var two = new Grid { ColumnSpacing = 8 };
+                two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar }); two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
+                var rs = Act("Rescan", "\uE72C", () => Scan(rootPath)); var ad = Act("Another drive", "\uEDA2", () => { Start(); return Task.CompletedTask; });
+                Grid.SetColumn(ad, 1); two.Children.Add(rs); two.Children.Add(ad);
+                left.Children.Add(two);
+
+                var wrap = new Grid { ColumnSpacing = 28, RowSpacing = 18, MaxWidth = 1080, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 24) };
+                wrap.ChildrenTransitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 18 } };   // the page eases in
+                wrap.Children.Add(left); wrap.Children.Add(p);
+                bool? narrowS = null;
+                void Arrange(double w)
+                {
+                    bool nw = w < 860;
+                    if (narrowS == nw) return;
+                    narrowS = nw;
+                    wrap.ColumnDefinitions.Clear(); wrap.RowDefinitions.Clear();
+                    if (nw)
+                    {
+                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
+                        wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                        Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(p, 1); Grid.SetColumn(p, 0);
+                    }
+                    else
+                    {
+                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4, GridUnitType.Star) });
+                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6, GridUnitType.Star) });
+                        Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(p, 0); Grid.SetColumn(p, 1);
+                    }
+                }
+                Arrange(2000);
+                wrap.SizeChanged += (_, ev) => Arrange(ev.NewSize.Width);
+                Show(wrap);
             }
 
             // ---------- 3a: folders ----------
@@ -346,24 +379,25 @@ public sealed partial class MainWindow
                 var node = cur!;
                 long parent = Math.Max(1, node.Size);
 
-                // breadcrumb + Up
+                // Up + the last three folders of the path (no sideways scrolling; a long path is shortened with "...")
                 var nav = ClnCols(ClnAuto, ClnStar);
                 var up = SmIconButton("\uE74A", "Up one folder"); up.IsEnabled = node.Parent != null;
                 up.Click += (_, _) => { if (node.Parent != null) { cur = node.Parent; Results(); } };
                 nav.Children.Add(up);
                 var chain = new List<SpaceNode>(); for (var n = node; n != null; n = n.Parent) chain.Insert(0, n);
-                var crumbs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-                for (int i = 0; i < chain.Count; i++)
+                var crumbs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+                int first = Math.Max(0, chain.Count - 3);
+                if (first > 0) { var ell = new HyperlinkButton { Content = "...", Padding = new Thickness(6, 2, 6, 2) }; var target = chain[first - 1]; ell.Click += (_, _) => { cur = target; Results(); }; crumbs.Children.Add(ell); }
+                for (int i = first; i < chain.Count; i++)
                 {
                     var c = chain[i];
-                    if (i > 0) crumbs.Children.Add(new FontIcon { Glyph = "\uE76C", FontSize = 10, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center });
-                    if (i == chain.Count - 1) crumbs.Children.Add(new TextBlock { Text = c.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) });
-                    else { var hb = new HyperlinkButton { Content = c.Name, Padding = new Thickness(6, 2, 6, 2) }; hb.Click += (_, _) => { cur = c; Results(); }; crumbs.Children.Add(hb); }
+                    if (i > first || first > 0) crumbs.Children.Add(new FontIcon { Glyph = "\uE76C", FontSize = 10, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center });
+                    if (i == chain.Count - 1) crumbs.Children.Add(new TextBlock { Text = c.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0), MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis });
+                    else { var hb = new HyperlinkButton { Content = new TextBlock { Text = c.Name, MaxWidth = 140, TextTrimming = TextTrimming.CharacterEllipsis }, Padding = new Thickness(6, 2, 6, 2) }; hb.Click += (_, _) => { cur = c; Results(); }; crumbs.Children.Add(hb); }
                 }
-                var sv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollMode = ScrollMode.Disabled, Content = crumbs };
-                Grid.SetColumn(sv, 1); nav.Children.Add(sv);
+                Grid.SetColumn(crumbs, 1); nav.Children.Add(crumbs);
                 p.Children.Add(nav);
-                p.Children.Add(Caption($"{CleanFmt.Bytes(node.Size)} in {node.FullPath}"));
+                var loc = Caption($"{CleanFmt.Bytes(node.Size)} in {node.FullPath}"); loc.TextWrapping = TextWrapping.NoWrap; loc.TextTrimming = TextTrimming.CharacterEllipsis; p.Children.Add(loc);
 
                 // the space bar: one coloured piece per big folder, grey for the rest
                 var kids = node.Children.Where(c => c.Size > 0).ToList();
@@ -383,41 +417,34 @@ public sealed partial class MainWindow
                     p.Children.Add(bar);
                 }
 
-                // one row: coloured icon, name, share of the parent, size bar, size, buttons
-                FrameworkElement Row(string glyph, Windows.UI.Color col, string name, string detail, long size, string? path, SpaceNode? open, string? pct = null)
+                // one row (card like on Clean junk files): coloured icon, name + share, detail, size bar | size | Open + "..." menu
+                FrameworkElement Row(string glyph, Windows.UI.Color col, string name, string detail, long size, string? path, SpaceNode? open, string? pct = null, bool wrapDetail = false)
                 {
                     var g = ClnCols(ClnAuto, ClnStar, ClnAuto, ClnAuto); g.ColumnSpacing = 14;
-                    g.Children.Add(ClnIcon(glyph, col, 42));
+                    g.Children.Add(ClnIcon(glyph, col, 44));
                     var tx = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-                    var nm = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                    nm.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 300 });
-                    if (pct != null) nm.Children.Add(SmChip(pct, col));
+                    var nm = ClnCols(ClnStar, ClnAuto); nm.ColumnSpacing = 8;
+                    nm.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                    if (pct != null) { var chip = SmChip(pct, col); Grid.SetColumn(chip, 1); nm.Children.Add(chip); }
                     tx.Children.Add(nm);
-                    var d = Caption(detail); d.TextWrapping = TextWrapping.NoWrap; d.TextTrimming = TextTrimming.CharacterEllipsis; tx.Children.Add(d);
-                    tx.Children.Add(new ProgressBar { Minimum = 0, Maximum = parent, Value = Math.Min(size, parent), Height = 4, CornerRadius = new CornerRadius(2), Foreground = ClnBr(col) });
+                    var d = Caption(detail); if (!wrapDetail) { d.TextWrapping = TextWrapping.NoWrap; d.TextTrimming = TextTrimming.CharacterEllipsis; } tx.Children.Add(d);
+                    tx.Children.Add(new ProgressBar { Minimum = 0, Maximum = parent, Value = Math.Min(size, parent), Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 4, 0, 0), Foreground = ClnBr(col) });
                     Grid.SetColumn(tx, 1); g.Children.Add(tx);
-                    var sz = new TextBlock { Text = CleanFmt.Bytes(size), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(sz, 2); g.Children.Add(sz);
-                    var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+                    var sz = new TextBlock { Text = CleanFmt.Bytes(size), FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, MinWidth = 64, TextAlignment = TextAlignment.Right }; Grid.SetColumn(sz, 2); g.Children.Add(sz);
+                    var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
                     if (open != null) { var ob = new Button { Content = "Open" }; ToolStyle(ob, true); ob.MinHeight = 36; ob.Padding = new Thickness(16, 4, 16, 4); ob.Click += (_, _) => { cur = open; Results(); }; btns.Children.Add(ob); }
-                    {
-                        var inf = SmIconButton("\uE946", "What happens if I delete this?");
-                        var infoPath = path ?? name; var infoFolder = open != null || glyph == "\uE8B7";
-                        inf.Click += async (_, _) => await ClnNote("What happens if you delete this?", SmWhatHappens(infoPath, infoFolder));
-                        btns.Children.Add(inf);
-                    }
+                    var infoPath = path ?? name; var infoFolder = open != null || glyph == "\uE8B7";
+                    Action info = async () => await ClnNote("What happens if you delete this?", SmWhatHappens(infoPath, infoFolder));
+                    var items = new List<(string, string, Action)> { ("\uE946", "What happens if I delete this?", info) };
                     if (path != null)
                     {
-                        var sh = SmIconButton("\uE838", "Show in Explorer");
-                        sh.Click += (_, _) => CleanShell.Reveal(path); btns.Children.Add(sh);
-                        var cp = SmIconButton("\uE8C8", "Copy path");
-                        cp.Click += (_, _) =>
-                        {
-                            try { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(path); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); ((FontIcon)cp.Content).Glyph = "\uE73E"; } catch { }
-                        };
-                        btns.Children.Add(cp);
+                        var pp = path;
+                        items.Add(("\uE838", "Show in Explorer", () => CleanShell.Reveal(pp)));
+                        items.Add(("\uE8C8", "Copy path", () => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(pp); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); }));
                     }
+                    btns.Children.Add(SmMore(items.ToArray()));
                     Grid.SetColumn(btns, 3); g.Children.Add(btns);
-                    return SmCard(g, 16, new Thickness(14, 11, 14, 11));
+                    return SmPanel(g, col);
                 }
                 string Pct(long size) { double v = size * 100.0 / parent; return v < 1 ? "<1%" : $"{v:0}%"; }
 
@@ -436,8 +463,7 @@ public sealed partial class MainWindow
                     long locked = (driveTotal - driveFree) - tree!.Size;
                     if (locked > 1024L * 1024 * 1024)
                     {
-                        var lk = Row("\uE72E", ClnGrey, "Locked system files", "Windows keeps these closed: paging file, hibernation file, restore points, System Volume Information. Move It cannot read them.", locked, null, null);
-                        p.Children.Add(lk);
+                        p.Children.Add(Row("\uE72E", ClnGrey, "Locked system files", "Windows keeps these closed: paging file, hibernation file, restore points, System Volume Information. Move It cannot read them.", locked, null, null, null, true));
                         p.Children.Add(Caption("To get back the hibernation file, use Clean junk files. The rest is managed by Windows (Settings > System > Storage)."));
                     }
                 }
@@ -445,14 +471,15 @@ public sealed partial class MainWindow
             }
 
             // ---------- 3b: big files / old files ----------
-            void FilesView(StackPanel p, List<SpaceFile> src, bool isOld)
+            // the list is on the right; the tick summary and the Recycle Bin button are in the left column so they stay in view (like "Clean" on Clean junk files)
+            void FilesView(StackPanel p, StackPanel left, List<SpaceFile> src, bool isOld)
             {
                 p.Children.Add(Caption(isOld
                     ? "Files over 20 MB that were not changed for a year. Only you know if you still need them. Ticked files go to the Recycle Bin, not away for good."
                     : "The biggest files found (over 50 MB). Ticked files go to the Recycle Bin, not away for good."));
                 p.Children.Add(Caption("Greyed files are protected here (Windows, Program Files, AppData, network or removable drives)."));
 
-                var sum = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 14 };
+                var sum = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 14, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
                 var recycle = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center }; ToolStyle(recycle, true);
                 void Sum()
                 {
@@ -470,21 +497,17 @@ public sealed partial class MainWindow
                     var cb = new CheckBox { MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, IsEnabled = CanRecycle(f.FullPath), IsChecked = ticked.Contains(f.FullPath) };
                     var path = f.FullPath; cb.Click += (_, _) => { if (cb.IsChecked == true) ticked.Add(path); else ticked.Remove(path); Sum(); };
                     g.Children.Add(cb);
-                    var ic = ClnIcon(glyph, col, 42); Grid.SetColumn(ic, 1); g.Children.Add(ic);
+                    var ic = ClnIcon(glyph, col, 44); Grid.SetColumn(ic, 1); g.Children.Add(ic);
                     var tx = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
                     tx.Children.Add(new TextBlock { Text = Path.GetFileName(f.FullPath), TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
                     var d = Caption($"{f.Modified:d MMM yyyy} ({CleanFmt.Ago(f.Modified)})  \u2022  {f.FullPath}"); d.TextWrapping = TextWrapping.NoWrap; d.TextTrimming = TextTrimming.CharacterEllipsis; tx.Children.Add(d);
-                    tx.Children.Add(new ProgressBar { Minimum = 0, Maximum = max, Value = f.Size, Height = 4, CornerRadius = new CornerRadius(2), Foreground = ClnBr(col) });
+                    tx.Children.Add(new ProgressBar { Minimum = 0, Maximum = max, Value = f.Size, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 4, 0, 0), Foreground = ClnBr(col) });
                     Grid.SetColumn(tx, 2); g.Children.Add(tx);
-                    var sz = new TextBlock { Text = CleanFmt.Bytes(f.Size), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(sz, 3); g.Children.Add(sz);
-                    var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-                    var inf = SmIconButton("\uE946", "What happens if I delete this?");
-                    inf.Click += async (_, _) => await ClnNote("What happens if you delete this?", SmWhatHappens(path, false));
-                    btnRow.Children.Add(inf);
-                    var sh = SmIconButton("\uE838", "Show in Explorer");
-                    sh.Click += (_, _) => CleanShell.Reveal(path); btnRow.Children.Add(sh);
-                    Grid.SetColumn(btnRow, 4); g.Children.Add(btnRow);
-                    var card = SmCard(g, 16, new Thickness(12, 10, 12, 10));
+                    var sz = new TextBlock { Text = CleanFmt.Bytes(f.Size), FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, MinWidth = 64, TextAlignment = TextAlignment.Right }; Grid.SetColumn(sz, 3); g.Children.Add(sz);
+                    Action info = async () => await ClnNote("What happens if you delete this?", SmWhatHappens(path, false));
+                    var more = SmMore(("\uE946", "What happens if I delete this?", info), ("\uE838", "Show in Explorer", () => CleanShell.Reveal(path)));
+                    Grid.SetColumn(more, 4); g.Children.Add(more);
+                    var card = SmPanel(g, col);
                     if (!CanRecycle(f.FullPath)) card.Opacity = 0.6;
                     p.Children.Add(card);
                 }
@@ -506,7 +529,7 @@ public sealed partial class MainWindow
                     sure = false; Results();
                     await ClnNote("Recycle Bin", $"Moved: {gone.Count}. Not moved: {failed.Count}. Folder sizes are from the scan, press Rescan to refresh them. The space comes back when you empty the Recycle Bin.");
                 };
-                p.Children.Add(sum); p.Children.Add(recycle); Sum();
+                left.Children.Add(sum); left.Children.Add(recycle); Sum();
             }
 
             await ShowToolPage("Storage manager", stage, Start, () => { cts.Cancel(); timer?.Stop(); });

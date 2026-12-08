@@ -96,6 +96,17 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
                 g.drawRoundRect(RectF(2.5f * u, 8f * u, 4.3f * u, 14.5f * u), 0.9f * u, 0.9f * u, fill)
                 g.drawRoundRect(RectF(19.7f * u, 8f * u, 21.5f * u, 14.5f * u), 0.9f * u, 0.9f * u, fill)
             }
+            "wifi" -> {
+                // Share locally: three Wi-Fi arcs and a dot
+                for (r in floatArrayOf(4.5f, 8.5f, 12.5f)) g.drawArc(RectF((12f - r) * u, (18.5f - r) * u, (12f + r) * u, (18.5f + r) * u), 225f, 90f, false, line)
+                g.drawCircle(12f * u, 18.5f * u, 1.3f * u, fill)
+            }
+            "globe" -> {
+                // Share globally: a globe (circle, meridian, equator and two parallels)
+                g.drawCircle(12f * u, 12f * u, 8.5f * u, line)
+                g.drawOval(RectF(8f * u, 3.5f * u, 16f * u, 20.5f * u), line)
+                ln(3.5f, 12f, 20.5f, 12f); ln(4.6f, 8f, 19.4f, 8f); ln(4.6f, 16f, 19.4f, 16f)
+            }
             "pencil" -> { ln(5f, 19f, 5.8f, 15.2f); ln(5.8f, 15.2f, 15.5f, 5.5f); ln(15.5f, 5.5f, 18.5f, 8.5f); ln(18.5f, 8.5f, 8.8f, 18.2f); ln(8.8f, 18.2f, 5f, 19f) }
             "chevron" -> { ln(9f, 6f, 15f, 12f); ln(15f, 12f, 9f, 18f) }
             "bell" -> {

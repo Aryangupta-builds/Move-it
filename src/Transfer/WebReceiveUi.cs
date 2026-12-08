@@ -43,7 +43,7 @@ public sealed partial class MainWindow
     async void RxDiag_Click(object s, RoutedEventArgs e)
     {
         RxDiagBtn.IsEnabled = false;
-        try { var text = await NetDiag.RunAsync(WebShare.Port, rxAnywhere, LinkShare.NormalizeWorker(cfg.WorkerUrl)); await Msg("Why is it not working?", text); }
+        try { var text = await NetDiag.RunAsync(WebShare.Port, rxAnywhere, LinkShare.NormalizeWorker(LinkShare.DefaultWorker)); await Msg("Why is it not working?", text); }
         catch (Exception ex) { await Msg("Why is it not working?", "The check itself failed: " + ex.Message); }
         finally { RxDiagBtn.IsEnabled = true; }
     }

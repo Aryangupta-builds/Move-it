@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace MoveIt;
 
 // Settings page, Windows Settings layout: the list of sections on the left, ONLY the chosen section in a centred column on the right.
-// On a narrow window the list becomes a drop-down above the section. The sections themselves are in MainWindow.xaml (SecGeneral ... SecAbout).
+// The page width depends only on the window (never on the open section) and the section column has a fixed 12 px scrollbar gutter, so the list never moves. On a narrow window the list becomes a drop-down above the section. The sections themselves are in MainWindow.xaml (SecGeneral ... SecAbout).
 public sealed partial class MainWindow
 {
     bool settingsNavBusy;
@@ -19,6 +19,8 @@ public sealed partial class MainWindow
         if (SetNav == null || SetNavCombo == null || Array.Exists(all, x => x == null)) return;
         if (index < 0 || index >= all.Length) index = 0;
         for (int i = 0; i < all.Length; i++) all[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+        // a new section always starts at its top (a shorter section would otherwise keep the old scroll offset)
+        SetScroll?.ChangeView(null, 0, null, true);
         settingsNavBusy = true;
         try { if (SetNav.SelectedIndex != index) SetNav.SelectedIndex = index; if (SetNavCombo.SelectedIndex != index) SetNavCombo.SelectedIndex = index; }
         finally { settingsNavBusy = false; }

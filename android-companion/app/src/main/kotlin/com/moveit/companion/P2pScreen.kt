@@ -272,8 +272,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen(if (recv) "Receive from Android" else "Send to Android") { stopAll(); if (recv) a.chooseReceive() else a.chooseSend() }
         a.windowsChooserHeader(host, "How will the two phones connect?", (if (recv) "Receiving from an Android phone or tablet. " else "Sending to an Android phone or tablet. ") + "Wireless is the easy way. Choose Wired only if wireless does not work.")
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
-        row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Wireless", "Both phones on the same Wi-Fi. No cable.") { showMenu() })
-        row.addView(a.winBigCard(a.tileIcon("usb", Theme.TILE_GREEN), 56, "Wired", "A USB cable between the two phones. Use it when wireless does not work.") { showWired() })
+        row.addView(a.winBigCard(BigLogoView(a, "wifi"), 76, "Wireless", "Both phones on the same Wi-Fi. No cable.") { showMenu() })
+        row.addView(a.winBigCard(BigLogoView(a, "usb"), 76, "Wired", "A USB cable between the two phones. Use it when wireless does not work.") { showWired() })
         host.addView(row, LinearLayout.LayoutParams(-1, -2))
         a.popIn(List(row.childCount) { row.getChildAt(it) })
     }

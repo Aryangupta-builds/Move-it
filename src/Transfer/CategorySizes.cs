@@ -38,6 +38,7 @@ public sealed partial class MainWindow
                 (CbDev, SzDev, MigrationCatalog.DevSettings()),
             };
             foreach (var j in jobs) j.tb.Text = "Scanning...";
+            SzDesktopLook.Text = "Scanning...";
             SzApps.Text = "Scanning...";
             foreach (var j in jobs)
             {
@@ -47,6 +48,10 @@ public sealed partial class MainWindow
                 j.tb.Text = files == 0 ? "Nothing found" : $"{AppInfo.Fmt(bytes)}  ·  {files:N0} file(s)";
                 UpdateSelectedTotal();
             }
+            var dlk = await Task.Run(() => DesktopLook.Preview());
+            catBytes[CbDesktopLook] = dlk.wallpaperBytes;
+            SzDesktopLook.Text = dlk.shortcuts + dlk.urls == 0 && dlk.wallpaperBytes == 0 ? "Nothing found" : $"{dlk.shortcuts} shortcut(s)" + (dlk.urls > 0 ? $" + {dlk.urls} link(s)" : "") + (dlk.wallpaperBytes > 0 ? $"  ·  wallpaper {AppInfo.Fmt(dlk.wallpaperBytes)}" : "");
+            UpdateSelectedTotal();
             int apps = await Task.Run(() => SoftwareInventory.ReadLocal().Count);
             SzApps.Text = $"{apps} app(s) found";
             catScanned = true;

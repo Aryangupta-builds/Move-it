@@ -8,7 +8,7 @@ namespace MoveIt;
 public static class Toasts
 {
     const string Tag = "moveit-progress", Group = "moveit";
-    static bool ok, shown;
+    static bool ok, shown, shareUp;   // shareUp: the "Server is open" notification was posted by this process and not removed yet
     public static bool ShowFile = true, DoneOn = true;   // Settings > Notifications
     static uint seq;
     static long lastAt;
@@ -19,7 +19,9 @@ public static class Toasts
         // button clicks of the question notification (Update / Skip / Always update); the handler must be added before Register()
         try { AppNotificationManager.Default.NotificationInvoked += (_, e) => { try { if (e.Arguments.TryGetValue("act", out var act)) { if (act == "stopshare") StopShareRequested?.Invoke(); else Answered?.Invoke(act); } } catch { } }; } catch { }
         try { AppNotificationManager.Default.Register(); ok = true; } catch { ok = false; }
-        ShareOff();   // a "Server is open" notification left by a Move It that was killed: nothing is shared now
+        shareUp = true; ShareOff();   // a "Server is open" notification left by a Move It that was killed: nothing is shared now (forced once, even though this process posted none)
+        // safety net: if the process ends in a way that skips the normal close path (Environment.Exit, crash handler), the notification is still removed
+        try { AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { ShareOff(); } catch { } }; } catch { }
     }
 
     /// <summary>The person pressed a button of the question notification: "update", "skip" or "always".</summary>
@@ -28,13 +30,14 @@ public static class Toasts
     /// <summary>The person pressed "Stop sharing" in the notification of an open share link (works while the window is hidden in the tray).</summary>
     public static event Action? StopShareRequested;
 
-    const string ShareTag = "moveit-share";
+    const string ShareTag = "moveit-share", ClosedTag = "moveit-share-closed";
 
     // While a share link is open a notification stays in the Action Center (scenario Reminder = it does not disappear by itself) with a Stop sharing button.
     // It is shown even when "transfer finished" notifications are off, because an open server is something the person must always be able to see and stop.
     public static void ShareOn(string text)
     {
         if (!ok) return;
+        RemoveNow(ClosedTag);   // an old "Server has been closed" notice is no longer true
         try
         {
             var n = new AppNotificationBuilder().SetScenario(AppNotificationScenario.Reminder)
@@ -43,6 +46,7 @@ public static class Toasts
                 .BuildNotification();
             n.Tag = ShareTag; n.Group = Group; n.ExpiresOnReboot = true;
             AppNotificationManager.Default.Show(n);
+            shareUp = true;
         }
         catch { }
     }
@@ -51,9 +55,22 @@ public static class Toasts
     public static void ShareOff(bool tellClosed = false)
     {
         if (!ok) return;
-        try { _ = AppNotificationManager.Default.RemoveByTagAsync(ShareTag); } catch { }
+        if (shareUp) { shareUp = false; RemoveNow(ShareTag); }   // same tag + group as ShareOn; skipped when nothing is up (ShareClose calls this twice)
         if (!tellClosed) return;
-        try { AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText("Server has been closed").AddText("Sharing has stopped. The link no longer works.").BuildNotification()); } catch { }
+        try
+        {
+            var n = new AppNotificationBuilder().AddText("Server has been closed").AddText("Sharing has stopped. The link no longer works.").BuildNotification();
+            n.Tag = ClosedTag; n.Group = Group; n.ExpiresOnReboot = true; n.Expiration = DateTimeOffset.Now.AddMinutes(1);   // short notice, leaves the Action Center by itself
+            AppNotificationManager.Default.Show(n);
+        }
+        catch { }
+    }
+
+    // Removes by the SAME tag and group the notification was posted with. It waits (at most 1.5 s) so that the removal is finished before
+    // the app exits, and so that it cannot remove a notification that is shown right after it.
+    static void RemoveNow(string tag)
+    {
+        try { Task.Run(async () => await AppNotificationManager.Default.RemoveByTagAndGroupAsync(tag, Group)).Wait(1500); } catch { }
     }
 
     // a notification with three buttons: Update, Skip, Always update (used when an app has a new version)

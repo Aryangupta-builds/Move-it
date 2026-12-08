@@ -13,7 +13,7 @@ import kotlin.math.sin
 /**
  * The big device logos of the Windows "Send to which device?" cards, drawn in code (no image files):
  * "windows" = four panes that pulse one after the other, "android" = the robot with wiggling antennas and blinking eyes
- * (same keyframes as LogoAnim.cs, 4 s per round), "link" = two chain links, "usb" = the Windows USB cable logo.
+ * (same keyframes as LogoAnim.cs, 4 s per round), "link" = two chain links, "wifi" = the Windows Wi-Fi logo (blue), "usb" = the Windows USB cable logo (green).
  * Animations stop with "remove animations" and while the view is not on screen.
  */
 class BigLogoView(c: Context, private val kind: String) : View(c) {
@@ -46,6 +46,7 @@ class BigLogoView(c: Context, private val kind: String) : View(c) {
             "windows" -> windows(g, t)
             "android" -> android(g, t)
             "link" -> link(g, t)
+            "wifi" -> wifi(g)
             else -> usb(g)
         }
         g.restore()
@@ -93,6 +94,25 @@ class BigLogoView(c: Context, private val kind: String) : View(c) {
         p.shader = sh; p.strokeWidth = 9f; p.alpha = 255
         g.drawRoundRect(l1, 14f, 14f, p); g.drawRoundRect(l2, 14f, 14f, p)
         p.shader = null
+        g.restore()
+    }
+
+    /** the Wi-Fi logo of the Windows "Wireless or Cable?" cards (LinkChoiceUi.LinkLogo): three arcs and a dot on the same 24 x 24 grid, same blue #0078D4, stroke 2.2, round caps */
+    private fun wifi(g: Canvas) {
+        val blue = 0xFF0078D4.toInt()
+        g.save(); g.scale(100f / 24f, 100f / 24f)
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.color = blue; p.strokeWidth = 2.2f
+        // the XAML paths are "M x1,y1 A r,r 0 0 1 x2,y2" (small arc, clockwise over the top): the centre lies below the chord
+        fun arc(x1: Float, x2: Float, y: Float, r: Float) {
+            val half = (x2 - x1) / 2f
+            val cx = (x1 + x2) / 2f
+            val cy = y + kotlin.math.sqrt(r * r - half * half)
+            val a1 = Math.toDegrees(kotlin.math.atan2((y - cy).toDouble(), (x1 - cx).toDouble())).toFloat().let { if (it < 0f) it + 360f else it }
+            val a2 = Math.toDegrees(kotlin.math.atan2((y - cy).toDouble(), (x2 - cx).toDouble())).toFloat().let { if (it < 0f) it + 360f else it }
+            g.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), a1, a2 - a1, false, p)
+        }
+        arc(2.5f, 21.5f, 10f, 13.5f); arc(5.6f, 18.4f, 13.1f, 9f); arc(8.8f, 15.2f, 16.3f, 4.5f)
+        p.style = Paint.Style.FILL; g.drawCircle(12f, 19.5f, 1.8f, p)
         g.restore()
     }
 

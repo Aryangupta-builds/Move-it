@@ -388,6 +388,13 @@
                         <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Editor settings (VS Code, Windows Terminal; no keys)" FontWeight="SemiBold"/><TextBlock x:Name="SzDev" Style="{StaticResource MiCaption}" Text=""/></StackPanel>
                       </Grid>
                     </CheckBox>
+                    <CheckBox x:Name="CbDesktopLook" MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,6,0,6" Checked="Cat_Changed" Unchecked="Cat_Changed" AutomationProperties.Name="Desktop shortcuts and wallpaper (applied on the new laptop)">
+                      <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="12" Background="#FF0EA5E9"><FontIcon Glyph="&#xE771;" FontSize="18" Foreground="White"/></Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Desktop shortcuts and wallpaper" FontWeight="SemiBold"/><TextBlock x:Name="SzDesktopLook" Style="{StaticResource MiCaption}" Text=""/></StackPanel>
+                      </Grid>
+                    </CheckBox>
                     <Rectangle Height="1" Fill="{ThemeResource GlassStroke}" Margin="0,6"/>
                     <CheckBox x:Name="CbSkipDup" Content="Skip exact duplicate files (same content). Takes longer to scan."/>
                     <TextBlock Text="You will see a full review (sizes, empty folders, battery, free space) before anything is sent." Style="{StaticResource MiCaption}"/>
@@ -794,9 +801,9 @@
           </ScrollViewer>
         </Grid>
 
-        <!-- SETTINGS (Windows Settings layout: sections on the left, the chosen section in a centred column; see SetNav_Changed in SettingsNav.cs) -->
+        <!-- SETTINGS (Windows Settings layout: sections on the left, the chosen section in a centred column; see SetNav_Changed in SettingsNav.cs). Stretch + MaxWidth (not Center): the page width depends only on the window, never on which section is open, so the left list never moves. -->
         <Grid x:Name="SettingsPage" Visibility="Collapsed">
-          <Grid HorizontalAlignment="Center" MaxWidth="1100" ColumnSpacing="28" Margin="0,4,0,12">
+          <Grid HorizontalAlignment="Stretch" MaxWidth="1100" ColumnSpacing="28" Margin="0,4,0,12">
             <Grid.ColumnDefinitions><ColumnDefinition x:Name="SetNavCol" Width="236"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Grid x:Name="SetNavPane" Margin="0,6,0,0">
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -814,7 +821,7 @@
           <ListViewItem AutomationProperties.Name="About"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE946;" FontSize="16"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></ListViewItem>
               </ListView>
             </Grid>
-            <ScrollViewer Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
+            <ScrollViewer x:Name="SetScroll" Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
               <StackPanel MaxWidth="760" HorizontalAlignment="Stretch" Margin="0,6,0,28" Spacing="12">
                 <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Clean up</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>Folder Sync</x:String><x:String>Link sharing</x:String><x:String>About</x:String></ComboBox>
       <StackPanel x:Name="SecGeneral" Spacing="8">
@@ -1019,6 +1026,13 @@
         <local:ActionRow Glyph="&#xE74D;" Title="Clean junk files" Caption="Free space from temporary files and caches" Click="JunkClean_Click"/>
         <local:ActionRow Glyph="&#xE8B7;" Title="Storage manager" Caption="See what fills your disk, move big and old files to the Recycle Bin" Click="StorageManager_Click"/>
         <local:ActionRow Glyph="&#xE8B7;" Title="Organize a folder and its icon" Caption="Sort files into folders, give a folder an icon" Click="FolderTools_Click"/>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="Move It branding in Excel reports" TextWrapping="Wrap"/><TextBlock Text="Puts the Move It logo, title and footer on every sheet of the Storage manager Excel report. Turn it off for a plain report." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
+            <ToggleSwitch x:Name="ReportBrandSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Move It branding in Excel reports" Toggled="ReportBrand_Toggled"/>
+          </Grid>
+        </Border>
         <TextBlock Text="More features" Style="{StaticResource SettingGroupTitle}"/>
         <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Everything Move It can do besides transfers, in one place" Click="Util_Click"/>
       </StackPanel>
@@ -1079,14 +1093,6 @@
             <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT line before the link" TextWrapping="Wrap"/><TextBlock Text="Puts &quot;Shared with MOVE IT&quot; in front of the link when you copy it or send it by email." Style="{StaticResource MiCaption}"/></StackPanel>
             <ToggleSwitch x:Name="ShareBrandSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT line before the link" Toggled="ShareBrand_Toggled"/>
           </Grid>
-        </Border>
-        <Border Style="{StaticResource SettingCard}">
-          <StackPanel Spacing="8">
-            <TextBlock Text="Short link address"/>
-            <TextBox x:Name="WorkerUrlBox" PlaceholderText="https://your-worker.workers.dev" AutomationProperties.Name="Worker address" LostFocus="WorkerUrl_LostFocus"/>
-            <TextBlock Text="Share with a link then shows https://&lt;this address&gt;/&lt;name&gt;/&lt;code&gt; instead of the long trycloudflare address. Leave it empty to use the plain Move It link. Needs the Move It Cloudflare Worker." Style="{StaticResource MiCaption}"/>
-            <TextBlock x:Name="WorkerUrlNote" Style="{StaticResource MiCaption}"/>
-          </StackPanel>
         </Border>
       </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">

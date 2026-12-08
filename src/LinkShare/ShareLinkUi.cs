@@ -13,7 +13,9 @@ namespace MoveIt;
 // Pick page (cards, like the rest of the app): header card -> files card (drop zone when empty, preview list with thumbnails when not,
 // total count + size, remove per item, drag and drop anywhere on the page) -> options card (link lifetime as a segmented choice, optional
 // password with show/hide) -> "Create link" (disabled until a file is chosen).
-// Then "Opening a secure link..." (one centred column, waiting text) and the live screen: QR + link + Copy / Share by email, stops-in countdown,
+// "Create link" opens a full-page choice (like Wireless / Cable in LinkChoiceUi.cs): Share locally (same Wi-Fi/LAN only, plain http, no tunnel: LanRelay.cs) or
+// Share globally (anywhere: tunnel + short link). The choice decides the link, the QR and the card.
+// Then "Opening a secure link..." (global only; one centred column, waiting text) and the live screen: QR + link + Copy / Share by email, stops-in countdown,
 // password on/off, list of downloads with progress, red "Stop sharing".
 // This laptop is the server (LinkShare.cs), QuickTunnel.cs gives the public https address.
 // The link dies on Stop, on expiry, on Back (after asking) and when the app closes.
@@ -32,6 +34,9 @@ public sealed partial class MainWindow
     sealed class ShareRow { public StackPanel Row = null!; public ProgressBar Bar = null!; public TextBlock Sub = null!; public bool Final; }
     readonly Dictionary<string, ShareRow> lsRows = new();   // one row per file + visitor, updated in place (no rebuild, no flicker)
     static string ShareNoticeFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "share-notice.txt");
+
+    bool lsLocal, lsChoosing, lsStarting;   // lsLocal: the running link is a local (LAN) link; lsChoosing: the "locally or globally" page is open; lsStarting: a start is in progress (no second start)
+    static string ShareNoticeLocalFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "share-notice-local.txt");
 
     string lsClosedWhy = "";   // why the server was closed (shown on the "Server has been closed" screen)
 
@@ -202,6 +207,7 @@ public sealed partial class MainWindow
     // ---------- step 1: choose, expiry, password ----------
     void RenderSharePick()
     {
+        lsChoosing = false;
         lsTimer?.Stop(); lsWait?.Stop(); lsWaitText = null; lsDlList = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear(); lsRowSub.Clear();
         shareBody.Children.Clear(); ShareWide(false);
         var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
@@ -215,7 +221,7 @@ public sealed partial class MainWindow
         ht.Children.Add(ATb("Files go straight from this laptop. Nothing is uploaded to a cloud.", "MiBody", 0.85, true));
         var hi = ATile("\uE71B", "TileBlue", 56); Grid.SetColumn(ht, 1); hdr.Children.Add(hi); hdr.Children.Add(ht);
         shareBody.Children.Add(ShareCard(hdr));
-        if (!QuickTunnel.Available) { var w = ATb("The internet tunnel program is not inside this copy of Move It, so I cannot make a link yet.", "MiCaption", 1, true); w.Foreground = Res("WarnBrush"); shareBody.Children.Add(w); }
+        if (!QuickTunnel.Available) { var w = ATb("The internet tunnel program is not inside this copy of Move It, so \"Share globally\" is not available. \"Share locally\" still works.", "MiCaption", 1, true); w.Foreground = Res("WarnBrush"); shareBody.Children.Add(w); }
         if (lsNote != "") shareBody.Children.Add(ATb(lsNote, "MiCaption", 1, true));
 
         // files card
@@ -323,7 +329,7 @@ public sealed partial class MainWindow
         oc.Children.Add(ATb("Switch off: the link stays on until its time above is over. Windows shows a notification when the link ends. You can also stop it from the Move It tray icon.", "MiCaption", 0.75, true));
         shareBody.Children.Add(ShareCard(oc));
 
-        var start = ABtn("Create link", ShareStart, true); start.HorizontalAlignment = HorizontalAlignment.Stretch; start.IsEnabled = QuickTunnel.Available && lsPicked.Count > 0;
+        var start = ABtn("Create link", ShareStart, true); start.HorizontalAlignment = HorizontalAlignment.Stretch; start.IsEnabled = lsPicked.Count > 0;   // Share locally needs no tunnel; the choice page switches Share globally off when the tunnel program is missing
         shareBody.Children.Add(start);
         if (lsPicked.Count == 0) { var hint = Centered("Add at least one file or folder to continue.", "MiCaption"); hint.Opacity = 0.75; shareBody.Children.Add(hint); }
         ShareRefreshInfo();
@@ -331,37 +337,109 @@ public sealed partial class MainWindow
     }
 
     // ---------- start ----------
+    // "Create link": first the full-page choice, then ShareBegin(local) does the work.
     async void ShareStart()
     {
         if (lsPicked.Count == 0) { await Msg("Nothing to share", "Choose at least one file or folder."); return; }
-        if (!QuickTunnel.Available) return;
-        if (!File.Exists(ShareNoticeFile))
+        RenderShareMode();
+    }
+
+    // Wi-Fi style logo for "locally" is LinkLogo(false, ...) (LinkChoiceUi.cs); this is the matching globe for "globally", drawn as a vector in the same style
+    static UIElement ShareGlobeLogo(string color, int size)
+    {
+        string line = $"Stroke='{color}' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' StrokeThickness='1.8'";
+        string art = $"<Path {line} Data='M 3,12 A 9,9 0 1 1 21,12 A 9,9 0 1 1 3,12 Z'/>" +
+                     $"<Path {line} Data='M 3.4,9 L 20.6,9'/><Path {line} Data='M 3.4,15 L 20.6,15'/>" +
+                     $"<Path {line} Data='M 12,3 C 7.6,7.2 7.6,16.8 12,21 C 16.4,16.8 16.4,7.2 12,3 Z'/>";
+        return (UIElement)Microsoft.UI.Xaml.Markup.XamlReader.Load($"<Viewbox xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='{size}' Height='{size}' HorizontalAlignment='Center'><Canvas Width='24' Height='24'>{art}</Canvas></Viewbox>");
+    }
+
+    // the choice: two big boxes side by side, like "Wireless / Cable" (LinkChoiceUi.cs RenderLinkPick)
+    void RenderShareMode()
+    {
+        lsChoosing = true;
+        lsTimer?.Stop(); lsWait?.Stop(); lsWaitText = null; lsDlList = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear(); lsRowSub.Clear(); lsSummaryText = null;
+        shareBody.Children.Clear(); ShareWide(false);
+        var h = new StackPanel { Spacing = 4 };
+        h.Children.Add(Centered("How do you want to share?", "MiTitle")); h.Children.Add(Centered("Choose who can open the link", "MiBody"));
+        shareBody.Children.Add(h);
+        var g = new Grid { ColumnSpacing = 20 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        void Add(int col, UIElement icon, string title, string desc, string note, bool enabled, Action go)
         {
-            // "I understand, create link" is the blue default button (Enter); Cancel is the plain button (Escape)
-            var warn = new StackPanel { Spacing = 12, Width = 420 };
-            var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            top.Children.Add(ATile("\uE72E", "TileBlue", 40));
-            var head = ATb("Anyone with the link can download these files.", "MiSubhead", 1, true); head.VerticalAlignment = VerticalAlignment.Center; head.MaxWidth = 340; top.Children.Add(head);
-            warn.Children.Add(top);
-            warn.Children.Add(ATb("They can until you stop sharing, the link expires, or Move It closes.", "MiBody", 1, true));
-            warn.Children.Add(ATb("Share the link only with people you trust. A password is a good idea.", "MiBody", 0.85, true));
-            if (!await ConfirmAccent("Before you share", warn, "I understand, create link", "Cancel")) return;
-            try { Directory.CreateDirectory(Path.GetDirectoryName(ShareNoticeFile)!); File.WriteAllText(ShareNoticeFile, "ok"); } catch { }
+            var p = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(8) };
+            p.Children.Add(icon); p.Children.Add(Centered(title, "MiHeading")); p.Children.Add(Centered(desc, "MiCaption"));
+            if (note != "") { var n = Centered(note, "MiCaption"); n.Opacity = 0.75; p.Children.Add(n); }
+            var b = new Button { Style = Sty("CardButton"), Content = p, MinHeight = 260, VerticalAlignment = VerticalAlignment.Stretch, IsEnabled = enabled };
+            b.Click += (_, _) => go(); AName(b, title); Grid.SetColumn(b, col); g.Children.Add(b);
         }
-        var items = await Task.Run(() => LinkShare.Collect(lsPicked));
-        if (items.Count == 0) { await Msg("Nothing to share", "I could not read any file from your choice."); return; }
-        ShareStop();
-        var s = new LinkShare(items, DeviceName, lsPw, TimeSpan.FromHours(lsHours)) { StopWhenDone = lsStopWhenDone, KeepAfterDone = TimeSpan.FromMinutes(lsKeepMin) };
-        try { s.Start(); } catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
-        lshare = s; lsUrl = ""; lsQr = null;
-        s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareClose("Sharing finished. The link has expired."); });
-        // all files sent (or time up): the link already shows "expired" to visitors; the server and tunnel close by themselves after the grace time (LinkShare.Grace)
-        s.Expired = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; lsNote = "The link has expired."; try { Toasts.Notify("Link expired", "The link has ended. Visitors now see that it has expired."); } catch { } if (current == SharePage) RenderShareLive(); });   // NOT ShareStop(): the server and tunnel must stay up for the grace time so visitors see the expired page, not Cloudflare's Error 1033
-        var t = new QuickTunnel(); ltunnel = t;
-        t.Ready = url => DispatcherQueue.TryEnqueue(async () => { if (lshare != s) return; lsDirect = LinkShare.DirectLink(url, s.Token); lsUrl = LinkShare.ShortLink(cfg.WorkerUrl, url, s.Token); await LoadShareQr(); if (lshare != s) return; Toasts.ShareOn($"{s.Items.Count:N0} file(s) can be downloaded with your link. Press Stop sharing to close it."); if (current == SharePage) RenderShareLive(); });
-        t.Failed = msg => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = msg; if (current == SharePage) RenderSharePick(); });
-        t.Start(s.Port);
-        RenderShareLive();
+        Add(0, LinkLogo(false, "#0078D4", 76), "Share locally", "Only people on the same Wi-Fi or network as this laptop can open it. No internet needed, fast.",
+            "Not encrypted (plain http). Use it at home or in the office.", true, () => ShareBegin(true));
+        Add(1, ShareGlobeLogo("#3DDC84", 76), "Share globally", "Works from anywhere, over the internet, with a secure https link.",
+            QuickTunnel.Available ? "" : "The internet tunnel program is not inside this copy of Move It.", QuickTunnel.Available, () => ShareBegin(false));
+        shareBody.Children.Add(g);
+        var back = ABtn("Back", () => RenderSharePick()); back.HorizontalAlignment = HorizontalAlignment.Center; back.MinWidth = 140;
+        shareBody.Children.Add(back);
+    }
+
+    async void ShareBegin(bool local)
+    {
+        if (lsStarting) return;
+        if (lsPicked.Count == 0) { RenderSharePick(); return; }
+        if (!local && !QuickTunnel.Available) return;
+        lsStarting = true;
+        try
+        {
+            var notice = local ? ShareNoticeLocalFile : ShareNoticeFile;
+            if (!File.Exists(notice))
+            {
+                // "I understand, create link" is the blue default button (Enter); Cancel is the plain button (Escape)
+                var warn = new StackPanel { Spacing = 12, Width = 420 };
+                var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+                top.Children.Add(ATile("\uE72E", "TileBlue", 40));
+                var head = ATb(local ? "Anyone on this network with the link can download these files." : "Anyone with the link can download these files.", "MiSubhead", 1, true); head.VerticalAlignment = VerticalAlignment.Center; head.MaxWidth = 340; top.Children.Add(head);
+                warn.Children.Add(top);
+                warn.Children.Add(ATb("They can until you stop sharing, the link expires, or Move It closes.", "MiBody", 1, true));
+                if (local) warn.Children.Add(ATb("A local link is not encrypted (plain http): other people on the same Wi-Fi could see what is sent, including a password. Use it only on a network you trust.", "MiBody", 0.85, true));
+                warn.Children.Add(ATb("Share the link only with people you trust. A password is a good idea.", "MiBody", 0.85, true));
+                if (!await ConfirmAccent("Before you share", warn, "I understand, create link", "Cancel")) return;
+                try { Directory.CreateDirectory(Path.GetDirectoryName(notice)!); File.WriteAllText(notice, "ok"); } catch { }
+            }
+            var items = await Task.Run(() => LinkShare.Collect(lsPicked));
+            if (items.Count == 0) { await Msg("Nothing to share", "I could not read any file from your choice."); return; }
+            System.Net.IPAddress? lan = null;
+            if (local)
+            {
+                // the active Wi-Fi or Ethernet card with a private address (virtual, VPN and tunnel cards are not used)
+                var card = await Task.Run(() => LanRelay.PickAdapter());
+                if (card == null) { await Msg("No local network found", "Connect this laptop to Wi-Fi or a cable network first. A local link needs a Wi-Fi or Ethernet connection with a private address (for example 192.168.x.x)."); return; }
+                lan = card.Local;
+            }
+            ShareStop();
+            var s = new LinkShare(items, DeviceName, lsPw, TimeSpan.FromHours(lsHours)) { StopWhenDone = lsStopWhenDone, KeepAfterDone = TimeSpan.FromMinutes(lsKeepMin), LanAddress = lan };
+            try { s.Start(); } catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
+            lshare = s; lsLocal = local; lsUrl = ""; lsDirect = ""; lsQr = null; lsChoosing = false;
+            s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareClose("Sharing finished. The link has expired."); });
+            // all files sent (or time up): the link already shows "expired" to visitors; the server (and the tunnel of a global link) close by themselves after the grace time (LinkShare.Grace)
+            s.Expired = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; lsNote = "The link has expired."; Toasts.ShareOff(); try { Toasts.Notify("Link expired", "The link has ended. Visitors now see that it has expired."); } catch { } if (current == SharePage) RenderShareLive(); });   // NOT ShareStop(): the server (and tunnel) must stay up for the grace time so visitors see the expired page, not Cloudflare's Error 1033
+            // the Wi-Fi or cable address of a local link disappeared: the link cannot work any more, so it is closed (a new link gets the new address)
+            s.LanLost = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareClose("The network changed, so the local link stopped working. Create a new link."); });
+            if (local)
+            {
+                // no tunnel, no short link: the link is the LAN address itself
+                lsUrl = s.LanUrl; lsDirect = s.LanUrl;
+                await LoadShareQr(); if (lshare != s) return;
+                Toasts.ShareOn($"{s.Items.Count:N0} file(s) can be downloaded on this Wi-Fi or network with your link. Press Stop sharing to close it.");
+                RenderShareLive();
+                return;
+            }
+            var t = new QuickTunnel(); ltunnel = t;
+            t.Ready = url => DispatcherQueue.TryEnqueue(async () => { if (lshare != s) return; lsDirect = LinkShare.DirectLink(url, s.Token); lsUrl = LinkShare.ShortLink(LinkShare.DefaultWorker, url, s.Token); await LoadShareQr(); if (lshare != s) return; Toasts.ShareOn($"{s.Items.Count:N0} file(s) can be downloaded with your link. Press Stop sharing to close it."); if (current == SharePage) RenderShareLive(); });
+            t.Failed = msg => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareStop(); lsNote = msg; if (current == SharePage) RenderSharePick(); });
+            t.Start(s.Port);
+            RenderShareLive();
+        }
+        finally { lsStarting = false; }
     }
 
     async Task LoadShareQr()
@@ -416,17 +494,16 @@ public sealed partial class MainWindow
         catch { }
         statusRow.Children.Add(dot); statusRow.Children.Add(ATb("Server is open", "MiTitle", 1, false));
         shareBody.Children.Add(statusRow);
-        var sub = ATb("Your files can be downloaded now. If you close this window, sharing keeps running in the tray until you press Stop sharing here, in the tray menu or in the notification.", "MiCaption", 0.8, true); shareBody.Children.Add(sub);
+        var sub = ATb(lsLocal ? "Your files can be downloaded now by people on the same Wi-Fi or network. If you close this window, sharing keeps running in the tray until you press Stop sharing here, in the tray menu or in the notification."
+                              : "Your files can be downloaded now. If you close this window, sharing keeps running in the tray until you press Stop sharing here, in the tray menu or in the notification.", "MiCaption", 0.8, true); shareBody.Children.Add(sub);
         var lcol = new StackPanel { Spacing = 16 }; var rcol = new StackPanel { Spacing = 16 };
 
         // link card: QR on the left; link, Copy and Share on the right
         var lg = new Grid { ColumnSpacing = 20 };
-        lg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var qr = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(12), VerticalAlignment = VerticalAlignment.Center, Child = new Image { Source = lsQr, Width = 200, Height = 200 } };
         lg.Children.Add(qr);
-        var rt = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-        rt.Children.Add(ATb("Scan with a phone camera, or copy the link", "MiSubhead", 1, true));
+        var rt = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, MinWidth = 0 };
+        rt.Children.Add(ATb(lsLocal ? "Scan with a phone camera on the same Wi-Fi, or copy the link" : "Scan with a phone camera, or copy the link", "MiSubhead", 1, true));
         rt.Children.Add(new TextBlock { Text = lsUrl, FontFamily = new FontFamily("Consolas"), FontSize = 13, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap });
         var copy = new Button { Content = "Copy link", Style = Sty("MiPrimaryButton") };
         copy.Click += async (_, _) =>
@@ -444,7 +521,7 @@ public sealed partial class MainWindow
             }
             catch { }
         });
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 }; btns.Children.Add(copy); btns.Children.Add(share);
+        var btns = new WrapRow { HSpacing = 10, VSpacing = 10 }; btns.Children.Add(copy); btns.Children.Add(share);
         if (cfg.ShareCardOn)
         {
             var cardBtn = ABtn("Copy card picture", async () => { var ok = await CopyShareCardAsync(lsUrl); await Msg(ok ? "Card copied" : "Could not make the card", ok ? "The MOVE IT card and the link are on the clipboard. Paste (Ctrl+V) in WhatsApp Web, Telegram or an email to send both." : "Try again, or copy the link instead."); });
@@ -458,21 +535,57 @@ public sealed partial class MainWindow
             try { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(lsDirect); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); } catch { }
             direct.Content = "Copied"; await Task.Delay(1500); direct.Content = "Copy direct link";
         };
-        rt.Children.Add(direct);
-        Grid.SetColumn(rt, 1); lg.Children.Add(rt);
+        if (!lsLocal) rt.Children.Add(direct);   // the long tunnel address exists only for a global link
+        else
+        {
+            // local link: say clearly what it is (not encrypted, same network only) and give the firewall help the cable screen already has
+            var lw = ATb("Local link: works only on this Wi-Fi or network, and it is NOT encrypted (plain http).", "MiCaption", 0.85, true); lw.Foreground = Res("WarnBrush"); rt.Children.Add(lw);
+            var fwText = new TextBlock { Text = "Phone cannot open it? Allow Move It in Windows Firewall", TextWrapping = TextWrapping.Wrap, FontSize = 12 };   // wraps, so a long line is never cut
+            var fw = new HyperlinkButton { Content = fwText, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left };
+            fw.Click += async (_, _) => fwText.Text = await AllowCableFirewall() ? "Allowed for the local network. Try the link again." : "Firewall rule was not added. Try again";
+            rt.Children.Add(fw);
+        }
+        lg.Children.Add(rt);
+        // wide card: QR left, text right. Narrow card (1366 px wide at 125 / 150 %, long link): QR on top, text below, so nothing is squeezed or clipped
+        bool? lgStacked = null;
+        void ArrangeLink(double w)
+        {
+            bool st = w < 480;
+            if (lgStacked == st) return;
+            lgStacked = st;
+            lg.ColumnDefinitions.Clear(); lg.RowDefinitions.Clear();
+            if (st)
+            {
+                lg.RowSpacing = 16;
+                lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                lg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); lg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(qr, 0); Grid.SetColumn(qr, 0); qr.HorizontalAlignment = HorizontalAlignment.Center;
+                Grid.SetRow(rt, 1); Grid.SetColumn(rt, 0);
+            }
+            else
+            {
+                lg.RowSpacing = 0;
+                lg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                lg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Grid.SetRow(qr, 0); Grid.SetColumn(qr, 0); qr.HorizontalAlignment = HorizontalAlignment.Left;
+                Grid.SetRow(rt, 0); Grid.SetColumn(rt, 1);
+            }
+        }
+        ArrangeLink(2000);
+        lg.SizeChanged += (_, e) => ArrangeLink(e.NewSize.Width);
         lcol.Children.Add(ShareCard(lg));
 
         // facts card: stops in, password, what is shared
         long total = s.Items.Sum(i => i.Size);
-        var facts = new Grid { ColumnSpacing = 16 };
+        var facts = new Grid { ColumnSpacing = 12 };
         for (int i = 0; i < 3; i++) facts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         StackPanel Fact(string value, string caption, int column, string glyph, out TextBlock valueBox)
         {
             var sp = new StackPanel { Spacing = 2 };
             sp.Children.Add(new FontIcon { Glyph = glyph, FontSize = 18, Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6) });
-            valueBox = new TextBlock { Text = value, FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-            sp.Children.Add(valueBox); sp.Children.Add(new TextBlock { Text = caption, Style = Sty("MiCaption"), TextTrimming = TextTrimming.CharacterEllipsis });
-            var fcard = ShareCard(sp); fcard.Padding = new Thickness(16); Grid.SetColumn(fcard, column); facts.Children.Add(fcard); return sp;
+            valueBox = new TextBlock { Text = value, FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            sp.Children.Add(valueBox); sp.Children.Add(new TextBlock { Text = caption, Style = Sty("MiCaption"), TextWrapping = TextWrapping.Wrap });
+            var fcard = ShareCard(sp); fcard.Padding = new Thickness(14); Grid.SetColumn(fcard, column); facts.Children.Add(fcard); return sp;
         }
         Fact("", "Link stops in", 0, "\uE916", out var stops); lsStopsText = stops;
         Fact(s.HasPassword ? "On" : "Off", "Password", 1, "\uE72E", out var pwv); lsPwText = pwv;
@@ -632,7 +745,7 @@ public sealed partial class MainWindow
     {
         try { lsTimer?.Stop(); lsWait?.Stop(); } catch { }
         lsWaitText = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear();
-        var s = lshare; var t = ltunnel; lshare = null; ltunnel = null; lsUrl = ""; lsDirect = ""; lsQr = null;
+        var s = lshare; var t = ltunnel; lshare = null; ltunnel = null; lsUrl = ""; lsDirect = ""; lsQr = null; lsLocal = false;
         try { s?.Stop(); } catch { }
         try { t?.Dispose(); } catch { }
         if (s != null) Toasts.ShareOff();
@@ -667,6 +780,7 @@ public sealed partial class MainWindow
 
     async Task ShareBack()
     {
+        if (lsChoosing) { RenderSharePick(); return; }   // from "Share locally / globally" back to the files
         if (lshare != null && !lshare.Stopped && !lshare.IsExpired)
         {
             if (!await Confirm("Stop sharing?", "If you leave this page the link stops working.", "Stop sharing", "Keep sharing")) return;

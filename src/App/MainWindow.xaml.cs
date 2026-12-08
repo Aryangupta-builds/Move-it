@@ -309,8 +309,8 @@ public sealed partial class MainWindow : Window
         catch { cfg = new(); }
         // settings saved by an earlier version have the old default (on): switch it off once, a later choice is kept
         if (cfg.SecurityRev < 1) { cfg.AllowPlain = false; cfg.SecurityRev = 1; SaveSettings(); }
-        // the old default worker is replaced by the current one (an address the person typed themselves is kept)
-        if (string.Equals(LinkShare.NormalizeWorker(cfg.WorkerUrl), LinkShare.LegacyWorker, StringComparison.OrdinalIgnoreCase)) cfg.WorkerUrl = LinkShare.DefaultWorker;
+        // the short link address is no longer a setting: every link uses LinkShare.DefaultWorker (an old saved value is ignored)
+        cfg.WorkerUrl = LinkShare.DefaultWorker;
         if (cfg.SaveFolder != "") dest = cfg.SaveFolder;
         ApplyTheme(cfg.Theme);
         RefreshSettingsUi();
@@ -332,7 +332,7 @@ public sealed partial class MainWindow : Window
         ThemeRadio.SelectedIndex = cfg.Theme == "Light" ? 1 : cfg.Theme == "Dark" ? 2 : 0;
         NameBox.Text = cfg.DeviceName; NameBox.PlaceholderText = Environment.MachineName;
         StartupSwitch.IsOn = StartupReg.IsEnabled(); TraySwitch.IsOn = cfg.TrayEnabled;
-        ShareCardSwitch.IsOn = cfg.ShareCardOn; ShareBrandSwitch.IsOn = cfg.ShareBrandOn; WorkerUrlBox.Text = cfg.WorkerUrl ?? ""; WorkerUrlNote.Text = "";
+        ShareCardSwitch.IsOn = cfg.ShareCardOn; ShareBrandSwitch.IsOn = cfg.ShareBrandOn; ReportBrandSwitch.IsOn = cfg.ReportBrandOn;
         FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; AutoResumeSwitch.IsOn = cfg.AutoResume; Net.AllowPlainFallback = cfg.AllowPlain;
         PerfCombo.SelectedIndex = Math.Clamp(cfg.PerfMode, 0, 3); Adaptive.Selected = (PerfProfile)PerfCombo.SelectedIndex;
         CompressCombo.SelectedIndex = Math.Clamp(cfg.CompressMode, 0, 4); CzPolicy.Mode = (CzMode)CompressCombo.SelectedIndex;
@@ -403,14 +403,7 @@ public sealed partial class MainWindow : Window
     void Open_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.OpenWhenDone = OpenSwitch.IsOn; SaveSettings(); }
     // ---------- updates (safe workflow: user starts it, https only, SHA-256 checked, user confirms before the installer runs) ----------
     UpdateInfo? pendingUpdate;
-    void WorkerUrl_LostFocus(object s, RoutedEventArgs e)
-    {
-        var raw = (WorkerUrlBox.Text ?? "").Trim();
-        var norm = LinkShare.NormalizeWorker(raw);
-        if (raw.Length > 0 && norm.Length == 0) { WorkerUrlNote.Text = "That is not a valid https address. The old Move It link is used."; cfg.WorkerUrl = ""; WorkerUrlBox.Text = ""; }
-        else { WorkerUrlNote.Text = norm.Length == 0 ? "Empty: the old Move It link is used." : "Saved. New links use this address."; cfg.WorkerUrl = norm; WorkerUrlBox.Text = norm; }
-        SaveSettings();
-    }
+    void ReportBrand_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.ReportBrandOn = ReportBrandSwitch.IsOn; SaveSettings(); }
     // About > "Check for updates": the only update control. It asks GitHub for the latest published release and, when a newer one exists,
     // offers to download it (https only, SHA-256 checked, you confirm before the installer runs). While Move It is a pre-release there is no release yet.
     async void UpdateCheck_Click(object s, RoutedEventArgs e)
@@ -632,12 +625,12 @@ public sealed partial class MainWindow : Window
 
     void ClearAll_Click(object s, RoutedEventArgs e)
     {
-        foreach (var c in new[] { CbDesktop, CbDocuments, CbDownloads, CbPictures, CbVideos, CbMusic, CbApps, CbBrowser, CbGames, CbDev }) c.IsChecked = false;
+        foreach (var c in new[] { CbDesktop, CbDocuments, CbDownloads, CbPictures, CbVideos, CbMusic, CbApps, CbBrowser, CbGames, CbDev, CbDesktopLook }) c.IsChecked = false;
     }
 
     void SelectAll_Click(object s, RoutedEventArgs e)
     {
-        foreach (var c in new[] { CbDesktop, CbDocuments, CbDownloads, CbPictures, CbVideos, CbMusic, CbApps, CbBrowser, CbGames, CbDev }) c.IsChecked = true;
+        foreach (var c in new[] { CbDesktop, CbDocuments, CbDownloads, CbPictures, CbVideos, CbMusic, CbApps, CbBrowser, CbGames, CbDev, CbDesktopLook }) c.IsChecked = true;
     }
 
     void ResetSendView()
@@ -916,8 +909,16 @@ public sealed partial class MainWindow : Window
             if (CbBrowser.IsChecked == true) roots.AddRange(MigrationCatalog.Browser());
             if (CbGames.IsChecked == true) roots.AddRange(MigrationCatalog.Games());
             if (CbDev.IsChecked == true) roots.AddRange(MigrationCatalog.DevSettings());
+            if (CbDesktopLook.IsChecked == true)
+            {
+                var dlName = DeviceName; string dlNote = "";
+                var dl = await Task.Run(() => DesktopLook.Stage(dlName, out dlNote));
+                if (dl != null) roots.Add(dl);
+                if (dlNote.Length > 0) await Msg("Desktop shortcuts and wallpaper", dlNote);
+            }
             foreach (var (cb, label) in new[] { (CbDesktop, "Desktop"), (CbDocuments, "Documents"), (CbDownloads, "Downloads"), (CbPictures, "Pictures"), (CbVideos, "Videos"), (CbMusic, "Music"), (CbBrowser, "Browser bookmarks"), (CbGames, "Game saves"), (CbDev, "Editor settings"), (CbApps, "App list") })
                 if (cb.IsChecked != true) notSelected.Add(label);
+            if (CbDesktopLook.IsChecked != true) notSelected.Add("Desktop shortcuts and wallpaper");
         }
         bool apps = full && CbApps.IsChecked == true;
         if (!resuming && ((!full && items.Count == 0) || (full && roots.Count == 0 && !apps))) { await Msg("Nothing selected", full ? "Tick at least one option." : "Add a file first."); return; }
@@ -1364,6 +1365,7 @@ public sealed partial class MainWindow : Window
             RxOpenBtn.Visibility = Visibility.Visible;
             InstallBtn.Visibility = File.Exists(Path.Combine(target, "AppList", "apps.json")) ? Visibility.Visible : Visibility.Collapsed;
             if (cfg.OpenWhenDone) OpenDest();
+            if (gen == rxGen && DesktopLook.FindManifest(target) != null) _ = OfferApplyDesktopLook(target, true);   // the old laptop sent its desktop shortcuts and wallpaper
         }
         catch (Exception ex)
         {

@@ -56,7 +56,7 @@ public static class NetDiag
                     using var r = await h.GetAsync(worker + "/");
                     sb.AppendLine("   Short link service (" + worker + "): answers (" + (int)r.StatusCode + ")");
                 }
-                catch { sb.AppendLine("   Short link service (" + worker + "): does NOT answer. Check the internet connection and the Worker address in Settings."); }
+                catch { sb.AppendLine("   Short link service (" + worker + "): does NOT answer. Check the internet connection."); }
             }
         }
         return sb.ToString().TrimEnd();

@@ -9,7 +9,8 @@ using Windows.Graphics.Imaging;
 namespace MoveIt;
 
 // SEND > "Share with a link". This laptop is the server. Files are streamed straight from disk; nothing is uploaded anywhere.
-// The server listens on 127.0.0.1 only (nobody on the Wi-Fi can reach it). QuickTunnel.cs (cloudflared) forwards the public https address to it.
+// The server listens on 127.0.0.1 only (nobody on the Wi-Fi can reach it). QuickTunnel.cs (cloudflared) forwards the public https address to it ("Share globally").
+// "Share locally": the same server, no tunnel. LanRelay.cs listens on one private address of this laptop and passes the requests to it (LanAddress, see below).
 // Rules: long random token in the path, link expires, Stop() kills it at once, optional password, ONLY the chosen files are served
 // (files are addressed by number, never by path, so ../ tricks have nothing to work with), Range requests (resume) for single files, streamed ZIP for "all".
 // The pages the visitor sees (files, password, link stopped) are built at the bottom of this file; the same HTML and CSS live in ShareLink.kt on the phone.
@@ -34,6 +35,13 @@ public sealed class LinkShare
     public IReadOnlyList<ShareItem> Items { get; }
     public bool Stopped => stopped;
     public Action? Ended;   // raised once: Stop() (the server and the tunnel are closed)
+    // "Share locally": set LanAddress (a private IPv4 address of the Wi-Fi/Ethernet card, from LanRelay.PickAdapter) BEFORE Start(). The link is then http://<LanAddress>:<LanPort>/s/<token>/,
+    // reachable only from private network addresses, plain HTTP (NOT encrypted), and no tunnel is ever started for it. null = "Share globally" (loopback + tunnel, as before).
+    public IPAddress? LanAddress { get; set; }
+    public bool LocalMode => LanAddress != null;
+    public string LanUrl => relay == null ? "" : $"http://{relay.Address}:{relay.Port}/s/{Token}/";
+    public Action? LanLost;   // the network address of the local link is gone (Wi-Fi changed, cable pulled): the link cannot work any more
+    LanRelay? relay;
     public Action? Expired;   // raised once: all files were sent, or the time ran out. The link already shows "expired"; the server stays up only for the grace time below
     public TimeSpan KeepAfterDone { get; set; }   // "turn off when all files are downloaded": how long the link keeps working after the last file was sent (zero = a few seconds)
     public TimeSpan Grace { get; set; } = TimeSpan.FromMinutes(10);   // how long the server stays on after expiry, only to show the "This link has been expired" page (also on refresh)
@@ -146,6 +154,11 @@ public sealed class LinkShare
         var probe = new TcpListener(IPAddress.Loopback, 0); probe.Start(); Port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
         l = new HttpListener(); l.Prefixes.Add($"http://127.0.0.1:{Port}/"); l.Start();   // a loopback prefix needs no administrator rights
         _ = Task.Run(Loop);
+        if (LanAddress != null)
+        {
+            try { var r = new LanRelay(LanAddress, Port); r.AddressLost = () => { try { LanLost?.Invoke(); } catch { } }; r.Start(); relay = r; }
+            catch (Exception ex) { stopped = true; try { l.Abort(); } catch { } throw new InvalidOperationException("Could not open the local link on " + LanAddress + ". " + ex.Message); }
+        }
         var left = ExpiresUtc - DateTime.UtcNow; if (left < TimeSpan.FromSeconds(1)) left = TimeSpan.FromSeconds(1);
         expiry = new Timer(_ => Expire(), null, left, Timeout.InfiniteTimeSpan);
     }
@@ -154,6 +167,7 @@ public sealed class LinkShare
     {
         if (stopped) return; stopped = true;
         try { expiry?.Dispose(); } catch { }
+        try { relay?.Dispose(); } catch { }   // the local door closes first
         try { l?.Abort(); } catch { }   // Abort (not Stop) also drops the connections that are still downloading
         lock (sessions) sessions.Clear();
         try { Ended?.Invoke(); } catch { }
@@ -207,7 +221,8 @@ public sealed class LinkShare
 
     bool TokenOk(string t) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(t), Encoding.UTF8.GetBytes(Token));
 
-    string ClientIp(HttpListenerRequest rq) => rq.Headers["CF-Connecting-IP"] ?? rq.RemoteEndPoint?.Address.ToString() ?? "";
+    // global link: the tunnel puts the visitor in CF-Connecting-IP. Local link: only LanRelay sets X-MoveIt-Client (it removes any copy a visitor sends); CF-Connecting-IP is not trusted there.
+    string ClientIp(HttpListenerRequest rq) => LocalMode ? rq.Headers["X-MoveIt-Client"] ?? rq.RemoteEndPoint?.Address.ToString() ?? "" : rq.Headers["CF-Connecting-IP"] ?? rq.RemoteEndPoint?.Address.ToString() ?? "";
 
     async Task Handle(HttpListenerContext c)
     {
@@ -282,7 +297,7 @@ public sealed class LinkShare
             Interlocked.Exchange(ref fails, 0);
             var sid = Base64Url(RandomNumberGenerator.GetBytes(24));
             lock (sessions) { if (sessions.Count > 200) sessions.Clear(); sessions.Add(sid); }
-            rs.AddHeader("Set-Cookie", $"mi_s={sid}; Path=/s/{Token}; HttpOnly; Secure; SameSite=Strict");
+            rs.AddHeader("Set-Cookie", $"mi_s={sid}; Path=/s/{Token}; HttpOnly; SameSite=Strict" + (LocalMode && !IsHttps(rq) ? "" : "; Secure"));   // a Secure cookie is never kept by a browser on plain http, so the local link (http) sets it without Secure; the global link keeps Secure
             await Text(rs, 200, UnlockedPage(IsHttps(rq)), "text/html"); return;   // the padlock opens for a moment, then the page goes on to the files (meta refresh, no script)
         }
         if (Interlocked.Increment(ref fails) >= 8) { Interlocked.Exchange(ref fails, 0); Interlocked.Exchange(ref lockedUntil, Environment.TickCount64 + 60000); }
@@ -543,9 +558,9 @@ public sealed class LinkShare
     // ---------- the short link (Cloudflare Worker, see moveit-link-worker.js) ----------
     // <worker>/<tunnel-name>/<token>  ->  the Worker opens https://<tunnel-name>.trycloudflare.com/s/<token>/ for the visitor.
     // With PROXY = true in the Worker the visitor only ever sees the Worker address. Empty Worker address = the old Move It link (BrandedLink).
-    public const string DefaultWorker = "https://young-art-3fe2.rr-surprise.workers.dev";
-    // earlier builds saved this address as the default; it is replaced by DefaultWorker when settings are loaded
-    public const string LegacyWorker = "https://cold-king-5e4f.moveitwindows.workers.dev";
+    public const string DefaultWorker = "https://cold-king-5e4f.moveitwindows.workers.dev";
+    // the previous default; settings that still hold exactly this address are moved to DefaultWorker once when settings are loaded (any other address the person typed is kept)
+    public const string LegacyWorker = "https://young-art-3fe2.rr-surprise.workers.dev";
 
     // "" when the text is empty or not a plain https address; otherwise https://host (no path, no slash at the end)
     public static string NormalizeWorker(string? text)
@@ -674,7 +689,7 @@ var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabl
         sb.Append("</div>");
         if (Items.Count > 1) sb.Append("<div class=all><a class='b o' href='zip'>Download all as ZIP</a><span class=hint>One file, made while it downloads. If it breaks, start it again.</span></div>");
         if (nonce != null) sb.Append("<div class=all><button class='b o' id=seq type=button>Download all files one by one</button><span class=hint id=seqh aria-live=polite>Starts each file after the previous one finished. If your browser asks, choose Allow.</span></div>");
-        sb.Append(Foot("These files come straight from that laptop, so speed depends on its internet.", nonce == null ? "" : "<script nonce='" + nonce + "'>" + SeqJs + "</script>"));
+        sb.Append(Foot(LocalMode ? "These files come straight from that laptop over your local network. This connection is not encrypted (HTTP)." : "These files come straight from that laptop, so speed depends on its internet.", nonce == null ? "" : "<script nonce='" + nonce + "'>" + SeqJs + "</script>"));
         return sb.ToString();
     }
 
@@ -686,6 +701,7 @@ var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabl
         if (wrong) sb.Append("<p class=e>").Append(Esc(msg)).Append("</p>");
         sb.Append("</form>");
         if (https) sb.Append("<p class=hint>Connection is encrypted (HTTPS)</p>");
+        else if (LocalMode) sb.Append("<p class=hint>Local network link. This connection is not encrypted (HTTP).</p>");
         sb.Append("</div>").Append(Foot(""));
         return sb.ToString();
     }
@@ -695,6 +711,7 @@ var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabl
         var sb = new StringBuilder(Head("Unlocked", "<meta http-equiv=refresh content='1.4;url=/s/" + Token + "/'>"));
         sb.Append("<div class='card pw un'><div class=lkw>").Append(Lock("op")).Append("<span class=rg></span></div><h2>Unlocked</h2><p>Opening the files...</p><a class=b href='/s/").Append(Token).Append("/'>Continue</a>");
         if (https) sb.Append("<p class=hint>Connection is encrypted (HTTPS)</p>");
+        else if (LocalMode) sb.Append("<p class=hint>Local network link. This connection is not encrypted (HTTP).</p>");
         sb.Append("</div>").Append(Foot(""));
         return sb.ToString();
     }

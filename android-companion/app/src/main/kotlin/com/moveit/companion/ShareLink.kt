@@ -57,6 +57,8 @@ object ShareRun {
     @Volatile var publicUrl: String? = null
     @Volatile var tunnelState = 0   // 0 none, 1 connecting, 2 ready, 3 failed
     @Volatile var tunnelNote: String? = null
+    /** true = "Share locally": the link is the phone's Wi-Fi address (plain http, same network only) and NO tunnel is ever started; false = "Share globally" */
+    @Volatile var local = false
     /** set by the share screen while it is on show; null when the app is closed */
     @Volatile var uiStop: ((String) -> Unit)? = null
     /** why the last share ended, kept until the share screen is opened again */
@@ -94,7 +96,7 @@ object ShareRun {
     }
 
     private fun ended(app: Context, reason: String) {
-        server = null; tunnel = null; publicUrl = null; tunnelState = 0; tunnelNote = null
+        server = null; tunnel = null; publicUrl = null; tunnelState = 0; tunnelNote = null; local = false
         ShareService.stopNow(app, reason)
         val ui = uiStop
         if (ui != null) ui(reason) else lastStop = reason
@@ -211,12 +213,21 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
     private fun acceptLoop() {
         while (stoppedReason == null) {
             val s = try { ss.accept() } catch (e: IOException) { break }
+            if (!privateClient(s)) { try { s.close() } catch (e: Exception) { }; continue }   // not this phone (tunnel) and not a private network: closed at once
             if (active.size >= 24) { try { s.close() } catch (e: Exception) { }; continue }
             active.add(s)
             try {
                 pool.execute { try { handle(s) } catch (e: Throwable) { } finally { active.remove(s); try { s.close() } catch (e: Exception) { } } }
             } catch (e: Exception) { active.remove(s); try { s.close() } catch (x: Exception) { } }
         }
+    }
+
+    /** Only this phone itself (the tunnel connects from 127.0.0.1) and private networks may connect: 10/8, 172.16/12, 192.168/16, link-local, IPv6 unique-local (fc00::/7). Same rule for the local and the global link. */
+    private fun privateClient(s: Socket): Boolean {
+        val ad = s.inetAddress ?: return false
+        if (ad.isLoopbackAddress || ad.isSiteLocalAddress || ad.isLinkLocalAddress) return true
+        val b = ad.address
+        return b.size == 16 && (b[0].toInt() and 0xFE) == 0xFC
     }
 
     // ---------------- one request ----------------
@@ -692,7 +703,7 @@ object LinkBrand {
     const val SITE = "https://aryangupta-builds.github.io/Move-it/get/"
 
     /** the Move It Cloudflare Worker (moveit-link-worker.js); the same address as the Windows app. Empty in Settings/the field below = the old Move It link */
-    const val DEFAULT_WORKER = "https://young-art-3fe2.rr-surprise.workers.dev"
+    const val DEFAULT_WORKER = "https://cold-king-5e4f.moveitwindows.workers.dev"
 
     /** "" when the text is empty or not a plain https address; otherwise https://host (no path, no slash at the end) */
     fun normalizeWorker(text: String?): String {
@@ -827,11 +838,9 @@ class ShareLinkScreen(private val a: MainActivity) {
     private class DlRow(val wrap: android.widget.LinearLayout, val st: android.widget.TextView, val bar: android.widget.ProgressBar, var final: Boolean = false)
     private val dlRows = HashMap<String, DlRow>()          // one row per file + visitor, updated in place (no rebuild, no flicker)
     private var dlEmpty: android.widget.TextView? = null
-    private var lockFx: android.view.View? = null           // padlock animation while the public link is being made
+    private var sealDlg: android.app.Dialog? = null          // full-screen padlock animation, shown only when a password is set (before the result)
     private var retryBtn: android.view.View? = null
     private var shownLink = ""
-    private var sealing = false                            // true for the first moments after Create link: the lock animation plays, then the QR code appears
-    private var qrBoxV: android.view.View? = null
     private var polling = false
 
     private fun toast(t: String) = android.widget.Toast.makeText(a, t, android.widget.Toast.LENGTH_LONG).show()
@@ -847,7 +856,7 @@ class ShareLinkScreen(private val a: MainActivity) {
     }
 
     /** the app screen is going away: the link is NOT stopped, it goes on in ShareService (Stop is in the notification and on the live page) */
-    fun stopAll() { ShareRun.uiStop = null }
+    fun stopAll() { ShareRun.uiStop = null; ui.removeCallbacks(sealEnd); try { sealDlg?.setOnDismissListener(null); sealDlg?.dismiss() } catch (e: Exception) { }; sealDlg = null }
 
     /** minutes to keep the link on after the last download, 0 = stop right away */
     private fun keepMs(): Long {
@@ -1015,39 +1024,92 @@ class ShareLinkScreen(private val a: MainActivity) {
     private fun start() {
         pwField?.let { password = it.text.toString() }
         if (picked.isEmpty()) { toast("Choose at least one file first."); return }
+        showMode()
+    }
+
+    // ---------------- choice: locally or globally (same look as Wireless / Wired) ----------------
+    private fun showMode() {
+        a.showPage("Share with a link", { showSetup() }) {
+            addView(a.label("How do you want to share?", 24f, Theme.ink, true).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 8))
+            addView(a.label("Choose who can open the link.", 14f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 4, bottom = 20))
+            val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
+            row.addView(a.winBigCard(a.tileIcon("wifi", Theme.TILE_BLUE), 56, "Share locally",
+                "Only people on the same Wi-Fi or network as this phone can open it. No internet needed, fast.\nNot encrypted (plain http). Use it at home or in the office.") { beginShare(true) })
+            row.addView(a.winBigCard(a.tileIcon("globe", Theme.TILE_GREEN), 56, "Share globally",
+                "Works from anywhere, over the internet, with an https link.\nThe link goes through localhost.run, a free service run by someone else.") { beginShare(false) })
+            addView(row, android.widget.LinearLayout.LayoutParams(-1, -2))
+            a.popIn(List(row.childCount) { row.getChildAt(it) })
+        }
+    }
+
+    /** the person chose: show the matching notice once, then (battery question) start */
+    private fun beginShare(local: Boolean) {
+        if (local && P2p.localIps().isEmpty()) { toast("Join a Wi-Fi network first. Share locally needs the same Wi-Fi or network."); return }
         val sp = a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
-        if (sp.getBoolean("link_notice", false)) { goChecked(); return }
-        a.showSheet("Before I share", "Anyone who has the link can download these files until the link stops. The public link goes through localhost.run, a free service run by someone else, so that service can see the traffic. Do not share secrets this way.",
-            listOf(Triple("I understand, create link", true, { sp.edit().putBoolean("link_notice", true).apply(); goChecked() }), Triple("Cancel", false, { })))
+        val key = if (local) "link_notice_local" else "link_notice"
+        if (sp.getBoolean(key, false)) { goChecked(local); return }
+        val text = if (local) "Anyone on this Wi-Fi or network who has the link can download these files until the link stops. The local link is not encrypted (plain http). Use it at home or in the office, and do not share secrets this way."
+            else "Anyone who has the link can download these files until the link stops. The public link goes through localhost.run, a free service run by someone else, so that service can see the traffic. Do not share secrets this way."
+        a.showSheet("Before I share", text,
+            listOf(Triple("I understand, create link", true, { sp.edit().putBoolean(key, true).apply(); goChecked(local) }), Triple("Cancel", false, { })))
     }
 
     private var batteryAsked = false
 
     /** battery saving can stop a long share when the screen is off: ask once (it never blocks the share) */
-    private fun goChecked() {
+    private fun goChecked(local: Boolean) {
         val ok = try { (a.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(a.packageName) } catch (e: Exception) { true }
-        if (ok || batteryAsked) { go(); return }
+        if (ok || batteryAsked) { go(local); return }
         batteryAsked = true
         a.showSheet("Keep the link running", "Battery saving on some phones stops sharing when the screen is off. Allow Move It to work in the background so the link keeps working.",
             listOf(Triple("Allow, then share", true, {
                 try { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + a.packageName))) }
                 catch (e: Exception) { try { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (x: Exception) { } }
-                go()
-            }), Triple("Share anyway", false, { go() }), Triple("Cancel", false, { })))
+                go(local)
+            }), Triple("Share anyway", false, { go(local) }), Triple("Cancel", false, { })))
     }
 
-    private fun go() {
+    private fun go(local: Boolean) {
         val ttl = longArrayOf(3600000L, 86400000L, 604800000L)[expiry]
         val name = (a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: "").ifBlank { android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL }.trim().take(40)
         val srv = try { LinkServer(a, picked.toList(), password, ttl, name) } catch (e: Exception) { toast("Could not start the server."); return }
         srv.autoStop = true; srv.keepAfterMs = keepMs()   // "stop right away" = 0, otherwise the chosen time
+        ShareRun.local = local                            // set BEFORE begin(): the live page and the links read it
         ShareRun.begin(a, srv)                            // registers the share and starts ShareService (notification, wake lock, Wi-Fi lock)
         srv.start()
-        startTunnel(srv)
-        sealing = true                                    // lock animation first, then the QR code (like the Windows page)
-        ui.postDelayed({ sealing = false; refreshLive(); qrBoxV?.let { a.fadeIn(it) }; linkV?.let { a.fadeIn(it) } }, 3300L)
+        if (local) {
+            // Share locally never opens a tunnel and never talks to the internet: only the phone's own Wi-Fi address is shown
+            ShareRun.tunnelState = 0; ShareRun.publicUrl = null; ShareRun.tunnelNote = null
+        } else startTunnel(srv)
         showLive()
+        if (srv.hasPassword) showSeal()                   // password set: the padlock animation covers the WHOLE screen first, then the result page is visible
     }
+
+    /**
+     * Full-screen "locking the link" animation (same idea as the Windows ShareLockFx). It is a picture only: it covers the whole screen for one
+     * animation cycle and then the result page (QR, link, buttons, facts) is shown. Back or a tap closes it early. Skipped when the phone has
+     * "remove animations" on. It is only shown when a password is set, so the words say "password", not "encryption": a local link is plain http.
+     */
+    private fun showSeal() {
+        if (reducedMotion(a) || a.isFinishing) return
+        try {
+            val d = android.app.Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+            val box = android.widget.FrameLayout(a).apply { setBackgroundColor(Theme.bg); isClickable = true; setOnClickListener { d.dismiss() } }
+            val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL }
+            col.addView(LockFxView(a), android.widget.LinearLayout.LayoutParams(a.dp(240), a.dp(240)))
+            col.addView(a.label("Locking the link with your password…", 18f, Theme.ink, true).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 12))
+            col.addView(a.label(if (ShareRun.local) "People on this Wi-Fi will need the password to download." else "People who open the link will need the password to download.", 13f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 8))
+            box.addView(col, android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER).also { it.leftMargin = a.dp(32); it.rightMargin = a.dp(32) })
+            d.setContentView(box)
+            d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Theme.bg))
+            d.window?.setLayout(-1, -1)
+            d.setOnDismissListener { ui.removeCallbacks(sealEnd); if (sealDlg === d) sealDlg = null; refreshLive() }
+            sealDlg?.dismiss(); sealDlg = d
+            d.show()
+            ui.postDelayed(sealEnd, 3600L)                // one full cycle of the animation (LockFxView period 3.6 s)
+        } catch (e: Exception) { sealDlg = null }
+    }
+    private val sealEnd = Runnable { try { sealDlg?.dismiss() } catch (e: Exception) { }; sealDlg = null }
 
     private fun startTunnel(srv: LinkServer) { ShareRun.startTunnel(srv); refreshLive() }
 
@@ -1086,7 +1148,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         a.showPage("Sharing", { askStop() }) {
             // same order as the Windows live page: promise line, link card (QR, link, Copy + Share), facts card, downloads, red Stop
             addView(a.label("Sharing runs in the background. You can close the app; the notification has Stop and +15 min.", 12.5f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(bottom = 12))
-            addView(a.settingsCard("Your link", "") {
+            addView(a.settingsCard(if (ShareRun.local) "Your local link" else "Your link", if (ShareRun.local) "Works only on the same Wi-Fi or network. Not encrypted (plain http)." else "") {
                 // QR on a white rounded tile (scans well in light and dark)
                 val qrImg = android.widget.ImageView(a); qrV = qrImg
                 val qrBox = android.widget.FrameLayout(a).apply {
@@ -1094,17 +1156,18 @@ class ShareLinkScreen(private val a: MainActivity) {
                     setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
                     addView(qrImg, android.widget.FrameLayout.LayoutParams(a.dp(188), a.dp(188)))
                 }
-                qrBoxV = qrBox
                 addView(qrBox, a.lp(w = -2, h = -2, top = 16).also { p -> p.gravity = android.view.Gravity.CENTER_HORIZONTAL })
                 linkV = a.label("", 13f, Theme.ink).also { it.setTextIsSelectable(true); it.typeface = android.graphics.Typeface.MONOSPACE; it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 16)) }
-                lockFx = LockFxView(a).also { it.visibility = android.view.View.GONE; addView(it, a.lp(h = 170, top = 8)) }
                 statusV = a.label("", 12f, Theme.grey).also { it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 8)) }
                 val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
                 row.addView(a.primaryButton("Copy link") { currentLink()?.let { l -> copyText(l) } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
                 row.addView(a.ghostButton("Share") { shareNow() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
                 addView(row, a.lp(top = 8))
-                addView(a.ghostButton("Copy direct link") { directLink()?.let { l -> copyText(l) } })
-                retryBtn = a.ghostButton("Try the public link again") { server?.let { startTunnel(it); refreshLive() } }.also { it.visibility = android.view.View.GONE; addView(it) }
+                retryBtn = null
+                if (!ShareRun.local) {   // a local link has only one address and no tunnel to retry
+                    addView(a.ghostButton("Copy direct link") { directLink()?.let { l -> copyText(l) } })
+                    retryBtn = a.ghostButton("Try the public link again") { server?.let { startTunnel(it); refreshLive() } }.also { it.visibility = android.view.View.GONE; addView(it) }
+                }
             }, a.lp(bottom = 12))
             // facts card: stops in / password / files shared (three columns like the Windows page)
             addView(a.section().apply {
@@ -1176,13 +1239,13 @@ class ShareLinkScreen(private val a: MainActivity) {
         }
     }
 
-    /** the Worker address (always the default; there is no setting for it on the phone) */
-    private fun workerUrl(): String = LinkBrand.DEFAULT_WORKER
+    /** the Worker address: the same default as the Windows app (LinkBrand.DEFAULT_WORKER). Saved key "worker_url" in the "moveit" preferences overrides it when it holds a valid https address (there is no screen for it on the phone yet) */
+    private fun workerUrl(): String = LinkBrand.normalizeWorker(prefs.getString("worker_url", null)).ifEmpty { LinkBrand.DEFAULT_WORKER }
 
-    private fun currentLink(): String? { val s = server ?: return null; return publicUrl?.let { LinkBrand.short(workerUrl(), it, s.token) } ?: lanLink(s) }
+    private fun currentLink(): String? { val s = server ?: return null; if (ShareRun.local) return lanLink(s); return publicUrl?.let { LinkBrand.short(workerUrl(), it, s.token) } ?: lanLink(s) }
 
     /** the long public address of the tunnel (no short link, no MOVE IT page in between), for people who want it */
-    private fun directLink(): String? { val s = server ?: return null; return publicUrl?.let { LinkBrand.direct(it, s.token) } ?: lanLink(s) }
+    private fun directLink(): String? { val s = server ?: return null; if (ShareRun.local) return lanLink(s); return publicUrl?.let { LinkBrand.direct(it, s.token) } ?: lanLink(s) }
 
     private fun copyText(l: String) { (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Move It link", l)); toast("Link copied.") }
 
@@ -1190,18 +1253,14 @@ class ShareLinkScreen(private val a: MainActivity) {
         val srv = server ?: return
         val link = currentLink()
         linkV?.text = link ?: "No network. Join Wi-Fi first."
-        statusV?.text = when (tunnelState) {
+        statusV?.text = if (ShareRun.local) "Local link: works only for people on the same Wi-Fi or network. It is not encrypted (plain http). No internet is used." else when (tunnelState) {
             1 -> "Making the public link… The same-Wi-Fi link works already."
             2 -> "Public link is ready. It works on any network (https)."
             3 -> "No public link (" + (tunnelNote ?: "failed") + "). Trying again by itself. Meanwhile this link works on the same Wi-Fi only and is not encrypted."
             else -> ""
         }
-        statusV?.setTextColor(if (tunnelState == 3) Theme.warn else Theme.grey)
-        lockFx?.visibility = if (sealing || tunnelState == 1) android.view.View.VISIBLE else android.view.View.GONE
-        qrBoxV?.visibility = if (sealing) android.view.View.INVISIBLE else android.view.View.VISIBLE
-        linkV?.visibility = if (sealing) android.view.View.INVISIBLE else android.view.View.VISIBLE
-        if (sealing) statusV?.text = "Locking the link with encryption…"
-        retryBtn?.visibility = if (tunnelState == 3) android.view.View.VISIBLE else android.view.View.GONE
+        statusV?.setTextColor(if (!ShareRun.local && tunnelState == 3) Theme.warn else Theme.grey)
+        retryBtn?.visibility = if (!ShareRun.local && tunnelState == 3) android.view.View.VISIBLE else android.view.View.GONE
         if (link != null && link != shownLink) {
             shownLink = link
             try { val px = a.dp(188); qrV?.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
