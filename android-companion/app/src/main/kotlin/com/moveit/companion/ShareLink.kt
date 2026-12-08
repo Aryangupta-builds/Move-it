@@ -772,26 +772,36 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
             sess = s
             step = "asking for a tunnel"
             s.setPortForwardingR(80, "127.0.0.1", localPort)
-            step = "opening the reply channel"
-            val ch = s.openChannel("shell") as ChannelShell
-            ch.setPty(false)
-            val ins = ch.inputStream
-            val ext = ch.extInputStream
-            ch.connect(30000)   // the shell reply of localhost.run can be slow; 10 s gave "channel request: timeout"
-            val re = Regex("https://[A-Za-z0-9-]+\\.lhr\\.life")
-            val acc = StringBuilder(); val b = ByteArray(1024)
-            val until = SystemClock.elapsedRealtime() + 45000
-            step = "waiting for the public address"
+            // 1st: "--output json" (localhost.run's format for programs). 2nd: a shell with a terminal, like a plain "ssh" command.
             var url: String? = null
-            while (!stopped && url == null && SystemClock.elapsedRealtime() < until && s.isConnected) {
-                for (src in listOf(ins, ext)) if (src.available() > 0) { val n = src.read(b); if (n > 0) acc.append(String(b, 0, n)) }
-                url = re.find(acc)?.value
-                if (url == null) Thread.sleep(150)
+            var streams = emptyList<java.io.InputStream>()
+            var why = "localhost.run sent no address"
+            val re = Regex("https://[A-Za-z0-9-]+\\.lhr\\.life")
+            val json = Regex("\"address\"\\s*:\\s*\"([A-Za-z0-9-]+\\.lhr\\.life)\"")
+            for (useShell in listOf(false, true)) {
+                if (stopped || url != null || !s.isConnected) break
+                var ch: com.jcraft.jsch.Channel? = null
+                try {
+                    step = if (useShell) "opening the reply channel (2nd way)" else "opening the reply channel"
+                    ch = if (useShell) (s.openChannel("shell") as ChannelShell).also { it.setPty(true) }
+                         else (s.openChannel("exec") as com.jcraft.jsch.ChannelExec).also { it.setCommand("--output json") }
+                    streams = listOf(ch.inputStream, ch.extInputStream)
+                    ch.connect(15000)
+                    step = "waiting for the public address"
+                    val acc = StringBuilder(); val b = ByteArray(1024)
+                    val until = SystemClock.elapsedRealtime() + 20000
+                    while (!stopped && url == null && SystemClock.elapsedRealtime() < until && s.isConnected) {
+                        for (src in streams) if (src.available() > 0) { val n = src.read(b); if (n > 0) acc.append(String(b, 0, n)) }
+                        url = json.find(acc)?.let { "https://" + it.groupValues[1] } ?: re.find(acc)?.value
+                        if (url == null) Thread.sleep(150)
+                    }
+                } catch (e: Exception) { why = e.message ?: e.javaClass.simpleName }
+                if (url == null) try { ch?.disconnect() } catch (e: Exception) { }
             }
             if (stopped) return
-            if (url == null) { result(null, "$step: localhost.run sent no address"); try { s.disconnect() } catch (e: Exception) { }; return }
+            if (url == null) { result(null, "$step: ${why.take(80)}"); try { s.disconnect() } catch (e: Exception) { }; return }
             result(url, null)
-            while (!stopped && s.isConnected) { for (src in listOf(ins, ext)) if (src.available() > 0) src.skip(src.available().toLong()); Thread.sleep(500) }
+            while (!stopped && s.isConnected) { for (src in streams) if (src.available() > 0) src.skip(src.available().toLong()); Thread.sleep(500) }
             if (!stopped) result(null, "the public link dropped")
         } catch (e: Throwable) {
             if (!stopped) result(null, step + ": " + (e.message ?: e.javaClass.simpleName).take(80))
@@ -1263,7 +1273,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         val srv = server ?: return
         val link = currentLink()
         linkV?.text = link ?: if (ShareRun.local) "No network. Join Wi-Fi first." else "Public link is not ready yet."
-        qrV?.visibility = if (link != null) android.view.View.VISIBLE else android.view.View.INVISIBLE
+        (qrV?.parent as? android.view.View)?.visibility = if (link != null) android.view.View.VISIBLE else android.view.View.GONE   // no empty white square
         statusV?.text = if (ShareRun.local) "Local link: works only for people on the same Wi-Fi or network. It is not encrypted (plain http). No internet is used." else when (tunnelState) {
             1 -> "Making the public link: " + LinkTunnel.step + (tunnelNote?.let { "\nLast try failed at " + it } ?: "")
             2 -> "Public link is ready. It works on any network (https)."

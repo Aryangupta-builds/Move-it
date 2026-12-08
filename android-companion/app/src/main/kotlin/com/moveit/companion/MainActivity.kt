@@ -315,7 +315,7 @@ class MainActivity : Activity() {
         c3.addView(ghostButton("Open USB tethering settings") { openTetherSettings() })
         refreshDevState()
         c3.addView(primaryButton("Done, continue") { showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
-        c3.addView(ghostButton("Back") { showStage(0) })
+        c3.addView(ghostButton("Back") { chooseWindowsLink() })
         c3v = c3
 
         // 2) pairing with the laptop
@@ -434,7 +434,7 @@ class MainActivity : Activity() {
         pillV?.visibility = View.VISIBLE; stepsView.visibility = View.VISIBLE; showScan(connected); updateNav(-1)
         headView?.visibility = View.VISIBLE; backPill?.visibility = View.VISIBLE; headRight?.visibility = View.GONE
         titleV?.text = when (n) { 0 -> "Send files to a Windows laptop"; 1 -> "Connect with a USB cable"; else -> "Pair with the laptop" }; titleV?.visibility = View.VISIBLE
-        backAction = { chooseSend() }
+        backAction = { if (n == 2 && cable) showStage(1) else chooseWindowsLink() }
         if (n == 0) { pickMode = false; browsePick = false }
         c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
         c3v.visibility = if (n == 1) View.VISIBLE else View.GONE
@@ -612,9 +612,21 @@ class MainActivity : Activity() {
             addView(label("Send to which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
             addView(label("Choose the device that receives from this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
             val row = AdaptiveRow(this@MainActivity, 1000, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { chooseMode(false) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Wireless, or with a USB cable.") { chooseWindowsLink() })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Wireless, or with a USB cable.") { p2p.showLinkType() })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
+            addView(row, lp())
+            popIn(List(row.childCount) { row.getChildAt(it) })
+        }
+    }
+
+    // Send > Windows: the same "Wireless or Wired" step (same cards, same logos) as Send > Android
+    private fun chooseWindowsLink() {
+        showPage("Send to Windows", { chooseSend() }, wide = true) {
+            windowsChooserHeader(this, "How will the $deviceWord and the laptop connect?", "Sending to a Windows laptop. Wireless is the easy way. Choose Wired if wireless does not work or the files are very big.")
+            val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "wifi"), 76, "Wireless", "Both on the same Wi-Fi. No cable.") { chooseMode(false) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "usb"), 76, "Wired", "A USB cable between this $deviceWord and the laptop.") { chooseMode(true) })
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
         }
