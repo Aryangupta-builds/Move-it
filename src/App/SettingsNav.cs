@@ -29,6 +29,12 @@ public sealed partial class MainWindow
     void SetNav_Changed(object s, SelectionChangedEventArgs e) { if (!settingsNavBusy) ShowSettingsSection(SetNav.SelectedIndex); }
     void SetNavCombo_Changed(object s, SelectionChangedEventArgs e) { if (!settingsNavBusy) ShowSettingsSection(SetNavCombo.SelectedIndex); }
 
+    // The section column gets an explicit width. With Stretch + MaxWidth its position followed the text of the open section and the right edge was cut off.
+    void SetScroll_SizeChanged(object s, SizeChangedEventArgs e)
+    {
+        if (SetColumn != null) SetColumn.Width = Math.Max(0, Math.Min(760, e.NewSize.Width - 24));
+    }
+
     // called by ApplyLayout: below 760 px wide the list of sections is replaced by a drop-down
     void ApplySettingsLayout(bool narrow)
     {

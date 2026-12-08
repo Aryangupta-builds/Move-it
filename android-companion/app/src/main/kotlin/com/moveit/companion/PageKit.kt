@@ -326,3 +326,23 @@ class AdaptiveRow(c: Context, private val breakDp: Int = 840, private val gapDp:
         }
     }
 }
+
+/**
+ * Shared tablet layout (like the Windows app): keeps the first [top] views full width, moves the views whose index is in
+ * [right] into a right column and all others into a left column. Phones are not changed. Call it after the page is built.
+ */
+fun android.widget.LinearLayout.tabletSplit(top: Int, right: Set<Int>) {
+    if (resources.configuration.smallestScreenWidthDp < 600) return
+    val all = (0 until childCount).map { getChildAt(it) }
+    val l = android.widget.LinearLayout(context).apply { orientation = android.widget.LinearLayout.VERTICAL }
+    val r = android.widget.LinearLayout(context).apply { orientation = android.widget.LinearLayout.VERTICAL }
+    for (i in top until all.size) {
+        val v = all[i]
+        val keep = v.layoutParams
+        removeView(v)
+        (if (i in right) r else l).addView(v, keep)
+    }
+    val row = AdaptiveRow(context, 700, 20)
+    row.addView(l); row.addView(r)
+    addView(row, android.widget.LinearLayout.LayoutParams(-1, -2))
+}

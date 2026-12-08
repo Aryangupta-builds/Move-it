@@ -441,6 +441,7 @@ public sealed partial class MainWindow
             var address = new TextBox { PlaceholderText = "Phone address, e.g. 192.168.1.20" };
             var direct = new Button { Content = "Send to this address", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
             chosen.Opacity = 0.75; status.Opacity = 0.9;
+            Style Sty2(string k) => (Style)Application.Current.Resources[k];
             TextBlock Head(string n, string t) => new() { Text = n + "  " + t, Style = Sty("MiHeading"), FontSize = 18 };
             TextBlock Hint(string t) => new() { Text = t, Style = Sty("MiCaption"), TextWrapping = TextWrapping.Wrap };
 
@@ -495,24 +496,62 @@ public sealed partial class MainWindow
             }
             clearBtn.Click += (_, _) => { if (sending != null) return; toSend.Clear(); RefreshChosen(); };
             chosen.Text = "No files chosen yet.";
-            // LEFT = step 1 (what to send). RIGHT = step 2 (which phone). No boxes inside, the page uses the full width.
-            var left = new StackPanel { Spacing = 10 };
+            // Two equal cards: step 1 (what to send) and step 2 (which phone). Sized for a 16:9 window; they stack when the window is narrow.
+            pick.Style = Sty("MiPrimaryButton"); find.Style = Sty("MiPrimaryButton");
+            pick.HorizontalAlignment = folderBtn.HorizontalAlignment = HorizontalAlignment.Center;
+            pick.MinWidth = folderBtn.MinWidth = 140;
+            var pickRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+            pickRow.Children.Add(pick); pickRow.Children.Add(folderBtn);
+            var dropIcon = new FontIcon { Glyph = "\uE898", FontSize = 32, Opacity = 0.8 };
+            var dropText = new TextBlock { Text = "Drag files or folders here, or press Ctrl+V", Style = Sty("MiSubhead"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+            var dropBody = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16) };
+            dropBody.Children.Add(dropIcon); dropBody.Children.Add(dropText); dropBody.Children.Add(pickRow);
+            var dropZone = new Grid { MinHeight = 210 };
+            dropZone.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { RadiusX = 14, RadiusY = 14, StrokeThickness = 1.5, StrokeDashArray = new Microsoft.UI.Xaml.Media.DoubleCollection { 5, 4 }, Stroke = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(120, 96, 165, 250)) });
+            dropZone.Children.Add(dropBody);
+            // once files are chosen the drop area gets smaller, so the list fits without scrolling the page
+            clearBtn.LayoutUpdated += (_, _) =>
+            {
+                bool has = toSend.Count > 0;
+                var want = has ? Visibility.Collapsed : Visibility.Visible;
+                if (dropIcon.Visibility == want) return;
+                dropIcon.Visibility = dropText.Visibility = want;
+                dropZone.MinHeight = has ? 72 : 210;
+            };
+            previewScroll.MaxHeight = 160;
+            var left = new StackPanel { Spacing = 12 };
             left.Children.Add(Head("1", "Choose what to send"));
-            left.Children.Add(Hint("Pick files or a folder. You can pick more than once, drag and drop files and folders anywhere on this page, or copy them in File Explorer and press Ctrl+V."));
-            left.Children.Add(pick); left.Children.Add(folderBtn); left.Children.Add(chosen); left.Children.Add(previewScroll); left.Children.Add(clearBtn);
-            var right = new StackPanel { Spacing = 10 };
+            left.Children.Add(dropZone); left.Children.Add(chosen); left.Children.Add(previewScroll); left.Children.Add(clearBtn);
+            var right = new StackPanel { Spacing = 12 };
             right.Children.Add(Head("2", "Choose the phone"));
-            right.Children.Add(Hint("On the phone open Move It and tap PC to Phone. Both must be on the same network."));
+            right.Children.Add(Hint("On the phone or tablet, open Move It and tap PC to Phone. Both must be on the same network."));
             var radar = new Radar();
             try { radar.DeviceLabel = DeviceName; } catch { }
             var radarBox = new Viewbox { Width = 190, Height = 190, Child = radar, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
             right.Children.Add(find); right.Children.Add(radarBox); right.Children.Add(list);
-            right.Children.Add(new TextBlock { Text = "Or connect by address", Style = Sty("MiCaption"), Margin = new Thickness(0, 8, 0, 0) });
+            right.Children.Add(new Border { Height = 1, Margin = new Thickness(0, 8, 0, 4), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(50, 128, 128, 128)) });
+            right.Children.Add(new TextBlock { Text = "Or connect by address", Style = Sty("MiSubhead") });
             right.Children.Add(address); right.Children.Add(direct);
-            var cols = new Grid { ColumnSpacing = 48, MinWidth = 640 };
+            var leftCard = new Border { Style = Sty2("GlassCard"), Child = left };
+            var rightCard = new Border { Style = Sty2("GlassCard"), Child = right };
+            var cols = new Grid { ColumnSpacing = 16, RowSpacing = 16 };
             cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); cols.Children.Add(left); cols.Children.Add(right);
+            cols.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            cols.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            cols.Children.Add(leftCard); cols.Children.Add(rightCard);
+            void Fit(object? o, SizeChangedEventArgs? ev)
+            {
+                double w = Math.Max(320, Math.Min(960, ToolScroll.ActualWidth - 48));
+                cols.Width = w;
+                bool narrow = w < 700;
+                Grid.SetColumnSpan(leftCard, narrow ? 2 : 1); Grid.SetColumnSpan(rightCard, narrow ? 2 : 1);
+                Grid.SetColumn(rightCard, narrow ? 0 : 1); Grid.SetRow(rightCard, narrow ? 1 : 0);
+            }
+            SizeChangedEventHandler fit = Fit;
+            ToolScroll.SizeChanged += fit;
+            cols.Loaded += (_, _) => Fit(null, null);
+            cols.Unloaded += (_, _) => ToolScroll.SizeChanged -= fit;
             // while files go to the phone the same particle stage as laptop transfers is shown (real progress only)
             var stage = new ParticleFlow { Outgoing = true, CenterFraction = 0.5 };
             var stageBox = new Border { Height = 240, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(0), Visibility = Visibility.Collapsed, Background = null, IsHitTestVisible = false };   // empty spacer; the stage itself fills the whole window behind (ToolStageShow)
@@ -537,11 +576,9 @@ public sealed partial class MainWindow
                 finally { def.Complete(); }
             };
             var headRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-            headRow.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/android-logo.png")), Width = 52, Height = 52 });
-            var headText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            headText.Children.Add(new TextBlock { Text = "Send files to Android", Style = Sty("MiHeading") });
-            headText.Children.Add(new TextBlock { Text = "Phone or tablet with the Move It app, over Wi-Fi or a USB cable", Style = Sty("MiCaption"), Opacity = 0.75 });
-            headRow.Children.Add(headText);
+            headRow.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/android-logo.png")), Width = 24, Height = 24 });
+            headRow.HorizontalAlignment = HorizontalAlignment.Center; headRow.Spacing = 8;
+            headRow.Children.Add(new TextBlock { Text = "Phone or tablet with the Move It app, over Wi-Fi or a USB cable", Style = Sty("MiCaption"), VerticalAlignment = VerticalAlignment.Center });
             panel.Children.Add(headRow);
             // one centred column while sending: [orb in the empty box] -> [line] -> [status text], all centred, max 560 wide. The title above and Close below are centred by the page.
             status.TextAlignment = TextAlignment.Center; status.HorizontalAlignment = HorizontalAlignment.Stretch;

@@ -209,7 +209,7 @@ public sealed partial class MainWindow
     {
         lsChoosing = false;
         lsTimer?.Stop(); lsWait?.Stop(); lsWaitText = null; lsDlList = null; lsStopsText = null; lsPwText = null; lsEmpty = null; lsRows.Clear(); lsRowSub.Clear();
-        shareBody.Children.Clear(); ShareWide(false);
+        shareBody.Children.Clear(); ShareWide(true);   // 16:9: files on the left, options on the right
         var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
 
         // header card: the promise in one line
@@ -219,7 +219,7 @@ public sealed partial class MainWindow
         var ht = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         ht.Children.Add(ATb("Share with a link", "MiHeading", 1, true));
         ht.Children.Add(ATb("Files go straight from this laptop. Nothing is uploaded to a cloud.", "MiBody", 0.85, true));
-        var hi = ATile("\uE71B", "TileBlue", 56); Grid.SetColumn(ht, 1); hdr.Children.Add(hi); hdr.Children.Add(ht);
+        var hi = ATile("\uE71B", "TileBlue", 40); Grid.SetColumn(ht, 1); hdr.Children.Add(hi); hdr.Children.Add(ht);
         shareBody.Children.Add(ShareCard(hdr));
         if (!QuickTunnel.Available) { var w = ATb("The internet tunnel program is not inside this copy of Move It, so \"Share globally\" is not available. \"Share locally\" still works.", "MiCaption", 1, true); w.Foreground = Res("WarnBrush"); shareBody.Children.Add(w); }
         if (lsNote != "") shareBody.Children.Add(ATb(lsNote, "MiCaption", 1, true));
@@ -267,7 +267,8 @@ public sealed partial class MainWindow
             br.Children.Add(addFiles); br.Children.Add(addFolder); fc.Children.Add(br);
             fc.Children.Add(ATb("You can also drag more files or folders onto this page, or copy them in File Explorer and press Ctrl+V.", "MiCaption", 0.7, true));
         }
-        shareBody.Children.Add(ShareCard(fc));
+        var leftCol = new StackPanel { Spacing = 12 };
+        leftCol.Children.Add(ShareCard(fc));
 
         // options card: how long, password
         var oc = new StackPanel { Spacing = 14 };
@@ -327,11 +328,25 @@ public sealed partial class MainWindow
         swDone.Toggled += (_, _) => { keepHead.Opacity = keepSeg.Opacity = swDone.IsOn ? 1 : 0.45; keepSeg.IsHitTestVisible = swDone.IsOn; };
         oc.Children.Add(keepSeg);
         oc.Children.Add(ATb("Switch off: the link stays on until its time above is over. Windows shows a notification when the link ends. You can also stop it from the Move It tray icon.", "MiCaption", 0.75, true));
-        shareBody.Children.Add(ShareCard(oc));
+        var rightCard = ShareCard(oc);
 
         var start = ABtn("Create link", ShareStart, true); start.HorizontalAlignment = HorizontalAlignment.Stretch; start.IsEnabled = lsPicked.Count > 0;   // Share locally needs no tunnel; the choice page switches Share globally off when the tunnel program is missing
-        shareBody.Children.Add(start);
-        if (lsPicked.Count == 0) { var hint = Centered("Add at least one file or folder to continue.", "MiCaption"); hint.Opacity = 0.75; shareBody.Children.Add(hint); }
+        leftCol.Children.Add(start);
+        if (lsPicked.Count == 0) { var hint = Centered("Add at least one file or folder to continue.", "MiCaption"); hint.Opacity = 0.75; leftCol.Children.Add(hint); }
+        var two = new Grid { ColumnSpacing = 16, RowSpacing = 16 };
+        two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        two.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        two.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        leftCol.VerticalAlignment = VerticalAlignment.Top; rightCard.VerticalAlignment = VerticalAlignment.Top;
+        two.Children.Add(leftCol); two.Children.Add(rightCard);
+        two.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 760;
+            Grid.SetColumnSpan(leftCol, narrow ? 2 : 1); Grid.SetColumnSpan(rightCard, narrow ? 2 : 1);
+            Grid.SetColumn(rightCard, narrow ? 0 : 1); Grid.SetRow(rightCard, narrow ? 1 : 0);
+        };
+        shareBody.Children.Add(two);
         ShareRefreshInfo();
         lsNote = "";
     }

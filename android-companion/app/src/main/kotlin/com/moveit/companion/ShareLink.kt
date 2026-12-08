@@ -771,10 +771,10 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
             val ch = s.openChannel("shell") as ChannelShell
             ch.setPty(false)
             val ins = ch.inputStream
-            ch.connect(10000)
+            ch.connect(30000)   // the shell reply of localhost.run can be slow; 10 s gave "channel request: timeout"
             val re = Regex("https://[A-Za-z0-9-]+\\.lhr\\.life")
             val acc = StringBuilder(); val b = ByteArray(1024)
-            val until = SystemClock.elapsedRealtime() + 30000
+            val until = SystemClock.elapsedRealtime() + 45000
             var url: String? = null
             while (!stopped && url == null && SystemClock.elapsedRealtime() < until && s.isConnected) {
                 if (ins.available() > 0) { val n = ins.read(b); if (n > 0) { acc.append(String(b, 0, n)); url = re.find(acc)?.value } }
@@ -867,7 +867,7 @@ class ShareLinkScreen(private val a: MainActivity) {
 
     // ---------------- setup ----------------
     private fun showSetup() {
-        a.showPage("Share with a link", { a.showHome() }) {
+        a.showPage("Share with a link", { a.showHome() }, wide = a.tablet) {
             // header card: link logo + the promise (Windows: "Files go straight from this laptop. Nothing is uploaded to a cloud.")
             addView(a.section().apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
@@ -936,6 +936,7 @@ class ShareLinkScreen(private val a: MainActivity) {
             }, a.lp(bottom = 12))
             startBtn = a.primaryButton("Create link") { start() }.also { addView(it) }
             refreshSetup()
+            tabletSplit(1, setOf(2, 3, 4))   // tablet: files + Create link on the left, options on the right
         }
     }
 
@@ -1145,7 +1146,7 @@ class ShareLinkScreen(private val a: MainActivity) {
 
     private fun showLive() {
         val srv = server ?: return showSetup()
-        a.showPage("Sharing", { askStop() }) {
+        a.showPage("Sharing", { askStop() }, wide = a.tablet) {
             // same order as the Windows live page: promise line, link card (QR, link, Copy + Share), facts card, downloads, red Stop
             addView(a.label("Sharing runs in the background. You can close the app; the notification has Stop and +15 min.", 12.5f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(bottom = 12))
             addView(a.settingsCard(if (ShareRun.local) "Your local link" else "Your link", if (ShareRun.local) "Works only on the same Wi-Fi or network. Not encrypted (plain http)." else "") {
@@ -1226,6 +1227,7 @@ class ShareLinkScreen(private val a: MainActivity) {
             addView(a.ghostButton("Add 15 more minutes") { server?.extend(15 * 60_000L); refreshLive(); toast("15 minutes added.") }, a.lp(bottom = 4))
             // red filled Stop button (Windows: RedButton)
             addView(a.primaryButton("Stop sharing") { askStop() }.apply { setTextColor(android.graphics.Color.WHITE); background = a.rip(a.box(Theme.err, Theme.R_PRIMARY, 0)) })
+            tabletSplit(1, (2 until childCount).toSet())   // tablet: link + QR on the left; facts, password, downloads, Stop on the right
         }
         shownLink = ""
         refreshLive()

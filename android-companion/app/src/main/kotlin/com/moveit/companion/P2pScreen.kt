@@ -297,6 +297,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     fun showMenu() {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen("Connect the phones") { stopAll(); showLinkType(linkRecv) }
+        a.setColumn(a.tablet)
         val g = gen
         host.addView(text("Both phones must be on the same Wi-Fi (or one phone joins the other's hotspot, or the cable is connected). Open Move It on the other phone and come to this same screen.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(8)) })
         val anim = ScanView(a)
@@ -389,6 +390,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 pairBtn.setOnClickListener { pairWith(f) }
             }
         }.start()
+        host.tabletSplit(1, (2 until host.childCount).toSet())   // tablet: animation on the left, status and buttons on the right
     }
 
     // asked only after "Complete migration" was chosen

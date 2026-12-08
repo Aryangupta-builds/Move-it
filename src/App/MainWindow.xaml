@@ -763,6 +763,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock Text="Transfer history" Style="{StaticResource MiTitle}"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Button Content="Undo desktop look" Style="{StaticResource MiButton}" Click="DesktopLookUndo_Click"/>
                   <Button Content="Open reports" Style="{StaticResource MiButton}" Click="OpenReports_Click"/>
                   <Button x:Name="HistClearBtn" Content="Clear" Style="{StaticResource MiButton}" VerticalAlignment="Center" Click="HistClear_Click"/>
                 </StackPanel>
@@ -821,8 +822,8 @@
           <ListViewItem AutomationProperties.Name="About"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE946;" FontSize="16"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></ListViewItem>
               </ListView>
             </Grid>
-            <ScrollViewer x:Name="SetScroll" Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
-              <StackPanel MaxWidth="760" HorizontalAlignment="Stretch" Margin="0,6,0,28" Spacing="12">
+            <ScrollViewer x:Name="SetScroll" Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0" SizeChanged="SetScroll_SizeChanged">
+              <StackPanel x:Name="SetColumn" HorizontalAlignment="Left" Margin="0,6,0,28" Spacing="12">
                 <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Clean up</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>Folder Sync</x:String><x:String>Link sharing</x:String><x:String>About</x:String></ComboBox>
       <StackPanel x:Name="SecGeneral" Spacing="8">
         <TextBlock Text="General" Style="{StaticResource SettingPageTitle}"/>

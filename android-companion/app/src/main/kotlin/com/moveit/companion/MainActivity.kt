@@ -334,6 +334,7 @@ class MainActivity : Activity() {
         c2.addView(linkView, LinearLayout.LayoutParams(-1, dp(96)).also { it.topMargin = dp(8) })
         c2.addView(primaryButton("Scan QR Code") { qrCallback = null; qrPrompt = "Point at the QR code on the laptop"; startQrScan() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         // manual pairing: a clearly separated block, every value has its own label (what the laptop shows in its "No camera?" box)
+        val manualAt = c2.childCount   // tablet: everything from here goes to the right column
         c2.addView(View(this).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(-1, dp(1)).also { it.topMargin = dp(24) })
         c2.addView(TextView(this).apply { text = "Connect manually"; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), dp(20), 0, 0) })
         c2.addView(TextView(this).apply { text = "QR not working or no camera? Just type the 6-digit code that the laptop shows. Move It finds the laptop by itself on the same Wi-Fi."; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), dp(4), 0, 0) })
@@ -349,6 +350,7 @@ class MainActivity : Activity() {
         advBtn = ghostButton("Code does not work? Enter the laptop address") { advanced.forEach { it.visibility = View.VISIBLE }; advBtn?.visibility = View.GONE }
         c2.addView(advBtn)
         c2.addView(ghostButton("Connect") { connect() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
+        c2.tabletSplit(1, (manualAt until c2.childCount).toSet())
         c2v = c2
         cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         homeV = buildHome(); histV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; setV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; devV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; transV = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -363,9 +365,11 @@ class MainActivity : Activity() {
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(28), dp(36), dp(28), dp(36)) }
         overlayScreen = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
+        // tablet: Windows-like sidebar on the left, page on the right
         val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(mainView, LinearLayout.LayoutParams(-1, 0, 1f))
+            orientation = LinearLayout.HORIZONTAL
+            if (tablet) navBar = buildNav().also { it.visibility = View.GONE; addView(it, LinearLayout.LayoutParams(dp(200), -1)) }
+            addView(mainView, LinearLayout.LayoutParams(0, -1, 1f))
         }
         setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(immersive, FrameLayout.LayoutParams(-1, -1)); addView(body, FrameLayout.LayoutParams(-1, -1)); addView(overlayScreen) })
         setMode(false)
@@ -420,13 +424,13 @@ class MainActivity : Activity() {
 
     /** the Send / Receive pages use the wide column on a tablet (cards in one row or a 2 x 2 grid); every other page keeps the normal column */
     private var pageWide = false
-    private fun setColumn(wide: Boolean) { if (colWide != wide) { colWide = wide; applyWide() } }
+    internal fun setColumn(wide: Boolean) { if (colWide != wide) { colWide = wide; applyWide() } }
     private fun applyPageWidth() = setColumn(pageWide)
 
     // the connect steps, one after the other: choose Wireless or USB cable -> (USB cable guide) -> pair with the laptop
     private fun showStage(n: Int) {
         stage = n
-        setColumn(false)
+        setColumn(tablet && n == 2)
         if (n == 0) { try { P2pDirect.leave(this) } catch (e: Exception) { } }   // gives the Wi-Fi Direct network back (no-op when none was joined)
         homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE; pageV?.visibility = View.GONE
         pillV?.visibility = View.VISIBLE; stepsView.visibility = View.VISIBLE; showScan(connected); updateNav(-1)
@@ -476,7 +480,7 @@ class MainActivity : Activity() {
     private fun updateNav(sel: Int) {
         navSel = sel
         val bar = navBar ?: return
-        bar.visibility = if (sel < 0) View.GONE else View.VISIBLE
+        bar.visibility = if (sel < 0 || resources.configuration.screenWidthDp < 840) View.GONE else View.VISIBLE
         for (i in 0 until bar.childCount) (bar.getChildAt(i) as? LinearLayout)?.let { item ->
             val on = i == sel
             (item.getChildAt(0) as? GlyphIcon)?.tint = if (on) ACC else GREY
@@ -486,15 +490,15 @@ class MainActivity : Activity() {
     }
 
     private fun buildNav(): LinearLayout {
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD); setPadding(dp(12), dp(8), dp(12), dp(8)); elevation = dp(8).toFloat() }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(CARD); setPadding(dp(12), dp(24), dp(12), dp(12)); elevation = dp(2).toFloat() }
         val kinds = listOf("home", "transfers", "devices", "history", "settings")
         for ((i, t) in listOf("Home", "Transfers", "Devices", "History", "Settings").withIndex()) bar.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8))
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(12), dp(10), dp(12))
             contentDescription = t
             addView(GlyphIcon(this@MainActivity, kinds[i]), LinearLayout.LayoutParams(dp(24), dp(24)))
-            addView(TextView(this@MainActivity).apply { text = t; textSize = ts(11f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0); maxLines = 1 })
+            addView(TextView(this@MainActivity).apply { text = t; textSize = ts(14f); setTypeface(null, Typeface.BOLD); setPadding(dp(14), 0, 0, 0); maxLines = 1 })
             isClickable = true; setOnClickListener { when (i) { 0 -> showHome(); 1 -> showTransfers(); 2 -> showDevices(); 3 -> showHistory(); else -> showSettings() } }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(4) })
         return bar
     }
 
@@ -1031,7 +1035,10 @@ class MainActivity : Activity() {
             addView(switchRow("Auto updater", "Once a week I ask if you want to open the official download page.", sp.getBoolean("auto_update", false)) { v -> sp.edit().putBoolean("auto_update", v).apply() }, lp(top = 8))
             addView(actionRow("up", "Check for a new version", "") { openReleases() }, lp(top = 8))
         })
-        hideMainViews(); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0); fadeIn(s)
+        // tablet: two columns, groups placed left and right in turn
+        setColumn(tablet)
+        s.tabletSplit(0, (1 until s.childCount step 2).toSet())
+        hideMainViews(); setColumn(tablet); updateNav(4); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0); fadeIn(s)
     }
 
     private fun openReleases() {
@@ -1186,6 +1193,7 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(n: Configuration) {
         super.onConfigurationChanged(n); applyWide(); homeV?.requestLayout()
+        if (overlayScreen.visibility != View.VISIBLE) updateNav(navSel)
         if (transV?.visibility == View.VISIBLE) showTransfers()   // card row: side by side when wide, stacked otherwise
         redrawIfThemeChanged()
     }
@@ -1266,11 +1274,18 @@ class MainActivity : Activity() {
     }
 
     // what kind of Wi-Fi the phone is on (a 2.4 GHz network is the usual reason for a slow transfer)
+    // networkId is -1 without the location permission even when Wi-Fi is connected, so ask ConnectivityManager
+    @Suppress("DEPRECATION")
+    private fun onWifiNetwork(): Boolean {
+        val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true }
+    }
+
     private fun wifiInfo(): String = try {
         val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as WifiManager
         @Suppress("DEPRECATION") val i = wm.connectionInfo
         if (hotRes != null) "This phone's own hotspot is on: the laptop must join it."
-        else if (i == null || i.networkId == -1) "This ${deviceWord} is not on Wi-Fi. Join the laptop's network, use the cable, or use the phone hotspot (button below)."
+        else if (!onWifiNetwork()) "This ${deviceWord} is not on Wi-Fi. Join the laptop's network, use the cable, or use the phone hotspot (button below)."
         else {
             val band = if (i.frequency >= 5900) "6 GHz" else if (i.frequency >= 4900) "5 GHz" else "2.4 GHz"
             "Wi-Fi: $band, link speed ${i.linkSpeed} Mbps" + (if (i.frequency in 1..3000) ". Slow band: for big files join the 5 GHz network, or use the cable or the hotspot." else "")

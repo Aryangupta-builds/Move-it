@@ -25,11 +25,6 @@ public sealed partial class MainWindow
             new UtilItem("\uE8B7", "Storage manager", "Finds big and old files and moves them to the Recycle Bin.", "TileBlue", "#FF2F80ED", "#FF56CCF2", StorageManager_Click),
             new UtilItem("\uE8B7", "Organize a folder", "Sorts files into folders and gives a folder an icon.", "TilePink", "#FFEC4899", "#FFF9A8D4", FolderTools_Click),
         }),
-        ("Set up this laptop", new[]
-        {
-            new UtilItem("\uE771", "Apply desktop look", "Adds the shortcuts and wallpaper that came from your old laptop.", "TileBlue", "#FF0EA5E9", "#FF7DD3FC", DesktopLookApply_Click),
-            new UtilItem("\uE7A7", "Undo desktop look", "Removes what Apply desktop look added and brings the old wallpaper back.", "TileAmber", "#FFF59E0B", "#FFFBBF24", DesktopLookUndo_Click),
-        }),
         ("Keep in sync and safe", new[]
         {
             new UtilItem("\uE895", "Folder Sync", "Keeps two folders the same. It only runs when you start it.", "TileTeal", "#FF11998E", "#FF38EF7D", Sync_Click),

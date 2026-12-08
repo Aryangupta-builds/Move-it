@@ -49,6 +49,7 @@ public static class XlsxReport
     {
         int cols = sh.Widths.Length + 1;   // + the narrow logo column A
         var sb = new StringBuilder(H + $"<worksheet xmlns=\"{NsMain}\" xmlns:r=\"{NsRel}\">");
+        sb.Append("<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>");
         sb.Append("<sheetViews><sheetView showGridLines=\"0\"" + (selected ? " tabSelected=\"1\"" : "") + " workbookViewId=\"0\">"
             + $"<pane ySplit=\"{HeaderRow}\" topLeftCell=\"A{HeaderRow + 1}\" activePane=\"bottomLeft\" state=\"frozen\"/>"
             + $"<selection pane=\"bottomLeft\" activeCell=\"B{HeaderRow + 1}\" sqref=\"B{HeaderRow + 1}\"/></sheetView></sheetViews>");
@@ -93,6 +94,7 @@ public static class XlsxReport
         if (branded) { int fr = HeaderRow + sh.Rows.Count + 1; sb.Append($"<row r=\"{fr}\">"); Cell(sb, 1, fr, footer, SFoot); sb.Append("</row>"); }
         sb.Append("</sheetData>");
         sb.Append("<pageMargins left=\"0.5\" right=\"0.5\" top=\"0.6\" bottom=\"0.7\" header=\"0.3\" footer=\"0.3\"/>");
+        sb.Append("<pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/>");
         sb.Append(branded ? "<headerFooter><oddFooter>&amp;LCreated with Move It&amp;RPage &amp;P of &amp;N</oddFooter></headerFooter>" : "<headerFooter><oddFooter>&amp;RPage &amp;P of &amp;N</oddFooter></headerFooter>");
         if (drawing) sb.Append("<drawing r:id=\"rId1\"/>");
         sb.Append("</worksheet>");
@@ -122,7 +124,7 @@ public static class XlsxReport
 
     public static void Write(string path, SpaceNode root, string rootPath, IEnumerable<SpaceFile> bigFiles, long? driveTotal, long? driveFree, DateTime when, string device = "", bool branded = true)
     {
-        double Mb(long b) => Math.Round(b / 1048576.0, 1);
+        double Mb(long b) => Math.Round(b / 1073741824.0, 2);   // shown in GB
         var top = root.Children.Where(c => c.Size > 0).OrderByDescending(c => c.Size).Take(10).ToList();
         long rootSize = Math.Max(1, root.Size);
         string stamp = when.ToString("yyyy-MM-dd HH:mm", Inv);
@@ -131,21 +133,21 @@ public static class XlsxReport
         var logo = branded ? LoadLogo() : null; bool hasLogo = logo != null;
 
         var summary = new Sheet { Widths = new[] { 34, 16, 12 } };
-        summary.Rows.Add(new() { "Folder", "Size (MB)", "Share (%)" });
+        summary.Rows.Add(new() { "Folder", "Size (GB)", "Share (%)" });
         foreach (var c in top) summary.Rows.Add(new() { c.Name, Mb(c.Size), Math.Round(c.Size * 100.0 / rootSize, 1) });
         summary.Rows.Add(new());
         summary.KvFrom = summary.Rows.Count;
         summary.Rows.Add(new() { "Scanned", rootPath });
         summary.Rows.Add(new() { "Date", stamp });
-        summary.Rows.Add(new() { "Total found (MB)", Mb(root.Size) });
+        summary.Rows.Add(new() { "Total found (GB)", Mb(root.Size) });
         if (driveTotal is { } t && driveFree is { } f)
         {
-            summary.Rows.Add(new() { "Drive size (MB)", Mb(t) });
-            summary.Rows.Add(new() { "Drive free (MB)", Mb(f) });
+            summary.Rows.Add(new() { "Drive size (GB)", Mb(t) });
+            summary.Rows.Add(new() { "Drive free (GB)", Mb(f) });
         }
 
         var folders = new Sheet { Widths = new[] { 70, 14, 12, 10 } };
-        folders.Rows.Add(new() { "Folder", "Size (MB)", "Share (%)", "Level" });
+        folders.Rows.Add(new() { "Folder", "Size (GB)", "Share (%)", "Level" });
         void Walk(SpaceNode n, int depth)
         {
             foreach (var c in n.Children.Where(c => c.Size >= SpaceReport.MinFolderSize).OrderByDescending(c => c.Size))
@@ -157,18 +159,26 @@ public static class XlsxReport
         Walk(root, 0);
 
         var files = new Sheet { Widths = new[] { 80, 14, 18 } };
-        files.Rows.Add(new() { "File", "Size (MB)", "Last changed" });
+        files.Rows.Add(new() { "File", "Size (GB)", "Last changed" });
         foreach (var x in bigFiles.OrderByDescending(x => x.Size)) files.Rows.Add(new() { x.FullPath, Mb(x.Size), x.Modified.ToString("yyyy-MM-dd", Inv) });
+
+        if (branded)   // light dashboard; the plain layout below is used when branding is off
+        {
+            XlsxTemplate.Write(path, $"{rootPath}  |  {stamp}  |  {device}", "Created with Move It", logo,
+                top.Select(c => (c.Name, Mb(c.Size))), driveTotal is { } dt ? Mb(dt) : null, driveFree is { } df ? Mb(df) : null, Mb(root.Size),
+                folders.Rows.Skip(1), files.Rows.Skip(1));
+            return;
+        }
 
         int n = top.Count; int last = HeaderRow + n;   // last chart row on the Summary sheet
         string chart = H + "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"" + NsRel + "\"><c:chart>"
-            + "<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Biggest folders (MB)</a:t></a:r></a:p></c:rich></c:tx><c:overlay val=\"0\"/></c:title><c:autoTitleDeleted val=\"0\"/>"
+            + "<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Biggest folders (GB)</a:t></a:r></a:p></c:rich></c:tx><c:overlay val=\"0\"/></c:title><c:autoTitleDeleted val=\"0\"/>"
             + "<c:plotArea><c:layout/><c:barChart><c:barDir val=\"bar\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"0\"/>"
             + $"<c:ser><c:idx val=\"0\"/><c:order val=\"0\"/><c:tx><c:strRef><c:f>Summary!$C${HeaderRow}</c:f></c:strRef></c:tx><c:spPr><a:solidFill><a:srgbClr val=\"" + (branded ? "3E91FF" : "4472C4") + "\"/></a:solidFill></c:spPr><c:invertIfNegative val=\"0\"/>"
             + $"<c:cat><c:strRef><c:f>Summary!$B${HeaderRow + 1}:$B${last}</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>Summary!$C${HeaderRow + 1}:$C${last}</c:f></c:numRef></c:val></c:ser>"
-            + "<c:gapWidth val=\"60\"/><c:axId val=\"111\"/><c:axId val=\"222\"/></c:barChart>"
+            + "<c:dLbls><c:numFmt formatCode=\"#,##0.00\" sourceLinked=\"0\"/><c:showLegendKey val=\"0\"/><c:showVal val=\"1\"/><c:showCatName val=\"0\"/><c:showSerName val=\"0\"/><c:showPercent val=\"0\"/><c:showBubbleSize val=\"0\"/></c:dLbls><c:gapWidth val=\"40\"/><c:axId val=\"111\"/><c:axId val=\"222\"/></c:barChart>"
             + "<c:catAx><c:axId val=\"111\"/><c:scaling><c:orientation val=\"maxMin\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"l\"/><c:crossAx val=\"222\"/></c:catAx>"
-            + "<c:valAx><c:axId val=\"222\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:majorGridlines/><c:crossAx val=\"111\"/></c:valAx>"
+            + "<c:valAx><c:axId val=\"222\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:numFmt formatCode=\"#,##0\" sourceLinked=\"0\"/><c:crossAx val=\"111\"/></c:valAx>"
             + "</c:plotArea><c:plotVisOnly val=\"1\"/></c:chart></c:chartSpace>";
         // Summary drawing: the chart (right of the table, from F4) and, when the logo file was found, the logo (rId2)
         string chartAnchor = "<xdr:twoCellAnchor><xdr:from><xdr:col>5</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>15</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>25</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>"
@@ -180,7 +190,7 @@ public static class XlsxReport
         bool draw1 = hasChart || hasLogo;
 
         string styles = H + $"<styleSheet xmlns=\"{NsMain}\">"
-            + "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0.0\"/></numFmts>"
+            + "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"#,##0.00\"/></numFmts>"
             + "<fonts count=\"6\">"
             + "<font><sz val=\"11\"/><name val=\"Calibri\"/></font>"                                                     // 0 normal
             + "<font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font>"                                                 // 1 bold
