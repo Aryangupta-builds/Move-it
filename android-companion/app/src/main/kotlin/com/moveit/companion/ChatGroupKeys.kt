@@ -74,7 +74,9 @@ object ChatGroupKeys {
     private fun save(c: Context, gid: String, r: Ring): Boolean = try {
         val f = file(c, gid)
         val keys = JSONObject(); for ((e, k) in r.keys) keys.put(e.toString(), k)
-        val o = JSONObject().put("keys", keys).put("since", JSONObject(r.since)).put("have", JSONObject(r.have))
+        val since = JSONObject(); for ((m, v) in r.since) since.put(m, v)
+        val have = JSONObject(); for ((m, v) in r.have) have.put(m, v)
+        val o = JSONObject().put("keys", keys).put("since", since).put("have", have)
         ChatVault.writeText(f, "gkeys", f.name.removeSuffix(".json"), o.toString())
         true
     } catch (e: Exception) { false }

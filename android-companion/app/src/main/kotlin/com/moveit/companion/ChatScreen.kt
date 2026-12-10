@@ -60,7 +60,7 @@ class ChatScreen(private val a: MainActivity) {
         a.showPage("Chat", { open = false; ChatPairNet.stop(); closeDialogs(); ChatEngine.onPresence = null; ChatEngine.onChange = null; inbox = null; ChatEngine.onBackground = null; ChatEngine.leavePage(); a.showHome() }) {
             addView(a.label("Pair a device. Both devices need Move It open on the same Wi-Fi, a cable or USB tethering. To add a Windows laptop: on the laptop choose \"Join: show my QR\", then scan it here. To chat, open \"Messages\" on a paired device: both devices need Chat open.", 13f, Theme.grey), a.lp(bottom = 12))
             if (ChatDevices.all(a).isNotEmpty() || ChatGroups.all(a).isNotEmpty()) {   // Phase 11B: the conversations first, newest on top
-                addView(a.label("Conversations", 15f, Theme.ink, true).apply { if (android.os.Build.VERSION.SDK_INT >= 28) accessibilityHeading = true }, a.lp(top = 4))
+                addView(a.label("Conversations", 15f, Theme.ink, true).apply { if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true }, a.lp(top = 4))
                 val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
                 inbox = box
                 ChatInbox.fill(a, box) { openConversation(it) }
