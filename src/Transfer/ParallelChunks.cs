@@ -566,7 +566,7 @@ sealed class PcSendRun : IDisposable
                             int lvl = ZLevel(round), limit = it.Len - it.Len / 16;
                             if (lvl > 0 && limit > 0 && BrotliEncoder.TryCompress(it.Buf.AsSpan(hb, it.Len), zb!.AsSpan(hb, limit), out int cw, CzPolicy.Quality(lvl), 20) && cw < limit)
                             {
-                                if (vf!.Check(it.Buf.AsSpan(hb, it.Len), zb.AsSpan(hb, cw))) { zkind = 1; wlen = cw; ob = zb; olen = hb + cw; }
+                                if (vf!.Check(it.Buf.AsSpan(hb, it.Len), zb.AsSpan(hb, cw))) { zkind = 1; wlen = cw; ob = zb!; olen = hb + cw; }
                                 else { Volatile.Write(ref czBad, 1); }   // the compressor did not give the same bytes back: this and all later chunks go out stored
                             }
                         }

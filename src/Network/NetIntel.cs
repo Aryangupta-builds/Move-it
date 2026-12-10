@@ -166,13 +166,13 @@ public sealed class NetMonitor : IDisposable
     static volatile LinkSnapshot? latest;
     public static LinkSnapshot? Latest => latest;
 
-    readonly Socket? sock; readonly AdaptiveSession ati; readonly CancellationTokenSource cts = new(); readonly string? localIp; readonly string pathLabel; int drops;
+    readonly Socket? sock; readonly AdaptiveSession ati; readonly CancellationTokenSource cts = new(); readonly string? localIp; int drops;
 
     NetMonitor(Socket? sock, AdaptiveSession ati)
     {
         this.sock = sock; this.ati = ati;
         string? ip = null; try { ip = (sock?.LocalEndPoint as IPEndPoint)?.Address.ToString(); } catch { }
-        localIp = ip; pathLabel = "Network";
+        localIp = ip;
         _ = Task.Run(Loop);
     }
 
