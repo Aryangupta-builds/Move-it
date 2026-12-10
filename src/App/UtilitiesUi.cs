@@ -31,6 +31,10 @@ public sealed partial class MainWindow
             new UtilItem("\uE78C", "Back up to an external drive", "Copies your important folders to a USB drive.", "TileGreen", "#FF16A34A", "#FF4ADE80", DriveBackup_Click),
             new UtilItem("\uE777", "Restore a backup", "Brings files back from an earlier backup.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", BackupRestore_Click),
         }),
+        ("Local Chat", new[]   // last on purpose: the first-run step shows only the first 8 tools
+        {
+            new UtilItem("\uE8BD", "Local Chat", "Private messages and files between your paired Windows and Android devices.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", ChatDevices_Click),
+        }),
     };
 
     // home page: the big card until the first finished transfer, then a small link; the Settings switch hides both
@@ -70,7 +74,7 @@ public sealed partial class MainWindow
     {
         var root = new StackPanel { Spacing = 14, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Center };
         root.Children.Add(new TextBlock { Text = "These are extra tools that a normal file-transfer app does not have.", Style = (Style)Application.Current.Resources["MiBody"], Opacity = 0.75, TextWrapping = TextWrapping.Wrap });
-        foreach (var (head, items) in UtilCatalog())
+        foreach (var (head, items) in UtilCatalog().OrderBy(c => c.head == "Local Chat" ? 0 : 1))   // Chat first here; it stays last in the list for the first-run step
         {
             root.Children.Add(new TextBlock { Text = head, Style = (Style)Application.Current.Resources["MiSubhead"], Margin = new Thickness(0, 8, 0, 0) });
             var grid = new Grid { ColumnSpacing = 12, RowSpacing = 12 };

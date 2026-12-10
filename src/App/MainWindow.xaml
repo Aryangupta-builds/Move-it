@@ -176,7 +176,7 @@
                     <TextBlock Text="Receive on this laptop" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
                 </Button>
-                <Button x:Name="UtilCard" Style="{StaticResource CardButton}" Click="Util_Click" MinHeight="150" HorizontalContentAlignment="Center" AutomationProperties.Name="More features: updater, organizer, cleaner, sync and more">
+                <Button x:Name="UtilCard" Style="{StaticResource CardButton}" Click="Util_Click" MinHeight="150" HorizontalContentAlignment="Center" AutomationProperties.Name="More features: Local Chat, updater, organizer, cleaner, sync and more">
                   <StackPanel Spacing="12" HorizontalAlignment="Center">
                     <Border Width="56" Height="56" CornerRadius="16" Background="{StaticResource TileViolet}" HorizontalAlignment="Center"><FontIcon Glyph="&#xE713;" FontSize="26" Foreground="White"/></Border>
                     <TextBlock Text="More features" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>

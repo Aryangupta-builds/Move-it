@@ -219,3 +219,26 @@ export const FOOT = {
   tag: "Your Data. Your Devices. Your Control.",
   last: "Started with a new laptop. Turned into something much bigger."
 };
+
+// MOVE IT LOCAL CHAT. Move an item from "dev" to "available" only after it is built and tested on real devices.
+export const CHAT = {
+  label: "Move It Local Chat",
+  title: "Your Devices. Your Conversations. Your Control.",
+  lead: "Communicate and share files between your Windows and Android devices using private, device-controlled connections.",
+  status: "Local Chat is in development. It is not part of the download yet.",
+  groups: [
+    { name: "Available", items: [], empty: "Nothing from Local Chat yet. File transfer works today." },
+    { name: "In development", items: [
+      "Messaging between Windows and Android",
+      "Pairing with a QR code or invitation, approved by you",
+      "Private groups where the owner decides who joins",
+      "End-to-end encryption (not independently audited)",
+      "File sharing, with drag and drop on Windows",
+      "Receiving in the background, with a visible notification",
+      "Disappearing and one-view messages",
+      "Optional remote connection that you switch on yourself"
+    ] },
+    { name: "Planned", items: ["Support for more platforms"] }
+  ],
+  note: "One-view and disappearing messages cannot stop someone from taking a photo or screenshot, or keeping a copy outside the app."
+};

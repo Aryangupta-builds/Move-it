@@ -153,6 +153,7 @@ class MainActivity : Activity() {
     internal var backAction: () -> Unit = { }         // what the header Back pill does
     private lateinit var immersive: ImmersiveView
     internal val shareLink by lazy { ShareLinkScreen(this) }
+    internal val chat by lazy { ChatScreen(this) }   // Local Chat
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
     @Volatile private var cancelled = false
@@ -230,6 +231,7 @@ class MainActivity : Activity() {
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        try { ChatEngine.resumeBackground(this) } catch (e: Exception) { }   // Local Chat: only a choice of "until I stop it" comes back
         installCrashReporter()
         Theme.init(this)
         if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT   // phones stay upright, tablets may turn
@@ -315,7 +317,7 @@ class MainActivity : Activity() {
         c3.addView(ghostButton("Open USB tethering settings") { openTetherSettings() })
         refreshDevState()
         c3.addView(primaryButton("Done, continue") { showStage(2) }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
-        c3.addView(ghostButton("Back") { chooseWindowsLink() })
+        c3.addView(ghostButton("Back") { showStage(0) })
         c3v = c3
 
         // 2) pairing with the laptop
@@ -434,7 +436,7 @@ class MainActivity : Activity() {
         pillV?.visibility = View.VISIBLE; stepsView.visibility = View.VISIBLE; showScan(connected); updateNav(-1)
         headView?.visibility = View.VISIBLE; backPill?.visibility = View.VISIBLE; headRight?.visibility = View.GONE
         titleV?.text = when (n) { 0 -> "Send files to a Windows laptop"; 1 -> "Connect with a USB cable"; else -> "Pair with the laptop" }; titleV?.visibility = View.VISIBLE
-        backAction = { if (n == 2 && cable) showStage(1) else chooseWindowsLink() }
+        backAction = { chooseSend() }
         if (n == 0) { pickMode = false; browsePick = false }
         c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
         c3v.visibility = if (n == 1) View.VISIBLE else View.GONE
@@ -549,7 +551,7 @@ class MainActivity : Activity() {
 
     // the other screens are behind the three-dot menu (top right), like in the phone-switch apps; there is no bottom bar
 
-    // Home = the Windows Home page: logo + "Transfer your data" + info chip on the left, the two big cards (Send / Receive) on the right.
+    // Home = the Windows Home page: logo + "Transfer your data" + info chip on the left, the big cards (Send / Receive / Chat) on the right.
     // On a tablet on its side the two columns stand side by side; on a phone everything is stacked and centred.
     private fun buildHome(): View {
         val who = if (tablet) "tablet" else "phone"
@@ -573,9 +575,11 @@ class MainActivity : Activity() {
         val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val send = winBigCard(tileIcon("upload", Theme.TILE_BLUE), 56, "Send from this $who", "", 15f) { chooseSend() }
         val recv = winBigCard(tileIcon("download", Theme.TILE_GREEN), 56, "Receive on this $who", "", 15f) { chooseReceive() }
-        send.minimumHeight = dp(if (tablet) 210 else 150); recv.minimumHeight = dp(if (tablet) 210 else 150)
+        val talk = winBigCard(tileIcon("chat", Theme.TILE_VIOLET), 56, "Chat", "", 15f) { chat.show() }
+        for (card in listOf(send, recv, talk)) card.minimumHeight = dp(if (tablet) 160 else 132)   // three cards: a little lower than the earlier two
         cards.addView(send, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
-        cards.addView(recv, LinearLayout.LayoutParams(-1, -2))
+        cards.addView(recv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
+        cards.addView(talk, LinearLayout.LayoutParams(-1, -2))
         homeCards = cards
 
         val row = AdaptiveRow(this, 840, if (tablet) 56 else 40)
@@ -612,21 +616,9 @@ class MainActivity : Activity() {
             addView(label("Send to which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
             addView(label("Choose the device that receives from this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
             val row = AdaptiveRow(this@MainActivity, 1000, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Wireless, or with a USB cable.") { chooseWindowsLink() })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { chooseMode(false) })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Wireless, or with a USB cable.") { p2p.showLinkType() })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
-            addView(row, lp())
-            popIn(List(row.childCount) { row.getChildAt(it) })
-        }
-    }
-
-    // Send > Windows: the same "Wireless or Wired" step (same cards, same logos) as Send > Android
-    private fun chooseWindowsLink() {
-        showPage("Send to Windows", { chooseSend() }, wide = true) {
-            windowsChooserHeader(this, "How will the $deviceWord and the laptop connect?", "Sending to a Windows laptop. Wireless is the easy way. Choose Wired if wireless does not work or the files are very big.")
-            val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "wifi"), 76, "Wireless", "Both on the same Wi-Fi. No cable.") { chooseMode(false) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "usb"), 76, "Wired", "A USB cable between this $deviceWord and the laptop.") { chooseMode(true) })
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
         }
@@ -906,6 +898,7 @@ class MainActivity : Activity() {
         val (kind, colour) = when (title) {
             "This ${deviceWord}" -> "phone" to 0xFF2F7BF5.toInt()
             "Backup" -> "usb" to Theme.TILE_GREEN
+            "Chat" -> "devices" to 0xFF7A4DFF.toInt()
             "Appearance" -> "sun" to 0xFF8B5CF6.toInt()
             "General" -> "sliders" to Theme.TILE_BLUE
             "Where files are saved" -> "download" to 0xFF16A34A.toInt()
@@ -997,6 +990,10 @@ class MainActivity : Activity() {
             addView(switchRow("MOVE IT card", "Share a picture card with the link: a padlock when it has a password, otherwise a preview of the file.", ShareCard.cardOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_card", v).apply() }, lp(top = 8))
             addView(switchRow("MOVE IT line before the link", "For apps that cannot send a picture: \"Shared with MOVE IT\" is put in front of the link.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).apply() }, lp(top = 8))
         })
+        // Local Chat
+        add(settingsGroup("Chat", "Private messages and files between your paired devices.") {
+            addView(actionRow("devices", "Pair devices", "Add a Windows laptop, a phone or a tablet.") { chat.show() }, lp(top = 8))
+        })
         // Notifications
         add(settingsGroup("Notifications", "What Move It tells you while it works.") {
             addView(switchRow("Transfer finished notification", "Show a notification when a transfer ends.", TransferService.doneNoteOn(this@MainActivity)) { v -> sp.edit().putBoolean("note_done", v).apply() }, lp(top = 8))
@@ -1014,6 +1011,11 @@ class MainActivity : Activity() {
                 try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
             }, lp(top = 8))
             addView(actionRow("shield", "App permissions", "") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } }, lp(top = 8))
+            addView(actionRow("info", "Connection log", "Why receiving did not start, in plain lines.") {
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Connection log")
+                    .setMessage(P2pDiag.text().ifEmpty { "Nothing yet. Open a Receive screen first." } + "\n\nAddresses: " + P2p.localIps().joinToString(", ").ifEmpty { "none (no Wi-Fi, cable or USB tethering)" })
+                    .setPositiveButton("Close", null).show()
+            }, lp(top = 8))
             addView(label("Where files are saved", 14f, WHITE, true), lp(top = 16))
             addView(label("Sent to a laptop: the folder chosen in the Move It laptop app.\nReceived files: Downloads/MOVE IT. If a name is already there, both are kept and the new one gets (1).", 12f, GREY, false), lp(top = 4))
             val space = try {
@@ -1301,6 +1303,8 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
+    override fun onStart() { super.onStart(); ChatLock.back(this, ChatEngine.inPages) }
+    override fun onStop() { if (!isChangingConfigurations) ChatLock.left(); super.onStop() }
     override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
     override fun onPause() { nearOn = false; findOn = false; try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
@@ -1338,7 +1342,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { ChatLock.gone(); try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
         AlertDialog.Builder(this).setTitle("Use this phone's hotspot")
@@ -1510,6 +1514,8 @@ class MainActivity : Activity() {
 
     private fun handleIntent(i: Intent?) {
         val d = i?.data ?: return
+        // a Local Chat invitation or code opened as a link (moveit://pair#1... / moveit://join#1...): it never pairs by itself, the pairing pages ask first
+        if (d.scheme == "moveit" && (d.host == "pair" || d.host == "join") && !d.fragment.isNullOrEmpty()) { chat.openLink("moveit://" + d.host + "#" + d.fragment); return }
         if (d.scheme == "moveit" && d.host == "pair") fill(d.getQueryParameter("host"), d.getQueryParameter("port"), d.getQueryParameter("c"), true)
     }
 
@@ -1524,6 +1530,8 @@ class MainActivity : Activity() {
     @Deprecated("ZXing legacy result callback")
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
         if (rq == ShareLinkScreen.REQ_FILES || rq == ShareLinkScreen.REQ_TREE) { shareLink.onResult(rq, rs, data); return }
+        if (rq == ChatFilePanel.REQ_PICK || rq == ChatFilePanel.REQ_SAVE || rq == ChatFilePanel.REQ_FOLDER || rq == ChatFilePanel.REQ_PICK_OV) { ChatFilePanel.onResult(this, rq, rs, data); return }
+        if (rq == ChatLock.REQ) { ChatLock.onResult(rs == RESULT_OK); return }
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }
         if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
         if (rq == 32) { smsAfterRole(); return }

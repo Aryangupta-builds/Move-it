@@ -35,6 +35,12 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
                 ln(8f, 18f, 8f, 6f); ln(8f, 6f, 5f, 9f); ln(8f, 6f, 11f, 9f)
                 ln(16f, 6f, 16f, 18f); ln(16f, 18f, 13f, 15f); ln(16f, 18f, 19f, 15f)
             }
+            "chat" -> {
+                // a speech bubble with its tail and two text lines
+                g.drawRoundRect(RectF(4f * u, 5f * u, 20f * u, 16.5f * u), 3.5f * u, 3.5f * u, line)
+                ln(8f, 16.5f, 7f, 20f); ln(7f, 20f, 12f, 16.5f)
+                ln(8f, 9.5f, 16f, 9.5f); ln(8f, 12.5f, 13f, 12.5f)
+            }
             "devices" -> {
                 g.drawRoundRect(RectF(5f * u, 5.5f * u, 19f * u, 15.5f * u), 2f * u, 2f * u, line)
                 val base = Path().apply { moveTo(3f * u, 18.5f * u); lineTo(21f * u, 18.5f * u); lineTo(19.5f * u, 15.5f * u); lineTo(4.5f * u, 15.5f * u); close() }

@@ -371,7 +371,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                         else a.showSheet("Pair with $name?", "The code $code must be the same on both phones.",
                             listOf(Triple("Pair", true, { PairedPhones.add(a, name); decide(true); connected(name) }), Triple("Not now", false, { decide(false) })))
                     }
-                })
+                },
+                onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) android.widget.Toast.makeText(a, "Could not start receiving: " + (why ?: "unknown error"), android.widget.Toast.LENGTH_LONG).show() } })
             r.start(); rx = r
         } catch (e: Exception) { }
         val stop = AtomicBoolean(false); stopFind = stop
@@ -407,7 +408,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         try {   // wait quietly for the other phone's choice; no file request is accepted on this screen
             val r = P2pReceiver(a.applicationContext, deviceName,
                 onRequest = { _, decide -> decide(false) }, refusal = { "Choose OLD or NEW on this phone first." }, onResume = { }, onProgress = { }, onFinish = { _, _ -> },
-                onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { showOldPhone(); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } })
+                onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { showOldPhone(); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } },
+                onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) android.widget.Toast.makeText(a, "Could not start receiving: " + (why ?: "unknown error"), android.widget.Toast.LENGTH_LONG).show() } })
             r.start(); rx = r
         } catch (e: Exception) { }
     }
@@ -535,7 +537,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             onResume = { r -> ui.post { if (g == gen) { start = SystemClock.elapsedRealtime(); setRunning(true); status?.text = "Connected again to ${r.sender}…" } } },
             onProgress = { p -> ui.post { if (g == gen && busy) progress(p) } },
             onFinish = { r, res -> ui.post { if (g == gen) received(r, res) } },
-            onRole = { _, role -> ui.post { if (g == gen) roleClash(role) } })
+            onRole = { _, role -> ui.post { if (g == gen) roleClash(role) } },
+            onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) status?.text = "Could not start receiving.\n" + (why ?: "unknown error") } })
         try {
             receiver.start(); rx = receiver
             a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

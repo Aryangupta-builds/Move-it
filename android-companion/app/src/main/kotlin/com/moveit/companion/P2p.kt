@@ -129,7 +129,10 @@ object P2p {
                 val rank = if (ni.name.startsWith("wlan") || ni.name.startsWith("ap") || ni.name.startsWith("swlan")) 0 else 1
                 for (a in java.util.Collections.list(ni.inetAddresses)) {
                     val ip = a.hostAddress
-                    if (a is Inet4Address && a.isSiteLocalAddress && ip != null) found.add(Pair(rank, ip))
+                    if (a is Inet4Address && ip != null) {
+                        if (a.isSiteLocalAddress) found.add(Pair(rank, ip))
+                        else if (a.isLinkLocalAddress) found.add(Pair(2, ip))   // 169.254.x.x: a cable or USB link without a DHCP server; tried last
+                    }
                 }
             }
         } catch (e: Exception) { }
@@ -190,6 +193,19 @@ class P2pResult(
     val bytes: Long = 0L, val notes: List<String> = emptyList(), val accepted: Boolean = false
 )
 
+/** where the receiving port is: STARTING while it opens on a background thread, READY when it really listens */
+enum class P2pState { STOPPED, STARTING, READY, FAILED }
+
+/** The last few lines about the receiving server (ports, errors, addresses). Never holds file names, contents, codes or keys. */
+object P2pDiag {
+    private val lines = java.util.ArrayDeque<String>()
+    @Synchronized fun add(t: String) {
+        lines.addLast(android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis()).toString() + "  " + t.take(300))
+        while (lines.size > 60) lines.removeFirst()
+    }
+    @Synchronized fun text(): String = lines.joinToString("\n")
+}
+
 /** Waits for the other device. Callbacks come from background threads: the screen code must post to the UI thread. */
 class P2pReceiver(
     private val ctx: Context,
@@ -200,13 +216,19 @@ class P2pReceiver(
     private val onProgress: (P2pProgress) -> Unit,
     private val onFinish: (P2pRequest?, P2pResult) -> Unit,
     private val onRole: (String, String) -> Unit = { _, _ -> },   // the other phone says "I am the old / new phone": this screen switches by itself
-    private val onPair: (String, String, (Boolean) -> Unit) -> Unit = { _, _, decide -> decide(false) }   // the other phone asks to pair: (its name, the check code, answer)
+    private val onPair: (String, String, (Boolean) -> Unit) -> Unit = { _, _, decide -> decide(false) },   // the other phone asks to pair: (its name, the check code, answer)
+    private val onState: (P2pState, String?) -> Unit = { _, _ -> }   // READY when the port is really open, FAILED with a readable reason (called from a background thread)
 ) {
     @Volatile private var allowed = ""   // the migration the person accepted on this screen (it may reconnect)
-    private val running = AtomicBoolean(false)
-    private var server: ServerSocket? = null
-    private var udp: DatagramSocket? = null
+    private val running = AtomicBoolean(false)   // true from start() until stop() or a failure: a second start() while true does nothing (never two servers)
+    private val lock = Any()
+    @Volatile private var generation = 0          // every start/stop makes a new number; the loops of an older number end by themselves
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var udp: DatagramSocket? = null
     @Volatile private var active: Socket? = null
+    @Volatile var state: P2pState = P2pState.STOPPED; private set
+    @Volatile var lastError: String? = null; private set
+    @Volatile var searchReady: Boolean = false; private set   // the nearby-search (UDP) socket is open
 
     /** something already here that may be offered to the sender: an unfinished part, or (migration) a file of the same size */
     private class Have(val length: Long, val read: () -> InputStream, val drop: () -> Unit, val twin: File?)
@@ -215,56 +237,126 @@ class P2pReceiver(
     private class Sink(val stream: OutputStream, val keep: (() -> Unit)? = null, val finish: (Boolean) -> Unit)
     private val verified = HashSet<String>()   // files of the running migration that arrived complete and passed the SHA-256 check: only these may be answered "already there" when the sender comes back
 
+    /**
+     * Opens the receiving port. Returns at once: everything slow (opening the port, clearing old unfinished files) runs on a background thread.
+     * The result arrives through [state] / the onState callback. Calling it again while it is starting or ready does nothing.
+     */
     fun start() {
-        if (!running.compareAndSet(false, true)) return
-        expireParts()   // unfinished files stay for 24 hours so that they can be continued
-        expireDownloads()
-        try {
-            val ss = ServerSocket()
-            try { ss.receiveBufferSize = 1 shl 20 } catch (e: Exception) { }   // big TCP window = more speed on fast Wi-Fi (must be set before bind)
-            ss.reuseAddress = true
-            ss.bind(InetSocketAddress(P2p.TCP_PORT))
-            server = ss
-        } catch (e: Exception) { running.set(false); throw e }
-        Thread { acceptLoop() }.also { it.isDaemon = true }.start()
-        Thread { udpLoop() }.also { it.isDaemon = true }.start()
+        var g = 0
+        synchronized(lock) {
+            if (!running.compareAndSet(false, true)) return
+            generation++; g = generation
+            state = P2pState.STARTING; lastError = null; searchReady = false
+        }
+        P2pDiag.add("receiver $g: starting on TCP ${P2p.TCP_PORT}, addresses ${P2p.localIps()}")
+        val mine = g
+        Thread({ boot(mine) }, "moveit-rx-start").also { it.isDaemon = true }.start()
     }
 
-    val isListening: Boolean get() = running.get()
+    /** true only while the port is really open and accepting (not just "start() was called") */
+    val isListening: Boolean get() = running.get() && state == P2pState.READY
+
+    private fun boot(g: Int) {
+        var bound: ServerSocket? = null
+        var err: Exception? = null
+        for (attempt in 1..4) {   // the port can still be closing from the previous screen: wait a little instead of failing at once
+            if (g != generation || !running.get()) return
+            try {
+                val s = ServerSocket()
+                try {
+                    try { s.receiveBufferSize = 1 shl 20 } catch (e: Exception) { }   // big TCP window = more speed on fast Wi-Fi (must be set before bind)
+                    s.reuseAddress = true
+                    s.bind(InetSocketAddress(P2p.TCP_PORT))
+                } catch (e: Exception) { try { s.close() } catch (x: Exception) { }; throw e }
+                bound = s; break
+            } catch (e: Exception) {
+                err = e
+                P2pDiag.add("receiver $g: bind attempt $attempt failed: ${e.javaClass.simpleName} ${e.message}")
+                try { Thread.sleep(250L * attempt) } catch (x: InterruptedException) { return }
+            }
+        }
+        val ss = bound
+        if (ss == null) {
+            val why = err?.message ?: "unknown error"
+            fail(g, "Cannot open port ${P2p.TCP_PORT} ($why). Another Move It screen or app may still be using it. Close Move It completely and open it again.")
+            return
+        }
+        synchronized(lock) {
+            if (g != generation || !running.get()) { try { ss.close() } catch (e: Exception) { }; return }   // stopped while opening: never leave the socket open
+            server = ss; state = P2pState.READY
+        }
+        P2pDiag.add("receiver $g: ready")
+        try { onState(P2pState.READY, null) } catch (e: Exception) { }
+        try { expireParts(); expireDownloads() } catch (e: Exception) { P2pDiag.add("receiver $g: clean-up of old files failed: ${e.message}") }   // unfinished files stay for 24 hours so that they can be continued
+        if (g != generation || !running.get()) return
+        Thread({ acceptLoop(g, ss) }, "moveit-rx-accept").also { it.isDaemon = true }.start()
+        Thread({ udpLoop(g) }, "moveit-rx-search").also { it.isDaemon = true }.start()
+    }
+
+    private fun fail(g: Int, why: String) {
+        synchronized(lock) {
+            if (g != generation) return
+            running.set(false); state = P2pState.FAILED; lastError = why
+            try { server?.close() } catch (e: Exception) { }
+            server = null
+        }
+        P2pDiag.add("receiver $g: FAILED: $why")
+        try { onState(P2pState.FAILED, why) } catch (e: Exception) { }
+    }
 
     fun stop() {
-        running.set(false)
-        try { server?.close() } catch (e: Exception) { }
-        try { udp?.close() } catch (e: Exception) { }
+        synchronized(lock) {
+            running.set(false); generation++   // the loops of the old number end by themselves, even if start() is called again at once
+            try { server?.close() } catch (e: Exception) { }
+            try { udp?.close() } catch (e: Exception) { }
+            server = null; udp = null; searchReady = false
+            if (state != P2pState.FAILED) state = P2pState.STOPPED
+        }
         try { active?.close() } catch (e: Exception) { }
+        P2pDiag.add("receiver: stopped")
     }
 
-    private fun udpLoop() {
+    private fun udpLoop(g: Int) {
+        var s: DatagramSocket? = null
         try {
-            val s = DatagramSocket(null as java.net.SocketAddress?)
-            s.reuseAddress = true
-            s.bind(InetSocketAddress(P2p.UDP_PORT))
-            udp = s
-            if (!running.get()) { s.close(); return }
+            val sock = DatagramSocket(null as java.net.SocketAddress?)
+            s = sock
+            sock.reuseAddress = true
+            sock.bind(InetSocketAddress(P2p.UDP_PORT))
+            synchronized(lock) {
+                if (g != generation || !running.get()) return
+                udp = sock; searchReady = true
+            }
             val buf = ByteArray(256)
-            while (running.get()) {
+            while (running.get() && g == generation) {
                 val pk = DatagramPacket(buf, buf.size)
-                s.receive(pk)
+                sock.receive(pk)
                 val msg = String(pk.data, 0, pk.length, Charsets.UTF_8)
                 if (msg == "MOVEIT-P2P?") {
                     val reply = JSONObject().put("app", "moveit-p2p").put("name", myName).put("port", P2p.TCP_PORT).toString().toByteArray(Charsets.UTF_8)
-                    s.send(DatagramPacket(reply, reply.size, pk.address, pk.port))
+                    sock.send(DatagramPacket(reply, reply.size, pk.address, pk.port))
                 }
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) {
+            // the port itself still works (a sender can type the address); only the automatic search is off
+            if (running.get() && g == generation) P2pDiag.add("receiver $g: nearby search (UDP ${P2p.UDP_PORT}) is off: ${e.javaClass.simpleName} ${e.message}")
+        } finally {
+            try { s?.close() } catch (e: Exception) { }
+            synchronized(lock) { if (udp === s) { udp = null; searchReady = false } }
+        }
     }
 
-    private fun acceptLoop() {
-        while (running.get()) {
-            val c: Socket = try { server?.accept() ?: return } catch (e: Exception) { return }
+    private fun acceptLoop(g: Int, ss: ServerSocket) {
+        while (running.get() && g == generation) {
+            val c: Socket = try { ss.accept() } catch (e: Exception) {
+                if (running.get() && g == generation) fail(g, "Receiving stopped unexpectedly (${e.message ?: e.javaClass.simpleName}). Open the receive screen again.")
+                break
+            }
             active = c
             try { handle(c) } catch (e: Exception) { } finally { try { c.close() } catch (x: Exception) { }; active = null }
         }
+        try { ss.close() } catch (e: Exception) { }   // this server socket is never left open
+        synchronized(lock) { if (server === ss) server = null }
     }
 
     private fun parseRequest(h: JSONObject, code: String): P2pRequest {

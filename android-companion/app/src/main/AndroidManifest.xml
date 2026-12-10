@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- QR scanner (asked when the user taps "Scan QR Code") -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -68,6 +69,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="moveit" android:host="pair" />
+                <data android:scheme="moveit" android:host="join" />
             </intent-filter>
         </activity>
         <activity android:name=".SmsComposeActivity" android:exported="true" android:theme="@style/AppTheme">
@@ -97,6 +99,9 @@
         </service>
         <receiver android:name=".InstallReceiver" android:exported="false" />
         <service android:name=".TransferService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".ChatService" android:exported="false" android:foregroundServiceType="dataSync|specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Local chat listener that the user starts for a chosen time and can stop" />
+        </service>
         <service android:name=".BackupService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".ShareService" android:exported="false" android:foregroundServiceType="dataSync|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Temporary file-sharing link server that the user starts and stops" />

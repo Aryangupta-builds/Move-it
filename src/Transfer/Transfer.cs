@@ -250,8 +250,11 @@ public class Receiver
     { this.code = code; this.dest = dest; this.raise = raise; this.prog = prog; deviceName = string.IsNullOrWhiteSpace(name) ? Environment.MachineName : name; }
 
     bool turboOn;
+    volatile bool listening;
+    /// <summary>True only while the TCP port is really open and accepting connections (not merely "Start() was called").</summary>
+    public bool IsListening => listening;
     public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); } _ = Task.Run(Discovery); _ = Task.Run(Serve); }
-    public void Stop() { if (turboOn) { turboOn = false; Turbo.Off(); } cts.Cancel(); try { l?.Stop(); } catch { } }
+    public void Stop() { if (turboOn) { turboOn = false; Turbo.Off(); } listening = false; cts.Cancel(); try { l?.Stop(); } catch { } }
 
     // Receiver-side cancel: tells the sender first (so it shows "Cancelled by receiver"), then aborts and cleans up.
     public void CancelTransfer()
@@ -278,18 +281,28 @@ public class Receiver
                 { var b = Encoding.UTF8.GetBytes(deviceName); await u.SendAsync(b, b.Length, r.RemoteEndPoint); }
             }
         }
+        catch (Exception e) when (!cts.IsCancellationRequested) { raise(new(RxState.Listening, "Nearby search is not available: " + e.Message)); }   // the port itself still works; only the automatic search is off
         catch { }
     }
 
     async Task Serve()
     {
+        TcpListener? mine = null;
         try
         {
-            l = new TcpListener(IPAddress.Any, Net.Port); try { l.Server.ReceiveBufferSize = 1 << 21; } catch { } l.Start();
-            while (!cts.IsCancellationRequested) { var c = await l.AcceptTcpClientAsync(cts.Token); try { c.NoDelay = true; c.SendBufferSize = 1 << 21; c.ReceiveBufferSize = 1 << 21; } catch { } _ = Task.Run(() => Handle(c)); }
+            var lis = new TcpListener(IPAddress.Any, Net.Port);
+            try { lis.Server.ReceiveBufferSize = 1 << 21; } catch { }
+            lis.Start();
+            mine = lis; l = lis;
+            if (cts.IsCancellationRequested) return;   // Stop() came while the port was opening: the finally block below closes it (it used to stay open)
+            listening = true;
+            while (!cts.IsCancellationRequested) { var c = await lis.AcceptTcpClientAsync(cts.Token); try { c.NoDelay = true; c.SendBufferSize = 1 << 21; c.ReceiveBufferSize = 1 << 21; } catch { } _ = Task.Run(() => Handle(c)); }
         }
+        catch (SocketException e) when (!cts.IsCancellationRequested && e.SocketErrorCode == SocketError.AddressAlreadyInUse)
+        { raise(new(RxState.Failed, "Cannot listen: port " + Net.Port + " is already used. Another Move It window or program has it. Close it and try again.")); }
         catch (Exception e) when (!cts.IsCancellationRequested) { raise(new(RxState.Failed, "Cannot listen: " + e.Message)); }
         catch { }
+        finally { listening = false; try { mine?.Stop(); } catch { } }   // always release the port, whatever ended the loop
     }
 
     string Safe(string rel, bool exact = false)

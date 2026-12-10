@@ -17,11 +17,12 @@ public static class Toasts
     public static void Init()
     {
         // button clicks of the question notification (Update / Skip / Always update); the handler must be added before Register()
-        try { AppNotificationManager.Default.NotificationInvoked += (_, e) => { try { if (e.Arguments.TryGetValue("act", out var act)) { if (act == "stopshare") StopShareRequested?.Invoke(); else Answered?.Invoke(act); } } catch { } }; } catch { }
+        try { AppNotificationManager.Default.NotificationInvoked += (_, e) => { try { if (e.Arguments.TryGetValue("act", out var act)) { if (act == "stopshare") StopShareRequested?.Invoke(); else if (act == "stopchat") StopChatRequested?.Invoke(); else if (act == "morechat") MoreChatRequested?.Invoke(); else if (act == "cancelfiles") { if (e.Arguments.TryGetValue("peer", out var p)) CancelFilesRequested?.Invoke(p); } else Answered?.Invoke(act); } } catch { } }; } catch { }
         try { AppNotificationManager.Default.Register(); ok = true; } catch { ok = false; }
         shareUp = true; ShareOff();   // a "Server is open" notification left by a Move It that was killed: nothing is shared now (forced once, even though this process posted none)
+        chatUp = true; ChatOff();     // the same for "Chat is receiving in the background"
         // safety net: if the process ends in a way that skips the normal close path (Environment.Exit, crash handler), the notification is still removed
-        try { AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { ShareOff(); } catch { } }; } catch { }
+        try { AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { ShareOff(); ChatOff(); foreach (var t in fileTags.ToList()) RemoveFileToast(t); } catch { } }; } catch { }
     }
 
     /// <summary>The person pressed a button of the question notification: "update", "skip" or "always".</summary>
@@ -31,6 +32,104 @@ public static class Toasts
     public static event Action? StopShareRequested;
 
     const string ShareTag = "moveit-share", ClosedTag = "moveit-share-closed";
+
+    /// <summary>The person pressed "Stop receiving" in the notification of chat background receiving.</summary>
+    public static event Action? StopChatRequested;
+    const string ChatTag = "moveit-chat-bg";
+    static bool chatUp;
+
+    // While Local Chat receives with its page closed, a notification stays in the Action Center with a Stop button (like an open share link): it is always visible and stoppable.
+    public static void ChatOn(string text)
+    {
+        if (!ok) return;
+        try
+        {
+            var n = new AppNotificationBuilder().SetScenario(AppNotificationScenario.Reminder)
+                .AddText("Chat is receiving in the background").AddText(Clip(text, 60))
+                .AddButton(new AppNotificationButton("Stop receiving").AddArgument("act", "stopchat"))
+                .BuildNotification();
+            n.Tag = ChatTag; n.Group = Group; n.ExpiresOnReboot = true;
+            AppNotificationManager.Default.Show(n);
+            chatUp = true;
+        }
+        catch { }
+    }
+
+    public static void ChatOff()
+    {
+        if (!ok) return;
+        if (chatUp) { chatUp = false; RemoveNow(ChatTag); }
+    }
+
+    // a new chat message: who it is from, never what it says
+    public static void ChatMessage(string name)
+    {
+        if (!ok) return;
+        try
+        {
+            var n = new AppNotificationBuilder().AddText("New chat message").AddText("From " + Clip(name, 40)).BuildNotification();
+            n.Tag = "moveit-chat-msg"; n.Group = Group; n.ExpiresOnReboot = true; n.Expiration = DateTimeOffset.Now.AddHours(1);
+            AppNotificationManager.Default.Show(n);
+        }
+        catch { }
+    }
+
+    public static event Action? MoreChatRequested;
+    public static event Action<string>? CancelFilesRequested;
+
+    static uint fileSeq;
+    static readonly HashSet<string> fileTags = new();
+    static string FileTag(string peer) => "xf-" + (peer.Length > 50 ? peer.Substring(0, 50) : peer);
+
+    public static void FileProgress(string peer, string name, double part, bool first)
+    {
+        if (!ok) return;
+        try
+        {
+            var data = new AppNotificationProgressData(++fileSeq) { Value = Math.Clamp(part, 0, 1), Status = "Transferring" };
+            if (!first) { _ = AppNotificationManager.Default.UpdateAsync(data, FileTag(peer), Group); return; }
+            var n = new AppNotificationBuilder().AddText(Clip("Files with " + name, 60))
+                .AddProgressBar(new AppNotificationProgressBar().BindValue().BindStatus())
+                .AddButton(new AppNotificationButton("Cancel files").AddArgument("act", "cancelfiles").AddArgument("peer", peer))
+                .BuildNotification();
+            n.Tag = FileTag(peer); n.Group = Group; n.ExpiresOnReboot = true; n.Progress = data;
+            AppNotificationManager.Default.Show(n);
+            fileTags.Add(n.Tag);
+        }
+        catch { }
+    }
+
+    public static void FileProgressOff(string peer) => RemoveFileToast(FileTag(peer));
+    static void RemoveFileToast(string tag)
+    {
+        if (!ok) return;
+        try { _ = AppNotificationManager.Default.RemoveByTagAndGroupAsync(tag, Group); fileTags.Remove(tag); } catch { }
+    }
+
+    public static void ChatEnding()
+    {
+        if (!ok) return;
+        try
+        {
+            var n = new AppNotificationBuilder().AddText("Chat stops receiving soon").AddText("Background receiving ends in about 5 minutes.")
+                .AddButton(new AppNotificationButton("Keep 1 more hour").AddArgument("act", "morechat")).BuildNotification();
+            n.Tag = "moveit-chat-info"; n.Group = Group; n.ExpiresOnReboot = true; n.Expiration = DateTimeOffset.Now.AddMinutes(5);
+            AppNotificationManager.Default.Show(n);
+        }
+        catch { }
+    }
+
+    public static void ChatInfo(string title, string text)
+    {
+        if (!ok) return;
+        try
+        {
+            var n = new AppNotificationBuilder().AddText(Clip(title, 40)).AddText(Clip(text, 80)).BuildNotification();
+            n.Tag = "moveit-chat-info"; n.Group = Group; n.ExpiresOnReboot = true; n.Expiration = DateTimeOffset.Now.AddMinutes(30);
+            AppNotificationManager.Default.Show(n);
+        }
+        catch { }
+    }
 
     // While a share link is open a notification stays in the Action Center (scenario Reminder = it does not disappear by itself) with a Stop sharing button.
     // It is shown even when "transfer finished" notifications are off, because an open server is something the person must always be able to see and stop.

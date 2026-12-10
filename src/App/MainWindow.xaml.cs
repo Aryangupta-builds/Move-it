@@ -64,6 +64,7 @@ public sealed partial class MainWindow : Window
         };
         LoadSettings();
         HookAskUpdates();
+        InitChatBackground();   // Local Chat: receiving in the background (ChatMessagesUi.cs)
         StartAutoScheduler();
         Net.PlainWarning = host =>
         {
@@ -177,6 +178,7 @@ public sealed partial class MainWindow : Window
         if (!trayForShare) return;
         trayForShare = false;
         if (cfg.TrayEnabled) return;
+        if (ChatEngine.BackgroundActive) { chatTrayTemp = true; return; }   // chat still receives: the tray stays
         if (AppWindow.IsVisible) { tray?.Hide(); return; }
         if (rxReceiving || Sending || queueRunning || bgBusy) { tray?.Hide(); AppWindow.Show(); Activate(); return; }
         exitRequested = true; Close();
@@ -210,6 +212,7 @@ public sealed partial class MainWindow : Window
             if (tray is { Visible: false }) { tray.Show(); if (tray.Visible && !cfg.TrayEnabled) trayForShare = true; }
             if (tray is { Visible: true }) { e.Cancel = true; AppWindow.Hide(); return; }
         }
+        if (KeepForChat(e)) return;   // Local Chat receives in the background: hide in the tray
         if (queueRunning) { e.Cancel = true; return; }   // close the queue window first (that cancels it)
         if (!closeConfirmed && bgBusy && !(rxReceiving || Sending))
         {

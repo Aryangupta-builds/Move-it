@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useScrolled } from "../hooks.js";
 import { WinBtn, AndBtn } from "./Dl.jsx";
 
-const NAV = [["#story", "Story"], ["#features", "Features"], ["#how", "How It Works"], ["#faq", "FAQ"], ["#download", "Download"]];
+const NAV = [["#story", "Story"], ["#features", "Features"], ["#local-chat", "Local Chat"], ["#how", "How It Works"], ["#faq", "FAQ"], ["#download", "Download"]];
 
 export default function Header({ os, apk }) {
   const [open, setOpen] = useState(false);
