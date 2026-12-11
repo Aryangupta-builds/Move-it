@@ -23,6 +23,7 @@ namespace MoveIt;
 public sealed partial class MainWindow
 {
     Grid SharePage = null!; StackPanel shareBody = null!;
+    StackPanel? lsDoneBox; TextBlock? lsDoneText;
     LinkShare? lshare; QuickTunnel? ltunnel; DispatcherTimer? lsTimer, lsWait;
     int lsWaitSecs; TextBlock? lsWaitText;   // "Opening a secure link" screen: seconds waited + its status line
     readonly List<string> lsPicked = new();
@@ -436,7 +437,7 @@ public sealed partial class MainWindow
             lshare = s; lsLocal = local; lsUrl = ""; lsDirect = ""; lsQr = null; lsChoosing = false;
             s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareClose("Sharing finished. The link has expired."); });
             // all files sent (or time up): the link already shows "expired" to visitors; the server (and the tunnel of a global link) close by themselves after the grace time (LinkShare.Grace)
-            s.Expired = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; lsNote = "The link has expired."; Toasts.ShareOff(); try { Toasts.Notify("Link expired", "The link has ended. Visitors now see that it has expired."); } catch { } if (current == SharePage) RenderShareLive(); });   // NOT ShareStop(): the server (and tunnel) must stay up for the grace time so visitors see the expired page, not Cloudflare's Error 1033
+            s.Expired = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; lsNote = "The link has expired."; Toasts.ShareOff(); try { Toasts.Notify("Link expired", "The link has ended. New visitors cannot download any more."); } catch { } if (current == SharePage) RenderShareLive(); });   // NOT ShareStop(): the server (and tunnel) must stay up for the grace time so visitors see the expired page, not Cloudflare's Error 1033
             // the Wi-Fi or cable address of a local link disappeared: the link cannot work any more, so it is closed (a new link gets the new address)
             s.LanLost = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareClose("The network changed, so the local link stopped working. Create a new link."); });
             if (local)
@@ -644,6 +645,12 @@ public sealed partial class MainWindow
 
         var stop = RedButton("Stop sharing", () => ShareClose("You stopped sharing. The link no longer works."));
         stop.HorizontalAlignment = HorizontalAlignment.Stretch;
+        lsDoneBox = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
+        lsDoneText = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center };
+        var keepOn = new Button { Content = "Keep sharing", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        keepOn.Click += (_, _) => { lshare?.KeepSharing(); if (lsDoneBox != null) lsDoneBox.Visibility = Visibility.Collapsed; };
+        lsDoneBox.Children.Add(lsDoneText); lsDoneBox.Children.Add(keepOn);
+        rcol.Children.Add(lsDoneBox);
         rcol.Children.Add(stop);
 
         var mainGrid = new Grid { ColumnSpacing = 20, RowSpacing = 16 };
@@ -705,7 +712,7 @@ public sealed partial class MainWindow
         var info = Centered($"{got:N0} of {s.Items.Count:N0} file(s) downloaded. People who open the link now see \"This link has been expired\".", "MiCaption"); info.Opacity = 0.85; col.Children.Add(info);
         var again = ABtn("Share more files", () => { ShareStop(); lsNote = ""; RenderSharePick(); }, true); again.HorizontalAlignment = HorizontalAlignment.Center; again.MinWidth = 200; col.Children.Add(again);
         var done = ABtn("Done", () => { ShowPage(TxChoosePage); }); done.HorizontalAlignment = HorizontalAlignment.Center; done.MinWidth = 200; col.Children.Add(done);
-        var note = Centered("The link closes completely a few minutes from now.", "MiCaption"); note.Opacity = 0.65; col.Children.Add(note);
+        var note = Centered("The server closes completely by itself shortly.", "MiCaption"); note.Opacity = 0.65; col.Children.Add(note);
         shareBody.Children.Add(col);
     }
 
@@ -727,6 +734,9 @@ public sealed partial class MainWindow
             var left = s.ExpiresUtc - DateTime.UtcNow;
             lsStopsText.Text = s.IsExpired ? "Expired" : left.TotalSeconds <= 0 ? "Stopped" : UiKit.Duration(left.TotalSeconds);
         }
+        var stopsIn = s.StopsIn;
+        if (lsDoneBox != null) lsDoneBox.Visibility = stopsIn != null ? Visibility.Visible : Visibility.Collapsed;
+        if (lsDoneText != null && stopsIn is TimeSpan si) lsDoneText.Text = $"All files downloaded. Stopping in {(int)si.TotalMinutes}:{si.Seconds:00}";
         var dls = s.Downloads();
         if (dls.Count == 0)
         {

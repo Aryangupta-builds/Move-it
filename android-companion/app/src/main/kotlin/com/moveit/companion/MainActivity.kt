@@ -898,7 +898,9 @@ class MainActivity : Activity() {
         val (kind, colour) = when (title) {
             "This ${deviceWord}" -> "phone" to 0xFF2F7BF5.toInt()
             "Backup" -> "usb" to Theme.TILE_GREEN
-            "Chat" -> "devices" to 0xFF7A4DFF.toInt()
+            "Chat", "Local Chat (Beta)" -> "chat" to 0xFF7A4DFF.toInt()
+            "Link sharing" -> "globe" to 0xFF0EA5E9.toInt()
+            "Updates" -> "up" to 0xFF14B8A6.toInt()
             "Appearance" -> "sun" to 0xFF8B5CF6.toInt()
             "General" -> "sliders" to Theme.TILE_BLUE
             "Where files are saved" -> "download" to 0xFF16A34A.toInt()
@@ -951,25 +953,28 @@ class MainActivity : Activity() {
     // ---------- Clean up / Backup rows (used by Settings) ----------
     private fun showSettings() {
         val s = setV ?: return
+        val fresh = s.visibility != View.VISIBLE   // opened from somewhere else: start at the beginning
+        if (fresh) settingsSel = -1
         s.removeAllViews()
         val sp = getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE)
         val bg = try { (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName) } catch (e: Exception) { false }
         val notif = try { (getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (e: Exception) { true }
-        fun add(c: View) = s.addView(c, lp(bottom = 12))
+        val cards = ArrayList<Pair<Int, View>>()
+        fun add(cat: Int, c: View) { cards.add(cat to c) }
         // Backup: the only tool section in Settings
-        add(settingsGroup("Backup", "Copies that stay with you: on this ${deviceWord}, a USB drive or a folder you choose.") {
+        add(2, settingsGroup("Backup", "Copies that stay with you: on this ${deviceWord}, a USB drive or a folder you choose.") {
             addView(actionRow("usb", "Backup full device", "Files, contacts, calls, calendar and texts.") { backup.fullStart() }, lp(top = 8))
             addView(actionRow("folder", "Backup one file", "Copy a single file to a drive or folder.") { backup.oneStart() }, lp(top = 8))
             addView(actionRow("upload", "Restore from a backup", "Put things back from a Move It backup.") { backup.restoreStart() }, lp(top = 8))
         })
         // Appearance
-        add(settingsGroup("Appearance", "System, light or dark.") {
+        add(0, settingsGroup("Appearance", "System, light or dark.") {
             addView(Segmented(this@MainActivity, listOf("System", "Light", "Dark"), Theme.pref(this@MainActivity)) { i ->
                 sp.edit().putInt("theme", i).apply(); recreate()
             }, lp(top = 8))
         })
         // General
-        add(settingsGroup("General", "The name other devices see.") {
+        add(0, settingsGroup("General", "The name other devices see.") {
             addView(label("The name other devices see", 12f, GREY, false), lp(top = 12))
             val nameBox = field(this, Build.MANUFACTURER + " " + Build.MODEL, InputType.TYPE_CLASS_TEXT)
             nameBox.setText(sp.getString("device_name", "") ?: "")
@@ -986,16 +991,16 @@ class MainActivity : Activity() {
             addView(nb, lp(top = 8))
         })
         // Link sharing
-        add(settingsGroup("Link sharing", "What goes out with a shared link.") {
+        add(3, settingsGroup("Link sharing", "What goes out with a shared link.") {
             addView(switchRow("MOVE IT card", "Share a picture card with the link: a padlock when it has a password, otherwise a preview of the file.", ShareCard.cardOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_card", v).apply() }, lp(top = 8))
             addView(switchRow("MOVE IT line before the link", "For apps that cannot send a picture: \"Shared with MOVE IT\" is put in front of the link.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).apply() }, lp(top = 8))
         })
         // Local Chat
-        add(settingsGroup("Chat", "Private messages and files between your paired devices.") {
+        add(4, settingsGroup("Local Chat (Beta)", "Under development. Private messages and files between your paired devices.") {
             addView(actionRow("devices", "Pair devices", "Add a Windows laptop, a phone or a tablet.") { chat.show() }, lp(top = 8))
         })
         // Notifications
-        add(settingsGroup("Notifications", "What Move It tells you while it works.") {
+        add(1, settingsGroup("Notifications", "What Move It tells you while it works.") {
             addView(switchRow("Transfer finished notification", "Show a notification when a transfer ends.", TransferService.doneNoteOn(this@MainActivity)) { v -> sp.edit().putBoolean("note_done", v).apply() }, lp(top = 8))
             addView(switchRow("File name in the progress notification", "Off shows the percentage only.", TransferService.showFile(this@MainActivity)) { v -> sp.edit().putBoolean("note_file", v).apply() }, lp(top = 8))
             addView(actionRow("bell", "Notification settings", if (notif) "Progress notification: on" else "Progress notification: off") {
@@ -1006,7 +1011,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         // Background, permissions and where files go
-        add(settingsGroup("Background and permissions", "Keep transfers running, and where files are saved.") {
+        add(1, settingsGroup("Background and permissions", "Keep transfers running, and where files are saved.") {
             addView(actionRow("sliders", "Background and battery", if (bg) "Background transfers: allowed" else "Background transfers: not allowed") {
                 try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
             }, lp(top = 8))
@@ -1027,7 +1032,7 @@ class MainActivity : Activity() {
         
         })
         // Privacy and security
-        add(settingsGroup("Privacy and security", "Encryption, texts and history.") {
+        add(5, settingsGroup("Privacy and security", "Encryption, texts and history.") {
             addView(label("Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest Move It (the app tells you when it is not). File names and the pairing code are still visible on the local network.\nShare with a link: the public link goes through localhost.run (a relay run by someone else) and only while you share.", 12f, GREY, false), lp(top = 8))
             addView(actionRow("info", "Privacy Policy", "") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this ${deviceWord}.") } }, lp(top = 8))
             addView(actionRow("trash", "Clear transfer history (" + TransferHistory.list(this@MainActivity).size + ")", "") {
@@ -1036,7 +1041,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         // About
-        add(settingsGroup("About", "") {
+        add(7, settingsGroup("About", "") {
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(logoMark(40), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
             val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -1044,13 +1049,95 @@ class MainActivity : Activity() {
             row.addView(col)
             addView(row, lp(top = 8))
             addView(label("Your files go straight between your own devices over your local network. No cloud and no account. Share with a link is the one exception.", 12f, GREY, false), lp(top = 12))
+        })
+        add(6, settingsGroup("Updates", "New versions of Move It.") {
             addView(switchRow("Auto updater", "Once a week I ask if you want to open the official download page.", sp.getBoolean("auto_update", false)) { v -> sp.edit().putBoolean("auto_update", v).apply() }, lp(top = 8))
             addView(actionRow("up", "Check for a new version", "") { openReleases() }, lp(top = 8))
         })
-        // tablet: two columns, groups placed left and right in turn
-        setColumn(tablet)
-        s.tabletSplit(0, (1 until s.childCount step 2).toSet())
-        hideMainViews(); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0); fadeIn(s)
+        showSettingsCategories(s, cards)
+        hideMainViews(); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0)
+        if (settingsSel >= 0 && resources.configuration.screenWidthDp < 720) backAction = { settingsSel = -1; showSettings() }
+        else backAction = { showHome() }
+        if (fresh) fadeIn(s)
+    }
+
+    private var settingsSel = -1
+
+    private fun textsIn(v: View): List<TextView> = when (v) {
+        is TextView -> if (v is android.widget.EditText || v.text.isNullOrBlank()) emptyList() else listOf(v)
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { textsIn(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    /** tablet: categories on the left, the chosen one on the right. Phone: the category list, then one category at a time. */
+    private fun showSettingsCategories(s: LinearLayout, cards: List<Pair<Int, View>>) {
+        val names = listOf("General and appearance", "Transfers", "Backup", "Sharing link", "Local Chat (Beta)", "Privacy and security", "Updates", "About")
+        val icons = listOf("sun", "transfers", "folder", "globe", "chat", "shield", "up", "info")
+        val wide = resources.configuration.screenWidthDp >= 720
+        setColumn(wide)
+        if (wide && settingsSel < 0) settingsSel = 0
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val index = ArrayList<Triple<Int, String, String>>()   // category, setting title, all its words
+        for ((cat, card) in cards) {
+            val group = card as? LinearLayout ?: continue
+            group.background = box(Theme.card, 12)
+            for (k in 0 until group.childCount) {
+                val child = group.getChildAt(k)
+                val texts = textsIn(child)
+                if (texts.isNotEmpty()) index.add(Triple(cat, texts[0].text.toString(), texts.joinToString(" ") { it.text.toString() }))
+                val row = child as? LinearLayout ?: continue
+                val isSwitch = row.childCount == 2 && row.getChildAt(1) is WinSwitch
+                val isAction = row.childCount == 3 && row.getChildAt(0) is GlyphIcon
+                if (isSwitch || isAction) texts.forEachIndexed { n, t -> t.textSize = ts(if (n == 0) 16f else 13f) }
+                if (isSwitch) row.addView(GlyphIcon(this, icons[cat]).apply { tint = Theme.acc }, 0, lp(20, 20, end = 12))
+            }
+        }
+        val search = field(s, "Search settings", InputType.TYPE_CLASS_TEXT)
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) {
+                val q = e?.toString()?.trim() ?: ""
+                body.visibility = if (q.isEmpty()) View.VISIBLE else View.GONE
+                results.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
+                results.removeAllViews()
+                if (q.isEmpty()) return
+                val hits = index.filter { it.third.contains(q, true) || names[it.first].contains(q, true) }
+                if (hits.isEmpty()) results.addView(label("No setting matches. Try another word.", 13f, Theme.grey))
+                for (h in hits) results.addView(actionRow(icons[h.first], h.second, names[h.first]) { settingsSel = h.first; showSettings() }, lp(bottom = 8))
+            }
+            override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+            override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+        })
+        s.addView(results, lp(top = 12))
+        s.addView(body, lp(top = 12))
+        val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (n in names.indices) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(56); setPadding(dp(16), dp(8), dp(16), dp(8))
+                background = box(if (wide && n == settingsSel) Theme.field else Theme.card, 12, 0)
+                isSelected = wide && n == settingsSel
+                setOnClickListener { settingsSel = n; showSettings() }
+            }
+            row.addView(GlyphIcon(this, icons[n]).apply { tint = if (n == settingsSel) Theme.acc else Theme.grey }, lp(24, 24, end = 16))
+            row.addView(label(names[n], 16f, Theme.ink))
+            menu.addView(row, lp(bottom = 4))
+        }
+        val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (settingsSel >= 0) detail.addView(label(names[settingsSel].uppercase(), 12f, Theme.grey, true).apply { if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true }, lp(bottom = 8))
+        for ((cat, card) in cards) if (cat == settingsSel) detail.addView(card, lp(bottom = 12))
+        if (wide) {
+            val two = LinearLayout(this)
+            two.addView(menu, LinearLayout.LayoutParams(dp(260), -2))
+            val holder = android.widget.FrameLayout(this)
+            val room = resources.configuration.screenWidthDp - 340
+            holder.addView(detail, android.widget.FrameLayout.LayoutParams(if (room > 720) dp(720) else -1, -2, Gravity.CENTER_HORIZONTAL))
+            two.addView(holder, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = dp(24) })
+            body.addView(two, lp())
+        } else if (settingsSel < 0) body.addView(menu, lp())
+        else {
+            body.addView(ghostButton("All settings") { settingsSel = -1; showSettings() }, lp(bottom = 12))
+            body.addView(detail, lp())
+        }
     }
 
     private fun openReleases() {

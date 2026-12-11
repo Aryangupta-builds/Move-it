@@ -38,7 +38,7 @@ public sealed partial class MainWindow
         });
         ChatEngine.Changed += chatChanged;
         ChatEngine.EnterPage();
-        chatPresence = peer => DispatcherQueue.TryEnqueue(() => { if (chatPresenceLabels.TryGetValue(peer, out var tb)) tb.Text = ChatPresenceText(peer); ChatSideSoon(); });
+        chatPresence = peer => DispatcherQueue.TryEnqueue(() => { if (chatPresenceLabels.TryGetValue(peer, out var tb)) tb.Text = tb.Tag as string == "short" ? ChatShortPresence(peer) : ChatPresenceText(peer); ChatSideSoon(); });
         ChatEngine.Presence += chatPresence;
         ChatEngine.Start(out var err);
         if (err.Length > 0) DispatcherQueue.TryEnqueue(async () => await Msg("Chat is not listening", err + " You can still send messages, but this laptop cannot receive them."));
@@ -59,18 +59,15 @@ public sealed partial class MainWindow
 
     static string ChatStatus(string s) => s switch { "sending" => "sending…", "sent" => "sent", "delivered" => "delivered", "failed" => "not sent", _ => "" };
 
-    void AddChatConversation(StackPanel card, ChatDevice d, Action render)
+    /// the bubbles of one device conversation (day chips, retry buttons, one-view notes): used by the old page and by the new conversation view
+    StackPanel ChatDeviceMessageList(ChatDevice d, Action render)
     {
-        card.Children.Add(new TextBlock { Text = "Messages are sent only over an encrypted connection to this device (its identity is verified first, and every connection uses new keys). If no such connection can be made, nothing is sent. " + ChatSavedText(), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-        var ips = ChatPeers.Ips(d.Id);
-        card.Children.Add(new TextBlock { Text = ips.Count == 0 ? "Address: not known yet" : "Address: " + string.Join(", ", ips), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-
-        card.Children.Add(ChatSearchToggle(d.Id, render));
         var msgs = ChatStore.History(d.Id);
         chatFocus.Remove(d.Id, out var focusRef);
+        if (focusRef != null) chatFromBottom[d.Id] = -1;   // opened from a search: show that message, not the bottom
         var shown = ChatShownCount(d.Id, msgs.Count, focusRef == null ? -1 : msgs.FindIndex(x => x.Id == focusRef));
         var hl = chatSearches.TryGetValue(d.Id, out var sst) && chatSearchOpen.Contains(d.Id) ? sst.Query : null;
-        var list = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
+        var list = new StackPanel { Spacing = 0, Margin = new Thickness(0, 8, 0, 0) };
         if (msgs.Count == 0) list.Children.Add(new TextBlock { Text = "No messages yet.", Style = ChatRes("MiCaption") });
         if (msgs.Count > shown) list.Children.Add(ChatEarlierButton(d.Id, shown, render));
         long lastDay = -1;
@@ -95,10 +92,23 @@ public sealed partial class MainWindow
                 retry = rb;
             }
             var why = m.Mine && m.Status == "failed" && chatFail.TryGetValue(m.Id, out var reason) ? "Not sent: " + reason : null;
-            if (m.View != 0) { list.Children.Add(ChatViewBubble(d.Id, m, retry, why, render)); continue; }   // one-view: the text is never drawn in the list
-            list.Children.Add(ChatBubble(null, m.Text, ChatStamp(m.Ts) + (m.Mine ? "  •  " + ChatStatus(m.Status) : "") + ChatDeletes(m), m.Mine, retry, why, m.Id == focusRef, hl));
+            if (m.View != 0) { ChatAddRun(list, ChatViewBubble(d.Id, m, retry, why, render), m.Mine ? "me" : "other"); continue; }   // one-view: the text is never drawn in the list
+            ChatAddRun(list, ChatBubble(null, m.Text, ChatStamp(m.Ts) + (m.Mine ? "  " + ChatTicks(m.Status) : "") + ChatDeletes(m), m.Mine, retry, why, m.Id == focusRef, hl), m.Mine ? "me" : "other");
         }
-        card.Children.Add(list);
+        return list;
+    }
+
+    /// sending, one tick = sent, two = delivered
+    static string ChatTicks(string s) => s switch { "sending" => "…", "sent" => "✓", "delivered" => "✓✓", "failed" => "not sent", _ => "" };
+
+    void AddChatConversation(StackPanel card, ChatDevice d, Action render)
+    {
+        card.Children.Add(new TextBlock { Text = "Messages are sent only over an encrypted connection to this device (its identity is verified first, and every connection uses new keys). If no such connection can be made, nothing is sent. " + ChatSavedText(), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+        var ips = ChatPeers.Ips(d.Id);
+        card.Children.Add(new TextBlock { Text = ips.Count == 0 ? "Address: not known yet" : "Address: " + string.Join(", ", ips), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+
+        card.Children.Add(ChatSearchToggle(d.Id, render));
+        card.Children.Add(ChatDeviceMessageList(d, render));
 
         var send = new Button { Content = "Send", Style = ChatRes("MiPrimaryButton") };
         var (box, hint) = ChatComposer("Write a message", d.Id, send, true);
@@ -181,9 +191,9 @@ public sealed partial class MainWindow
         if (retry != null) bubble.Children.Add(retry);
         return new Border
         {
-            Padding = new Thickness(10), CornerRadius = new CornerRadius(10), MaxWidth = 440,
+            Padding = new Thickness(12, 8, 12, 8), CornerRadius = ChatBubbleCorners(m.Mine), MaxWidth = 540,
             HorizontalAlignment = m.Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Background = (Brush)Application.Current.Resources[m.Mine ? "CardBackgroundFillColorSecondaryBrush" : "CardBackgroundFillColorDefaultBrush"],
+            Background = ChatBubbleBrush(m.Mine), RequestedTheme = ChatBubbleTheme(m.Mine),
             Child = bubble
         };
     }
@@ -210,9 +220,9 @@ public sealed partial class MainWindow
         if (again != null) bubble.Children.Add(again);
         return new Border
         {
-            Padding = new Thickness(10), CornerRadius = new CornerRadius(10), MaxWidth = 440,
+            Padding = new Thickness(12, 8, 12, 8), CornerRadius = ChatBubbleCorners(mine), MaxWidth = 540,
             HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Background = (Brush)Application.Current.Resources[mine ? "CardBackgroundFillColorSecondaryBrush" : "CardBackgroundFillColorDefaultBrush"],
+            Background = ChatBubbleBrush(mine), RequestedTheme = ChatBubbleTheme(mine),
             Child = bubble
         };
     }
@@ -474,8 +484,8 @@ public sealed partial class MainWindow
     Border ChatBubble(string? who, string text, string stamp, bool mine, Button? extra, string? note = null, bool found = false, string? highlight = null)
     {
         var bubble = new StackPanel { Spacing = 2 };
-        if (who != null) bubble.Children.Add(new TextBlock { Text = who, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+        if (who != null && !mine) bubble.Children.Add(new TextBlock { Text = who, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12, Foreground = ChatHue(who), TextWrapping = TextWrapping.Wrap });   // a member of a group: its own colour
+        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, FontSize = 15 };
         var q = found && highlight != null ? ChatSearch.Prepare(highlight) : "";
         if (q.Length > 0 && ChatSearch.Nfc(text) == text) ChatRuns(tb, text, q); else tb.Text = text;   // the match is marked only in the message that was opened from a search
         tb.ContextFlyout = ChatMenu(tb, text);
@@ -487,8 +497,8 @@ public sealed partial class MainWindow
             more.Click += (_, _) => { var fold = tb.MaxLines == 0; tb.MaxLines = fold ? 10 : 0; more.Content = fold ? "Show the whole message" : "Show less"; };
             bubble.Children.Add(more);
         }
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        row.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), VerticalAlignment = VerticalAlignment.Center });
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };   // time and ticks at the bottom right, like WhatsApp
+        row.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
         var copyLink = new HyperlinkButton { Content = "Copy", Padding = new Thickness(6, 0, 6, 0), MinHeight = 0, FontSize = 12, Opacity = 0 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(copyLink, "Copy message");
         copyLink.Click += (_, _) => copyLink.Content = ChatCopy(text) ? "Copied" : "Could not copy";
@@ -498,9 +508,9 @@ public sealed partial class MainWindow
         if (extra != null) bubble.Children.Add(extra);
         var border = new Border
         {
-            Padding = new Thickness(10), CornerRadius = new CornerRadius(10), MaxWidth = 440,
+            Padding = new Thickness(12, 8, 12, 6), CornerRadius = ChatBubbleCorners(mine), MaxWidth = 540, MinWidth = 64,
             HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Background = (Brush)Application.Current.Resources[mine ? "CardBackgroundFillColorSecondaryBrush" : "CardBackgroundFillColorDefaultBrush"],
+            Background = ChatBubbleBrush(mine), RequestedTheme = ChatBubbleTheme(mine),
             Child = bubble
         };
         void Show(bool on) { copyLink.Opacity = on ? 1 : 0; if (!on) copyLink.Content = "Copy"; }
@@ -530,10 +540,10 @@ public sealed partial class MainWindow
     }
 
     /// a centred line when the day changes; returns the day of this message
-    static long AddChatDay(StackPanel list, long ms, long lastDay)
+    long AddChatDay(StackPanel list, long ms, long lastDay)
     {
         var day = ChatLocal(ms).Date.Ticks;
-        if (day != lastDay) list.Children.Add(new TextBlock { Text = ChatDayText(ms), Style = ChatRes("MiCaption"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 2) });
+        if (day != lastDay) list.Children.Add(new Border { Background = ChatPChip, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 3, 12, 3), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 4), Child = new TextBlock { Text = ChatDayText(ms), FontSize = 12 } });   // a round "Today" chip
         return day;
     }
 
@@ -689,7 +699,7 @@ public sealed partial class MainWindow
         var open = new Button { Content = "Open in context", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
         open.Click += (_, _) => { chatFocus[h.Key] = h.Ref; openChatPeer = h.Key; render(); };
         col.Children.Add(open);
-        return new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(10), Background = (Brush)Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"], Child = col };
+        return new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(10), Background = ChatPChip, Child = col };
     }
 
     /// the message box: Enter starts a new line, Ctrl+Enter sends (a plain Enter would also fire while a Hindi or other input method is still composing a word). The length is counted in the
@@ -748,27 +758,28 @@ public sealed partial class MainWindow
         return "  •  deletes at " + at.ToString(at.Date == DateTime.Today ? "T" : "g");
     }
 
-    void AddGroupConversation(StackPanel card, ChatGroup g, Action render)
+    /// the bubbles of one group conversation: used by the old page and by the new conversation view
+    StackPanel ChatGroupMessageList(ChatGroup g, Action render)
     {
         var key = "g:" + g.Id; var me = ChatId.DeviceId();
-        var gks = ChatGroupKeys.Status(g);
-        card.Children.Add(new TextBlock { Text = "Messages go to the owner of the group, which forwards them to the others, so the owner's device must be on with chat open (or receiving in the background). Each message is signed by its sender, so the owner cannot change it or write one in another device's name. " + gks.Text + " The owner's device passes the messages on and, as a member of the group, can read them; a device that is not in the group cannot. " + ChatSavedText(), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-        card.Children.Add(ChatSearchToggle(key, render));
         var msgs = ChatGroupStore.History(g.Id);
         chatFocus.Remove(key, out var focusRef);
+        if (focusRef != null) chatFromBottom[key] = -1;
         var shown = ChatShownCount(key, msgs.Count, focusRef == null ? -1 : msgs.FindIndex(x => ChatSearch.GroupRef(x.From, x.Id) == focusRef));
         var hl = chatSearches.TryGetValue(key, out var sst) && chatSearchOpen.Contains(key) ? sst.Query : null;
-        var list = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
+        var list = new StackPanel { Spacing = 0, Margin = new Thickness(0, 8, 0, 0) };
         if (msgs.Count == 0) list.Children.Add(new TextBlock { Text = "No messages yet.", Style = ChatRes("MiCaption") });
         if (msgs.Count > shown) list.Children.Add(ChatEarlierButton(key, shown, render));
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        long lastDay = -1;
+        long lastDay = -1; string? lastRun = null;
         for (int i = msgs.Count - shown; i < msgs.Count; i++)
         {
             var m = msgs[i];
             var mine = m.From == me;
             var at = Math.Min(m.Ts, m.At);   // the earlier of the sender's time and the time it arrived here
+            var dayBefore = lastDay;
             lastDay = AddChatDay(list, at, lastDay);
+            if (lastDay != dayBefore) lastRun = null;   // a new day starts a new run
             var busy = chatRetrying.Contains(m.Id);
             var open = mine && m.To.Any(x => !m.Acked.Contains(x)) && !(m.View == 0 && m.Exp > 0 && m.Text.Length == 0);   // an erased disappearing message is not sent again
             if (!open) chatFail.Remove(m.Id);
@@ -788,10 +799,20 @@ public sealed partial class MainWindow
             }
             var why = open && chatFail.TryGetValue(m.Id, out var reason) ? "Not delivered to everybody yet: " + reason : null;
             var who = mine ? "You" : ChatDeviceLabel(m.From, GroupRules.Find(g, m.From)?.Name ?? "A device that left the group");
-            if (m.View != 0) { list.Children.Add(ChatGroupViewBubble(g, m, who, ChatStamp(at) + (mine ? "  •  " + GroupStatus(g, m) : ""), again, why, render)); continue; }   // one-view: the text is never drawn in the list
-            list.Children.Add(ChatBubble(who, m.Text, ChatStamp(at) + (mine ? "  •  " + GroupStatus(g, m) : "") + GroupDeletes(m), mine, again, why, ChatSearch.GroupRef(m.From, m.Id) == focusRef, hl));
+            var runKey = mine ? "me" : who; var firstOfRun = runKey != lastRun; lastRun = runKey;
+            if (m.View != 0) { ChatAddRun(list, ChatGroupViewBubble(g, m, who, ChatStamp(at) + (mine ? "  •  " + GroupStatus(g, m) : ""), again, why, render), runKey); continue; }   // one-view: the text is never drawn in the list
+            ChatAddRun(list, ChatBubble(firstOfRun ? who : null, m.Text, ChatStamp(at) + (mine ? "  •  " + GroupStatus(g, m) : "") + GroupDeletes(m), mine, again, why, ChatSearch.GroupRef(m.From, m.Id) == focusRef, hl), runKey);
         }
-        card.Children.Add(list);
+        return list;
+    }
+
+    void AddGroupConversation(StackPanel card, ChatGroup g, Action render)
+    {
+        var key = "g:" + g.Id; var me = ChatId.DeviceId();
+        var gks = ChatGroupKeys.Status(g);
+        card.Children.Add(new TextBlock { Text = "Messages go to the owner of the group, which forwards them to the others, so the owner's device must be on with chat open (or receiving in the background). Each message is signed by its sender, so the owner cannot change it or write one in another device's name. " + gks.Text + " The owner's device passes the messages on and, as a member of the group, can read them; a device that is not in the group cannot. " + ChatSavedText(), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+        card.Children.Add(ChatSearchToggle(key, render));
+        card.Children.Add(ChatGroupMessageList(g, render));
 
         var send = new Button { Content = "Send", Style = ChatRes("MiPrimaryButton") };
         var (box, hint) = ChatComposer("Write a message to the group", key, send, gks.Ready);   // no group key: nothing can be sent, and the text above says why

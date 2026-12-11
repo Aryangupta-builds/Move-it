@@ -26,6 +26,7 @@ public sealed class LanRelay : IDisposable
     readonly CancellationTokenSource cts = new();
     readonly object netLock = new();
     TcpListener? l; volatile bool closed; int conns;
+    public int Connections => Volatile.Read(ref conns);
     NetworkAddressChangedEventHandler? onNet; Timer? netTimer;
 
     public LanRelay(IPAddress address, int loopbackPort) { Address = address; target = loopbackPort; }

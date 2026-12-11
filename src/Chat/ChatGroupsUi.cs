@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -71,25 +72,21 @@ public sealed partial class MainWindow
     void AddChatGroups(StackPanel root, Action render)
     {
         var me = ChatId.DeviceId();
-        root.Children.Add(new TextBlock { Text = "Groups", Style = ChatRes("MiSubhead"), Margin = new Thickness(0, 20, 0, 0) });
-        root.Children.Add(new TextBlock
-        {
-            Text = "A group is a private set of your devices. The device that creates it is the owner: only the owner adds or removes devices and decides what each one may do. " +
-                   "When the owner changes a group (for example removes a device), the other devices only know after they get a group update: the owner shows a code, they paste it under \"Get a group update\". Until then a device keeps its old copy. Group messages are encrypted with a group key that the owner makes and hands to each device over its own encrypted connection. The key version goes up when a device is added or removed or the owner rotates it, and then the owner makes a new key: a removed device does not get it.",
-            Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap
-        });
-        var create = new Button { Content = "Create a group", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
-        create.Click += async (_, _) =>
+        const string about = "A group is a private set of your devices. The device that creates it is the owner: only the owner adds or removes devices and decides what each one may do. " +
+                   "When the owner changes a group (for example removes a device), the other devices only know after they get a group update: the owner shows a code, they paste it under \"Get a group update\". Until then a device keeps its old copy. Group messages are encrypted with a group key that the owner makes and hands to each device over its own encrypted connection. The key version goes up when a device is added or removed or the owner rotates it, and then the owner makes a new key: a removed device does not get it.";
+        async Task CreateGroup()
         {
             var n = await AskChatText("Group name", "", "My Devices");
             if (string.IsNullOrWhiteSpace(n)) return;
             try { openChatGroup = ChatGroups.Create(n, DeviceName).Id; }
             catch (Exception ex) { await Msg("Could not create the group", ex.Message); }
             render();
-        };
-        root.Children.Add(create);
+        }
 
-        var syncBox = new TextBox { PlaceholderText = "Group update code: moveit://sync#…", AcceptsReturn = false, Margin = new Thickness(0, 8, 0, 0) };
+        var create = new Button { Content = "Create a group", Style = ChatRes("MiPrimaryButton"), Height = 40, CornerRadius = new CornerRadius(20), Padding = new Thickness(20, 0, 20, 0) };
+        create.Click += async (_, _) => await CreateGroup();
+
+        var syncBox = new TextBox { PlaceholderText = "Group update code: moveit://sync#…", AcceptsReturn = false };
         var syncStatus = new TextBlock { Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var syncGet = new Button { Content = "Get a group update", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
         syncGet.Click += async (_, _) =>
@@ -97,38 +94,58 @@ public sealed partial class MainWindow
             syncGet.IsEnabled = false;
             try { await GetGroupUpdate(syncBox.Text, syncStatus, render); } finally { syncGet.IsEnabled = true; }
         };
-        root.Children.Add(syncBox); root.Children.Add(syncGet); root.Children.Add(syncStatus);
+        var syncPanel = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
+        syncPanel.Children.Add(syncBox); syncPanel.Children.Add(syncGet); syncPanel.Children.Add(syncStatus);
+        var syncToggle = new Button { Content = "Get a group update", Style = ChatRes("MiButton"), Height = 40, CornerRadius = new CornerRadius(20), Padding = new Thickness(18, 0, 18, 0), Background = ChatPClear, BorderBrush = ChatPLine, BorderThickness = new Thickness(1) };
+        syncToggle.Click += (_, _) => syncPanel.Visibility = syncPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        var info = ChatIconButton("\uE946", "How groups work", () => { _ = Msg("How groups work", about); }, 40);
+
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        bar.Children.Add(create); bar.Children.Add(syncToggle); bar.Children.Add(info);
+        root.Children.Add(bar);
+        root.Children.Add(syncPanel);
 
         var groups = ChatGroups.All();
-        if (groups.Count == 0) root.Children.Add(new TextBlock { Text = "No groups yet.", Style = ChatRes("MiCaption") });
+        if (groups.Count == 0) root.Children.Add(ChatEmptyState("\uE716", "No groups yet", "A group is a private set of your devices. Create one to chat with several devices at once.", "Create a group", () => { _ = CreateGroup(); }));
         foreach (var g in groups)
         {
             bool intact = ChatGroups.Intact(g);
             bool mine = intact && g.OwnerId == me;
             bool open = openChatGroup == g.Id;
-            var card = new StackPanel { Spacing = 8 };
-            card.Children.Add(new TextBlock { Text = g.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-            card.Children.Add(new TextBlock
+            var card = new StackPanel { Spacing = 10 };
+            var head = new Grid { ColumnSpacing = 12 };
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var avatar = ChatAvatar(g.Name, 46, group: true);
+            var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            tx.Children.Add(new TextBlock { Text = g.Name, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            tx.Children.Add(new TextBlock
             {
-                Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap,
+                FontSize = 12, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap,
                 Text = intact ? g.Members.Count + (g.Members.Count == 1 ? " device" : " devices") + "  •  Key version " + g.Epoch + "  •  " + (mine ? "You are the owner" : "Owner: " + ChatDeviceLabel(g.OwnerId, GroupRules.Find(g, g.OwnerId)?.Name ?? "another device"))
                              : "Locked: this group was changed outside Move It, or an older copy was put back. Nobody is trusted through it. You can delete it."
             });
-            var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            var toggle = new Button { Content = open ? "Close" : "Open", Style = ChatRes("MiButton") };
-            toggle.Click += (_, _) => { openChatGroup = open ? null : g.Id; render(); };
-            top.Children.Add(toggle);
+            var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
             if (intact)
             {
                 var gkey = "g:" + g.Id;
-                var gm = new Button { Content = openChatPeer == gkey ? "Close messages" : "Messages", Style = ChatRes("MiPrimaryButton") };
-                gm.Click += (_, _) => { openChatPeer = openChatPeer == gkey ? null : gkey; render(); };
+                bool msgOpen = openChatPeer == gkey;
+                var gm = new Button { Content = msgOpen ? "Close" : "Messages", Style = ChatRes("MiPrimaryButton"), Height = 36, CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 0, 16, 0) };
+                AutomationProperties.SetName(gm, (msgOpen ? "Close messages of " : "Messages of ") + g.Name);
+                gm.Click += (_, _) => { openChatPeer = msgOpen ? null : gkey; render(); };
                 top.Children.Add(gm);
             }
-            card.Children.Add(top);
+            var toggle = new Button { Content = open ? "Close info" : "Group info", Style = ChatRes("MiButton"), Height = 36, CornerRadius = new CornerRadius(18), Padding = new Thickness(14, 0, 14, 0), Background = ChatPClear, BorderBrush = ChatPLine, BorderThickness = new Thickness(1) };
+            AutomationProperties.SetName(toggle, (open ? "Close info of " : "Group info of ") + g.Name);
+            toggle.Click += (_, _) => { openChatGroup = open ? null : g.Id; render(); };
+            top.Children.Add(toggle);
+            Grid.SetColumn(avatar, 0); Grid.SetColumn(tx, 1); Grid.SetColumn(top, 2);
+            head.Children.Add(avatar); head.Children.Add(tx); head.Children.Add(top);
+            card.Children.Add(head);
             if (intact && openChatPeer == "g:" + g.Id) AddGroupConversation(card, g, render);
             if (open) AddChatGroupDetail(card, g, intact, mine, render);
-            root.Children.Add(new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(14), Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"], Child = card });
+            root.Children.Add(new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(12), Background = ChatPBar, BorderBrush = ChatPLine, BorderThickness = new Thickness(1), Child = card });
         }
     }
 

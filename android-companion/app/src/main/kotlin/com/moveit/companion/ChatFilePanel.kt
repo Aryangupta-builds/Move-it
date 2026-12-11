@@ -63,13 +63,6 @@ internal object ChatFilePanel {
         val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         box = list
         parent.addView(list, a.lp(top = 12))
-        parent.addView(a.ghostButton("Send files") {
-            a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), REQ_PICK)
-        })
-        parent.addView(a.ghostButton("Send folder") { a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER) })
-        parent.addView(a.ghostButton("Send one-view picture") {
-            a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_PICK_OV)
-        })
         parent.setOnDragListener { _, e ->
             if (e.action == DragEvent.ACTION_DROP) e.clipData?.let { clip ->
                 val permission = a.requestDragAndDropPermissions(e)
@@ -77,7 +70,6 @@ internal object ChatFilePanel {
             }
             true
         }
-        parent.addView(a.ghostButton("Default hosting time") { chooseDefault(a) })
         draw()
         val dir = root(a)
         Thread {   // one-view pictures that arrived earlier and were not opened yet (the list is read from the sealed notes)
@@ -90,6 +82,11 @@ internal object ChatFilePanel {
             }
         }.start()
     }
+
+    fun pickFiles(a: MainActivity, type: String = "*/*") = a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), REQ_PICK)
+    fun pickFolder(a: MainActivity) = a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER)
+    fun pickOneView(a: MainActivity) = a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_PICK_OV)
+    fun hostingTime(a: MainActivity) = chooseDefault(a)
 
     private val times = arrayOf("Until this transfer finishes", "15 minutes", "30 minutes", "1 hour", "2 hours", "Until I stop it")
     private val minutes = intArrayOf(-1, 15, 30, 60, 120, 0)
@@ -295,6 +292,7 @@ internal object ChatFilePanel {
         val img = android.widget.ImageView(a).apply {
             if (anim != null) setImageDrawable(anim) else setImageBitmap(bmp)
             adjustViewBounds = true; scaleType = android.widget.ImageView.ScaleType.FIT_CENTER; maxHeight = a.dp(420)
+            contentDescription = "One-view picture"
         }
         val note = TextView(a).apply { text = "Screenshots of this screen are blocked where Android allows it. Someone can still photograph the screen."; textSize = 12f; setPadding(a.dp(20), a.dp(8), a.dp(20), a.dp(8)) }
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(img); addView(note) }

@@ -1,3 +1,5 @@
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -15,10 +17,28 @@ public sealed partial class MainWindow
     async void ChatDevices_Click(object s, RoutedEventArgs e)
     {
         if (toolBusy) return;
-        ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop();
+        ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop();
         StartChatEngine();
         if (ChatLockOn() && !await ChatVerify()) return;
-        await ShowToolPage("Local Chat", ChatLockWrap(BuildChatDevicesPanel()), onClose: () => { ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); StopChatEngine(); chatLockHost = null; chatLockPage = null; });
+        await ShowToolPage("Local Chat", ChatLockWrap(BuildChatDevicesPanel()), opened: () => { try { ToolTitle.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "  BETA", FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ChatPAccent }); } catch { } }, onClose: () => { ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); StopChatEngine(); chatLockHost = null; chatLockPage = null; });
+    }
+
+    /// the small card at the top: one primary button starts the pairing steps
+    FrameworkElement BuildChatPairEntry(Action render)
+    {
+        var g = new Grid { ColumnSpacing = 14 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = "Devices & groups", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+        tx.Children.Add(title);
+        tx.Children.Add(new TextBlock { Text = "Pair a device to chat. Both devices need Move It open on the same Wi-Fi, a cable or USB tethering.", FontSize = 13, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
+        var pair = new Button { Content = "Pair new device", Style = ChatRes("MiPrimaryButton"), Height = 42, CornerRadius = new CornerRadius(21), Padding = new Thickness(20, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center };
+        pair.Click += (_, _) => ChatPairStart(render);
+        Grid.SetColumn(tx, 0); Grid.SetColumn(pair, 1);
+        g.Children.Add(tx); g.Children.Add(pair);
+        return new Border { Padding = new Thickness(16), CornerRadius = new CornerRadius(12), Background = ChatPBar, BorderBrush = ChatPLine, BorderThickness = new Thickness(1), Child = g };
     }
 
     static Style ChatRes(string key) => (Style)Application.Current.Resources[key];
@@ -31,74 +51,40 @@ public sealed partial class MainWindow
         void Render()
         {
             root.Children.Clear(); chatPresenceLabels.Clear();
-            if (chatWide && openChatPeer != null)   // wide window: only the open conversation (the list of conversations is on the left)
+            UpdateChatTheme();
+            if (openChatPeer != null)   // the open conversation: wide window = beside the list on the left, narrow window = it replaces the page (Back arrow in its header)
             {
-                root.MaxWidth = 700;
-                if (RenderChatFocus(root, Render)) { ChatWorkspaceAfter(root); return; }
+                var conv = BuildChatConversationView(openChatPeer, Render);
+                if (conv != null)
+                {
+                    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;   // the conversation scrolls inside itself: header and composer stay in place
+                    scroll.Content = conv;
+                    chatNarrowConv = chatWide ? null : conv;
+                    if (!chatWide) ChatFitNarrow(RootGrid.ActualWidth, RootGrid.ActualHeight);
+                    ChatSideSoon();
+                    return;
+                }
                 openChatPeer = null; root.Children.Clear(); chatPresenceLabels.Clear();   // it is gone (removed, deleted or locked): the normal page
             }
-            root.MaxWidth = 620;
-            root.Children.Add(new TextBlock { Text = "Pair your devices first. Both devices need Move It open on the same Wi-Fi, a cable or USB tethering. A laptop cannot scan a QR code: to add THIS laptop to a phone, choose \"Join: show my QR\" and scan it with the phone. To chat, open \"Messages\" on a paired device: both devices need this page open.", Style = ChatRes("MiBody"), Opacity = 0.75, TextWrapping = TextWrapping.Wrap });
-
-            AddChatBackground(root, Render);
-            AddChatLockSwitch(root, Render);
-
-            var status = new TextBlock { Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-            var hostPanel = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
-
-            var show = new Button { Content = "Add a device: show my QR", Style = ChatRes("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Stretch, Height = 48 };
-            show.Click += async (_, _) => await ShowChatInvite(hostPanel, Render);
-            root.Children.Add(show);
-            root.Children.Add(hostPanel);
-
-            var offerPanel = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
-            var offerBtn = new Button { Content = "Join: show my QR (a phone scans it)", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch, Height = 48 };
-            offerBtn.Click += async (_, _) => await ShowChatOffer(offerPanel, Render);
-            root.Children.Add(offerBtn);
-            root.Children.Add(offerPanel);
-
-            root.Children.Add(new TextBlock { Text = "Or paste an invitation or code from the other device", Style = ChatRes("MiSubhead"), Margin = new Thickness(0, 8, 0, 0) });
-            var box = new TextBox { PlaceholderText = "moveit://…", AcceptsReturn = false };
-            var join = new Button { Content = "Join", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
-            join.Click += async (_, _) =>
+            chatNarrowConv = null;
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            if (!ReferenceEquals(scroll.Content, root)) scroll.Content = root;
+            if (chatPair != null)   // the pairing steps (ChatPairingUi.cs) take the whole page until they end
             {
-                join.IsEnabled = false;
-                try { await JoinChat(box.Text, status, Render); } finally { join.IsEnabled = true; }
-            };
-            root.Children.Add(box); root.Children.Add(join); root.Children.Add(status);
-
-            var devices = ChatDevices.All().Where(d => d.Approved).OrderBy(d => (d.Nickname.Length > 0 ? d.Nickname : d.Name), StringComparer.CurrentCultureIgnoreCase).ToList();
-            root.Children.Add(new TextBlock { Text = devices.Count == 0 ? "No paired devices yet." : "Paired devices", Style = ChatRes("MiSubhead"), Margin = new Thickness(0, 12, 0, 0) });
-            foreach (var d in devices)
-            {
-                var card = new StackPanel { Spacing = 6 };
-                card.Children.Add(new TextBlock { Text = d.Nickname.Length > 0 ? d.Nickname : d.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-                card.Children.Add(new TextBlock { Text = (d.Platform == "android" ? "Android" : "Windows") + "  •  " + d.Name + "  •  ID " + d.Id[..Math.Min(12, d.Id.Length)] + "  •  Paired " + DateTimeOffset.FromUnixTimeMilliseconds(d.LastSeen).LocalDateTime.ToString("g"), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-                var presence = new TextBlock { Text = ChatPresenceText(d.Id), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap };
-                chatPresenceLabels[d.Id] = presence; card.Children.Add(presence);
-                card.Children.Add(new TextBlock { Text = ChatSecurityText(d), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                var nick = new Button { Content = "Nickname", Style = ChatRes("MiButton") };
-                nick.Click += async (_, _) => { await RenameChatDevice(d); Render(); };
-                var remove = new Button { Content = "Remove", Style = ChatRes("MiButton") };
-                remove.Click += async (_, _) =>
-                {
-                    var inGroups = ChatGroups.OwnedWith(d.Id);
-                    var extra = inGroups.Count == 0 ? "" : $" It will also be removed from {inGroups.Count} of your groups and their key version goes up.";
-                    if (!await Confirm("Remove this device?", $"\"{(d.Nickname.Length > 0 ? d.Nickname : d.Name)}\" will no longer be trusted for chat on this laptop. It can be paired again later with a new invitation." + extra, "Remove", "Cancel")) return;
-                    ChatGroups.RevokeEverywhere(d.Id);
-                    ChatDevices.Remove(d.Id); ChatSafety.Forget(d.Id); ChatRelaySecret.Forget(d.Id); ChatReadMarks.Forget(d.Id); ChatEngine.Disconnect(d.Id); Render();   // its chat session ends with it
-                };
-                var msgBtn = new Button { Content = openChatPeer == d.Id ? "Close messages" : "Messages", Style = ChatRes("MiPrimaryButton") };
-                msgBtn.Click += (_, _) => { openChatPeer = openChatPeer == d.Id ? null : d.Id; Render(); };
-                var safety = new Button { Content = "Safety number", Style = ChatRes("MiButton") };
-                safety.Click += async (_, _) => { await ShowSafetyNumber(d); Render(); };
-                row.Children.Add(msgBtn); row.Children.Add(nick); row.Children.Add(safety); row.Children.Add(remove); card.Children.Add(row);
-                if (openChatPeer == d.Id) AddChatConversation(card, d, Render);
-                root.Children.Add(new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(14), Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"], Child = card });
+                root.MaxWidth = 560; root.Children.Add(chatPair.Host); ChatPairDraw(); ChatWorkspaceAfter(root);
+                return;
             }
+            root.MaxWidth = 620;
+            root.Children.Add(BuildChatPairEntry(Render));
 
-            AddChatGroups(root, Render);
+            AddChatTabs(root, Render, ChatDevices.All().Count(d => d.Approved), ChatGroups.All().Count);
+            if (chatTab == "groups") AddChatGroups(root, Render);
+            else
+            {
+                AddChatDeviceList(root, Render);
+                AddChatBackground(root, Render);
+                AddChatLockSwitch(root, Render);
+            }
             ChatWorkspaceAfter(root);
         }
 

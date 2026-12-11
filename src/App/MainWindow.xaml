@@ -1146,7 +1146,7 @@
             <StackPanel x:Name="ToolBody" Spacing="14" Margin="12,8,12,24" MaxWidth="1000" HorizontalAlignment="Center">
               <TextBlock x:Name="ToolTitle" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
               <ContentPresenter x:Name="ToolHost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
-              <Button Content="Close" Style="{StaticResource MiButton}" HorizontalAlignment="Center" MinWidth="160" Click="ToolClose_Click"/>
+              <Button x:Name="ToolCloseBtn" Content="Close" Style="{StaticResource MiButton}" HorizontalAlignment="Center" MinWidth="160" Click="ToolClose_Click"/>
             </StackPanel>
           </ScrollViewer>
         </Grid>

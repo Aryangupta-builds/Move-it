@@ -33,7 +33,7 @@ public sealed partial class MainWindow
         }),
         ("Local Chat", new[]   // last on purpose: the first-run step shows only the first 8 tools
         {
-            new UtilItem("\uE8BD", "Local Chat", "Private messages and files between your paired Windows and Android devices.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", ChatDevices_Click),
+            new UtilItem("\uE8BD", "Local Chat", "Beta: private messages and files between your paired Windows and Android devices.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", ChatDevices_Click),
         }),
     };
 

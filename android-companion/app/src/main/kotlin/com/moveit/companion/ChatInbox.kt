@@ -90,30 +90,45 @@ internal object ChatInbox {
     }
 
     /** fills [box] with one tappable row per conversation; [open] gets the key ("g:..." = a group) */
+    var query = ""   // the name filter of the list
+
     fun fill(a: MainActivity, box: LinearLayout, open: (ChatListItem) -> Unit) {
         box.removeAllViews()
         val items = try { items(a) } catch (e: Exception) { emptyList() }
         if (items.isEmpty()) { box.addView(a.label("No conversations yet. Pair a device first.", 12f, Theme.grey)); return }
-        for (item in items) box.addView(row(a, item, open), a.lp(bottom = 8))
+        for (item in items.filter { it.title.contains(query, true) }) box.addView(row(a, item, open), a.lp(bottom = 8))
+    }
+
+    /** round initials; the colour comes from the name, so a chat looks the same everywhere */
+    fun avatar(a: MainActivity, name: String, size: Int): android.widget.TextView {
+        val colors = intArrayOf(0xFF2B6FEA.toInt(), 0xFF7C4DDB.toInt(), 0xFFC2417A.toInt(), 0xFFB45309.toInt(), 0xFF0E7490.toInt(), 0xFF4F5B93.toInt())
+        val initials = name.trim().split(" ").filter { it.isNotEmpty() }.take(2).joinToString("") { String(Character.toChars(it.codePointAt(0))) }.uppercase()
+        return a.label(initials, size / 3f, -1, true).apply {
+            gravity = Gravity.CENTER; background = a.box(colors[(name.hashCode() and 0x7fffffff) % colors.size], size / 2, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
     }
 
     private fun row(a: MainActivity, item: ChatListItem, open: (ChatListItem) -> Unit): View {
-        val r = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12))
+        val outer = LinearLayout(a).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(12), a.dp(12), a.dp(16), a.dp(12))
             background = a.rip(a.box(Theme.field, Theme.R_BTN))
             isClickable = true
             minimumHeight = a.dp(56)   // a comfortable touch target
         }
+        outer.addView(avatar(a, item.title, 48), a.lp(48, 48, end = 12))
+        val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        outer.addView(r, LinearLayout.LayoutParams(0, -2, 1f))
         val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val dot = View(a).apply { background = a.box(if (item.online && !item.group) Theme.ok else Theme.stepOff, 5, 0); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         top.addView(dot, a.lp(9, 9, end = 8))
-        val title = a.label(item.title, 14f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; if (item.unread > 0) setTypeface(null, Typeface.BOLD) }
+        val title = a.label(item.title, 16f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; if (item.unread > 0) setTypeface(null, Typeface.BOLD) }
         top.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(a.label(time(a, item.ts), 11f, Theme.grey), a.lp(start = 8))
         r.addView(top)
         val bottom = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val sub = a.label(item.preview, 12f, Theme.grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val sub = a.label(item.preview, 14f, Theme.grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         bottom.addView(sub, LinearLayout.LayoutParams(0, -2, 1f))
         if (item.unread > 0) {
             val badge = a.label(if (item.unread > 99) "99+" else item.unread.toString(), 11f, Theme.onAcc, true).apply {
@@ -124,8 +139,8 @@ internal object ChatInbox {
         }
         r.addView(bottom, a.lp(top = 4, start = 17))
         val state = if (item.group) "group" else if (item.online) "connected" else "not connected"
-        r.contentDescription = item.title + ", " + state + (if (item.unread > 0) ", " + item.unread + " unread" else "") + (if (item.preview.isNotEmpty()) ", " + item.preview else "")
-        r.setOnClickListener { open(item) }
-        return r
+        outer.contentDescription = item.title + ", " + state + (if (item.unread > 0) ", " + item.unread + " unread" else "") + (if (item.preview.isNotEmpty()) ", " + item.preview else "")
+        outer.setOnClickListener { open(item) }
+        return outer
     }
 }

@@ -90,27 +90,45 @@ public sealed class LinkShare
         if (all) AllSent();
     }
 
+    long stopsAt;   // ticks (UTC) of the planned turn-off after the last download, 0 = none
+    public TimeSpan? StopsIn { get { long t = Interlocked.Read(ref stopsAt); return t == 0 ? null : TimeSpan.FromTicks(Math.Max(0, t - DateTime.UtcNow.Ticks)); } }
+    public void KeepSharing() { StopWhenDone = false; Interlocked.Exchange(ref stopsAt, 0); }
+
     void AllSent()
     {
         if (!StopWhenDone || stopped || Interlocked.Exchange(ref finishing, 1) == 1) return;
         _ = Task.Run(async () =>
         {
-            await Task.Delay(4000);   // the last connection finishes first
-            for (int i = 0; i < 120 && !stopped && ActiveCount > 0; i++) await Task.Delay(500);
-            if (KeepAfterDone > TimeSpan.Zero) { var until = DateTime.UtcNow + KeepAfterDone; while (!stopped && DateTime.UtcNow < until) await Task.Delay(500); }   // the person asked to keep it on a while longer
-            Expire();
+            // a short wait even for "Right away", so the last connection can finish; a new download cancels the countdown and it starts again afterwards
+            var wait = KeepAfterDone > TimeSpan.FromSeconds(2) ? KeepAfterDone : TimeSpan.FromSeconds(2);
+            DateTime? due = null;
+            while (!stopped && StopWhenDone)
+            {
+                if (ActiveCount > 0) due = null;
+                else due ??= DateTime.UtcNow + wait;
+                Interlocked.Exchange(ref stopsAt, due?.Ticks ?? 0);
+                if (due != null && DateTime.UtcNow >= due) break;
+                await Task.Delay(500);
+            }
+            Interlocked.Exchange(ref stopsAt, 0);
+            if (StopWhenDone) Expire(TimeSpan.FromSeconds(relay != null ? 5 : 30));   // new visitors are refused at once; the short wait lets the last bytes arrive (longer through the tunnel)
         });
     }
 
     // the link is finished (all files sent, or time is up): every visit now gets the "expired" page; after the grace time the server and the tunnel close.
     // Why not Stop() at once: when the tunnel is closed Cloudflare shows its own "Error 1033" page, and this computer can no longer say anything.
-    void Expire()
+    void Expire(TimeSpan? after = null)
     {
         if (stopped || Interlocked.Exchange(ref expiredFlag, 1) == 1) return;
         try { expiry?.Dispose(); } catch { }
         try { Expired?.Invoke(); } catch { }
-        var g = Grace < TimeSpan.Zero ? TimeSpan.Zero : Grace;
-        _ = Task.Run(async () => { await Task.Delay(g); Stop(); });
+        var g = after ?? (Grace < TimeSpan.Zero ? TimeSpan.Zero : Grace);
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(g);
+            for (int i = 0; after != null && i < 240 && !stopped && (relay?.Connections ?? 0) > 0; i++) await Task.Delay(500);   // a local visitor is still receiving
+            Stop();
+        });
     }
 
     static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');

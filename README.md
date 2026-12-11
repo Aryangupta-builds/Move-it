@@ -8,3 +8,7 @@ Move files between Windows laptops and Android phones.
 - `website/` and `docs/` web pages
 - `Assets/`, `Companion/` icons and bundled binaries
 - `tools/` helper scripts (`tools/build.ps1` builds the app)
+
+## Local Chat (Beta)
+
+Chat and send files between your paired Windows and Android devices. Local Chat is still under development.

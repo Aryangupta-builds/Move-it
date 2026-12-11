@@ -222,7 +222,7 @@ export const FOOT = {
 
 // MOVE IT LOCAL CHAT. Move an item from "dev" to "available" only after it is built and tested on real devices.
 export const CHAT = {
-  label: "Move It Local Chat",
+  label: "Move It Local Chat (Beta)",
   title: "Your Devices. Your Conversations. Your Control.",
   lead: "Communicate and share files between your Windows and Android devices using private, device-controlled connections.",
   status: "Local Chat is in development. It is not part of the download yet.",

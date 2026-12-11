@@ -190,6 +190,7 @@ class ChatGroupsScreen(private val a: MainActivity) {
             val px = a.dp(240)
             val img = android.widget.ImageView(a)
             try { img.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+            img.contentDescription = "QR code to scan with the other device"
             addView(img, a.lp(w = 240, h = 240, top = 16).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
             addView(a.ghostButton("Copy code") {
                 val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
