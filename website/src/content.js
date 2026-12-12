@@ -220,23 +220,24 @@ export const FOOT = {
   last: "Started with a new laptop. Turned into something much bigger."
 };
 
-// MOVE IT LOCAL CHAT. Move an item from "dev" to "available" only after it is built and tested on real devices.
+// MOVE IT LOCAL CHAT. Keep this list to what the app does today; anything not built yet goes under "Planned".
 export const CHAT = {
-  label: "Move It Local Chat (Beta)",
+  label: "Move It Local Chat",
   title: "Your Devices. Your Conversations. Your Control.",
-  lead: "Communicate and share files between your Windows and Android devices using private, device-controlled connections.",
-  status: "Local Chat is in development. It is not part of the download yet.",
+  lead: "Communicate and share files between your Windows and Android devices using private, device-controlled connections. Chats are temporary by design: they are encrypted while they travel and erased automatically.",
+  status: "Local Chat is part of the download. Choose Local Chat, Global Chat or Web Chat when you start.",
   groups: [
-    { name: "Available", items: [], empty: "Nothing from Local Chat yet. File transfer works today." },
-    { name: "In development", items: [
+    { name: "Available", items: [
       "Messaging between Windows and Android",
       "Pairing with a QR code or invitation, approved by you",
       "Private groups where the owner decides who joins",
       "End-to-end encryption (not independently audited)",
       "File sharing, with drag and drop on Windows",
       "Receiving in the background, with a visible notification",
-      "Disappearing and one-view messages",
-      "Optional remote connection that you switch on yourself"
+      "Disposable chats: messages are erased automatically after a short time (5 minutes unless you change it), plus one-view messages",
+      "Global Chat: paired devices over the internet, only while you allow it",
+      "Web Chat: a temporary chat in any browser on the same Wi-Fi, encrypted with a key inside the link, with file sharing up to 10 MB, started from a laptop or a phone",
+      "Web Chat messages and files disappear after 5 minutes and nothing is saved"
     ] },
     { name: "Planned", items: ["Support for more platforms"] }
   ],

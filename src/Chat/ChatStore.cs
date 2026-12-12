@@ -30,7 +30,7 @@ public static class ChatStore
     static long lastSweep;
 
     static string TimerFile(string peer) => Path.ChangeExtension(PathFor(peer), ".timer");
-    public static long Timer(string peer) { try { return long.TryParse(File.ReadAllText(TimerFile(peer)), out var t) ? Math.Clamp(t, 0, 604_800) : 0; } catch { return 0; } }
+    public static long Timer(string peer) { try { return long.TryParse(File.ReadAllText(TimerFile(peer)), out var t) ? (t <= 0 ? 300 : Math.Min(t, 604_800)) : 300; } catch { return 300; } }   // no "Never": 5 minutes unless another time was picked
     public static void SetTimer(string peer, long seconds) { Directory.CreateDirectory(Dir); File.WriteAllText(TimerFile(peer), seconds.ToString()); }
 
     // Mute (Phase 5): no notification for new messages of this device. Messages are still received and kept. A marker file next to the conversation.
@@ -177,6 +177,7 @@ public static class ChatStore
             var list = Load(peer);
             if (list.Any(x => x.Id == m.Id)) return false;
             if (m.View != 0) m = m with { View = 1, Ttl = OneViewSeconds };   // the lifetime of an unopened one-view message is decided HERE, never by the sender
+            if (m.Ttl <= 0) m = m with { Ttl = 300 };   // every received message disappears
             list.Add(m with { Mine = false, Ts = Math.Min(m.Ts, Ms() + 300_000), Status = "received", Expires = m.Ttl > 0 ? Ms() + m.Ttl * 1000 : 0 });   // counted from arrival; a repeat never restarts it   // a time far in the future cannot pin a message to the end
             if (list.Count > MaxPerChat) list = Sorted(list).TakeLast(MaxPerChat).ToList();
             Store(peer, list);

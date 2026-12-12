@@ -158,7 +158,7 @@ public sealed partial class MainWindow
                 {
                     bool safe = c.Safety == CleanSafety.Safe;
                     var col = c.Blocked ? ClnGrey : safe ? StepAnim.Green : StepAnim.Amber;
-                    var card = new StackPanel { Spacing = 8, Padding = new Thickness(16, 14, 16, 14), CornerRadius = new CornerRadius(16), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 20), BorderBrush = ClnBr(col, 60), BorderThickness = new Thickness(1) };
+                    var card = new StackPanel { Spacing = 8, Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(12), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 20), BorderBrush = ClnBr(col, 60), BorderThickness = new Thickness(1) };
                     var head = ClnCols(ClnAuto, ClnAuto, ClnStar, ClnAuto, ClnAuto);
                     var details = new StackPanel { Spacing = 6, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 4, 0, 0) };
 
@@ -175,14 +175,13 @@ public sealed partial class MainWindow
                         };
                         head.Children.Add(catBox);
                     }
-                    var ic = ClnIcon(c.Glyph, col, 44); Grid.SetColumn(ic, 1); head.Children.Add(ic);
+                    var ic = ClnIcon(c.Glyph, col, 36); Grid.SetColumn(ic, 1); head.Children.Add(ic);
                     var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
                     var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                     titleRow.Children.Add(new TextBlock { Text = c.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-                    titleRow.Children.Add(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center, Background = ClnBr(col, 40),
+                    if (c.Blocked) titleRow.Children.Add(new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center, Background = ClnBr(col, 40),
                         Child = new TextBlock { Text = c.Blocked ? "NEEDS ADMIN" : safe ? "SAFE" : "YOUR CALL", FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = ClnBr(col) } });
-                    tx.Children.Add(titleRow); tx.Children.Add(Caption(c.Description));
-                    if (!c.Blocked && c.Size > 0 && maxCat > 0) tx.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = 100.0 * c.Size / maxCat, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 4, 0, 0), Foreground = ClnBr(col) });   // how big it is compared with the biggest
+                    tx.Children.Add(titleRow); var about = Caption(c.Description); about.MaxLines = 1; about.TextTrimming = TextTrimming.CharacterEllipsis; ToolTipService.SetToolTip(about, c.Description); tx.Children.Add(about);
                     Grid.SetColumn(tx, 2); head.Children.Add(tx);
                     var size = new TextBlock { Text = c.Blocked ? "N/A" : CleanFmt.Bytes(c.Size), FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
                     Grid.SetColumn(size, 3); head.Children.Add(size);
@@ -336,15 +335,19 @@ public sealed partial class MainWindow
             {
                 busy = true;
                 var tok = NewRun(); var mine = run;
-                var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 0, Height = 8, Foreground = ClnBr(StepAnim.Green) };
-                var step = new TextBlock { Text = "Getting started...", HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-                var p = Page(460); p.Children.Add(Title("Cleaning")); p.Children.Add(bar); p.Children.Add(step);
-                var stop = new Button { Content = "Stop", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(stop); stop.Click += (_, _) => mine?.Cancel(); p.Children.Add(stop);
+                // one ring, one number, one line: what is being cleaned right now
+                var ring = new ProgressRing { IsIndeterminate = false, Minimum = 0, Maximum = 100, Value = 0, Width = 180, Height = 180, Foreground = ClnBr(StepAnim.Green) };
+                var pct = new TextBlock { Text = "0%", FontSize = 40, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var dial = new Grid { Width = 180, Height = 180, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 12) };
+                dial.Children.Add(ring); dial.Children.Add(pct);
+                var step = new TextBlock { Text = "Getting started...", HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
+                var p = Page(460); p.Children.Add(Title("Cleaning")); p.Children.Add(dial); p.Children.Add(step);
+                var stop = new Button { Content = "Stop", HorizontalAlignment = HorizontalAlignment.Center, MinWidth = 140 }; ToolStyle(stop); stop.Click += (_, _) => mine?.Cancel(); p.Children.Add(stop);
                 Show(p);
                 CleanResult? r = null; string? err = null;
                 try
                 {
-                    var prog = new Progress<(double Fraction, string Step)>(x => { bar.Value = Math.Clamp(x.Fraction, 0, 1) * 100; step.Text = x.Step; });
+                    var prog = new Progress<(double Fraction, string Step)>(x => { ring.Value = Math.Clamp(x.Fraction, 0, 1) * 100; pct.Text = $"{ring.Value:0}%"; step.Text = x.Step; });
                     r = await Task.Run(() => CleanRunner.Run(jobs, prog, toBin, tok));
                 }
                 catch (OperationCanceledException) { busy = false; if (!cts.IsCancellationRequested) Idle("Cleaning stopped. What was already cleaned stays cleaned."); return; }
@@ -365,10 +368,19 @@ public sealed partial class MainWindow
                 p.Children.Add(Title(r == null ? "Nothing was cleaned" : freed > 0 ? $"Freed {CleanFmt.Bytes(freed)}" : r.Recycled > 0 ? "Moved to the Recycle Bin" : "Nothing could be freed"));
                 if (r != null)
                 {
-                    p.Children.Add(StepAnim.TileRow(
-                        StepAnim.Tile(CleanFmt.Bytes(freed), "Freed", StepAnim.Green, "\uE73E"),
-                        StepAnim.Tile(r.Files.ToString("N0"), "Files removed", StepAnim.Blue, "\uE8A5"),
-                        StepAnim.Tile(CleanFmt.Bytes(r.Skipped), "Left (in use)", StepAnim.Amber, "\uE72E")));
+                    // a short receipt instead of three tiles
+                    var receipt = new StackPanel { Spacing = 10 };
+                    void Line(string label, string value)
+                    {
+                        var g = new Grid();
+                        g.Children.Add(new TextBlock { Text = label, Opacity = 0.7 });
+                        g.Children.Add(new TextBlock { Text = value, HorizontalAlignment = HorizontalAlignment.Right, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                        receipt.Children.Add(g);
+                    }
+                    Line("Space freed", CleanFmt.Bytes(freed));
+                    Line("Files removed", r.Files.ToString("N0"));
+                    if (r.Skipped > 0) Line("Left because in use", CleanFmt.Bytes(r.Skipped));
+                    p.Children.Add(new Border { Padding = new Thickness(18), CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Child = receipt });
                     if (r.Recycled > 0) p.Children.Add(Caption($"{CleanFmt.Bytes(r.Recycled)} went to the Recycle Bin. Empty it when you are sure, to get that space too."));
                     if (r.Skipped > 0) p.Children.Add(Caption("Files that an app is using right now are never forced. Close the app (a browser, for example) and clean again to get the rest."));
                 }

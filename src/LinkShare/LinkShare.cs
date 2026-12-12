@@ -254,7 +254,7 @@ public sealed class LinkShare
             { rs.StatusCode = 308; rs.AddHeader("Location", "https://" + host + rq.RawUrl); rs.Close(); return; }
 
             var segs = (rq.Url?.AbsolutePath ?? "/").Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segs.Length < 2 || segs[0] != "s" || !TokenOk(segs[1])) { await Text(rs, 404, "Not found"); return; }   // a wrong address says nothing
+            if (segs.Length < 2 || segs[0] != "s" || !TokenOk(segs[1])) { await Text(rs, 404, BrandPages.NotFound(), "text/html"); return; }   // a wrong address says nothing (the page names nothing of this share)
             if (stopped || expiredFlag == 1 || DateTime.UtcNow >= ExpiresUtc) { await Text(rs, 410, ExpiredPage(), "text/html"); return; }   // only someone who has the real token sees "stopped"
             string rest = segs.Length > 2 ? segs[2] : "";
             bool get = rq.HttpMethod == "GET" || rq.HttpMethod == "HEAD";
@@ -278,7 +278,7 @@ public sealed class LinkShare
             if (rest == "f" && segs.Length == 4 && int.TryParse(segs[3], out var idx) && idx >= 0 && idx < Items.Count) { await File1(rq, rs, idx); return; }
             if (rest == "t" && segs.Length == 4 && int.TryParse(segs[3], out var ti) && ti >= 0 && ti < Items.Count) { await Thumb(rq, rs, ti); return; }
             if (rest == "zip" && segs.Length == 3) { await Zip(rq, rs); return; }
-            await Text(rs, 404, "Not found");
+            await Text(rs, 404, BrandPages.NotFound(), "text/html");
         }
         catch { try { rs.Abort(); } catch { } }
     }

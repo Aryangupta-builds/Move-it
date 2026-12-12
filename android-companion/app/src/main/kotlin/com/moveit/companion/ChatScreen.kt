@@ -71,13 +71,12 @@ class ChatScreen(private val a: MainActivity) {
         }
     }
 
-    /** the left pane: its own header (Chats, BETA, search, more), the list and the New chat button. Used by the chat list page and, on a tablet, beside an open conversation. */
+    /** the left pane: its own header (Chats, search, more), the list and the New chat button. Used by the chat list page and, on a tablet, beside an open conversation. */
     private fun listPane(): android.widget.LinearLayout {
         ChatInbox.query = ""
         val column = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
         val top = android.widget.LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
         top.addView(a.label("Chats", 20f, Theme.ink, true), a.lp(-2, end = 10))
-        top.addView(a.label("BETA", 11f, Theme.acc, true).apply { background = a.box(Theme.field, 12, 0); setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4)) }, a.lp(-2))
         val bgOn = ChatEngine.backgroundActive
         top.addView(a.label(if (bgOn) "  Receiving in the background" else "", 12f, Theme.grey), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(ChatMessageKit.iconButton(a, "more", "More options") {

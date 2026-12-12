@@ -52,12 +52,12 @@ object GroupTtl {
     }
 
     /** the timer that really applies on a receiving device. Not allowed by the policy: the longest allowed timer that is not longer than the one asked for (never = the longest of all), or the shortest allowed one. */
-    fun effective(mask: Int, ttl: Long): Long {
-        if (mask == 0) return if (known(ttl)) ttl else 0
+    fun effective(mask: Int, asked: Long): Long {
+        val ttl = if (asked <= 0) 300L else asked   // group messages always disappear
+        if (mask == 0) return if (known(ttl)) ttl else 300
         if (allowed(mask, ttl)) return ttl
         val finite = OPTIONS.filterIndexed { i, o -> o > 0 && (mask and (1 shl i)) != 0 }
-        if (finite.isEmpty()) return 0
-        if (ttl == 0L) return finite.maxOrNull()!!
+        if (finite.isEmpty()) return 300
         val le = finite.filter { it <= ttl }
         return if (le.isNotEmpty()) le.maxOrNull()!! else finite.minOrNull()!!
     }

@@ -41,7 +41,7 @@ object ChatStore {
     const val ONE_VIEW_SECONDS = 7 * 86_400L   // an unopened one-view message is erased after 7 days (counted from delivery / arrival)
     @Volatile private var nextDue = 0L   // 0 = not checked since the start
     private var lastSweep = 0L
-    fun timer(c: Context, peer: String) = c.getSharedPreferences("moveit_chat_timer", Context.MODE_PRIVATE).getLong(peer, 0)
+    fun timer(c: Context, peer: String) = c.getSharedPreferences("moveit_chat_timer", Context.MODE_PRIVATE).getLong(peer, 0).let { if (it <= 0) 300L else it }
     fun setTimer(c: Context, peer: String, s: Long) = c.getSharedPreferences("moveit_chat_timer", Context.MODE_PRIVATE).edit().putLong(peer, s).apply()
 
     /** Mute (Phase 5): no notification for new messages of this device. Messages are still received and kept. */
@@ -152,7 +152,7 @@ object ChatStore {
     fun addIncoming(c: Context, peer: String, m0: ChatMsg): Boolean = synchronized(gate) {
         val cur = load(c, peer)
         if (cur.any { it.id == m0.id }) return@synchronized false
-        val m = if (m0.view != 0) m0.copy(view = 1, ttl = ONE_VIEW_SECONDS) else m0   // the lifetime of an unopened one-view message is decided HERE, never by the sender
+        val m = if (m0.view != 0) m0.copy(view = 1, ttl = ONE_VIEW_SECONDS) else if (m0.ttl <= 0) m0.copy(ttl = 300) else m0   // the lifetime of an unopened one-view message is decided HERE, never by the sender
         var list: List<ChatMsg> = cur + m.copy(mine = false, ts = minOf(m.ts, System.currentTimeMillis() + 300_000), status = "received", expires = if (m.ttl > 0) System.currentTimeMillis() + m.ttl * 1000 else 0)   // a time far in the future cannot pin a message to the end
         if (list.size > MAX_PER_CHAT) list = sorted(list).takeLast(MAX_PER_CHAT)
         store(c, peer, list)

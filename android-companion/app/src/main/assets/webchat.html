@@ -1,0 +1,119 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=color-scheme content="dark light"><title>Move It Temporary Chat</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#101114;--card:#1c1e23;--line:#2a2d34;--field:#23262c;--txt:#f2f4f8;--dim:#9a9ca3;--acc:#3e91ff;--onacc:#0b1220;--mine:#2b6fea;--onmine:#fff;--ok:#10b981;--bad:#ef4444;--warn:#f59e0b;--pad:max(16px,calc((100vw - 760px)/2))}
+@media(prefers-color-scheme:light){:root{--bg:#f3f5f9;--card:#fff;--line:#e4e8ef;--field:#f0f2f6;--txt:#1b1b1b;--dim:#626466;--acc:#1a73e8;--onacc:#fff;--mine:#1a73e8}}
+html,body{height:100%;margin:0}
+body{font-family:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:var(--txt);background:var(--bg);line-height:1.4;display:flex;flex-direction:column;height:100vh;height:100dvh}
+header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px var(--pad);padding-top:max(12px,env(safe-area-inset-top));background:var(--card);border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;font-weight:600}
+#st{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--dim);white-space:nowrap}
+#st i{width:9px;height:9px;border-radius:50%;background:var(--warn)}
+#st.ok i{background:var(--ok)}#st.bad i{background:var(--bad)}
+.note{flex:none;font-size:12px;color:var(--dim);padding:6px var(--pad);border-bottom:1px solid var(--line)}
+.lost{flex:none;font-size:13px;padding:8px var(--pad);background:var(--bad);color:#fff}
+[hidden]{display:none!important}
+#l{flex:1 1 0;min-height:0;overflow-y:auto;padding:12px var(--pad);display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch}
+.empty{margin:auto;text-align:center;color:var(--dim);padding:24px}
+.m{display:flex;flex-direction:column;align-self:flex-start;max-width:min(560px,86%);align-items:flex-start}
+.m.me{align-self:flex-end;align-items:flex-end}
+.who{font-size:12px;color:var(--dim);margin:0 6px 2px}
+.b{background:var(--card);border:1px solid var(--line);border-radius:16px 16px 16px 4px;padding:8px 12px;overflow-wrap:anywhere;white-space:pre-wrap}
+.me .b{background:var(--mine);color:var(--onmine);border-color:var(--mine);border-radius:16px 16px 4px 16px}
+.send .b{opacity:.6}
+.fail .b{background:transparent;border:1px solid var(--bad);color:var(--txt)}
+.err{font-size:12px;color:var(--bad);margin:2px 6px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.shield{flex:none;width:34px;height:34px;border-radius:11px;background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok);display:flex;align-items:center;justify-content:center}
+.sub{font-size:12px;color:var(--dim);margin-top:1px}
+h1{line-height:1.15}
+.pills{flex:none;display:flex;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--dim);padding:8px var(--pad);border-bottom:1px solid var(--line)}
+.pills span{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--card)}
+.ttl{font-size:11px;color:var(--dim);margin:2px 6px 0;opacity:.85}
+.ttl.soon{color:var(--warn)}
+.m.fade .b{opacity:.55}
+footer{flex:none;display:flex;gap:8px;align-items:flex-end;padding:10px var(--pad);padding-bottom:max(10px,env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+input,textarea,button{font:inherit;font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--line);padding:0 12px}
+input,textarea{background:var(--field);color:var(--txt);min-width:0}
+textarea{flex:1 1 auto;resize:none;padding:10px 12px;max-height:120px;line-height:1.3}
+button{background:var(--acc);color:var(--onacc);border:0;font-weight:600;cursor:pointer}
+button.lnk{background:none;color:var(--acc);min-height:0;padding:0;font-size:inherit;font-weight:500;text-decoration:underline}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+.ov form{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:12px}
+.ov h2{margin:0;font-size:18px}.ov p{margin:0;color:var(--dim);font-size:14px}
+</style>
+<body>
+<header><div class=brand><div class=shield aria-hidden=true><svg width=20 height=20 viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div><div><h1>Move It Temporary Chat</h1><div class=sub>Private to this Wi-Fi. Vanishes by itself.</div></div></div><div id=st role=status aria-live=polite><i></i><span id=stt>Connecting...</span></div></header>
+<div class=pills><span>&#9201; Each message disappears after 5 minutes</span><span>&#128190; Nothing is saved</span><span>&#128246; Same Wi-Fi only, never the internet</span></div>
+<div class=note>Messages and files are encrypted with a key that is only in this link. Use a network you trust. You are <b id=me></b> <button class=lnk id=cn type=button>Change name</button></div>
+<div id=lost class=lost role=alert hidden>Connection lost. Trying again... If this stays, the server has probably been closed on the host.</div>
+<main id=l aria-live=polite></main>
+<footer><button id=a type=button aria-label="Attach a file" onclick="document.getElementById('f').click()">&#128206;</button><input id=f type=file hidden onchange="upload(this.files[0]);this.value=''"><textarea id=t rows=1 maxlength=2000 placeholder="Type a message" aria-label=Message></textarea><button id=s type=button>Send</button></footer>
+<div class=ov id=ask hidden><form id=nf><h2>What is your name?</h2><p>Other people in this chat will see it. It is kept in this browser only.</p><input id=n maxlength=30 placeholder="Your name" aria-label="Your name" autocomplete=nickname><button type=submit>Start chatting</button></form></div>
+<script>
+const $=i=>document.getElementById(i),u=location.pathname+'/m';
+let name='',cid='',srv=[],pend=[],fails=0,busy=false,sig='',ok=null,skew=0;const LIFE=300000;
+function clk(r){const v=+r.headers.get('X-Now');if(v>0)skew=v-Date.now()}
+async function gone(r){if(r.status!==410)return false;clearInterval(tm);clearInterval(tk);try{document.open();document.write(await r.text());document.close()}catch{document.body.textContent='The server has been closed.'}return true}
+try{name=(localStorage.getItem('mi_name')||'').slice(0,30);cid=localStorage.getItem('mi_cid')||''}catch{}
+if(!/^[0-9a-f]{32}$/.test(cid)){const a=new Uint8Array(16);(window.crypto||{getRandomValues:x=>x.forEach((_,i)=>x[i]=Math.random()*256)}).getRandomValues(a);cid=[...a].map(x=>x.toString(16).padStart(2,'0')).join('');try{localStorage.setItem('mi_cid',cid)}catch{}}
+const fmt=ms=>new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+function conn(v){if(v===ok)return;ok=v;const s=$('st');s.className=v?'ok':'bad';$('stt').textContent=v?'Connected':'Connection lost';$('lost').hidden=v}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+const HK=[],HI=[];for(let p=2;HK.length<64;p++){let d=2;while(d*d<=p&&p%d)d++;if(d*d<=p)continue;if(HI.length<8)HI.push(Math.sqrt(p)%1*4294967296|0);HK.push(Math.cbrt(p)%1*4294967296|0)}
+function sha(m){const n=(m.length+72>>6)<<6,b=new Uint8Array(n),v=new DataView(b.buffer),w=new Int32Array(64),h=HI.slice(),R=(x,s)=>x>>>s|x<<32-s;b.set(m);b[m.length]=128;v.setUint32(n-4,m.length*8);
+for(let o=0;o<n;o+=64){let[a,c,d,e,f,g,i,j]=h;for(let t=0;t<64;t++){w[t]=t<16?v.getInt32(o+4*t):(R(w[t-2],17)^R(w[t-2],19)^w[t-2]>>>10)+w[t-7]+(R(w[t-15],7)^R(w[t-15],18)^w[t-15]>>>3)+w[t-16];
+const x=j+(R(f,6)^R(f,11)^R(f,25))+(f&g^~f&i)+HK[t]+w[t]|0,y=(R(a,2)^R(a,13)^R(a,22))+(a&c^a&d^c&d)|0;j=i;i=g;g=f;f=e+x|0;e=d;d=c;c=a;a=x+y|0}
+[a,c,d,e,f,g,i,j].forEach((x,k)=>h[k]=h[k]+x|0)}
+const r=new Uint8Array(32),q=new DataView(r.buffer);h.forEach((x,k)=>q.setInt32(4*k,x));return r}
+const te=s=>new TextEncoder().encode(s),cat=(...a)=>{const r=new Uint8Array(a.reduce((n,x)=>n+x.length,0));let o=0;for(const x of a){r.set(x,o);o+=x.length}return r};
+function hmac(k,m){const i=new Uint8Array(64).fill(54),o=new Uint8Array(64).fill(92);k.forEach((x,n)=>{i[n]^=x;o[n]^=x});return sha(cat(o,sha(cat(i,m))))}
+const KEY=Uint8Array.from((location.hash.match(/^#k=([0-9A-F]{64})$/i)?.[1]||'').match(/../g)||[],x=>parseInt(x,16)),EK=hmac(KEY,te('enc')),MK=hmac(KEY,te('mac'));
+function mix(iv,d){const r=new Uint8Array(d.length),c=cat(iv,new Uint8Array(4)),v=new DataView(c.buffer);for(let i=0,n=0;i<d.length;i+=32,n++){v.setInt32(16,n);const b=hmac(EK,c);for(let j=0;j<32&&i+j<d.length;j++)r[i+j]=d[i+j]^b[j]}return r}
+function seal(l,d){const iv=new Uint8Array(16);if(window.crypto)crypto.getRandomValues(iv);else throw 0;const h=cat(iv,mix(iv,d));return cat(h,hmac(MK,cat(te(l),h)))}
+function unseal(l,b){const h=b.subarray(0,-32),t=hmac(MK,cat(te(l),h));if(b.length<48||t.some((x,i)=>x!==b[b.length-32+i]))throw 0;return mix(h.subarray(0,16),h.subarray(16))}
+const b64=b=>btoa(String.fromCharCode(...b)),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const readList=async r=>JSON.parse(new TextDecoder().decode(unseal('s>',unb64(await r.text()))));
+async function download(id,n){try{const r=await fetch(location.pathname+'/f/'+id,{cache:'no-store'});if(!r.ok)throw 0;const d=unseal('d>'+id,new Uint8Array(await r.arrayBuffer())),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d]));a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch{alert('The file could not be opened.')}}
+function bubble(t){if(t[0]!=='\u0001')return el('div','b',t);const k=t.indexOf(':'),n=t.slice(k+1),a=el('a','b','\ud83d\udcce '+n);a.href=location.hash;a.onclick=e=>{e.preventDefault();download(t.slice(1,k),n)};return a}
+async function upload(f){if(!f)return;if(f.size>10485760||!f.size){alert('Choose a file up to 10 MB.');return}$('s').disabled=$('a').disabled=true;try{const r=await fetch(location.pathname+'/f',{method:'POST',headers:{'X-Cid':cid,'X-Name':b64(seal('n>',te(f.name))),'X-From':encodeURIComponent(name||'Guest')},body:seal('f>',new Uint8Array(await f.arrayBuffer()))});if(!r.ok)throw 0;load()}catch{alert('The file could not be sent.')}$('s').disabled=$('a').disabled=false}
+function render(force){
+const l=$('l'),near=l.scrollHeight-l.scrollTop-l.clientHeight<80;
+const items=srv.map(m=>({n:m[0],t:m[1],at:m[2],me:m[3]===cid})).concat(pend.map(p=>({n:name||'Guest',t:p.t,at:p.at,me:true,p})));
+l.replaceChildren();
+if(!items.length){const e=el('div','empty');e.append(el('b','','No messages yet.'),el('br'),'Say hi. Everyone who opens this link will see it.');l.append(e)}
+for(const i of items){
+const w=el('div','m'+(i.me?' me':'')+(i.p?' '+i.p.s:''));
+w.append(el('div','who',(i.me?(name||'Guest'):i.n)+' \u00b7 '+fmt(i.at)),bubble(i.t));
+if(!i.p){const x=el('div','ttl');x.dataset.at=i.at;w.append(x)}
+if(i.p&&i.p.s==='send')w.append(el('div','who','Sending...'));
+if(i.p&&i.p.s==='fail'){const r=el('div','err',i.p.e+' ');const b=el('button','lnk','Tap to retry');b.type='button';b.onclick=()=>send(i.p);r.append(b);w.append(r)}
+l.append(w)}
+if(near||force)l.scrollTop=l.scrollHeight;tick()}
+async function load(){
+if(busy)return;busy=true;
+try{const r=await fetch(u,{cache:'no-store'});if(await gone(r))return;clk(r);if(!r.ok)throw 0;const a=await readList(r);fails=0;conn(true);const s=JSON.stringify(a);if(s!==sig){sig=s;srv=a;render()}}
+catch{if(++fails>=2)conn(false)}
+busy=false}
+async function send(p){
+p.s='send';render(true);
+try{const r=await fetch(u,{method:'POST',headers:{'X-Cid':cid},body:seal('m>',te(name+'\n'+p.t))});
+if(await gone(r))return;clk(r);
+if(!r.ok){p.s='fail';p.e='Not sent (error '+r.status+').';render(true);return}
+srv=await readList(r);sig=JSON.stringify(srv);pend=pend.filter(x=>x!==p);conn(true);render(true)}
+catch{p.s='fail';p.e='Not sent. Check that Web Chat is still running.';fails=2;conn(false);render(true)}}
+function go(){
+const t=$('t'),v=t.value.trim();if(!v)return;
+t.value='';size();const p={t:v,at:Date.now(),s:'send',e:''};pend.push(p);send(p)}
+function size(){const t=$('t');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,120)+'px'}
+function ask(){$('n').value=name;$('ask').hidden=false;$('n').focus()}
+function named(){$('me').textContent=name||'Guest'}
+$('nf').onsubmit=e=>{e.preventDefault();const v=$('n').value.trim().slice(0,30);if(!v){$('n').focus();return}name=v;try{localStorage.setItem('mi_name',v)}catch{}$('ask').hidden=true;named();render();$('t').focus()};
+$('cn').onclick=ask;$('s').onclick=go;$('t').oninput=size;
+$('t').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();go()}};
+function tick(){document.querySelectorAll('.ttl').forEach(x=>{const left=+x.dataset.at+LIFE-(Date.now()+skew);const m=x.parentNode;if(left<=0){x.textContent='disappearing...';return}const s=Math.ceil(left/1000);x.textContent='disappears in '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');x.classList.toggle('soon',s<=30);m.classList.toggle('fade',s<=30)})}
+named();render();if(!name)ask();
+if(KEY.length!==32)document.body.textContent='This link is incomplete. Scan the QR code again.';
+const tm=setInterval(load,2000),tk=setInterval(tick,1000);load();
+</script>

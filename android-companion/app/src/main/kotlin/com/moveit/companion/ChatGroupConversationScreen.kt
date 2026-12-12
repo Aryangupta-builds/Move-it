@@ -152,7 +152,7 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
                 } else toast("Write the message first (within the limit), then choose Send as one-view.")
             }
             fun timer() {
-                val idx = GroupTtl.OPTIONS.indices.filter { GroupTtl.allowed(g.ttlMask, GroupTtl.OPTIONS[it]) }
+                val idx = GroupTtl.OPTIONS.indices.filter { it > 0 && GroupTtl.allowed(g.ttlMask, GroupTtl.OPTIONS[it]) }
                 ChatSheet.Builder(a).setTitle("New messages disappear after everybody has them")
                     .setSingleChoiceItems(idx.map { GroupTtl.LABELS[it] }.toTypedArray(), maxOf(0, idx.indexOfFirst { GroupTtl.OPTIONS[it] == cur })) { d, i ->
                         ChatGroupStore.setTimer(a, gid, GroupTtl.OPTIONS[idx[i]]); d.dismiss(); show(gid)

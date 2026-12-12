@@ -47,13 +47,13 @@ public static class GroupTtl
 
     /// the timer that really applies on a receiving device. Not allowed by the group's policy: the longest allowed timer that is not longer than the one asked for (never = the longest of all),
     /// or the shortest allowed one. A sender can therefore not keep a message longer than the group allows, whatever its own copy of the policy says.
-    public static long Effective(int mask, long ttl)
+    public static long Effective(int mask, long asked)
     {
-        if (mask == 0) return Known(ttl) ? ttl : 0;
+        var ttl = asked <= 0 ? 300 : asked;   // group messages always disappear
+        if (mask == 0) return Known(ttl) ? ttl : 300;
         if (Allowed(mask, ttl)) return ttl;
         var finite = Options.Where((o, i) => o > 0 && (mask & (1 << i)) != 0).ToList();
-        if (finite.Count == 0) return 0;
-        if (ttl == 0) return finite.Max();
+        if (finite.Count == 0) return 300;
         var le = finite.Where(o => o <= ttl).ToList();
         return le.Count > 0 ? le.Max() : finite.Min();
     }

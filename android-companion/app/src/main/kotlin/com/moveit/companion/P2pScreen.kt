@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.InputType
@@ -273,14 +274,13 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen(if (recv) "Receive from Android" else "Send to Android") { stopAll(); if (recv) a.chooseReceive() else a.chooseSend() }
         a.windowsChooserHeader(host, "How will the two phones connect?", (if (recv) "Receiving from an Android phone or tablet. " else "Sending to an Android phone or tablet. ") + "Wireless is the easy way. Choose Wired only if wireless does not work.")
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
-        row.addView(a.winBigCard(BigLogoView(a, "wifi"), 76, "Wireless", if (recv) "Both phones on the same Wi-Fi. This phone waits for the files." else "Both phones on the same Wi-Fi. Pick files, then tap the other phone.") { quickStart() })
+        row.addView(a.winBigCard(BigLogoView(a, "wifi"), 76, "Wireless", if (recv) "Both devices on the same Wi-Fi network." else "Both devices on the same Wi-Fi network.") { showMenu() })
         row.addView(a.winBigCard(BigLogoView(a, "usb"), 76, "Wired", "A USB cable between the two phones. Use it when wireless does not work.") { showWired() })
         host.addView(row, LinearLayout.LayoutParams(-1, -2))
-        host.addView(a.ghostButton("Pair the phones first (old way)") { showMenu() })
         a.popIn(List(row.childCount) { row.getChildAt(it) })
     }
 
-    /** AlterSend style: no pairing and no "who sends" step. Send = the file chooser opens at once, then the other phone is searched. Receive = this phone is ready with its code. The 4-digit check code still must match on both phones. */
+    /** (not used any more: Wireless and Wired both go to the connect step, then Sender / Receiver is asked) AlterSend style: no pairing and no "who sends" step. Send = the file chooser opens at once, then the other phone is searched. Receive = this phone is ready with its code. The 4-digit check code still must match on both phones. */
     private fun quickStart() { if (linkRecv) showReceive(false) else quickSend(true) }
 
     /** the cable way: USB tethering turns the cable into a small network, then the same pairing steps as Wireless follow */
@@ -294,7 +294,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 catch (e: Exception) { try { a.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (x: Exception) { } }
             })
         }
-        host.addView(a.primaryButton("The cable is connected, continue") { quickStart() })
+        host.addView(a.primaryButton("The cable is connected, continue") { showMenu() })
         backButton()
     }
 
@@ -312,8 +312,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         // the two big boxes (like the Windows page) appear only while the other phone is found; "Show the options anyway" appears after a while so nobody is locked out
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
         // after pairing: first who sends and who receives (the other phone switches by itself), then what to send
-        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_BLUE), 56, "This phone sends", "The files or data go from this phone to the other one.") { chooseSide("old") })
-        row.addView(a.winBigCard(a.tileIcon("download", Theme.TILE_GREEN), 56, "This phone receives", "The other phone sends. This phone gets the files or data.") { chooseSide("new") })
+        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_BLUE), 56, "Sender", "This device sends. Data goes from this device to the other one.") { chooseSide("old") })
+        row.addView(a.winBigCard(a.tileIcon("download", Theme.TILE_GREEN), 56, "Receiver", "This device receives. Data comes from the other device to this one.") { chooseSide("new") })
         row.visibility = View.GONE
         host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
         val anyway = a.ghostButton("Not found? Show the options anyway") { wait.text = "Options shown without the other phone."; row.visibility = View.VISIBLE }
@@ -327,7 +327,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val qrBtn = a.ghostButton("Use a QR code instead") { qrBox.visibility = if (qrBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
         host.addView(qrBtn)
         // "Connected" means paired: both people accepted the same 4-digit check code (or they were paired before)
-        fun connected(name: String) { wait.text = "Connected to $name. Which phone sends and which receives?"; row.visibility = View.VISIBLE; anyway.visibility = View.GONE; pairBtn.visibility = View.GONE; anim.visibility = View.GONE; qrBox.visibility = View.GONE; qrBtn.visibility = View.GONE }
+        fun connected(name: String) { wait.text = "Connected to $name. Select the transfer direction: which device will send and which will receive?"; row.visibility = View.VISIBLE; anyway.visibility = View.GONE; pairBtn.visibility = View.GONE; anim.visibility = View.GONE; qrBox.visibility = View.GONE; qrBtn.visibility = View.GONE }
         // asks the other phone to pair (the person there taps Pair; both see the same 4-digit code)
         fun pairWith(f: P2pFound) {
             pairBtn.visibility = View.GONE; wait.text = "Waiting for " + f.name + " to accept…"
@@ -369,7 +369,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         try {
             val r = P2pReceiver(a.applicationContext, deviceName,
                 onRequest = { _, decide -> decide(false) }, refusal = { "Choose sends or receives on this phone first." }, onResume = { }, onProgress = { }, onFinish = { _, _ -> },
-                onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { quickSend(false); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } },
+                onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { showSenderChoice(); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } },
                 onPair = { name, code, decide ->
                     ui.post {
                         if (g != gen) decide(false)
@@ -421,7 +421,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     /** step 3: the person tapped "sends" ("old") or "receives" ("new") on this phone; the other phone is told and switches to the opposite side by itself */
     private fun chooseSide(role: String) {
-        if (role == "old") quickSend(true) else showReceive(false)
+        if (role == "old") showSenderChoice() else showReceive(false)
         myRole = role; roleGen = gen
         tellPeer(role)
     }
@@ -437,11 +437,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private fun showSenderChoice() {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         screen("What to send") { showMenu() }
-        host.addView(text("What do you want to send?", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) })
-        host.addView(text("The other phone is ready to receive.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
+        host.addView(text("What would you like to send?", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) })
+        host.addView(text("The receiving device is ready.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
-        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Some files", "Choose only the files you want to send.") { showSendFiles() })
-        if (Distribution.FULL) row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Everything", "Full migration: photos, videos, files, contacts, call history, calendar and apps.") { showOldPhone() })
+        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Selected files", "Choose individual files or a folder to send.") { fromShare = false; showSendFiles() })
+        if (Distribution.FULL) row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Complete migration", "Photos, videos, files, contacts, call history, calendar and apps.") { showOldPhone() })
         host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
         a.popIn(List(row.childCount) { row.getChildAt(it) })
         backButton()
@@ -529,19 +529,29 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             })
             addView(st); addView(box)
         }
-        if (!fromPc && Distribution.FULL) permCard("For a full migration, allow these first", listOf(
-            filesNeed(),
-            need("Contacts", "To add the contacts.", Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
-            need("Call history", "To add the call history.", Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG),
-            need("Calendar", "To add calendar events.", Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
-            installNeed()
-        ))
-        host.addView(a.dangerButton("Stop receiving") { if (busy) back() else backTo() })
+        // The permission panel is NOT shown while the phone only waits: it appears by itself when the other device asks for a complete migration
+        val stopBtn = a.dangerButton("Stop receiving") { if (busy) back() else backTo() }
+        host.addView(stopBtn)
+        var permsShown = false
+        fun revealMigrationPerms() {
+            if (permsShown || fromPc || !Distribution.FULL) return
+            permsShown = true
+            host.removeView(stopBtn)
+            permCard("For a full migration, allow these first", listOf(
+                filesNeed(),
+                need("Contacts", "To add the contacts.", Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
+                need("Call history", "To add the call history.", Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG),
+                need("Calendar", "To add calendar events.", Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+                installNeed()
+            ))
+            host.addView(stopBtn)
+        }
         status?.text = "Waiting…\nThis ${a.deviceWord} is visible as \"$deviceName\"."
         val g = gen
         val receiver = P2pReceiver(a.applicationContext, deviceName,
             onRequest = { r, decide -> ui.post { if (g == gen) incoming(r, decide) else decide(false) } },
             refusal = { r ->
+                if (r.migrate && Distribution.FULL) ui.post { if (g == gen) revealMigrationPerms() }   // a complete migration was asked for: only now the permission panel appears
                 if (r.migrate && !Distribution.FULL) "This phone has the Google Play version of Move It, which cannot receive a full migration. Install the full version, or send only files."
                 else if (r.migrate && !P2pData.hasFiles(a.applicationContext)) "Allow \"All files access\" on the new phone, then send again."
                 else if (!r.migrate && P2p.freeBytes() in 0 until r.bytes) "Not enough free space on the receiving phone."
@@ -817,27 +827,69 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     /** files that came in through "Share > Move It": they are already chosen, the person only connects the other phone */
     fun sendShared(uris: List<Uri>) {
-        linkRecv = false; picked.clear()
+        linkRecv = false; picked.clear(); fromShare = true
         showSendFiles()
         addUris(uris)
     }
 
+    private var fromShare = false   // the files came in through "Share > Move It": Back goes to the connection type, not to "What would you like to send?"
+
     private fun showSendFiles() {
         stopReceiver(); migrate = false; pcDone = null   // the waiting receiver of the menu is not needed while files are chosen
-        screen("Send Files") { showLinkType(linkRecv) }
-        card("Choose files", "Pick files as often as you like (select many at once), or drag and drop files here from another app (split-screen).") {
-            val line = text("", 13f, Theme.grey); pickedLine = line; addView(line)
-            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; previewBox = box; addView(box)
-            setOnDragListener { _, ev -> onDrop(ev) }
-            addView(a.primaryButton("Choose files") { openPicker() })
-            if (Distribution.FULL) addView(a.ghostButton("Browse by category") { showBrowse() })
-            addView(a.ghostButton("Review chosen files") { showPicked() })
-            addView(a.ghostButton("Clear selection") { picked.clear(); refreshPicked() })
-        }
-        host.addView(a.primaryButton("Continue") { if (picked.isEmpty()) { pickedLine?.setText("Choose at least one file first.") } else { showConnect(ArrayList(picked)) } })
-        if (Distribution.FULL) host.addView(a.ghostButton("Send everything instead (full migration)") { showOldPhone() })
+        screen("Send Files") { if (fromShare) showLinkType(linkRecv) else showSenderChoice() }
+        host.setOnDragListener { _, ev -> onDrop(ev) }   // drag and drop from another app still works, without any extra text
+        val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
+        row.addView(a.winBigCard(a.tileIcon("file", Theme.TILE_BLUE), 56, "Select files", "Choose one or more files.") { openPicker() })
+        row.addView(a.winBigCard(a.tileIcon("folder", Theme.TILE_AMBER), 56, "Select folder", "Send a whole folder with everything inside it.") { openFolderPicker() })
+        host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
+        val line = text("", 13f, Theme.grey); pickedLine = line; previewBox = null
+        host.addView(line, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(8) })
+        host.addView(a.primaryButton("Continue") { if (picked.isEmpty()) { pickedLine?.setText("Select at least one file or folder first.") } else { showConnect(ArrayList(picked)) } })
         backButton()
         refreshPicked()
+    }
+
+    private fun openFolderPicker() {
+        try {
+            @Suppress("DEPRECATION")
+            a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER)
+        } catch (e: Exception) { pickedLine?.text = "Could not open the folder chooser." }
+    }
+
+    /** the person chose a folder: every file inside it (also in sub-folders) is added, with its folder path so the other device keeps the same structure */
+    fun onFolderPicked(resultCode: Int, data: Intent?) {
+        if (resultCode != Activity.RESULT_OK) return
+        val tree = data?.data ?: return
+        try { a.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) { }
+        pickedLine?.text = "Reading the folder…"
+        Thread {
+            val found = ArrayList<P2pItem>(); var skipped = 0
+            fun walk(docId: String, rel: String) {
+                val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+                try {
+                    a.contentResolver.query(kids, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0); val nm = c.getString(1) ?: "file"
+                            if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) { walk(id, if (rel.isEmpty()) nm else "$rel/$nm"); continue }
+                            val size = if (c.isNull(3)) -1L else c.getLong(3)
+                            if (size < 0 || picked.size + found.size >= P2p.MAX_ITEMS) { skipped++; continue }
+                            found.add(P2pItem("other", P2p.cleanName(nm), rel, size, if (c.isNull(4)) 0L else c.getLong(4), uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)))
+                        }
+                    }
+                } catch (e: Exception) { skipped++ }
+            }
+            var rootName = "Folder"
+            try {
+                val rootId = DocumentsContract.getTreeDocumentId(tree)
+                a.contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, rootId), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) rootName = P2p.cleanName(c.getString(0)) }
+                walk(rootId, rootName)
+            } catch (e: Exception) { skipped++ }
+            ui.post {
+                picked.addAll(found); refreshPicked()
+                if (skipped > 0) pickedLine?.text = pickedLine?.text.toString() + "\n$skipped item(s) skipped: unreadable or still in the cloud."
+                else if (found.isEmpty()) pickedLine?.text = "That folder has no files."
+            }
+        }.start()
     }
 
     /** the chosen files one by one, each can be taken out of the selection (first 100 are listed) */
@@ -860,7 +912,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var previewBox: LinearLayout? = null
 
     private fun refreshPicked() {
-        pickedLine?.text = if (picked.isEmpty()) "No files chosen yet." else "${picked.size} file(s), " + a.fmtBytes(picked.sumOf { it.size })
+        pickedLine?.text = if (picked.isEmpty()) "Nothing selected yet." else "${picked.size} file(s) selected, " + a.fmtBytes(picked.sumOf { it.size })
         val box = previewBox ?: return
         box.removeAllViews()
         for (item in picked.take(30)) box.addView(previewRow(item), LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
@@ -1223,6 +1275,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     companion object {
         const val REQ_PICK = 41
+        const val REQ_FOLDER = 42
         const val REQ_PERM = 60
         private const val PAGE = 60
     }

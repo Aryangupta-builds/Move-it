@@ -14,7 +14,7 @@ import android.widget.Toast
 import java.io.ByteArrayOutputStream
 
 /**
- * Local Chat, your own profile (Phase 6b): Settings > Local Chat (Beta) > Your profile. A name and a small photo that every paired device shows for this device. They go out only
+ * Local Chat, your own profile (Phase 6b): Settings > Local Chat > Your profile. A name and a small photo that every paired device shows for this device. They go out only
  * over the encrypted chat connection (ChatProfiles / the "prof" frame). The photo is cut to a square and made small (at most 40 KB) here, before it is saved or sent, and it can be removed.
  */
 object ChatProfileUi {

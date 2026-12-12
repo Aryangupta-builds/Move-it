@@ -155,7 +155,7 @@ class MainActivity : Activity() {
     private lateinit var immersive: ImmersiveView
     internal val shareLink by lazy { ShareLinkScreen(this) }
     internal val chat by lazy { ChatScreen(this) }   // Local Chat
-    private val webChat by lazy { WebChatScreen(this) }
+    internal val webChat by lazy { WebChatScreen(this) }
     internal val globalChat by lazy { ChatGlobalScreen(this) }   // Global Chat (over the internet)
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
@@ -655,7 +655,8 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Chat: two choices. Local Chat = devices on the same network. Global Chat = paired devices over the internet (only while the person allows it). */
+    /** Chat: two choices. Local Chat = devices on the same network. Web Chat = a browser on the same network. Global Chat is hidden (SHOW_GLOBAL_CHAT = false). */
+    private val SHOW_GLOBAL_CHAT = true   // Global Chat is hidden from the screen; true brings the card back
     internal fun chooseChat() {
         if (!ChatMode.enabled(this)) { showHome(); return }
         val who = if (tablet) "tablet" else "phone"
@@ -664,10 +665,26 @@ class MainActivity : Activity() {
             if (tablet) centreOnTablet()
             addView(label("Which chat?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
             addView(label("Choose how this $who talks to your paired devices", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
-            val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
-            row.addView(winBigCard(tileIcon("wifi", Theme.TILE_BLUE), 56, "Local Chat", "Devices on the same Wi-Fi or network. Nothing goes to the internet.") { chat.show() })
-            row.addView(winBigCard(tileIcon("globe", Theme.TILE_GREEN), 56, "Global Chat", "Chat from anywhere, over the internet. Paired devices only, end-to-end encrypted.") { globalChat.show() })
-            row.addView(winBigCard(tileIcon("globe", Theme.TILE_VIOLET), 56, "Web Chat", "A browser on the same Wi-Fi. Messages disappear and nothing is saved.") { webChat.show() })
+            // one column of compact rows: icon, name and one line, arrow
+            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            fun entry(icon: String, colour: Int, name: String, about: String, open: () -> Unit) {
+                val item = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    background = GradientDrawable().apply { setColor(Theme.card); cornerRadius = dp(18).toFloat(); setStroke(dp(1), Theme.line) }
+                    isClickable = true; isFocusable = true; setOnClickListener { open() }
+                }
+                item.addView(tileIcon(icon, colour), LinearLayout.LayoutParams(dp(48), dp(48)))
+                val words = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(8), 0) }
+                words.addView(label(name, 17f, Theme.ink, true))
+                words.addView(label(about, 13f, Theme.grey))
+                item.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+                item.addView(label("\u203A", 22f, Theme.grey))
+                row.addView(item, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(10) })
+            }
+            entry("wifi", Theme.TILE_BLUE, "Local Chat", "Same Wi-Fi only. Nothing goes to the internet.") { chat.show() }
+            if (SHOW_GLOBAL_CHAT) entry("globe", Theme.TILE_GREEN, "Global Chat", "Paired devices over the internet, end-to-end encrypted.") { globalChat.show() }
+            entry("globe", Theme.TILE_VIOLET, "Web Chat", "A browser on the same Wi-Fi. Not encrypted.") { webChat.show() }
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
 
@@ -960,7 +977,7 @@ class MainActivity : Activity() {
         val (kind, colour) = when (title) {
             "This ${deviceWord}" -> "phone" to 0xFF2F7BF5.toInt()
             "Backup" -> "usb" to Theme.TILE_GREEN
-            "Chat", "Local Chat (Beta)" -> "chat" to 0xFF7A4DFF.toInt()
+            "Chat", "Local Chat" -> "chat" to 0xFF7A4DFF.toInt()
             "Link sharing" -> "globe" to 0xFF0EA5E9.toInt()
             "Updates" -> "up" to 0xFF14B8A6.toInt()
             "Appearance" -> "sun" to 0xFF8B5CF6.toInt()
@@ -1058,7 +1075,7 @@ class MainActivity : Activity() {
             addView(switchRow("MOVE IT line before the link", "For apps that cannot send a picture: \"Shared with MOVE IT\" is put in front of the link.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).apply() }, lp(top = 8))
         })
         // Local Chat
-        add(4, settingsGroup("Local Chat (Beta)", "Under development. Private messages and files between your paired devices.") {
+        add(4, settingsGroup("Local Chat", "Private messages and files between your paired devices.") {
             val chatOn = ChatMode.enabled(this@MainActivity)
             addView(switchRow("Local Chat", "Off: the Chat card is hidden, this $deviceWord does not listen for chat and no chat port is open.", chatOn) { v ->
                 ChatMode.setEnabled(this@MainActivity, v)
@@ -1142,7 +1159,7 @@ class MainActivity : Activity() {
 
     /** tablet: categories on the left, the chosen one on the right. Phone: the category list, then one category at a time. */
     private fun showSettingsCategories(s: LinearLayout, cards: List<Pair<Int, View>>) {
-        val names = listOf("General and appearance", "Transfers", "Backup", "Sharing link", "Local Chat (Beta)", "Privacy and security", "Updates", "About")
+        val names = listOf("General and appearance", "Transfers", "Backup", "Sharing link", "Local Chat", "Privacy and security", "Updates", "About")
         val icons = listOf("sun", "transfers", "folder", "globe", "chat", "shield", "up", "info")
         val wide = resources.configuration.screenWidthDp >= 720
         setColumn(wide)
@@ -1727,12 +1744,14 @@ class MainActivity : Activity() {
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
         if (rq == ShareLinkScreen.REQ_FILES || rq == ShareLinkScreen.REQ_TREE) { shareLink.onResult(rq, rs, data); return }
         if (rq == ChatFilePanel.REQ_PICK || rq == ChatFilePanel.REQ_SAVE || rq == ChatFilePanel.REQ_FOLDER || rq == ChatFilePanel.REQ_PICK_OV) { ChatFilePanel.onResult(this, rq, rs, data); return }
+        if (rq == WebChatScreen.REQ_ATTACH || rq == WebChatScreen.REQ_SAVE) { webChat.onResult(rq, rs, data); return }
         if (rq == ChatProfileUi.REQ_PHOTO) { ChatProfileUi.onResult(this, rs, data); return }
         if (rq == ChatLock.REQ) { ChatLock.onResult(rs == RESULT_OK); return }
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }
         if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
         if (rq == 32) { smsAfterRole(); return }
         if (rq == P2pScreen.REQ_PICK) { p2p.onPicked(rs, data); return }
+        if (rq == P2pScreen.REQ_FOLDER) { p2p.onFolderPicked(rs, data); return }
         if (backup.onResult(rq, rs, data)) return
         val text = IntentIntegrator.parseActivityResult(rq, rs, data)?.contents
         if (text == null) { super.onActivityResult(rq, rs, data); return }

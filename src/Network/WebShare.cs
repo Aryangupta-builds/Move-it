@@ -354,7 +354,7 @@ public partial class WebShare
                 { await Reply(s, 403, "application/json", "{\"ok\":false,\"denied\":true}"); return; }
                 if (route == "/pack") { await UploadPack(bs, buf, blen, end, h, batchId, ua); return; }
                 if (route == "/up" && h.TryGetValue("x-name", out var nm)) { if (h.ContainsKey("x-fileid")) await UploadRange(bs, buf, blen, end, h, batchId, nm, ua); else await Upload(bs, buf, blen, end, h, batchId, nm, ua); return; }
-                await Reply(s, 404, "text/plain", "Not found");
+                await Reply(s, 404, "text/html; charset=utf-8", BrandPages.NotFound());
             }
             catch { }
         }

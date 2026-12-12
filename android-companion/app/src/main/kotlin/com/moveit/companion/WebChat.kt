@@ -1,5 +1,12 @@
 package com.moveit.companion
 
+import android.content.Context
+import android.net.Uri
+import android.util.Base64
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
@@ -13,40 +20,94 @@ import java.util.concurrent.TimeUnit
 /**
  * Web Chat: this phone serves one small chat page to browsers on the same network. Messages live in memory only, every one disappears
  * after [LIFE_MS], and everything is gone when the chat is stopped. Only who has the link (a random token) gets in.
- * It is plain HTTP: someone able to watch this Wi-Fi could read it. It is separate from the paired, encrypted Local Chat.
+ * Messages and files are encrypted with a key kept in the link; the page itself comes over plain HTTP. It is separate from the paired, encrypted Local Chat.
  */
 object WebChat {
-    const val LIFE_MS = 5 * 60_000L
-    class Msg(val n: Long, val from: String, val text: String, val at: Long)
+    class Msg(val n: Long, val from: String, val text: String, val at: Long, val cid: String)
 
+    const val FILE_MARK = '\u0001'   // a file message is FILE_MARK + 32 hex id + ":" + name
+    const val LIFE_MS = 5 * 60_000L
+    const val MAX_FILE = 10 shl 20
+    private const val MAX_FILES = 50L shl 20
     private val msgs = ArrayList<Msg>()
+    private val files = HashMap<String, Pair<ByteArray, Long>>()
+    private val used = HashSet<String>()
     private var next = 1L
     private var server: ServerSocket? = null
     private var token = ""
+    private var key = ByteArray(32)
+    private var page = ""
 
-    @Synchronized fun live(): List<Msg> { val now = System.currentTimeMillis(); msgs.removeAll { now - it.at >= LIFE_MS }; return ArrayList(msgs) }
+    @Synchronized fun live(): List<Msg> { val now = System.currentTimeMillis(); msgs.removeAll { now - it.at >= LIFE_MS }; files.values.removeAll { now - it.second >= LIFE_MS }; return ArrayList(msgs) }
 
-    @Synchronized fun add(from: String, text: String) {
+    @Synchronized fun add(from: String, text: String, cid: String = "app") {
         val t = text.trim().take(2000)
         if (t.isEmpty() || server == null) return
-        msgs.add(Msg(next++, from.trim().take(30).ifEmpty { "Guest" }, t, System.currentTimeMillis()))
+        msgs.add(Msg(next++, from.trim().take(30).ifEmpty { "Guest" }, t, System.currentTimeMillis(), cid))
         while (msgs.size > 200) msgs.removeAt(0)
     }
 
-    /** the link to open, or null when this phone is on no network */
-    @Synchronized fun start(): String? {
+    @Synchronized fun file(id: String): ByteArray? { live(); return files[id]?.first }
+
+    /** puts a file from this phone into the chat. False when it is empty, too big, or the 50 MB of room is used up. */
+    @Synchronized fun addFile(from: String, name: String, data: ByteArray): Boolean {
+        if (server == null) return false
+        val mark = keep(name, data) ?: return false
+        add(from, mark)
+        return true
+    }
+
+    @Synchronized private fun keep(name: String, data: ByteArray): String? {
+        live()
+        if (data.isEmpty() || data.size > MAX_FILE || files.values.sumOf { it.first.size.toLong() } + data.size > MAX_FILES) return null
+        val id = hex(random(16))
+        files[id] = data to System.currentTimeMillis()
+        return "$FILE_MARK$id:" + name.filter { !it.isISOControl() && it != '/' && it != '\\' }.take(120).ifEmpty { "file" }
+    }
+
+    private fun random(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
+    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+
+    // the same format as the Windows Web Chat: iv(16) | data XOR HMAC-SHA256 counter stream | HMAC tag(32)
+    private fun hmac(k: ByteArray) = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(k, "HmacSHA256")) }
+    private fun sub(label: String) = hmac(key).doFinal(label.toByteArray())
+    private fun mix(iv: ByteArray, d: ByteArray): ByteArray {
+        val m = hmac(sub("enc")); val input = iv.copyOf(20); val out = ByteArray(d.size)
+        var i = 0; var n = 0
+        while (i < d.size) {
+            ByteBuffer.wrap(input).putInt(16, n++)
+            val block = m.doFinal(input)
+            var j = 0
+            while (j < 32 && i < d.size) { out[i] = (d[i].toInt() xor block[j++].toInt()).toByte(); i++ }
+        }
+        return out
+    }
+    private fun tag(label: String, head: ByteArray) = hmac(sub("mac")).run { update(label.toByteArray()); doFinal(head) }
+    private fun seal(label: String, plain: ByteArray): ByteArray { val iv = random(16); val head = iv + mix(iv, plain); return head + tag(label, head) }
+    @Synchronized private fun open(label: String, blob: ByteArray, once: Boolean = true): ByteArray? {
+        if (blob.size < 48) return null
+        val head = blob.copyOf(blob.size - 32)
+        if (!MessageDigest.isEqual(tag(label, head), blob.copyOfRange(blob.size - 32, blob.size))) return null
+        if (once && !used.add(hex(head.copyOf(16)))) return null
+        return mix(head.copyOf(16), head.copyOfRange(16, head.size))
+    }
+
+    /** the link to open, or null when this phone is on no network. The key is after "#", which a browser never sends. */
+    @Synchronized fun start(context: Context): String? {
         val ip = P2p.localIps().firstOrNull() ?: return null
         val s = server ?: try {
+            page = context.assets.open("webchat.html").bufferedReader().use { it.readText() }
+            key = random(32)
             ServerSocket(0).also { ss ->
                 server = ss
-                token = ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+                token = hex(random(12))
                 Thread({ accept(ss) }, "moveit-webchat").start()
             }
         } catch (e: Exception) { return null }
-        return "http://$ip:${s.localPort}/$token"
+        return "http://$ip:${s.localPort}/$token#k=" + hex(key)
     }
 
-    @Synchronized fun stop() { try { server?.close() } catch (e: Exception) { }; server = null; token = ""; msgs.clear() }
+    @Synchronized fun stop() { try { server?.close() } catch (e: Exception) { }; server = null; token = ""; msgs.clear(); files.clear(); used.clear() }
 
     private fun accept(ss: ServerSocket) {
         val pool = ThreadPoolExecutor(8, 8, 10, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(32))
@@ -73,77 +134,164 @@ object WebChat {
     private fun serve(c: Socket) {
         try {
             c.use {
-                c.soTimeout = 5000
+                c.soTimeout = 15000
                 val i = c.getInputStream().buffered()
                 val req = line(i).split(" ")
-                var len = 0
-                var headers = 0
+                val head = HashMap<String, String>()
                 while (true) {
                     val h = line(i); if (h.isEmpty()) break
-                    if (++headers > 60) return
-                    if (h.startsWith("Content-Length:", true)) len = h.substringAfter(':').trim().toIntOrNull() ?: 0
+                    if (head.size > 60) return
+                    head[h.substringBefore(':').lowercase()] = h.substringAfter(':').trim()
                 }
                 val tok = token
                 val path = req.getOrNull(1) ?: return
                 if (tok.isEmpty() || !(path == "/$tok" || path.startsWith("/$tok/"))) return reply(c, "404 Not Found", "text/plain", "Not found")
                 val rest = path.removePrefix("/$tok")
-                if (req[0] == "POST" && rest == "/m") {
-                    if (len !in 1..16_000) return reply(c, "413 Payload Too Large", "text/plain", "Too long")
-                    val body = ByteArray(len); var got = 0
-                    while (got < len) { val n = i.read(body, got, len - got); if (n < 0) return; got += n }
-                    val o = JSONObject(String(body, Charsets.UTF_8))
-                    add(o.optString("from"), o.optString("text"))
-                    reply(c, "200 OK", "text/plain", "ok")
-                } else if (rest == "/m") {
-                    val now = System.currentTimeMillis()
+                val cid = head["x-cid"].orEmpty().filter { it in '0'..'9' || it in 'a'..'f' }.take(32)
+                fun body(max: Int): ByteArray? {
+                    val len = head["content-length"]?.toIntOrNull() ?: return null
+                    if (len !in 1..max) return null
+                    val b = ByteArray(len); var got = 0
+                    while (got < len) { val n = i.read(b, got, len - got); if (n < 0) return null; got += n }
+                    return b
+                }
+                fun list() {
                     val arr = JSONArray()
-                    for (m in live()) arr.put(JSONObject().put("n", m.n).put("from", m.from).put("text", m.text).put("left", (LIFE_MS - (now - m.at)) / 1000))
-                    reply(c, "200 OK", "application/json", arr.toString())
-                } else if (rest.isEmpty()) reply(c, "200 OK", "text/html", PAGE)
-                else reply(c, "404 Not Found", "text/plain", "Not found")
+                    for (m in live()) arr.put(JSONArray().put(m.from).put(m.text).put(m.at).put(m.cid))
+                    reply(c, "200 OK", "text/plain", Base64.encodeToString(seal("s>", arr.toString().toByteArray()), Base64.NO_WRAP))
+                }
+                if (req[0] == "GET" && rest == "") reply(c, "200 OK", "text/html", page)
+                else if (req[0] == "GET" && rest == "/m") list()
+                else if (req[0] == "POST" && rest == "/m") {
+                    val p = body(16_000)?.let { open("m>", it) }?.let { String(it).split('\n', limit = 2) }
+                    if (p == null || p.size != 2) return reply(c, "400 Bad Request", "text/plain", "Bad message")
+                    add(p[0], p[1], cid); list()
+                } else if (req[0] == "POST" && rest == "/f") {
+                    val data = body(MAX_FILE + 48)?.let { open("f>", it) }
+                    val name = try { open("n>", Base64.decode(head["x-name"].orEmpty(), Base64.DEFAULT), false) } catch (e: IllegalArgumentException) { null }
+                    val mark = if (data == null || name == null) null else keep(String(name), data)
+                    if (mark == null) return reply(c, "413 Payload Too Large", "text/plain", "No room for this file")
+                    add(Uri.decode(head["x-from"].orEmpty()), mark, cid)
+                    reply(c, "200 OK", "text/plain", "OK")
+                } else if (req[0] == "GET" && rest.startsWith("/f/")) {
+                    val id = rest.removePrefix("/f/")
+                    val data = file(id) ?: return reply(c, "404 Not Found", "text/plain", "Gone")
+                    send(c, "200 OK", "application/octet-stream", seal("d>$id", data))
+                } else reply(c, "404 Not Found", "text/plain", "Not found")
             }
         } catch (e: Exception) { }
     }
 
-    private fun reply(c: Socket, status: String, type: String, body: String) {
-        val b = body.toByteArray(Charsets.UTF_8)
+    private fun reply(c: Socket, status: String, type: String, body: String) = send(c, status, "$type; charset=utf-8", body.toByteArray(Charsets.UTF_8))
+
+    private fun send(c: Socket, status: String, type: String, b: ByteArray) {
         val o = c.getOutputStream()
-        o.write(("HTTP/1.1 $status\r\nContent-Type: $type; charset=utf-8\r\nContent-Length: ${b.size}\r\nCache-Control: no-store\r\n" +
+        o.write(("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${b.size}\r\nCache-Control: no-store\r\nX-Now: ${System.currentTimeMillis()}\r\n" +
             "Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").toByteArray(Charsets.UTF_8))
         o.write(b); o.flush()
     }
-
-    private val PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Move It Web Chat</title>
-<style>:root{color-scheme:light dark;--bg:#f4f6fb;--card:#fff;--ink:#141a26;--mute:#697386;--acc:#2563eb}
-@media(prefers-color-scheme:dark){:root{--bg:#0f131b;--card:#1b212c;--ink:#eef1f7;--mute:#9aa4b5}}
-*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;max-width:640px;margin:auto}
-header,form{padding:12px}header small{display:block;color:var(--mute)}#list{flex:1;overflow:auto;padding:0 12px}
-.m{background:var(--card);border-radius:14px;padding:8px 12px;margin:8px 40px 8px 0;white-space:pre-wrap;overflow-wrap:anywhere}.m small{display:block;color:var(--mute);font-size:12px}
-form{display:flex;gap:8px}input{font:inherit;color:inherit;background:var(--card);border:1px solid #8884;border-radius:12px;padding:10px;min-width:0}#text{flex:1}
-#name{margin:0 12px}button{font:inherit;border:0;border-radius:12px;background:var(--acc);color:#fff;padding:0 18px}</style></head><body>
-<header><b>Move It Web Chat</b><small id="state">Messages disappear after 5 minutes. Nothing is saved.</small></header>
-<input id="name" placeholder="Your name" maxlength="30" autocomplete="off"><div id="list"></div>
-<form id="f" autocomplete="off"><input id="text" placeholder="Message" maxlength="2000"><button>Send</button></form>
-<script>
-var base=location.pathname.replace(/\/$/,'')+'/m',last='';
-var list=document.getElementById('list'),state=document.getElementById('state'),text=document.getElementById('text');
-function load(){return fetch(base,{cache:'no-store'}).then(function(r){return r.json()}).then(function(a){
- state.textContent='Messages disappear after 5 minutes. Nothing is saved.';
- var key=a.map(function(m){return m.n}).join();if(key===last)return;last=key;list.textContent='';
- a.forEach(function(m){var d=document.createElement('div'),s=document.createElement('small');d.className='m';s.textContent=m.from;d.appendChild(s);d.appendChild(document.createTextNode(m.text));list.appendChild(d)});
- list.scrollTop=list.scrollHeight}).catch(function(){list.textContent='';last='';state.textContent='The chat has ended or the phone is not reachable.'})}
-function poll(){load().then(function(){setTimeout(poll,1500)})}
-document.getElementById('f').onsubmit=function(e){e.preventDefault();var t=text.value;if(!t.trim())return;
- fetch(base,{method:'POST',body:JSON.stringify({from:document.getElementById('name').value,text:t})}).then(function(r){if(r.ok){text.value='';load()}})};
-poll();
-</script></body></html>"""
 }
 
 /** the phone's side: link and QR code, the messages, and a box to answer. Leaving the page ends the chat and erases it. */
 internal class WebChatScreen(private val a: MainActivity) {
+    companion object { const val REQ_ATTACH = 4606; const val REQ_SAVE = 4607 }
+
+    private var saving: Pair<String, ByteArray>? = null   // a received file waiting for the person to pick where it goes (Android 9 and older)
+    private var onAttached: () -> Unit = { }
+
+    private fun toast(t: String, long: Boolean = false) = a.runOnUiThread { android.widget.Toast.makeText(a, t, if (long) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT).show() }
+
+    /** Android 10 and newer: one tap saves into Downloads. Older: the system "save as" screen opens, which needs no storage permission. */
+    private fun save(mark: String) {
+        val data = WebChat.file(mark.substring(1, 33))
+        val name = mark.substring(34).ifEmpty { "file" }
+        if (data == null) { toast("This file is gone. Files disappear after 5 minutes."); return }
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val ok = try {
+                val v = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, ChatFileProvider.mime(name))
+                }
+                val uri = a.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+                a.contentResolver.openOutputStream(uri)!!.use { it.write(data) }
+                true
+            } catch (e: Exception) { false }
+            toast(if (ok) "Saved to Downloads" else "Could not save this file")
+        } else {
+            saving = name to data
+            try {
+                @Suppress("DEPRECATION")
+                a.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(ChatFileProvider.mime(name)).putExtra(android.content.Intent.EXTRA_TITLE, name), REQ_SAVE)
+            } catch (e: Exception) { saving = null; toast("No file manager found to save this file.", true) }
+        }
+    }
+
+    /** the phone's own files go into the chat through the system file picker (no storage permission needed) */
+    private fun pickToAttach(done: () -> Unit) {
+        onAttached = done
+        try {
+            @Suppress("DEPRECATION")
+            a.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true), REQ_ATTACH)
+        } catch (e: Exception) { toast("No file picker found on this phone.", true) }
+    }
+
+    private fun readCapped(i: java.io.InputStream, max: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = i.read(buf); if (n < 0) break
+            if (out.size() + n > max) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun attach(uris: List<android.net.Uri>) {
+        Thread({
+            var sent = 0; var big = 0; var full = 0; var bad = 0
+            for (u in uris) {
+                try {
+                    val name = a.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: u.lastPathSegment ?: "file"
+                    val data = a.contentResolver.openInputStream(u)?.use { readCapped(it, WebChat.MAX_FILE) }
+                    if (data == null) { big++; continue }
+                    if (WebChat.addFile("Phone", name, data)) sent++ else if (data.isEmpty()) bad++ else full++
+                } catch (e: Exception) { bad++ }
+            }
+            val parts = ArrayList<String>()
+            if (sent > 0) parts.add(if (sent == 1) "File sent" else "$sent files sent")
+            if (big > 0) parts.add("$big too big (10 MB each)")
+            if (full > 0) parts.add("$full not sent: the chat has no room left, files go after 5 minutes")
+            if (bad > 0) parts.add("$bad could not be read")
+            toast(parts.joinToString(". "), big + full + bad > 0)
+            a.runOnUiThread { onAttached() }
+        }, "moveit-webchat-attach").start()
+    }
+
+    /** called by MainActivity for [REQ_ATTACH] and [REQ_SAVE] */
+    fun onResult(rq: Int, rs: Int, data: android.content.Intent?) {
+        if (rq == REQ_SAVE) {
+            val s = saving; saving = null
+            val uri = if (rs == android.app.Activity.RESULT_OK) data?.data else null
+            if (s == null || uri == null) return
+            val ok = try { a.contentResolver.openOutputStream(uri)!!.use { it.write(s.second) }; true } catch (e: Exception) { false }
+            toast(if (ok) "Saved" else "Could not save this file")
+            return
+        }
+        if (rq == REQ_ATTACH) {
+            if (rs != android.app.Activity.RESULT_OK || data == null) return
+            val list = ArrayList<android.net.Uri>()
+            val clip = data.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { list.add(it) }
+            } else {
+                data.data?.let { list.add(it) }
+            }
+            if (list.isNotEmpty()) attach(list)
+        }
+    }
+
     fun show() {
         if (!ChatMode.enabled(a)) { a.showHome(); return }
-        val link = WebChat.start()
+        val link = WebChat.start(a)
         if (link == null) { android.widget.Toast.makeText(a, "Connect to Wi-Fi or start a hotspot first.", android.widget.Toast.LENGTH_LONG).show(); return }
         a.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // this phone is the server
         fun end() { WebChat.stop(); a.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -158,7 +306,7 @@ internal class WebChatScreen(private val a: MainActivity) {
                 img.contentDescription = "QR code of the web chat link"
                 addView(img, a.lp(w = 200, h = 200, top = 12).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
             } catch (e: Exception) { }
-            addView(a.label("Messages disappear after 5 minutes and nothing is saved. Anyone with the link can read and write. The connection is not encrypted: use it only on a Wi-Fi you trust.", 12f, Theme.grey), a.lp(top = 8))
+            addView(a.label("Messages and files disappear after 5 minutes and nothing is saved. Anyone with the link can read and write. Encrypted with a key inside the link; use a Wi-Fi you trust.", 12f, Theme.grey), a.lp(top = 8))
             val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
             addView(list, a.lp(top = 12))
             val input = android.widget.EditText(a).apply { hint = "Message"; setTextColor(Theme.ink); setHintTextColor(Theme.hint) }
@@ -169,9 +317,11 @@ internal class WebChatScreen(private val a: MainActivity) {
                 val key = msgs.joinToString { it.n.toString() }
                 if (key == drawn) return
                 drawn = key; list.removeAllViews()
-                for (m in msgs) list.addView(a.label(m.from + ": " + m.text, 15f, Theme.ink).apply { background = a.box(Theme.card, 12); setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }, a.lp(top = 6))
+                for (m in msgs) list.addView(a.label(m.from + ": " + (if (m.text.startsWith(WebChat.FILE_MARK)) "\uD83D\uDCCE " + m.text.substringAfter(':') + " (tap to save)" else m.text), 15f, Theme.ink).apply { background = a.box(Theme.card, 12); setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }, a.lp(top = 6))
+                for ((n, m) in msgs.withIndex()) if (m.text.startsWith(WebChat.FILE_MARK)) list.getChildAt(n).setOnClickListener { save(m.text) }
             }
             addView(a.primaryButton("Send") { WebChat.add("Phone", input.text.toString()); input.setText(""); draw() }, a.lp(top = 4))
+            addView(a.ghostButton("Attach a file") { pickToAttach { draw() } }, a.lp(top = 4))
             addView(a.dangerButton("Stop and erase") { end(); a.chooseChat() }, a.lp(top = 8))
             val tick = object : Runnable {
                 override fun run() {

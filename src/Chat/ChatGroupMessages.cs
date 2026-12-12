@@ -68,7 +68,7 @@ public static class ChatGroupStore
 
     // the timer chosen for NEW messages in a group (a file next to the history; a number of seconds, 0 = none)
     static string TimerFile(string gid) => Path.ChangeExtension(PathFor(gid), ".timer");
-    public static long Timer(string gid) { try { return long.TryParse(File.ReadAllText(TimerFile(gid)), out var t) && GroupTtl.Known(t) ? t : 0; } catch { return 0; } }
+    public static long Timer(string gid) { try { return long.TryParse(File.ReadAllText(TimerFile(gid)), out var t) && GroupTtl.Known(t) && t > 0 ? t : 300; } catch { return 300; } }
     public static void SetTimer(string gid, long seconds) { Directory.CreateDirectory(Dir); File.WriteAllText(TimerFile(gid), seconds.ToString()); }
 
     /// erases what is due (about once a minute); returns the conversations ("g:" + group ID) that changed

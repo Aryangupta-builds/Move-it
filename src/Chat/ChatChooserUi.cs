@@ -5,26 +5,37 @@ using Microsoft.UI.Xaml.Media;
 
 namespace MoveIt;
 
-// Chat: the same three choices as the Android app
+// Chat: the same two choices as the Android app (Local Chat, Web Chat; Global Chat is hidden)
 public sealed partial class MainWindow
 {
+    const bool ShowGlobalChat = true;   // false hides the Global Chat card
     FrameworkElement BuildChatChooser(string? start = null)
     {
         var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-        var menu = new StackPanel { Spacing = 12, MaxWidth = 640, Margin = new Thickness(24) };
+        var menu = new StackPanel { Spacing = 10, MaxWidth = 440, Margin = new Thickness(24) };   // one narrow column, like a phone
         Action? direct = null;
         void Card(string title, string about, Action open)
         {
-            var t = new StackPanel { Spacing = 4 };
-            t.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            t.Children.Add(new TextBlock { Text = about, TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
-            var b = new Button { Content = t, Padding = new Thickness(20), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+            var row = new Grid { ColumnSpacing = 14 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var glyph = title == "Local Chat" ? "\uE701" : title == "Global Chat" ? "\uE774" : "\uE71B";
+            var avatar = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(24), BorderThickness = new Thickness(1), BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Child = new FontIcon { Glyph = glyph, FontSize = 20 }, VerticalAlignment = VerticalAlignment.Center };
+            var t = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            t.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            t.Children.Add(new TextBlock { Text = about, FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
+            var arrow = new FontIcon { Glyph = "\uE76C", FontSize = 12, Opacity = 0.5 };
+            Grid.SetColumn(t, 1); Grid.SetColumn(arrow, 2);
+            row.Children.Add(avatar); row.Children.Add(t); row.Children.Add(arrow);
+            var b = new Button { Content = row, Padding = new Thickness(14), CornerRadius = new CornerRadius(16), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title);
             b.Click += (_, _) => { ToolTitle.Text = title; open(); };
             menu.Children.Add(b);
             if (title == start) direct = open;
         }
         Card("Local Chat", "Devices on the same Wi-Fi or network. Nothing goes to the internet.", () => host.Content = BuildChatDevicesPanel());
-        Card("Global Chat", "Paired devices over the internet, only while you allow it.", () =>
+        if (ShowGlobalChat) Card("Global Chat", "Paired devices over the internet, only while you allow it.", () =>
         {
             var list = new StackPanel { Spacing = 8, MaxWidth = 640, Margin = new Thickness(24) };
             var paired = ChatDevices.All().Where(d => d.Approved).ToList();
@@ -37,7 +48,7 @@ public sealed partial class MainWindow
             }
             host.Content = new ScrollViewer { Content = list };
         });
-        Card("Web Chat", "A browser on the same Wi-Fi. Messages disappear after 5 minutes and nothing is saved. Not encrypted.", () => host.Content = BuildWebChatPanel());
+        Card("Web Chat", "A browser on the same Wi-Fi. Messages disappear after 5 minutes and nothing is saved. Encrypted with a key inside the link.", () => host.Content = BuildWebChatPanel());
         host.Content = menu;
         direct?.Invoke();   // the command palette opens one kind of chat straight away
         return host;
@@ -83,7 +94,7 @@ public sealed partial class MainWindow
         setup.Children.Add(qrBox);
         setup.Children.Add(status);
         setup.Children.Add(backToChat);
-        setup.Children.Add(new TextBlock { Text = "Opening the link on this laptop does not switch to the chat. Messages disappear after 5 minutes, nothing is saved, and nothing is encrypted: use a network you trust. Only devices on your own network can open the link.", Style = ChatRes("MiCaption") });
+        setup.Children.Add(new TextBlock { Text = "Opening the link on this laptop does not switch to the chat. Messages disappear after 5 minutes, nothing is saved. Messages are encrypted with a key inside the link; use a network you trust. Only devices on your own network can open the link.", Style = ChatRes("MiCaption") });
 
         // ----- chat screen -----
         var chatSub = new TextBlock { Style = ChatRes("MiCaption") };
@@ -113,6 +124,22 @@ public sealed partial class MainWindow
         composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(sendBtn, 1);
         composer.Children.Add(input); composer.Children.Add(sendBtn);
+        var attach = new Button { Content = "Attach", Style = ChatRes("MiButton") };
+        composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(attach, 2); composer.Children.Add(attach);
+        attach.Click += async (_, _) =>
+        {
+            try
+            {
+                var pick = new Windows.Storage.Pickers.FileOpenPicker();
+                pick.FileTypeFilter.Add("*");
+                WinRT.Interop.InitializeWithWindow.Initialize(pick, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                if (await pick.PickSingleFileAsync() is not { } file) return;
+                if (new FileInfo(file.Path).Length > WebChat.MaxFile || !WebChat.PostFile(file.Name, await File.ReadAllBytesAsync(file.Path))) attach.Content = "Up to 10 MB";
+                else attach.Content = "Attach";
+            }
+            catch { attach.Content = "Could not attach"; }
+        };
         var foot = new Border { Padding = new Thickness(16, 10, 16, 10), BorderThickness = new Thickness(0, 1, 0, 0), Child = composer };
 
         var chat = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -147,7 +174,26 @@ public sealed partial class MainWindow
         {
             var sp = new StackPanel { Spacing = 2 };
             sp.Children.Add(new TextBlock { Text = (m.FromApp ? "You" : m.From) + "  •  " + m.At.ToLocalTime().ToString("t"), Style = ChatRes("MiCaption") });
-            sp.Children.Add(new TextBlock { Text = m.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            if (m.Text.Length > 34 && m.Text[0] == WebChat.FileMark)
+            {
+                string id = m.Text.Substring(1, 32), name = m.Text[34..];
+                var save = new Button { Content = "Save " + name, Style = ChatRes("MiButton") };
+                save.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        if (WebChat.FileData(id) is not { } data) { save.Content = "File has disappeared"; return; }
+                        var pick = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
+                        var ext = Path.GetExtension(name);
+                        pick.FileTypeChoices.Add("File", new List<string> { ext.Length > 1 ? ext : ".bin" });
+                        WinRT.Interop.InitializeWithWindow.Initialize(pick, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                        if (await pick.PickSaveFileAsync() is { } file) await File.WriteAllBytesAsync(file.Path, data);
+                    }
+                    catch { save.Content = "Could not save"; }
+                };
+                sp.Children.Add(save);
+            }
+            else sp.Children.Add(new TextBlock { Text = m.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
             return new Border
             {
                 Padding = new Thickness(12, 8, 12, 8), CornerRadius = ChatBubbleCorners(m.FromApp), MaxWidth = 540,

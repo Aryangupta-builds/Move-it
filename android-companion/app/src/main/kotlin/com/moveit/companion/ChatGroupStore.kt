@@ -80,7 +80,7 @@ object ChatGroupStore {
 
     // the timer chosen for NEW messages in a group (a file next to the history; a number of seconds, 0 = none)
     private fun timerFile(c: Context, gid: String) = File(file(c, gid).path.removeSuffix(".json") + ".timer")
-    fun timer(c: Context, gid: String): Long = try { timerFile(c, gid).readText().trim().toLong().let { if (GroupTtl.known(it)) it else 0L } } catch (e: Exception) { 0L }
+    fun timer(c: Context, gid: String): Long = try { timerFile(c, gid).readText().trim().toLong().let { if (GroupTtl.known(it) && it > 0) it else 300L } } catch (e: Exception) { 300L }
     fun setTimer(c: Context, gid: String, seconds: Long) { timerFile(c, gid).writeText(seconds.toString()) }
 
     /** erases what is due (about once a minute); returns the conversations ("g:" + group ID) that changed */

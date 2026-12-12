@@ -287,9 +287,9 @@ class ChatConversationScreen(private val a: MainActivity) {
     }
 
     private fun disappearing(deviceId: String) {
-                val secs = longArrayOf(0, 30, 60, 300, 3600, 86400, 604800)
+                val secs = longArrayOf(30, 60, 300, 3600, 86400, 604800)
                 ChatSheet.Builder(a).setTitle("New messages disappear after delivery")
-                    .setSingleChoiceItems(arrayOf("Never", "30 seconds", "1 minute", "5 minutes", "1 hour", "24 hours", "7 days"), maxOf(0, secs.indexOf(ChatStore.timer(a, deviceId)))) { d, i -> ChatStore.setTimer(a, deviceId, secs[i]); d.dismiss() }
+                    .setSingleChoiceItems(arrayOf("30 seconds", "1 minute", "5 minutes", "1 hour", "24 hours", "7 days"), maxOf(0, secs.indexOf(ChatStore.timer(a, deviceId)))) { d, i -> ChatStore.setTimer(a, deviceId, secs[i]); d.dismiss() }
                     .setNegativeButton("Cancel", null).show()
     }
 

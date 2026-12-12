@@ -106,18 +106,6 @@ public sealed partial class MainWindow
         return g;
     }
 
-    /// the small rounded "BETA" label (Local Chat is still under development)
-    static FrameworkElement ChatBetaBadge()
-    {
-        var b = new Border
-        {
-            CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 1, 7, 1), VerticalAlignment = VerticalAlignment.Center, Background = ChatRgb("#2B7FFF"),
-            Child = new TextBlock { Text = "BETA", FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ChatPWhite }
-        };
-        ToolTipService.SetToolTip(b, "Local Chat is still under development.");
-        return b;
-    }
-
     static string ChatShortPresence(string peer) => ChatEngine.IsOnline(peer) ? "Online  •  encrypted" : "Offline";
 
     static string ChatTimerLabel(long s) => s switch
@@ -562,15 +550,15 @@ public sealed partial class MainWindow
 
     async Task ChatDisappearDevice(ChatDevice d, Action render)
     {
-        long[] secs = { 0, 30, 60, 300, 3600, 86400, 604800 };
-        var i = await PickChatTime("New messages disappear after delivery", new[] { "Never", "30 seconds", "1 minute", "5 minutes", "1 hour", "24 hours", "7 days" }, Math.Max(0, Array.IndexOf(secs, ChatStore.Timer(d.Id))));
+        long[] secs = { 30, 60, 300, 3600, 86400, 604800 };
+        var i = await PickChatTime("New messages disappear after delivery", new[] { "30 seconds", "1 minute", "5 minutes", "1 hour", "24 hours", "7 days" }, Math.Max(0, Array.IndexOf(secs, ChatStore.Timer(d.Id))));
         if (i >= 0) { ChatStore.SetTimer(d.Id, secs[i]); render(); }
     }
 
     async Task ChatDisappearGroup(ChatGroup g, Action render)
     {
         var cur = GroupTtl.Effective(g.TtlMask, ChatGroupStore.Timer(g.Id));
-        var idx = Enumerable.Range(0, GroupTtl.Options.Length).Where(i => GroupTtl.Allowed(g.TtlMask, GroupTtl.Options[i])).ToList();
+        var idx = Enumerable.Range(0, GroupTtl.Options.Length).Where(i => i > 0 && GroupTtl.Allowed(g.TtlMask, GroupTtl.Options[i])).ToList();
         var pick = await PickChatTime("New messages disappear after everybody has them", idx.Select(i => GroupTtl.Labels[i]).ToArray(), Math.Max(0, idx.FindIndex(i => GroupTtl.Options[i] == cur)));
         if (pick >= 0) { ChatGroupStore.SetTimer(g.Id, GroupTtl.Options[idx[pick]]); render(); }
     }

@@ -225,11 +225,11 @@ public sealed partial class MainWindow
         Grid.SetColumn(side, 0); Grid.SetColumn(content, 1);
         grid.Children.Add(side); grid.Children.Add(content);
 
-        // slim top bar: the page title and BETA sit here, small, instead of a big centred heading above everything
+        // slim top bar: the page title sits here, small, instead of a big centred heading above everything
         var barTitle = new TextBlock { Text = "Local Chat", FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetHeadingLevel(barTitle, AutomationHeadingLevel.Level1);
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Height = 36, Margin = new Thickness(6, 0, 6, 6) };
-        bar.Children.Add(barTitle); bar.Children.Add(ChatBetaBadge());
+        bar.Children.Add(barTitle);
         var shell = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
         shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         shell.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });

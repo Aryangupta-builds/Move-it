@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         var list = new List<(string, Action)>();
         void Add(string title, RoutedEventHandler open) => list.Add((title, () => open(this, null!)));
         if (cfg.ChatEnabled)
-            foreach (var chat in new[] { "Local Chat", "Global Chat", "Web Chat" })
+            foreach (var chat in new[] { "Local Chat", "Web Chat" }   /* Global Chat is hidden */)
                 list.Add((chat, () => { _ = OpenChat(chat); }));
         Add("Clean junk files", JunkClean_Click);
         Add("Storage manager", StorageManager_Click);
