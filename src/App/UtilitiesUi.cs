@@ -40,12 +40,10 @@ public sealed partial class MainWindow
         }),
     };
 
-    // home page: the big card until the first finished transfer, then a small link; the Settings switch hides both
+    // home page: the small More button; the Settings switch hides it
     void UpdateUtilitiesHome()
     {
-        UtilCard.Visibility = Visibility.Collapsed;   // replaced by the small More button
         UtilLink.Visibility = cfg.ShowUtilities ? Visibility.Visible : Visibility.Collapsed;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UtilCard, "More features: " + (cfg.ChatEnabled ? "Local Chat, " : "") + "updater, organizer, cleaner, sync and more");
     }
 
     void MarkTransferred()

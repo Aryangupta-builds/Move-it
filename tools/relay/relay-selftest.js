@@ -5,6 +5,21 @@ const net = require('net'); const { spawn } = require('child_process'); const pa
 const PORT = 50999; let failed = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++; };
 const room = (s) => crypto.createHash('sha256').update(s).digest('hex');
+// starts the relay and resolves when it says it is listening (no fixed waits)
+function startRelay(args) {
+  return new Promise((res, rej) => {
+    const p = spawn(process.execPath, [path.join(__dirname, 'moveit-relay.js'), ...args], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    const fail = (why) => { clearTimeout(t); p.kill(); rej(new Error('relay did not start: ' + why)); };
+    const t = setTimeout(() => fail('no "listening on port" line in 10 s'), 10000);
+    p.on('error', (e) => fail(e.message));
+    p.once('exit', (code) => fail('exit code ' + code));
+    p.stdout.on('data', (d) => { out += d; if (out.includes('listening on port')) { clearTimeout(t); res(p); } });
+  });
+}
+// waits until the process is gone, so the next relay can use the same port
+const stopRelay = (p) => new Promise((res) => { if (p.exitCode !== null || p.signalCode !== null) return res(); p.once('exit', () => res()); p.kill(); });
+
 function client(role, r, raw) {
   return new Promise((res, rej) => {
     const s = net.connect(PORT, '127.0.0.1'); let buf = ''; const lines = []; const waiting = [];
@@ -25,8 +40,7 @@ async function tlsCheck() {
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
   } catch (e) { console.log('SKIP TLS checks (openssl not available)'); return; }
   const TP = 50998;
-  const rp = spawn('node', [path.join(__dirname, 'moveit-relay.js'), '--cert', path.join(dir, 'c.pem'), '--key', path.join(dir, 'k.pem'), '--port', String(TP), '--dial-wait', '1', '--per-ip', '3'], { stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 900));
+  const rp = await startRelay(['--cert', path.join(dir, 'c.pem'), '--key', path.join(dir, 'k.pem'), '--port', String(TP), '--dial-wait', '1', '--per-ip', '3']);
   const open = (role, r) => new Promise((res, rej) => {
     const s = tls.connect({ port: TP, host: '127.0.0.1', rejectUnauthorized: false }, () => { s.write(JSON.stringify({ t: 'relay', v: 1, room: r, role }) + '\n'); });
     let buf = ''; const waiting = []; const early = [];   // lines that arrive before next() is called are kept
@@ -49,13 +63,12 @@ async function tlsCheck() {
     ok(await wait(idle[0].closed, 13000), 'TLS: a handshake that never finishes is dropped');
     idle.forEach((c) => c.s.destroy());
   } catch (e) { console.log('FAIL TLS exception ' + e); failed++; }
-  rp.kill(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { }
+  await stopRelay(rp); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { }
 }
 // SERVER ROOMS (Phase 8D): a host parks several "multi" listeners in one room, members dial the same room, every dialer gets its own pipe
 async function serverChecks() {
   const SP = 50997;
-  const rp = spawn('node', [path.join(__dirname, 'moveit-relay.js'), '--plain', '--port', String(SP), '--dial-wait', '1', '--per-ip', '4', '--server-per-ip', '12', '--pool-max', '3', '--room-pipes', '3'], { stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 700));
+  const rp = await startRelay(['--plain', '--port', String(SP), '--dial-wait', '1', '--per-ip', '4', '--server-per-ip', '12', '--pool-max', '3', '--room-pipes', '3']);
   const open = (hello) => new Promise((res, rej) => {
     const s = net.connect(SP, '127.0.0.1'); let buf = ''; const lines = []; const waiting = [];
     s.on('data', (d) => { buf += d.toString('utf8'); let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); const w = waiting.shift(); if (w) w(l); else lines.push(l); } });
@@ -104,16 +117,15 @@ async function serverChecks() {
     ok(tenthClosed === false, 'a server host may have more than --per-ip connections (up to --server-per-ip)');
     many.push(tenth); many.forEach((x) => x.s.destroy());
   } catch (e) { console.log('FAIL server-room exception ' + e); failed++; }
-  rp.kill();
+  await stopRelay(rp);
   // an address that is NOT a host stays at --per-ip
-  const rp2 = spawn('node', [path.join(__dirname, 'moveit-relay.js'), '--plain', '--port', String(SP), '--per-ip', '4'], { stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 700));
+  const rp2 = await startRelay(['--plain', '--port', String(SP), '--per-ip', '4']);
   try {
     const cs = []; for (let i = 0; i < 4; i++) cs.push(await open(hello('listen', room('n' + i))));
     const fifth = await open(hello('listen', room('n5'))); ok(await Promise.race([fifth.closed, new Promise((r) => setTimeout(() => r(false), 800))]), 'an address that is not a host stays at --per-ip');
     cs.forEach((x) => x.s.destroy());
   } catch (e) { console.log('FAIL non-host exception ' + e); failed++; }
-  rp2.kill();
+  await stopRelay(rp2);
 }
 function ipKeyCheck() {
   const src = require('fs').readFileSync(path.join(__dirname, 'moveit-relay.js'), 'utf8');
@@ -124,8 +136,7 @@ function ipKeyCheck() {
 }
 (async () => {
   ipKeyCheck();
-  const p = spawn('node', [path.join(__dirname, 'moveit-relay.js'), '--plain', '--port', String(PORT), '--dial-wait', '1', '--per-ip', '6'], { stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 700));
+  const p = await startRelay(['--plain', '--port', String(PORT), '--dial-wait', '1', '--per-ip', '6']);
   try {
     const R = room('a|b');
     const L = await client('listen', R); const D = await client('dial', R);
@@ -154,5 +165,5 @@ function ipKeyCheck() {
     await serverChecks();
     await tlsCheck();
   } catch (e) { console.log('FAIL exception ' + e); failed++; }
-  p.kill(); console.log(failed ? failed + ' check(s) failed' : 'all checks passed'); process.exit(failed ? 1 : 0);
-})();
+  await stopRelay(p); console.log(failed ? failed + ' check(s) failed' : 'all checks passed'); process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('FAIL ' + e.message); process.exit(1); });

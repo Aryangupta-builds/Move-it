@@ -13,7 +13,7 @@ public class WebShare
 {
     public const int Port = 50507;
 
-    sealed class Batch { public bool Cancelled, CancelRaised; public Task<bool>? Ask; public long Done; public List<ReceivedFile> Files = new(); public HashSet<long> PackDone = new(); }
+    sealed class Batch { public bool Cancelled, CancelRaised; public Task<bool>? Ask; public long Done, Used; public List<ReceivedFile> Files = new(); public HashSet<long> PackDone = new(); }
     int uidSeq; readonly Dictionary<int, long> live = new();   // bytes received so far of every upload running right now (the phone may send several files at once)
     void Report(Batch b, int uid, long got, long batchTotal, string name, int idx, int count)
     {
@@ -39,7 +39,7 @@ public class WebShare
     readonly Action<RxEvent> raise; readonly Action<Prog> prog;
     readonly CancellationTokenSource cts = new();
     readonly object gate = new();
-    readonly Dictionary<string, byte[]> encKeys = new();   // session id -> phone-to-laptop session key (WebEnc.cs)
+    readonly Dictionary<string, (byte[] key, long used)> encKeys = new();   // session id -> phone-to-laptop session key (WebEnc.cs)
     public bool Encrypted { get; private set; }            // true once an upload arrived encrypted
     readonly Dictionary<string, Batch> batches = new();
     readonly HashSet<CancellationTokenSource> uploads = new();
@@ -77,6 +77,8 @@ public class WebShare
     public Func<string, string, Task<bool>>? AskPair { get; set; }   // (phone name, phone IP)
     public Func<string, int, long, string, Task<bool>>? ApproveUpload { get; set; }   // (sender, file count, total size, first file name): asked once per batch (RECEIVE > Website > From anywhere); null = no question
     int pairBusy;
+    long useClock;   // under gate: orders entries for least-recently-used eviction
+    static void EvictOldest<T>(Dictionary<string, T> d, int cap, Func<T, long> used) { while (d.Count >= cap) d.Remove(d.MinBy(x => used(x.Value)).Key); }
     bool turboOn;
     public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); Nearby.ReceiverOn(); } try { ThreadPool.GetMinThreads(out var mw, out var mi); if (mw < 64) ThreadPool.SetMinThreads(64, Math.Max(mi, 64)); } catch { } l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } try { l.Start(); } catch { if (turboOn) { turboOn = false; Turbo.Off(); Nearby.ReceiverOff(); } try { l.Stop(); } catch { } l = null; throw; } _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
     public void Stop() { if (turboOn) { turboOn = false; Turbo.Off(); Nearby.ReceiverOff(); } cts.Cancel(); CancelUploads(); DropParts(""); try { l?.Stop(); } catch { } }
@@ -169,9 +171,10 @@ public class WebShare
             if (!batches.TryGetValue(id, out var b))
             {
                 if (!create) return new Batch();
-                if (batches.Count > 50) batches.Clear();
+                EvictOldest(batches, 50, v => v.Used);
                 b = new Batch(); batches[id] = b;
             }
+            b.Used = ++useClock;
             if (create) curBatch = id;
             return b;
         }
@@ -223,7 +226,7 @@ public class WebShare
                     if (route == "/pair")
                     {
                         // "Laptops nearby": the phone asks to connect. The person on the laptop taps Allow; only then the pairing code is handed over.
-                        if (AskPair == null || Interlocked.Exchange(ref pairBusy, 1) == 1) { await Reply(s, 403, "application/json", "{\"ok\":false}"); return; }
+                        if (AskPair == null || PairGuard.CoolingDown(c.Client.RemoteEndPoint) || Interlocked.Exchange(ref pairBusy, 1) == 1) { await Reply(s, 403, "application/json", "{\"ok\":false}"); return; }
                         bool okPair = false;
                         try
                         {
@@ -232,7 +235,7 @@ public class WebShare
                             okPair = await AskPair(who, whoIp).WaitAsync(TimeSpan.FromSeconds(40));
                         }
                         catch { okPair = false; }
-                        finally { Interlocked.Exchange(ref pairBusy, 0); }
+                        finally { PairGuard.Asked(c.Client.RemoteEndPoint, okPair); Interlocked.Exchange(ref pairBusy, 0); }
                         if (okPair) await Reply(s, 200, "application/json", "{\"ok\":true,\"code\":" + System.Text.Json.JsonSerializer.Serialize(code) + "}");
                         else await Reply(s, 403, "application/json", "{\"ok\":false}");
                         return;
@@ -248,10 +251,10 @@ public class WebShare
                             try
                             {
                                 var (srvPub, sid, sessKey) = WebEnc.Accept(Convert.FromBase64String(phoneKey), code);
-                                lock (gate) { if (encKeys.Count > 200) encKeys.Clear(); encKeys[sid] = sessKey; }
+                                lock (gate) { EvictOldest(encKeys, 200, v => v.used); encKeys[sid] = (sessKey, ++useClock); }
                                 encPart = ",\"k\":\"" + Convert.ToBase64String(srvPub) + "\",\"sid\":\"" + sid + "\"";
                             }
-                            catch { encPart = ""; }   // a bad key: the phone falls back to plain HTTP
+                            catch { await Reply(s, 400, "application/json", "{\"ok\":false}"); return; }   // encryption was asked for: never fall back to plain uploads
                         }
                         await Reply(s, 200, "application/json", "{\"ok\":true,\"name\":" + System.Text.Json.JsonSerializer.Serialize(devName) + encPart + "}"); return;
                     }
@@ -302,7 +305,7 @@ public class WebShare
                 Stream bs = s; int blen = len;
                 if (h.TryGetValue("x-sid", out var xsid) && (route == "/up" || route == "/pack" || route == "/android/scan"))
                 {
-                    byte[]? sessKey2 = null; lock (gate) encKeys.TryGetValue(xsid, out sessKey2);
+                    byte[]? sessKey2 = null; lock (gate) if (encKeys.TryGetValue(xsid, out var ek)) { sessKey2 = ek.key; encKeys[xsid] = (ek.key, ++useClock); }
                     if (sessKey2 == null || !h.TryGetValue("x-cn", out var xcn) || xcn.Length != 32 || !h.TryGetValue("x-plainlen", out var xpl) || !long.TryParse(xpl, out var plainLen) || plainLen < 0)
                     { await Reply(s, 412, "text/plain", "Encryption key unknown. Connect again."); return; }
                     bs = new WebDecStream(s, buf, end + 4, len - (end + 4), WebEnc.ConnKey(sessKey2, Convert.FromHexString(xcn)));

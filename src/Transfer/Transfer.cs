@@ -305,6 +305,9 @@ public class Receiver
         finally { listening = false; try { mine?.Stop(); } catch { } }   // always release the port, whatever ended the loop
     }
 
+    // true only for a path strictly inside root ("C:\x" does not contain "C:\xy"), same rule as FolderSync
+    static bool Inside(string root, string p) => Path.GetFullPath(p).StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
     string Safe(string rel, bool exact = false)
     {
         var parts = rel.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
@@ -312,7 +315,7 @@ public class Receiver
         if (parts.Length == 0) parts = new[] { "file" };
         var b = Path.GetFullPath(dest);
         var p = Path.GetFullPath(Path.Combine(new[] { b }.Concat(parts).ToArray()));
-        if (!p.StartsWith(b, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Bad path");
+        if (!Inside(b, p)) throw new InvalidOperationException("Bad path");
         return exact ? p : Net.UniquePath(p);
     }
 
@@ -323,7 +326,7 @@ public class Receiver
         if (parts.Length == 0) throw new InvalidOperationException("Bad path");
         var b = Path.GetFullPath(dest);
         var p = Path.GetFullPath(Path.Combine(new[] { b }.Concat(parts).ToArray()));
-        if (!p.StartsWith(b, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Bad path");
+        if (!Inside(b, p)) throw new InvalidOperationException("Bad path");
         return p;
     }
 
@@ -377,7 +380,7 @@ public class Receiver
                     if ((!fi.Exists || fi.Length != size) && CheckDir != null)
                     {
                         var b2 = Path.GetFullPath(CheckDir); var p2 = Path.GetFullPath(Path.Combine(b2, Path.GetRelativePath(Path.GetFullPath(dest), p)));
-                        if (p2.StartsWith(b2, StringComparison.OrdinalIgnoreCase)) { p = p2; fi = new FileInfo(p); }   // same relative path under the final folder
+                        if (Inside(b2, p2)) { p = p2; fi = new FileInfo(p); }   // same relative path under the final folder
                     }
                     if (!fi.Exists || fi.Length != size) continue;
                     await using var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, true);

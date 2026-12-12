@@ -14,7 +14,6 @@ namespace MoveIt;
 //   - the token, the password, the wrong-password lock and the "chosen files only" rules are the ones in LinkShare.cs, because the request ends up in the same handler.
 // The connection is plain HTTP: it is NOT encrypted. The tunnel (QuickTunnel.cs) is never started for a local link.
 // The relay closes when the link stops (Dispose), and it reports AddressLost when the Wi-Fi/Ethernet address it listens on disappears (the link cannot follow a network change).
-// Written, NOT compiled, NOT tested.
 public sealed class LanRelay : IDisposable
 {
     public IPAddress Address { get; }

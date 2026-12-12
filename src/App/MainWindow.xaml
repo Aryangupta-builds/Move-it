@@ -176,13 +176,6 @@
                     <TextBlock Text="Receive on this laptop" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
                 </Button>
-                <Button x:Name="UtilCard" Style="{StaticResource CardButton}" Click="Util_Click" MinHeight="150" HorizontalContentAlignment="Center" AutomationProperties.Name="More features: Local Chat, updater, organizer, cleaner, sync and more">
-                  <StackPanel Spacing="12" HorizontalAlignment="Center">
-                    <Border Width="56" Height="56" CornerRadius="16" Background="{StaticResource TileViolet}" HorizontalAlignment="Center"><FontIcon Glyph="&#xE713;" FontSize="26" Foreground="White"/></Border>
-                    <TextBlock Text="More features" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="Updater, organizer, cleaner, sync and more" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </Button>
                 <Button x:Name="UtilLink" Content="More" Style="{StaticResource MiButton}" Click="Util_Click" MinWidth="200" MinHeight="44" CornerRadius="22" HorizontalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="More: chat and tools"/>
               </StackPanel>
             </Grid>
@@ -885,7 +878,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="Show Utilities on the home page" TextWrapping="Wrap"/>
-          <TextBlock Text="Off: the More features card and link are hidden. You can still open Utilities from Clean up." Style="{StaticResource MiCaption}"/>
+          <TextBlock Text="Off: the More button is hidden. You can still open Utilities from Clean up." Style="{StaticResource MiCaption}"/>
             </StackPanel>
             <ToggleSwitch x:Name="UtilSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Show Utilities on the home page" Toggled="UtilSwitch_Toggled"/>
           </Grid>
@@ -1174,7 +1167,6 @@
             <StackPanel x:Name="ToolBody" Spacing="14" Margin="12,8,12,24" MaxWidth="1000" HorizontalAlignment="Center">
               <TextBlock x:Name="ToolTitle" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
               <ContentPresenter x:Name="ToolHost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
-              <Button x:Name="ToolCloseBtn" Visibility="Collapsed" Content="Close" Style="{StaticResource MiButton}" HorizontalAlignment="Center" MinWidth="160" Click="ToolClose_Click"/>
             </StackPanel>
           </ScrollViewer>
         </Grid>

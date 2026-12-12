@@ -14,6 +14,18 @@ public static class PairGuard
 
     static string Key(EndPoint? e) => (e as IPEndPoint)?.Address.ToString() ?? "?";
 
+    // /pair: after a "no" or no answer, the same address waits before it can put another question on the screen (30 s, doubling, at most 10 min)
+    static readonly ConcurrentDictionary<string, (int strikes, DateTime until)> asks = new();
+    public static bool CoolingDown(EndPoint? from) => asks.TryGetValue(Key(from), out var x) && DateTime.UtcNow < x.until;
+    public static void Asked(EndPoint? from, bool allowed)
+    {
+        var k = Key(from);
+        if (allowed) { asks.TryRemove(k, out _); return; }
+        if (asks.Count >= 1000) asks.TryRemove(asks.MinBy(x => x.Value.until).Key, out _);
+        int n = asks.TryGetValue(k, out var old) && DateTime.UtcNow - old.until < TimeSpan.FromMinutes(10) ? Math.Min(old.strikes + 1, 6) : 1;
+        asks[k] = (n, DateTime.UtcNow.AddSeconds(Math.Min(30 << (n - 1), 600)));
+    }
+
     public static bool Blocked(EndPoint? from)
     {
         var k = Key(from);

@@ -233,7 +233,7 @@ public sealed partial class MainWindow
             double availW = ToolScroll.ActualWidth > 200 ? ToolScroll.ActualWidth - 20 : windowW - 100;
             shell.Height = wide ? Math.Max(420, availH) : double.NaN;
             shell.Width = wide ? Math.Max(700, availW) : double.NaN;
-            try { ToolCloseBtn.Visibility = wide ? Visibility.Collapsed : Visibility.Visible; FitBody(ToolScroll, ToolBody); } catch { }   // the chat uses the whole window; Back (top left) closes it
+            try { FitBody(ToolScroll, ToolBody); } catch { }   // the chat uses the whole window; Back (top left) closes it
             if (!wide) ChatFitNarrow(windowW, windowH);
             if (wide == chatWide) return;
             chatWide = wide; sideCol.Width = wide ? new GridLength(320) : new GridLength(0); side.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
@@ -354,7 +354,6 @@ public sealed partial class MainWindow
         if (chatWorkspaceSize != null) { try { RootGrid.SizeChanged -= chatWorkspaceSize; } catch { } chatWorkspaceSize = null; }
         if (chatScrollSize != null) { try { ToolScroll.SizeChanged -= chatScrollSize; } catch { } chatScrollSize = null; }
         chatSideRender = null; chatSideSearch = null; chatSideFilter = ""; chatWide = false; chatNarrowConv = null;
-        try { ToolCloseBtn.Visibility = Visibility.Visible; } catch { }
         ChatCompact(false);
     }
 }

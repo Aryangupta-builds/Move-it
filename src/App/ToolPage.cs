@@ -30,14 +30,12 @@ public sealed partial class MainWindow
         t?.TrySetResult();
     }
 
-    void ToolClose_Click(object s, RoutedEventArgs e) => CloseToolPage();
-
     // immersive transfer view for a tool page: the particle stage fills the whole window behind the page text (no box). on=false removes it.
     void ToolStageShow(ParticleFlow? flow, bool on)
     {
         if (on && flow != null) { if (flow.Parent is Border old && old != ToolStage) old.Child = null; ToolStage.Child = flow; ToolStage.Visibility = Visibility.Visible; ToolBody.RequestedTheme = ElementTheme.Dark; }
         else { ToolStage.Child = null; ToolStage.Visibility = Visibility.Collapsed; ToolBody.RequestedTheme = ElementTheme.Default; }
-        ToolBody.Spacing = on && flow != null ? 24 : 14;   // live transfer page: 24 between title, orb block and Close (the normal tool pages keep 14)
+        ToolBody.Spacing = on && flow != null ? 24 : 14;   // live transfer page: 24 between title, orb block and what follows (the normal tool pages keep 14)
         UpdateHeaderStage();
     }
 

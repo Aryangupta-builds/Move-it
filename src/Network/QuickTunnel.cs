@@ -7,7 +7,6 @@ namespace MoveIt;
 // Traffic is relayed, nothing is stored. DECISION 3.3 = Option 1 (built-in tunnel).
 // cloudflared.exe is NOT in the repo: the Windows build workflow downloads it into Companion\cloudflared.exe (see MOVE_IT_CONTINUATION_PROMPT.md, "Build step").
 // If the file is missing, Start() returns false and the UI says so plainly (no fake link).
-// Written, NOT compiled, NOT tested with the real cloudflared.
 public sealed class QuickTunnel : IDisposable
 {
     public string Url { get; private set; } = "";   // https://something.trycloudflare.com (no trailing slash)

@@ -14,7 +14,6 @@ namespace MoveIt;
 // Rules: long random token in the path, link expires, Stop() kills it at once, optional password, ONLY the chosen files are served
 // (files are addressed by number, never by path, so ../ tricks have nothing to work with), Range requests (resume) for single files, streamed ZIP for "all".
 // The pages the visitor sees (files, password, link stopped) are built at the bottom of this file; the same HTML and CSS live in ShareLink.kt on the phone.
-// Written, NOT compiled, NOT tested over a real tunnel.
 public sealed class ShareItem
 {
     public string Path = "", Rel = ""; public long Size;
@@ -61,7 +60,8 @@ public sealed class LinkShare
     volatile byte[]? pwHash;   // can change while sharing (SetPassword)
     readonly byte[] pwSalt = RandomNumberGenerator.GetBytes(16);
     byte[] HashPassword(string pw) => Rfc2898DeriveBytes.Pbkdf2(pw, pwSalt, 100_000, HashAlgorithmName.SHA256, 32);
-    readonly HashSet<string> sessions = new();
+    readonly Dictionary<string, long> sessions = new();   // session id -> last use (for least-recently-used eviction)
+    long useClock;
     readonly ConcurrentDictionary<int, ShareDl> dls = new();
     readonly SemaphoreSlim slots = new(8);
     HttpListener? l;
@@ -301,7 +301,7 @@ public sealed class LinkShare
     bool HasSession(HttpListenerRequest rq)
     {
         var ck = rq.Cookies["mi_s"]?.Value; if (string.IsNullOrEmpty(ck)) return false;
-        lock (sessions) return sessions.Contains(ck);
+        lock (sessions) { if (!sessions.ContainsKey(ck)) return false; sessions[ck] = ++useClock; return true; }
     }
 
     async Task Login(HttpListenerRequest rq, HttpListenerResponse rs)
@@ -314,7 +314,7 @@ public sealed class LinkShare
         {
             Interlocked.Exchange(ref fails, 0);
             var sid = Base64Url(RandomNumberGenerator.GetBytes(24));
-            lock (sessions) { if (sessions.Count > 200) sessions.Clear(); sessions.Add(sid); }
+            lock (sessions) { while (sessions.Count >= 200) sessions.Remove(sessions.MinBy(x => x.Value).Key); sessions[sid] = ++useClock; }
             rs.AddHeader("Set-Cookie", $"mi_s={sid}; Path=/s/{Token}; HttpOnly; SameSite=Strict" + (LocalMode && !IsHttps(rq) ? "" : "; Secure"));   // a Secure cookie is never kept by a browser on plain http, so the local link (http) sets it without Secure; the global link keeps Secure
             await Text(rs, 200, UnlockedPage(IsHttps(rq)), "text/html"); return;   // the padlock opens for a moment, then the page goes on to the files (meta refresh, no script)
         }

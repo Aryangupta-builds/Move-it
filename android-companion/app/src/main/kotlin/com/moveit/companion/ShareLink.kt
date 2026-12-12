@@ -41,7 +41,6 @@ import java.util.zip.ZipOutputStream
  * Rules: 32 random bytes in the URL (/s/<token>/), only the chosen files (by index, no paths from the visitor),
  * Range (206) for resuming, streamed ZIP without resume, optional password (cookie + try limit), expiry, Stop,
  * no scripts on the page, strict CSP (images only from itself or inline), nosniff, noindex. The pages are the same HTML and CSS as LinkShare.cs.
- * NOT compiled or tested yet.
  */
 
 class LinkFile(rel: String, val size: Long, val uri: Uri) {
@@ -752,7 +751,6 @@ object LinkBrand {
  * (remote port -> 127.0.0.1:<port of LinkServer>). One service alone was not reliable on real phones (localhost.run stopped at "opening the reply channel"),
  * so [LinkTunnel] now tries several in turn: localhost.run, pinggy.io, serveo.net. The one that worked last time is tried first.
  * A third party relays the traffic (it can see it). If all fail the screen offers the same-Wi-Fi link instead and "Copy connection log" shows every step.
- * NOT compiled or tested on a real phone in this session (no Android SDK / no access to these services).
  */
 /** the last lines of the SSH conversation with the tunnel host, so a failure on a real device can be diagnosed */
 object TunnelLog : com.jcraft.jsch.Logger {
@@ -855,14 +853,21 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
                     val ch: com.jcraft.jsch.Channel = if (useShell) (s.openChannel("shell") as ChannelShell).also { it.setPty(true) }
                         else (s.openChannel("exec") as com.jcraft.jsch.ChannelExec).also { it.setCommand("--output json") }
                     val streams = listOf(ch.inputStream, ch.extInputStream)   // JSch wants these taken before connect()
-                    ch.connect(15000)
+                    // localhost.run (russh) may never answer the shell/exec request, but still send the address on this channel.
+                    // So connect() waits on its own thread (closing the channel would drop the tunnel) while we read here.
+                    val failed = java.util.concurrent.atomic.AtomicReference<Throwable>()
+                    Thread({ try { ch.connect(Int.MAX_VALUE) } catch (e: Throwable) { failed.set(e) } }, "moveit-tunnel-reply")
+                        .also { it.isDaemon = true }.start()
                     step = h.name + ": waiting for the public address"
                     val acc = StringBuilder(); val b = ByteArray(1024)
                     val until = SystemClock.elapsedRealtime() + 20000
                     while (!stopped && url == null && SystemClock.elapsedRealtime() < until && s.isConnected) {
                         for (src in streams) if (src.available() > 0) { val n = src.read(b); if (n > 0) acc.append(String(b, 0, n)) }
                         url = h.json?.find(acc)?.let { "https://" + it.groupValues[1] } ?: h.addr.find(acc)?.value
-                        if (url == null) Thread.sleep(150)
+                        if (url == null) {
+                            failed.get()?.let { if (streams.all { s0 -> s0.available() == 0 }) throw it }
+                            Thread.sleep(150)
+                        }
                     }
                     if (stopped) { close(); return }
                     if (url != null) {
@@ -875,6 +880,7 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
                         return
                     }
                     why = "$step: timeout (" + h.name + " sent no address)"
+                    TunnelLog.add("Server text: " + acc.toString().takeLast(300))
                     TunnelLog.add("FAILED at $why")
                 } catch (e: Throwable) {
                     why = "$step: " + reason(e)
@@ -891,7 +897,7 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
 /**
  * The "Share with a link" pages on the phone: setup (files, expiry, password) and the live page (link, QR, downloads, Stop).
  * Needs from MainActivity (internal): showPage(title, back, build), showSheet, showHome, keepRunning, boostWifi, field, label, lp, settingsCard.
- * MainActivity must route onActivityResult 71 / 72 to [onResult] and call [stopAll] in onDestroy. NOT compiled or tested yet.
+ * MainActivity must route onActivityResult 71 / 72 to [onResult] and call [stopAll] in onDestroy.
  */
 class ShareLinkScreen(private val a: MainActivity) {
     companion object { const val REQ_FILES = 71; const val REQ_TREE = 72 }
