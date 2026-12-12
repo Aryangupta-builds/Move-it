@@ -32,7 +32,7 @@ public sealed partial class MainWindow
                 };
                 var tx = new StackPanel { Spacing = 3 };
                 var head = new TextBlock { Text = s.Head, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-                AutomationProperties.SetHeadingLevel(head, AutomationHeadingLevel.Level3);
+                AutomationProperties.SetHeadingLevel(head, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level3);
                 tx.Children.Add(head);
                 foreach (var line in s.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     tx.Children.Add(new TextBlock { Text = line, FontSize = 13, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
