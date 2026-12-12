@@ -236,28 +236,32 @@ public static partial class SelfTest
             var url = WebChat.Start(IPAddress.Loopback);
             Need(WebChat.Start(IPAddress.Loopback) == url, "second start");
             using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(15) };
-            async Task<(int code, string body)> Send(HttpMethod m, string u, string? body = null)
+            async Task<(int code, string body)> Send(HttpMethod m, string u, byte[]? body = null)
             {
                 using var q = new HttpRequestMessage(m, u);
-                if (body != null) q.Content = new StringContent(body);
+                if (body != null) q.Content = new ByteArrayContent(body);
                 using var r = await http.SendAsync(q, ct);
                 return ((int)r.StatusCode, await r.Content.ReadAsStringAsync(ct));
             }
+            // messages are encrypted with the key in the link: the test seals what it sends and opens what it gets, like the page does
+            byte[] Sealed(string text) => WebChat.Seal("m>", Encoding.UTF8.GetBytes(text));
+            string Opened(string body) => Encoding.UTF8.GetString(WebChat.Open("s>", Convert.FromBase64String(body), false) ?? throw new Exception("the answer is not sealed with the chat key"));
             Need((await Send(HttpMethod.Get, url)).code == 200, "page");
             foreach (var path in new[] { "x", "/", "/x", "/m/x" }) Need((await Send(HttpMethod.Get, url + path)).code == 404, "route " + path);
-            Need((await Send(HttpMethod.Put, url + "/m", "a\nb")).code == 404, "PUT");
-            Need((await Send(HttpMethod.Post, url + "/m", "a\n   ")).code == 400, "empty message");
-            Need((await Send(HttpMethod.Post, url + "/m", new string('x', 17_000))).code == 413, "body too large");
-            var sent = await Send(HttpMethod.Post, url + "/m", new string('n', 40) + "\n" + new string('t', 2100));
-            using (var j = JsonDocument.Parse(sent.body))
+            Need((await Send(HttpMethod.Put, url + "/m", Sealed("a\nb"))).code == 404, "PUT");
+            Need((await Send(HttpMethod.Post, url + "/m", Sealed("a\n   "))).code == 400, "empty message");
+            Need((await Send(HttpMethod.Post, url + "/m", Encoding.UTF8.GetBytes("a\nplain"))).code == 400, "unencrypted message accepted");
+            Need((await Send(HttpMethod.Post, url + "/m", Encoding.UTF8.GetBytes(new string('x', 17_000)))).code == 413, "body too large");
+            var sent = await Send(HttpMethod.Post, url + "/m", Sealed(new string('n', 40) + "\n" + new string('t', 2100)));
+            using (var j = JsonDocument.Parse(Opened(sent.body)))
                 Need(j.RootElement[0][0].GetString()!.Length == 30 && j.RootElement[0][1].GetString()!.Length == 2000, "name and text limits");
-            sent = await Send(HttpMethod.Post, url + "/m", "\nhi");
-            using (var j = JsonDocument.Parse(sent.body)) Need(j.RootElement[1][0].GetString() == "Guest", "default name");
+            sent = await Send(HttpMethod.Post, url + "/m", Sealed("\nhi"));
+            using (var j = JsonDocument.Parse(Opened(sent.body))) Need(j.RootElement[1][0].GetString() == "Guest", "default name");
             // the laptop's own browser (loopback) is not another device; the laptop's own messages carry the "app" id
             Need(WebChat.RemoteDevices == 0, "this laptop counted as another device");
             Need(WebChat.PostFromApp("from the laptop"), "laptop message");
             var all = await Send(HttpMethod.Get, url + "/m");
-            using (var j = JsonDocument.Parse(all.body))
+            using (var j = JsonDocument.Parse(Opened(all.body)))
             {
                 var last = j.RootElement[j.RootElement.GetArrayLength() - 1];
                 Need(last[1].GetString() == "from the laptop" && last[3].GetString() == "app", "laptop message in the list");

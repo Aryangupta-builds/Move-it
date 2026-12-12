@@ -45,14 +45,14 @@ static class WebChat
     static byte[] Tag(string label, byte[] head) =>
         HMACSHA256.HashData(HMACSHA256.HashData(key, "mac"u8.ToArray()), Encoding.UTF8.GetBytes(label).Concat(head).ToArray());
 
-    static byte[] Seal(string label, byte[] plain)
+    internal static byte[] Seal(string label, byte[] plain)
     {
         var iv = RandomNumberGenerator.GetBytes(16);
         var head = iv.Concat(Mix(iv, plain)).ToArray();
         return head.Concat(Tag(label, head)).ToArray();
     }
 
-    static byte[]? Open(string label, byte[] blob, bool once = true)
+    internal static byte[]? Open(string label, byte[] blob, bool once = true)
     {
         if (blob.Length < 48) return null;
         var head = blob[..^32];
@@ -280,7 +280,7 @@ static class WebChat
                     var opened = Open("m>", buf[end..(end + len)]);
                     var p = opened == null ? Array.Empty<string>() : Encoding.UTF8.GetString(opened).Split('\n', 2);
                     var text = p.Length == 2 ? Cut(p[1], MaxText) : "";
-                    var name = Cut(p[0], MaxName);
+                    var name = p.Length == 2 ? Cut(p[0], MaxName) : "";   // a wrong key or a plain body opens to nothing: answered with 400, never a crash
                     if (text.Length == 0) json = "";
                     else { Add(name, text, cid); json = Json(); }
                 }
