@@ -19,16 +19,27 @@ internal class ChatServerScreen(private val a: MainActivity, private val home: (
 
     private fun mine(): List<ChatGroup> = ChatGroups.all(a).filter { it.server != null && ChatGroups.ownsIntact(a, it.id) }
 
+    /** keeps this phone reachable after the chat pages are left, until the person presses Stop */
+    private fun keepOn() {
+        if (ChatEngine.backgroundActive && ChatEngine.backgroundUntil == Long.MAX_VALUE) return
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                a.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 31)
+        } catch (e: Exception) { }
+        ChatEngine.startBackground(a, 0)?.let { toast(it) }
+    }
+
     fun create() {
         val input = EditText(a).apply { setSingleLine(); hint = "Server name" }
         ChatSheet.Builder(a).setTitle("Create server")
-            .setMessage("This is a Local server: members must be on the same network. This device is the admin and must keep Move It open with Chat on screen.")
+            .setMessage("This is a Local server: members must be on the same network. This device is the admin. It keeps running as the server in the background, with a notification and a Stop button. This uses battery.")
             .setView(input)
             .setPositiveButton("Create") { _, _ ->
                 try {
                     val g = ChatGroups.create(a, input.text.toString(), myName, ServerInfo("local", 1, "", emptyList()))
                     ServerCodes.create(a, g.id)
                     listen()
+                    keepOn()   // before show(): a change of background receiving redraws the chat list
                     show(g.id)
                 } catch (e: Exception) { toast(e.message ?: "Could not create the server.") }
             }
@@ -86,6 +97,11 @@ internal class ChatServerScreen(private val a: MainActivity, private val home: (
                     catch (e: Exception) { toast(e.message ?: "Could not make a new code.") }
                     show(groupId)
                 }.show()
+            })
+            val running = ChatEngine.backgroundActive && ChatEngine.backgroundUntil == Long.MAX_VALUE
+            addView(a.ghostButton(if (running) "Keep server running: on" else "Keep server running: off") {
+                if (running) ChatEngine.stopBackground(a) else keepOn()
+                show(groupId)
             })
             addView(a.ghostButton(if (g.server?.mode == GroupRules.MODE_GLOBAL) "Internet access: on" else "Internet access: off") { internet(groupId) })
         }
@@ -161,7 +177,7 @@ internal class ChatServerScreen(private val a: MainActivity, private val home: (
                     { code -> a.runOnUiThread { wait.setMessage("Check that the admin's device shows:\n\n$code\n\nThen approve there.") } },
                     { dev -> ChatDevices.save(a, dev) },
                     { g -> a.runOnUiThread { toast(if (g != null) "You joined the server \"" + g.name + "\"" + (if (g.server?.mode == GroupRules.MODE_GLOBAL) ". It is also reached over the internet, through the admin's relay." else "") else "Paired, but the server could not be verified. Ask the admin for a new code.") } })
-                a.runOnUiThread { wait.dismiss(); home() }
+                a.runOnUiThread { wait.dismiss(); keepOn(); home() }   // both sides must be running at the same time
             } catch (e: Exception) {
                 a.runOnUiThread { wait.dismiss(); toast(e.message ?: "Could not join the server.") }
             }

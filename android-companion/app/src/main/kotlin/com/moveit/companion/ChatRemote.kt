@@ -301,11 +301,11 @@ internal object ChatRemoteUi {
         b.show()
     }
 
-    private fun pickDuration(a: MainActivity) {
+    internal fun pickDuration(a: MainActivity, done: () -> Unit = {}) {
         var sel = ChatRemote.DURATIONS.indexOfFirst { it.second == ChatRemote.DEFAULT_MINUTES }.coerceAtLeast(0)
         ChatSheet.Builder(a).setTitle("Turn on remote access for how long?")
             .setSingleChoiceItems(ChatRemote.DURATIONS.map { it.first }.toTypedArray(), sel) { _, i -> sel = i }
-            .setPositiveButton("Turn on") { _, _ -> ChatRemote.setEnabled(a, true, ChatRemote.DURATIONS[sel].second) }
+            .setPositiveButton("Turn on") { _, _ -> ChatRemote.setEnabled(a, true, ChatRemote.DURATIONS[sel].second); done() }
             .setNegativeButton("Cancel", null).show()
     }
 

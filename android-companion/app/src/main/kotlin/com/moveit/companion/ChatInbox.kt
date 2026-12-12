@@ -18,14 +18,17 @@ internal data class ChatListItem(val key: String, val title: String, val preview
 
 internal object ChatReadMarks {
     private val gate = Any()
+    private val mem = java.util.concurrent.ConcurrentHashMap<String, String>()   // Incognito
+    private fun read(c: Context, key: String): String? = if (ChatMode.incognito(c)) mem[key] else prefs(c).getString(key, null)
+    private fun write(c: Context, key: String, v: String) { if (ChatMode.incognito(c)) mem[key] = v else prefs(c).edit().putString(key, v).apply() }
+    fun forgetMemory() { mem.clear() }
     private fun prefs(c: Context) = c.getSharedPreferences("moveit_chat_read", Context.MODE_PRIVATE)
 
     /** how many messages from the other side came after the last one that was on screen. A conversation seen for the first time counts what is already there as read. */
     fun unread(c: Context, key: String, msgs: List<Pair<String, Boolean>>): Int = synchronized(gate) {
-        val p = prefs(c)
-        val last = p.getString(key, null)
+        val last = read(c, key)
         if (last == null) {
-            p.edit().putString(key, if (msgs.isNotEmpty()) msgs.last().first else "").apply()   // "" = nothing was there yet: the first message that arrives is unread
+            write(c, key, if (msgs.isNotEmpty()) msgs.last().first else "")   // "" = nothing was there yet: the first message that arrives is unread
             return 0
         }
         var from = 0
@@ -41,10 +44,10 @@ internal object ChatReadMarks {
 
     fun markRead(c: Context, key: String, newestId: String?) {
         if (newestId.isNullOrEmpty()) return
-        synchronized(gate) { val p = prefs(c); if (p.getString(key, null) != newestId) p.edit().putString(key, newestId).apply() }
+        synchronized(gate) { if (read(c, key) != newestId) write(c, key, newestId) }
     }
 
-    fun forget(c: Context, key: String) { synchronized(gate) { prefs(c).edit().remove(key).apply() } }
+    fun forget(c: Context, key: String) { synchronized(gate) { mem.remove(key); prefs(c).edit().remove(key).apply() } }
 }
 
 internal object ChatInbox {

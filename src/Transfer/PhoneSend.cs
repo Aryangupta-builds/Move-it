@@ -661,6 +661,22 @@ public sealed partial class MainWindow
                 }
                 catch (Exception ex) { status.Text = "Could not read the folder: " + ex.Message; }
             };
+            async void AddShared(IReadOnlyList<string> paths)
+            {
+                if (sending != null) { status.Text = "A transfer is running. Add these files after it finishes."; return; }
+                try
+                {
+                    foreach (var path in paths)
+                    {
+                        if (Directory.Exists(path)) { var (found, _) = await Task.Run(() => PhoneSender.ReadFolder(path)); AddItems(found); }
+                        else if (File.Exists(path)) AddItems(new[] { new PhoneItem(path, "") });
+                    }
+                    RefreshChosen();
+                }
+                catch (Exception ex) { status.Text = "Could not read the files: " + ex.Message; }
+            }
+            phoneAdd = AddShared;
+            if (sharedPaths.Count > 0) { AddShared(sharedPaths.ToArray()); sharedPaths.Clear(); }
             find.Click += async (_, _) =>
             {
                 find.IsEnabled = false; list.Children.Clear(); status.Text = "Searching...";
@@ -706,6 +722,6 @@ public sealed partial class MainWindow
             }
             await ShowToolPage("Send files to Android", panel, () => toolPaste = PasteItems, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } ToolStageShow(null, false); });
         }
-        finally { finding.Cancel(); sending?.Cancel(); dialogOpen = false; }
+        finally { finding.Cancel(); sending?.Cancel(); phoneAdd = null; dialogOpen = false; }
     }
 }

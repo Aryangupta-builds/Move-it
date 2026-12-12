@@ -120,6 +120,7 @@ class MainActivity : Activity() {
     private lateinit var cardsHost: LinearLayout
     private lateinit var c1v: View
     private lateinit var c2v: View
+    private var typeCodeBtn: View? = null   // unfolds the manual code entry
     private lateinit var c3v: View            // the USB cable guide
     private var homeV: View? = null           // the home screen with the three transfer cards
     private var histV: LinearLayout? = null   // History screen
@@ -144,6 +145,7 @@ class MainActivity : Activity() {
     private var pickMode = false
     private var browsePick = false             // pickMode with the category browser instead of the system picker
     @Volatile private var pickedJobs: List<Job>? = null
+    private var sharedForPc: List<Uri>? = null   // files from "Share > Move It" waiting for a laptop to connect
     private var stage = 0                     // 0 = choose Wireless or USB cable, 1 = USB cable guide, 2 = pair with the laptop
     private var pageV: LinearLayout? = null           // generic full page (showPage)
     private var titleV: TextView? = null              // big page title under the header
@@ -153,6 +155,8 @@ class MainActivity : Activity() {
     private lateinit var immersive: ImmersiveView
     internal val shareLink by lazy { ShareLinkScreen(this) }
     internal val chat by lazy { ChatScreen(this) }   // Local Chat
+    private val webChat by lazy { WebChatScreen(this) }
+    internal val globalChat by lazy { ChatGlobalScreen(this) }   // Global Chat (over the internet)
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
     @Volatile private var cancelled = false
@@ -177,8 +181,6 @@ class MainActivity : Activity() {
     private var laptopName = "your laptop"
     @Volatile private var webEnc: WebEnc.Session? = null   // set after /hello when the laptop supports encryption (null = old laptop, plain HTTP)
     @Volatile private var uploading = false           // true while files are being sent (the link test must not disturb that)
-    private var dimView: FrameLayout? = null          // black "battery saver" screen
-    private var dimText: TextView? = null
     @Volatile private var cpuStartMs = 0L; @Volatile private var wallStartMs = 0L; private val peakHeap = java.util.concurrent.atomic.AtomicLong(0)   // phone CPU / memory during the transfer (for the speed check line)
     private val rdNs = java.util.concurrent.atomic.AtomicLong(0); private val wrNs = java.util.concurrent.atomic.AtomicLong(0); private val rdBytes = java.util.concurrent.atomic.AtomicLong(0)   // speed check: time spent reading the phone storage vs. pushing into Wi-Fi
     // views of the scanning / waiting / sending screens
@@ -190,11 +192,9 @@ class MainActivity : Activity() {
     private var qrView: DecoratedBarcodeView? = null    // the camera view of the QR scanner (inside this screen, no second activity)
     private var qrLayer: FrameLayout? = null
     private var tLink: TextView? = null                 // the link test line (transfer + connected screens)
-    private var dimRing: RingView? = null               // progress ring on the automatic dim screen
     @Volatile private var linkLine = ""                 // result of the link test, shown on screen
     @Volatile private var lastFrac = 0f
     private val catRows = HashMap<String, Triple<TextView, android.widget.ProgressBar, Int>>()   // category rows on the sending screen
-    private val dimRun = Runnable { if (phase == 2 && uploading) setDim(true) }
     private var tFile: TextView? = null
     private var tPrevName: TextView? = null
     private var tPrevSub: TextView? = null
@@ -230,6 +230,8 @@ class MainActivity : Activity() {
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        if (b == null) ChatMode.closed(this)   // a fresh start of the screen: nothing of an earlier incognito session may remain
+        ChatMode.watchClose(this)
         ChatProfiles.init(this)
         try { ChatEngine.resumeBackground(this) } catch (e: Exception) { }   // Local Chat: only a choice of "until I stop it" comes back
         installCrashReporter()
@@ -334,6 +336,7 @@ class MainActivity : Activity() {
         hotBtn = ghostButton("No Wi-Fi? Start a hotspot on this ${deviceWord}") { startOwnHotspot() }; c2.addView(hotBtn)
         linkView = LinkView(this)
         c2.addView(linkView, LinearLayout.LayoutParams(-1, dp(96)).also { it.topMargin = dp(8) })
+        c2.addView(laptopList(c2))
         c2.addView(primaryButton("Scan QR Code") { qrCallback = null; qrPrompt = "Point at the QR code on the laptop"; startQrScan() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         // manual pairing: a clearly separated block, every value has its own label (what the laptop shows in its "No camera?" box)
         val manualAt = c2.childCount   // tablet: everything from here goes to the right column
@@ -352,6 +355,12 @@ class MainActivity : Activity() {
         advBtn = ghostButton("Code does not work? Enter the laptop address") { advanced.forEach { it.visibility = View.VISIBLE }; advBtn?.visibility = View.GONE }
         c2.addView(advBtn)
         c2.addView(ghostButton("Connect") { connect() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(18) })
+        // typing the code is the fallback: it stays folded away until asked for
+        val manual = (manualAt until c2.childCount).map { c2.getChildAt(it) }.map { it to it.visibility }
+        manual.forEach { it.first.visibility = View.GONE }
+        var typeBtn: View? = null
+        typeBtn = ghostButton("Type the 6-digit code instead") { manual.forEach { it.first.visibility = it.second }; typeBtn?.visibility = View.GONE }
+        c2.addView(typeBtn, manualAt); typeCodeBtn = typeBtn
         c2.tabletSplit(1, (manualAt until c2.childCount).toSet())
         c2v = c2
         cardsHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -520,8 +529,11 @@ class MainActivity : Activity() {
         backAction = { showHome() }
     }
 
+    private var chatCard: View? = null   // the Home "Chat" card: shown only while Local Chat is on in Settings
+
     internal fun showHome() {
-        stage = 0; pickMode = false
+        chatCard?.visibility = if (ChatMode.enabled(this)) View.VISIBLE else View.GONE
+        stage = 0; pickMode = false; sharedForPc = null
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
         headView?.visibility = View.VISIBLE; backPill?.visibility = View.GONE; headRight?.visibility = View.VISIBLE; titleV?.visibility = View.GONE; aurora.visibility = View.GONE
@@ -582,8 +594,20 @@ class MainActivity : Activity() {
         val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val send = winBigCard(tileIcon("upload", Theme.TILE_BLUE), 56, "Send from this $who", "", 15f) { chooseSend() }
         val recv = winBigCard(tileIcon("download", Theme.TILE_GREEN), 56, "Receive on this $who", "", 15f) { chooseReceive() }
-        val talk = winBigCard(tileIcon("chat", Theme.TILE_VIOLET), 56, "Chat", "", 15f) { chat.show() }
-        for (card in listOf(send, recv, talk)) card.minimumHeight = dp(if (tablet) 160 else 132)   // three cards: a little lower than the earlier two
+        val talk = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rip(box(Theme.card, Theme.R_BIG))
+            addView(tileIcon("chat", Theme.TILE_VIOLET), LinearLayout.LayoutParams(dp(44), dp(44)).also { it.marginEnd = dp(14) })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label("Chat", 16f, Theme.ink, true))
+                addView(label("Local, Global and Web chat", 12f, Theme.grey))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(GlyphIcon(this@MainActivity, "right").apply { tint = Theme.grey }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            isClickable = true; contentDescription = "Chat"; setOnClickListener { chooseChat() }
+        }
+        chatCard = talk; talk.visibility = if (ChatMode.enabled(this)) View.VISIBLE else View.GONE
+        for (card in listOf(send, recv)) card.minimumHeight = dp(if (tablet) 160 else 132)   // three cards: a little lower than the earlier two
         cards.addView(send, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
         cards.addView(recv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
         cards.addView(talk, LinearLayout.LayoutParams(-1, -2))
@@ -628,6 +652,35 @@ class MainActivity : Activity() {
             row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
+        }
+    }
+
+    /** Chat: two choices. Local Chat = devices on the same network. Global Chat = paired devices over the internet (only while the person allows it). */
+    internal fun chooseChat() {
+        if (!ChatMode.enabled(this)) { showHome(); return }
+        val who = if (tablet) "tablet" else "phone"
+        showPage("Chat", { showHome() }, wide = true) {
+            titleV?.visibility = View.GONE
+            if (tablet) centreOnTablet()
+            addView(label("Which chat?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
+            addView(label("Choose how this $who talks to your paired devices", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
+            val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
+            row.addView(winBigCard(tileIcon("wifi", Theme.TILE_BLUE), 56, "Local Chat", "Devices on the same Wi-Fi or network. Nothing goes to the internet.") { chat.show() })
+            row.addView(winBigCard(tileIcon("globe", Theme.TILE_GREEN), 56, "Global Chat", "Chat from anywhere, over the internet. Paired devices only, end-to-end encrypted.") { globalChat.show() })
+            row.addView(winBigCard(tileIcon("globe", Theme.TILE_VIOLET), 56, "Web Chat", "A browser on the same Wi-Fi. Messages disappear and nothing is saved.") { webChat.show() })
+            addView(row, lp())
+            popIn(List(row.childCount) { row.getChildAt(it) })
+
+            val secret = ChatMode.incognito(this@MainActivity)
+            fun pick(on: Boolean) {
+                if (!ChatMode.set(this@MainActivity, on)) android.widget.Toast.makeText(this@MainActivity, "A file is being transferred. Change the mode after it finishes.", android.widget.Toast.LENGTH_LONG).show()
+                chooseChat()
+            }
+            addView(label("Mode", 16f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 24))
+            addView(if (secret) ghostButton("Normal") { pick(false) } else primaryButton("Normal (selected)") {}, lp(top = 12))
+            addView(if (secret) primaryButton("Incognito (selected)") {} else ghostButton("Incognito") { pick(true) }, lp(top = 12))
+            addView(label(if (secret) "Messages are kept in memory only. Messages and chat files are deleted from this $who when you close the app. Files you save yourself stay, and the other device keeps its own copy."
+                else "Chat history is saved on this $who.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 8))
         }
     }
 
@@ -715,7 +768,7 @@ class MainActivity : Activity() {
                 })
                 addView(ghostButton(if (near != null) "Quick connect" else "Connect with its code") {
                     if (near != null) nearbyTap(near.key, near.value)
-                    else { hostEdit.setText(e.ip); portEdit.setText(e.port.toString()); pickMode = true; showStage(2); android.widget.Toast.makeText(this@MainActivity, "Type the 6-digit code shown on the laptop.", android.widget.Toast.LENGTH_LONG).show() }
+                    else { hostEdit.setText(e.ip); portEdit.setText(e.port.toString()); pickMode = true; showStage(2); typeCodeBtn?.performClick(); android.widget.Toast.makeText(this@MainActivity, "Type the 6-digit code shown on the laptop.", android.widget.Toast.LENGTH_LONG).show() }
                 })
             }, LinearLayout.LayoutParams(-1, -2).also { p -> p.bottomMargin = dp(8) })
         }
@@ -836,7 +889,7 @@ class MainActivity : Activity() {
                     addView(TextView(this@MainActivity).apply { text = "Last connected: " + df.format(java.util.Date(e.time)); textSize = ts(12f); setTextColor(GREY); setPadding(0, dp(2), 0, dp(8)) })
                     addView(primaryButton(if (near != null) "Quick connect" else "Connect with its code") {
                         if (near != null) nearbyTap(near.key, near.value)
-                        else { hostEdit.setText(e.ip); portEdit.setText(e.port.toString()); pickMode = true; showStage(2); android.widget.Toast.makeText(this@MainActivity, "Type the 6-digit code shown on the laptop.", android.widget.Toast.LENGTH_LONG).show() }
+                        else { hostEdit.setText(e.ip); portEdit.setText(e.port.toString()); pickMode = true; showStage(2); typeCodeBtn?.performClick(); android.widget.Toast.makeText(this@MainActivity, "Type the 6-digit code shown on the laptop.", android.widget.Toast.LENGTH_LONG).show() }
                     })
                     addView(ghostButton("Forget this laptop") { PairedLaptops.remove(this@MainActivity, e.name); showDevices() })
                 }, LinearLayout.LayoutParams(-1, -2).also { p -> p.bottomMargin = dp(10) })
@@ -1004,8 +1057,15 @@ class MainActivity : Activity() {
         })
         // Local Chat
         add(4, settingsGroup("Local Chat (Beta)", "Under development. Private messages and files between your paired devices.") {
-            addView(actionRow("person", "Your profile", "Your name and photo for paired devices.") { ChatProfileUi.show(this@MainActivity) }, lp(top = 8))
-            addView(actionRow("devices", "Pair devices", "Add a Windows laptop, a phone or a tablet.") { chat.show() }, lp(top = 8))
+            val chatOn = ChatMode.enabled(this@MainActivity)
+            addView(switchRow("Local Chat", "Off: the Chat card is hidden, this $deviceWord does not listen for chat and no chat port is open.", chatOn) { v ->
+                ChatMode.setEnabled(this@MainActivity, v)
+                setV?.post { showSettings() }
+            }, lp(top = 8))
+            if (chatOn) {
+                addView(actionRow("person", "Your profile", "Your name and photo for paired devices.") { ChatProfileUi.show(this@MainActivity) }, lp(top = 8))
+                addView(actionRow("devices", "Pair devices", "Add a Windows laptop, a phone or a tablet.") { chat.show() }, lp(top = 8))
+            }
         })
         // Notifications
         add(1, settingsGroup("Notifications", "What Move It tells you while it works.") {
@@ -1436,7 +1496,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { ChatLock.gone(); try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { if (isFinishing) ChatMode.closed(this); ChatLock.gone(); try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
         ChatSheet.Builder(this).setTitle("Use this phone's hotspot")
@@ -1607,10 +1667,38 @@ class MainActivity : Activity() {
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); handleIntent(i) }
 
     private fun handleIntent(i: Intent?) {
+        if (i != null && (i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE)) { handleShare(i); return }
         val d = i?.data ?: return
         // a Local Chat invitation or code opened as a link (moveit://pair#1... / moveit://join#1...): it never pairs by itself, the pairing pages ask first
         if (d.scheme == "moveit" && (d.host == "pair" || d.host == "join") && !d.fragment.isNullOrEmpty()) { chat.openLink("moveit://" + d.host + "#" + d.fragment); return }
         if (d.scheme == "moveit" && d.host == "pair") fill(d.getQueryParameter("host"), d.getQueryParameter("port"), d.getQueryParameter("c"), true)
+    }
+
+    // ---------------- "Share > Move It" ----------------
+    private fun handleShare(i: Intent) {
+        if (i.getBooleanExtra("moveit_done", false) || (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        i.putExtra("moveit_done", true)   // a re-created screen must not ask again
+        if (running || p2p.busy) { android.widget.Toast.makeText(this, "A transfer is running. Share again after it finishes.", android.widget.Toast.LENGTH_LONG).show(); return }
+        val uris = ArrayList<Uri>()
+        try {
+            @Suppress("DEPRECATION")
+            if (i.action == Intent.ACTION_SEND_MULTIPLE) i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+            else i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.add(it) }
+        } catch (e: Exception) { }
+        // only content:// from other apps: a file:// or our own provider could point at MOVE IT's private data
+        uris.retainAll { it.scheme == "content" && it.authority?.startsWith(packageName) == false && it.authority?.startsWith("com.moveit.companion") == false }
+        if (uris.isEmpty()) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { t ->
+            try {
+                val dir = java.io.File(cacheDir, "shared_text").apply { mkdirs() }
+                dir.listFiles()?.forEach { it.delete() }
+                uris.add(Uri.fromFile(java.io.File(dir, "text-" + System.currentTimeMillis() + ".txt").apply { writeText(t) }))
+            } catch (e: Exception) { }
+        }
+        if (uris.isEmpty()) { android.widget.Toast.makeText(this, "Nothing that Move It can send was shared.", android.widget.Toast.LENGTH_LONG).show(); return }
+        showSheet("Send ${uris.size} file(s)", "Which device receives them?", listOf(
+            Triple("Android phone or tablet", true, { sharedForPc = null; p2p.sendShared(uris) }),
+            Triple("Windows laptop", false, { sharedForPc = uris; chooseMode(false) }),
+            Triple("Cancel", false, { })))
     }
 
     private fun fill(h: String?, p: String?, c: String?, go: Boolean) {
@@ -1693,7 +1781,43 @@ class MainActivity : Activity() {
     }
     // the MOVE IT logo (same picture as the app icon)
     private fun logoMark(sizeDp: Int) = ImageView(this).apply { setImageResource(R.drawable.ic_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; adjustViewBounds = true }
+    /** moves the background rings to the middle of [v] and starts them outside it. Uses layout positions, so entry animations do not shift it. */
+    private fun anchorRings(v: View) {
+        v.post {
+            var y = v.height / 2f; var p: View? = v
+            while (p != null && p !== overlayScreen) { y += p.top - ((p.parent as? View)?.scrollY ?: 0); p = p.parent as? View }
+            if (p != null && immersive.height > 0 && v.isAttachedToWindow) {
+                immersive.focusY = (overlayScreen.top + y - immersive.top) / immersive.height
+                immersive.startDp = v.width / 2f / resources.displayMetrics.density + 16f
+                immersive.invalidate()
+            }
+        }
+    }
     private fun overlayLogo() { panel.addView(logoMark(56), LinearLayout.LayoutParams(dp(56), dp(56)).also { it.bottomMargin = dp(12); it.gravity = Gravity.CENTER_HORIZONTAL }) }
+    /** laptops that are on this network right now: one tap connects, the laptop only has to press Allow. Refreshed while the screen is visible. */
+    private fun laptopList(screen: View): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var drawn: String? = null
+        val tick = object : Runnable {
+            override fun run() {
+                if (isDestroyed) return
+                if (screen.isShown && !running) {
+                    val now = SystemClock.elapsedRealtime()
+                    val live = nearby.entries.filter { now - it.value.seen < 15000 }.sortedBy { it.value.name }
+                    val key = live.joinToString { it.key + it.value.name }
+                    if (key != drawn) {
+                        drawn = key; box.removeAllViews()
+                        if (live.isEmpty()) box.addView(label("Looking for laptops\u2026 Open Move It on the laptop, on the same Wi-Fi.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 8))
+                        for (e in live) box.addView(optionCard("devices", Theme.TILE_BLUE, e.value.name, "Tap to connect") { nearbyTap(e.key, e.value) }, lp(top = 8))
+                    }
+                }
+                ui.postDelayed(this, 1500)
+            }
+        }
+        ui.post(tick)
+        return box
+    }
+
     private fun stepTitle(n: Int, t: String) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         addView(TextView(this@MainActivity).apply { text = t; textSize = ts(17f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
@@ -1800,7 +1924,7 @@ class MainActivity : Activity() {
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
                 val lock = if (webEnc != null) "\nFile contents are encrypted." else "\nThis laptop has an older Move It: files are sent WITHOUT encryption. Update Move It on the laptop."
                 connected = true; PairedLaptops.add(applicationContext, name, savedHost, savedPort); say("Connected to $name$via$lock", 0x5522C55E)
-                if (pickMode) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
+                if (pickMode || sharedForPc != null) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
             } catch (e: Exception) { connected = false; say("Could not connect: ${connectError(e)}\n${connectHelp(onUsb)}", 0x55EF4444) }
         }
     }
@@ -1932,6 +2056,7 @@ class MainActivity : Activity() {
     private fun openOverlay() {
         wSub = null; tRing = null; tLink = null; tFile = null; tPrevName = null; tPrevSub = null; tCount = null; tBytes = null; tSpeed = null; tNote = null; sStep = null; sPct = null; scanShown = false
         panel.removeAllViews(); mainView.visibility = View.GONE; navBar?.visibility = View.GONE; aurora.visibility = View.GONE; immersive.visibility = View.VISIBLE; overlayScreen.visibility = View.VISIBLE
+        immersive.focusY = 0.42f; immersive.startDp = 56f
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
         val step = when (phase) { 1 -> 3; 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
         panel.addView(StepsView(this).also { it.step = step }, LinearLayout.LayoutParams(-1, dp(76)).also { it.bottomMargin = dp(14) })
@@ -1990,7 +2115,7 @@ class MainActivity : Activity() {
             say("Could not send: ${e.message}", 0x55EF4444)
             end(K_PROBLEM, "Could not reach the laptop", listOf("${e.message}", "Check the connection and the pairing code, then try again."))
         } finally {
-            running = false; keepRunning(false); ui.post { setDim(false); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            running = false; keepRunning(false); ui.post { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
     }
 
@@ -2002,45 +2127,14 @@ class MainActivity : Activity() {
         } catch (e: Exception) { }
     }
 
-    // battery saver: switches on by itself a few seconds after you stop touching the phone while sending.
-    // Black screen, the MOVE IT logo and the progress ring, minimum brightness. The transfer goes on. Tap to wake.
-    private fun setDim(on: Boolean) {
-        try {
-            val content = findViewById<android.view.ViewGroup>(android.R.id.content)
-            val lp = window.attributes
-            if (on) {
-                if (dimView != null) return
-                val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-                box.addView(logoMark(56), LinearLayout.LayoutParams(dp(56), dp(56)).also { it.bottomMargin = dp(20) })
-                val rg = RingView(this).apply { mode = RingView.PROGRESS; onDark = true; setProgress(lastFrac) }
-                dimRing = rg; box.addView(rg, LinearLayout.LayoutParams(dp(190), dp(190)))
-                val tx = TextView(this).apply { setTextColor(0xFF7A8496.toInt()); textSize = 14f; gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0); text = "Sending to the laptop…\nTap the screen to wake it up" }
-                dimText = tx; box.addView(tx)
-                val v = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true; setOnClickListener { setDim(false) }; addView(box, FrameLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.CENTER }) }
-                dimView = v; content.addView(v, FrameLayout.LayoutParams(-1, -1))
-                lp.screenBrightness = 0.01f
-            } else {
-                dimView?.let { content.removeView(it) }; dimView = null; dimText = null; dimRing = null
-                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                armDim()
-            }
-            window.attributes = lp
-        } catch (e: Exception) { }
-    }
-
-    // after 20 seconds without a touch while sending, the dim screen comes on by itself
-    private fun armDim() {
-        ui.removeCallbacks(dimRun)
-        if (phase == 2 && uploading && dimView == null) ui.postDelayed(dimRun, 20_000L)
-    }
-
-    override fun onUserInteraction() { super.onUserInteraction(); armDim() }
 
     // after the scan: only the laptop's name. Everything else (what to move) is decided on the laptop.
     private fun showConnectedScreen() {
         phase = 1; openOverlay()
         overlayLogo()
-        panel.addView(ring(RingView.DONE), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(20) })
+        val mark = ring(RingView.DONE)
+        panel.addView(mark, LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(20) })
+        anchorRings(mark)
         panel.addView(heading("Connected to $laptopName", GREEN))
         wSub = cLabel("Scan finished. Choose what to move on the laptop.", 14f, GREY).also { panel.addView(it) }
         tLink = cLabel(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
@@ -2082,7 +2176,7 @@ class MainActivity : Activity() {
         pm.addView(tPrevName); pm.addView(tPrevSub)
         pc.addView(pm, LinearLayout.LayoutParams(0, -2, 1f))
         panel.addView(pc, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12); it.bottomMargin = dp(8) })
-        tRing = ring(RingView.PROGRESS).also { panel.addView(it, LinearLayout.LayoutParams(ringSize(), ringSize()).also { lp -> lp.bottomMargin = dp(8) }) }
+        tRing = ring(RingView.PROGRESS).also { panel.addView(it, LinearLayout.LayoutParams(-1, dp(if (tablet) 150 else 120)).also { lp -> lp.topMargin = dp(8); lp.bottomMargin = dp(8) }) }
         tBytes = cLabel("", 15f, WHITE).also { panel.addView(it) }
         tSpeed = cLabel("", 14f, ACC).also { panel.addView(it) }
         tCount = cLabel("", 13f, GREY).also { panel.addView(it) }
@@ -2119,19 +2213,20 @@ class MainActivity : Activity() {
             panel.addView(card, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
         }
         tNote = cLabel("", 14f, AMBER).also { panel.addView(it) }
-        panel.addView(cLabel("The screen dims by itself to save battery. Tap it to wake it up. The transfer also continues if the screen turns off.", 12f, GREY).apply { setPadding(0, dp(16), 0, dp(4)) })
+        panel.addView(cLabel("The screen stays on while files are being sent.", 12f, GREY).apply { setPadding(0, dp(16), 0, dp(4)) })
         panel.addView(dangerButton("Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
-        armDim()
     }
 
     // finished screen: tick (all good) or cross (problems / cancelled)
     private fun showDone(kind: Int, title: String, lines: List<String>, details: String = "") {
         TransferHistory.add(applicationContext, if (kind == K_OK) "Completed" else if (kind == K_CANCEL) "Cancelled" else "Failed", title, laptopName, lines.take(4).joinToString("\n") + (if (details.isNotBlank()) "\n" + details else ""))
         if (kind == K_OK || kind == K_PROBLEM) TransferService.finished(applicationContext, title, lines.firstOrNull() ?: "")
-        ui.removeCallbacks(dimRun); setDim(false); doneKind = kind; phase = 3; openOverlay()
+        doneKind = kind; phase = 3; openOverlay()
         fx(if (kind == K_PROBLEM) AuroraView.BAD else AuroraView.IDLE, false)
         // completed: a plain green tick that draws itself (no particles); problems / cancelled keep the cross ring
-        panel.addView(if (kind == K_OK) TickView(this, GREEN) else ring(RingView.ERROR), LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(20) })
+        val mark: View = if (kind == K_OK) TickView(this, GREEN) else ring(RingView.ERROR)
+        panel.addView(mark, LinearLayout.LayoutParams(ringSize(), ringSize()).also { it.bottomMargin = dp(20) })
+        anchorRings(mark)
         panel.addView(heading(title, if (kind == K_OK) GREEN else if (kind == K_CANCEL) AMBER else RED))
         panel.addView(BigLogoView(this, "windows"), LinearLayout.LayoutParams(dp(64), dp(64)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(16); it.bottomMargin = dp(8) })   // the laptop that received
         for (t in lines) panel.addView(cLabel(t, 14f, if (t == lines.first()) WHITE else GREY), LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(8) })
@@ -2601,39 +2696,44 @@ class MainActivity : Activity() {
     private fun autoPair(ip: String, n: Near, kind: String) {
         say(if (n.ready) "Waiting for ${n.name} to allow this ${deviceWord}…" else "Waking up ${n.name}…")
         io.execute {
-            if (!n.ready) {
+            // always send the wake: a laptop that is still on the "complete migration" page switches to the files page
+            try {
                 val ds = java.net.DatagramSocket()
                 try { val m = ("MOVEIT-WAKE:" + kind).toByteArray(Charsets.US_ASCII); ds.send(java.net.DatagramPacket(m, m.size, java.net.InetAddress.getByName(ip), 50509)) }
-                catch (ignored: Exception) { } finally { ds.close() }
-            }
-            var c: String? = null; var denied = false; var tries = 0
-            while (c == null && !denied && tries < (if (n.ready) 1 else 9)) {
+                finally { ds.close() }
+                nap(400)
+            } catch (ignored: Exception) { }
+            var c: String? = null; var denied = false; var tries = 0; var quickNo = 0
+            while (c == null && !denied && tries < 9) {
                 tries++
+                val t0 = SystemClock.elapsedRealtime()
                 try {
                     val u = java.net.URL("http://$ip:${n.port}/pair?n=" + URLEncoder.encode(Build.MODEL ?: "Android phone", "UTF-8").replace("+", "%20"))
                     val h = u.openConnection() as java.net.HttpURLConnection
                     h.connectTimeout = 3000; h.readTimeout = 45000
                     val rc = h.responseCode
                     if (rc == 200) c = JSONObject(h.inputStream.bufferedReader().readText()).optString("code", "").ifEmpty { null }
-                    else if (rc == 403) denied = true
+                    // a "no" within 1.5 s is not the person tapping Deny (the laptop page was still changing): try a few more times
+                    else if (rc == 403) denied = SystemClock.elapsedRealtime() - t0 > 1500 || ++quickNo >= 3
                     h.disconnect()
-                } catch (e: Exception) { }
-                if (c == null && !denied && tries < 9 && !n.ready) { try { nap(700) } catch (ignored: InterruptedException) { } }   // the laptop needs a moment to open its receive page
+                } catch (e: Exception) { if (SystemClock.elapsedRealtime() - t0 > 20000) denied = true }
+                if (c == null && !denied) { try { nap(700) } catch (ignored: InterruptedException) { } }
             }
             ui.post {
                 if (c != null) fill(ip, n.port.toString(), c, true)
-                else askCodeFallback(ip, n)
+                else askCodeFallback(ip, n, kind)
             }
         }
     }
 
     // not allowed / no answer / other network: the old way, type the code that the laptop shows
-    private fun askCodeFallback(ip: String, n: Near) {
+    private fun askCodeFallback(ip: String, n: Near, kind: String) {
         if (overlayScreen.visibility == View.VISIBLE) return
         showPage("Connect to " + n.name, { showHome() }) {
-            addView(label("The laptop did not allow it automatically. Type the pairing code that the laptop shows.", 14f, GREY, false), lp(bottom = 8))
+            addView(label("The laptop did not allow it automatically. Tap Try again and press Allow on the laptop, or type the code shown on the laptop's Receive page.", 14f, GREY, false), lp(bottom = 8))
             val e = field(this, "Code shown on the laptop", InputType.TYPE_CLASS_TEXT)
-            addView(primaryButton("Connect") { fill(ip, n.port.toString(), e.text.toString().trim(), true) }, lp(top = 8))
+            addView(primaryButton("Connect") { fill(ip, n.port.toString(), e.text.toString().replace(" ", "").trim(), true) }, lp(top = 8))
+            addView(ghostButton("Try again") { val keep = sharedForPc; showHome(); sharedForPc = keep; pickMode = kind == "files"; autoPair(ip, n, kind) }, lp(top = 8))
             addView(ghostButton("Back") { showHome() })
         }
     }
@@ -2644,7 +2744,7 @@ class MainActivity : Activity() {
         showPage(n.name, { showHome() }) {
             addView(label("This laptop found your phone. What do you want to do?", 14f, GREY, false), lp(bottom = 14))
             addView(optionCard("upload", Theme.TILE_BLUE, "Share some files", "Pick files and send them to this laptop.") { pickMode = true; autoPair(ip, n, "files") }, lp(bottom = 12))
-            addView(optionCard("transfers", Theme.TILE_VIOLET, "Complete data migration", "Move photos, videos, contacts and more.") { pickMode = false; autoPair(ip, n, "all") }, lp(bottom = 12))
+            addView(optionCard("transfers", Theme.TILE_VIOLET, "Complete data migration", "Move photos, videos, contacts and more.") { pickMode = false; sharedForPc = null; autoPair(ip, n, "all") }, lp(bottom = 12))
             addView(ghostButton("Back") { showHome() })
         }
     }
@@ -2680,6 +2780,7 @@ class MainActivity : Activity() {
 
     private fun pickFiles() {
         say("Connected to $laptopName. Choose the files to send.", 0x5522C55E)
+        sharedForPc?.let { sharedForPc = null; addAndConfirm(it); return }
         if (browsePick) {
             p2p.browseForLaptop({ connected = false; showStage(0) }) { items ->
                 showStage(2)
@@ -2697,11 +2798,19 @@ class MainActivity : Activity() {
 
     private fun onFilesPicked(data: Intent?) {
         if (data == null) { say("No files chosen."); pickMode = false; connected = false; showStage(0); return }
+        val uris = ArrayList<Uri>()
+        val cd = data.clipData
+        if (cd != null) { for (i in 0 until cd.itemCount) uris.add(cd.getItemAt(i).uri) } else { data.data?.let { uris.add(it) } }
+        addAndConfirm(uris)
+    }
+
+    private fun addAndConfirm(uris: List<Uri>) {
         val list = ArrayList<Job>()
         var skipped = 0
         fun add(u: Uri) {
             var name = "file"; var size = 0L
-            try {
+            if (u.scheme == "file") { val f = java.io.File(u.path ?: ""); name = f.name; size = f.length() }
+            else try {
                 contentResolver.query(u, null, null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
                         val ni = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME); val si = c.getColumnIndex(android.provider.OpenableColumns.SIZE)
@@ -2712,8 +2821,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) { }
             if (size > 0) list.add(Job("", name, "", size, u, null)) else skipped++
         }
-        val cd = data.clipData
-        if (cd != null) { for (i in 0 until cd.itemCount) add(cd.getItemAt(i).uri) } else { data.data?.let { add(it) } }
+        for (u in uris) add(u)
         if (skipped > 0) android.widget.Toast.makeText(this, "$skipped file(s) skipped: empty, still in the cloud (not downloaded to this ${deviceWord}), or not readable.", android.widget.Toast.LENGTH_LONG).show()
         confirmPicked(list)
     }
@@ -2748,7 +2856,7 @@ class MainActivity : Activity() {
             try { upload(JSONObject()) }
             finally {
                 pickedJobs = null; pickMode = false; running = false; keepRunning(false)
-                ui.post { setDim(false); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+                ui.post { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             }
         }
     }
@@ -2818,8 +2926,6 @@ class MainActivity : Activity() {
                 tCount?.text = "File $n of ${jobs.size}"
                 tBytes?.text = "${fmtBytes(done)} of ${fmtBytes(total)}"
                 tSpeed?.text = "Now ${fmtBytes(curSpeed.toLong())}/s  •  Average ${fmtBytes(speed.toLong())}/s\nabout ${fmtTime(left)} left"
-                dimRing?.setProgress(frac)
-                dimText?.text = "File $n of ${jobs.size}\nTap the screen to wake it up"
             }
         }
         val watcher = Thread { while (running && !cancelled) { try { if (JSONObject(get("/status", "&b=$batch")).optBoolean("cancel")) { cancelled = true; dropSockets() } } catch (ignored: Exception) { }; nap(1500) } }.also { it.isDaemon = true; it.start() }

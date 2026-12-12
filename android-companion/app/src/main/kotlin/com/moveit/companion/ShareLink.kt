@@ -748,9 +748,11 @@ object LinkBrand {
 }
 
 /**
- * Public link through a reverse SSH tunnel to localhost.run (JSch, user "nokey", remote port 80 -> this phone's server).
- * localhost.run prints the https address (xxxx.lhr.life) on the shell channel. A third party relays the traffic
- * (it can see it). If this fails the screen offers the same-Wi-Fi link instead. NOT tested on a real phone yet.
+ * Public link through a reverse SSH tunnel (JSch). The phone asks a free tunnel service for an https address that leads to this phone's link server
+ * (remote port -> 127.0.0.1:<port of LinkServer>). One service alone was not reliable on real phones (localhost.run stopped at "opening the reply channel"),
+ * so [LinkTunnel] now tries several in turn: localhost.run, pinggy.io, serveo.net. The one that worked last time is tried first.
+ * A third party relays the traffic (it can see it). If all fail the screen offers the same-Wi-Fi link instead and "Copy connection log" shows every step.
+ * NOT compiled or tested on a real phone in this session (no Android SDK / no access to these services).
  */
 /** the last lines of the SSH conversation with the tunnel host, so a failure on a real device can be diagnosed */
 object TunnelLog : com.jcraft.jsch.Logger {
@@ -762,11 +764,49 @@ object TunnelLog : com.jcraft.jsch.Logger {
     override fun log(level: Int, message: String) = add(message)
 }
 
+/** one free reverse-SSH tunnel service */
+internal class TunnelHost(
+    val name: String, val host: String, val port: Int, val user: String, val remotePort: Int,
+    /** the https address the service prints */
+    val addr: Regex,
+    /** localhost.run only: the machine readable answer of "--output json" */
+    val json: Regex?,
+    /** true = answer a password question with an empty password (pinggy, serveo ask for one but accept anything) */
+    val emptyPassword: Boolean,
+    /** the ways to read the address: false = "exec" channel (only localhost.run), true = a shell with a terminal like a plain "ssh" command */
+    val ways: List<Boolean>
+)
+
+/** answers the "Password:" question of services that accept any password */
+private object EmptyPassword : com.jcraft.jsch.UserInfo {
+    override fun getPassphrase(): String? = null
+    override fun getPassword(): String = ""
+    override fun promptPassword(message: String?): Boolean = true
+    override fun promptPassphrase(message: String?): Boolean = false
+    override fun promptYesNo(message: String?): Boolean = true
+    override fun showMessage(message: String?) { TunnelLog.add("server message: " + (message ?: "")) }
+}
+
 class LinkTunnel(private val localPort: Int, private val result: (String?, String?) -> Unit) {
     @Volatile private var stopped = false
     @Volatile private var sess: Session? = null
 
-    companion object { @Volatile var step = "starting" }
+    companion object {
+        @Volatile var step = "starting"
+        /** which service made the current public link (shown in the connection log and the status line) */
+        @Volatile var usedName = ""
+        /** index in [HOSTS] of the service that worked last: tried first next time */
+        @Volatile private var lastGood = 0
+
+        internal val HOSTS = listOf(
+            TunnelHost("localhost.run", "localhost.run", 22, "nokey", 80,
+                Regex("https://[A-Za-z0-9-]+\\.lhr\\.life"), Regex("\"address\"\\s*:\\s*\"([A-Za-z0-9-]+\\.lhr\\.life)\""), false, listOf(false, true)),
+            TunnelHost("pinggy.io", "a.pinggy.io", 443, "moveit", 0,
+                Regex("https://[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.pinggy\\.(?:link|io)"), null, true, listOf(true)),
+            TunnelHost("serveo.net", "serveo.net", 22, "moveit", 80,
+                Regex("https://[A-Za-z0-9-]+\\.(?:serveousercontent\\.com|serveo\\.net)"), null, true, listOf(true))
+        )
+    }
 
     fun start() { Thread({ run() }, "moveit-tunnel").also { it.isDaemon = true }.start() }
 
@@ -782,60 +822,67 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
             "unknownhost" in all || "unreachable" in all || "unable to resolve" in all -> "no internet"
             "timeout" in all || "timed out" in all -> "timeout"
             "refused" in all || "channel is not opened" in all || "port forwarding failed" in all -> "tunnel host refused"
+            "auth" in all -> "tunnel host did not accept the login"
             else -> "connection failed"
         }
         return "$short (${m.take(80)})"
     }
 
     private fun run() {
-        var why = "localhost.run sent no address"
-        val re = Regex("https://[A-Za-z0-9-]+\\.lhr\\.life")
-        val json = Regex("\"address\"\\s*:\\s*\"([A-Za-z0-9-]+\\.lhr\\.life)\"")
-        // 1st: "--output json" (localhost.run's format for programs). 2nd: a shell with a terminal, like a plain "ssh" command.
-        // Each way gets its OWN connection: after a failed channel the same connection may not open another one.
-        for (useShell in listOf(false, true)) {
-            if (stopped) return
-            var url: String? = null
-            try {
-                step = "connecting to localhost.run (port 22)"
-                TunnelLog.start(if (useShell) "shell" else "exec")
-                val s = JSch().getSession("nokey", "localhost.run", 22)
-                s.setConfig("StrictHostKeyChecking", "no")   // the host key is not pinned yet (decision for the owner)
-                s.setServerAliveInterval(15000)
-                s.setServerAliveCountMax(3)
-                sess = s
-                s.connect(15000)
-                if (stopped) { s.disconnect(); return }
-                step = "asking for a tunnel"
-                s.setPortForwardingR(80, "127.0.0.1", localPort)
-                step = if (useShell) "opening the reply channel (2nd way)" else "opening the reply channel"
-                val ch: com.jcraft.jsch.Channel = if (useShell) (s.openChannel("shell") as ChannelShell).also { it.setPty(true) }
-                    else (s.openChannel("exec") as com.jcraft.jsch.ChannelExec).also { it.setCommand("--output json") }
-                val streams = listOf(ch.inputStream, ch.extInputStream)   // JSch wants these taken before connect()
-                ch.connect(15000)
-                step = "waiting for the public address"
-                val acc = StringBuilder(); val b = ByteArray(1024)
-                val until = SystemClock.elapsedRealtime() + 20000
-                while (!stopped && url == null && SystemClock.elapsedRealtime() < until && s.isConnected) {
-                    for (src in streams) if (src.available() > 0) { val n = src.read(b); if (n > 0) acc.append(String(b, 0, n)) }
-                    url = json.find(acc)?.let { "https://" + it.groupValues[1] } ?: re.find(acc)?.value
-                    if (url == null) Thread.sleep(150)
+        var why = "no tunnel service sent an address"
+        // the service that worked last time first, the others in their normal order
+        val order = HOSTS.indices.sortedBy { if (it == lastGood) 0 else 1 }
+        for (i in order) {
+            val h = HOSTS[i]
+            // Each way gets its OWN connection: after a failed channel the same connection may not open another one.
+            for (useShell in h.ways) {
+                if (stopped) return
+                var url: String? = null
+                try {
+                    step = h.name + ": connecting (port " + h.port + ")"
+                    TunnelLog.start(h.name + " / " + (if (useShell) "shell" else "exec"))
+                    val s = JSch().getSession(h.user, h.host, h.port)
+                    s.setConfig("StrictHostKeyChecking", "no")   // the host key is not pinned yet (decision for the owner)
+                    if (h.emptyPassword) { s.setUserInfo(EmptyPassword); s.setPassword("") }
+                    s.setServerAliveInterval(15000)
+                    s.setServerAliveCountMax(3)
+                    sess = s
+                    s.connect(15000)
+                    if (stopped) { s.disconnect(); return }
+                    step = h.name + ": asking for a tunnel"
+                    s.setPortForwardingR(h.remotePort, "127.0.0.1", localPort)
+                    step = h.name + (if (useShell) ": opening the reply channel (shell)" else ": opening the reply channel")
+                    val ch: com.jcraft.jsch.Channel = if (useShell) (s.openChannel("shell") as ChannelShell).also { it.setPty(true) }
+                        else (s.openChannel("exec") as com.jcraft.jsch.ChannelExec).also { it.setCommand("--output json") }
+                    val streams = listOf(ch.inputStream, ch.extInputStream)   // JSch wants these taken before connect()
+                    ch.connect(15000)
+                    step = h.name + ": waiting for the public address"
+                    val acc = StringBuilder(); val b = ByteArray(1024)
+                    val until = SystemClock.elapsedRealtime() + 20000
+                    while (!stopped && url == null && SystemClock.elapsedRealtime() < until && s.isConnected) {
+                        for (src in streams) if (src.available() > 0) { val n = src.read(b); if (n > 0) acc.append(String(b, 0, n)) }
+                        url = h.json?.find(acc)?.let { "https://" + it.groupValues[1] } ?: h.addr.find(acc)?.value
+                        if (url == null) Thread.sleep(150)
+                    }
+                    if (stopped) { close(); return }
+                    if (url != null) {
+                        lastGood = i; usedName = h.name
+                        TunnelLog.add("PUBLIC ADDRESS READY via " + h.name)
+                        result(url, null)
+                        while (!stopped && s.isConnected) { for (src in streams) if (src.available() > 0) src.skip(src.available().toLong()); Thread.sleep(500) }
+                        close()
+                        if (!stopped) result(null, "the public link dropped (" + h.name + ")")
+                        return
+                    }
+                    why = "$step: timeout (" + h.name + " sent no address)"
+                    TunnelLog.add("FAILED at $why")
+                } catch (e: Throwable) {
+                    why = "$step: " + reason(e)
+                    TunnelLog.add("FAILED at $why / $e")
+                    if (url != null) { close(); if (!stopped) result(null, why); return }
                 }
-                if (stopped) { close(); return }
-                if (url != null) {
-                    result(url, null)
-                    while (!stopped && s.isConnected) { for (src in streams) if (src.available() > 0) src.skip(src.available().toLong()); Thread.sleep(500) }
-                    close()
-                    if (!stopped) result(null, "the public link dropped")
-                    return
-                }
-                why = "$step: timeout (localhost.run sent no address)"
-            } catch (e: Throwable) {
-                why = "$step: " + reason(e)
-                TunnelLog.add("FAILED at $why / $e")
-                if (url != null) { close(); if (!stopped) result(null, why); return }
+                close()
             }
-            close()
         }
         if (!stopped) result(null, why)
     }
@@ -1088,7 +1135,7 @@ class ShareLinkScreen(private val a: MainActivity) {
             row.addView(a.winBigCard(a.tileIcon("wifi", Theme.TILE_BLUE), 56, "Share locally",
                 "Only people on the same Wi-Fi or network as this phone can open it. No internet needed, fast.\nNot encrypted (plain http). Use it at home or in the office.") { beginShare(true) })
             row.addView(a.winBigCard(a.tileIcon("globe", Theme.TILE_GREEN), 56, "Share globally",
-                "Works from anywhere, over the internet, with an https link.\nThe link goes through localhost.run, a free service run by someone else.") { beginShare(false) })
+                "Works from anywhere, over the internet, with an https link.\nThe link goes through a free tunnel service (localhost.run, pinggy.io or serveo.net) run by someone else.") { beginShare(false) })
             addView(row, android.widget.LinearLayout.LayoutParams(-1, -2))
             a.popIn(List(row.childCount) { row.getChildAt(it) })
         }
@@ -1101,7 +1148,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         val key = if (local) "link_notice_local" else "link_notice"
         if (sp.getBoolean(key, false)) { goChecked(local); return }
         val text = if (local) "Anyone on this Wi-Fi or network who has the link can download these files until the link stops. The local link is not encrypted (plain http). Use it at home or in the office, and do not share secrets this way."
-            else "Anyone who has the link can download these files until the link stops. The public link goes through localhost.run, a free service run by someone else, so that service can see the traffic. Do not share secrets this way."
+            else "Anyone who has the link can download these files until the link stops. The public link goes through a free tunnel service (localhost.run, pinggy.io or serveo.net) run by someone else, so that service can see the traffic. Do not share secrets this way."
         a.showSheet("Before I share", text,
             listOf(Triple("I understand, create link", true, { sp.edit().putBoolean(key, true).apply(); goChecked(local) }), Triple("Cancel", false, { })))
     }
@@ -1310,7 +1357,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         (qrV?.parent as? android.view.View)?.visibility = if (link != null) android.view.View.VISIBLE else android.view.View.GONE   // no empty white square
         statusV?.text = if (ShareRun.local) "Local link: works only for people on the same Wi-Fi or network. It is not encrypted (plain http). No internet is used." else when (tunnelState) {
             1 -> "Making the public link: " + LinkTunnel.step + (tunnelNote?.let { "\nLast try failed at " + it } ?: "")
-            2 -> "Public link is ready. It works on any network (https)."
+            2 -> "Public link is ready. It works on any network (https)." + (if (LinkTunnel.usedName.isNotEmpty()) "\nMade through " + LinkTunnel.usedName + "." else "")
             3 -> (lanLink(srv)?.let { "Public link failed, but people on the same Wi-Fi can use the direct link:\n$it" } ?: "Public link failed. Join Wi-Fi to get a direct link.") +
                 "\n\nFailed at " + (tunnelNote ?: "unknown step") + ". Try " + ShareRun.failures + " failed, next try in " + maxOf(0L, (ShareRun.retryAt - SystemClock.elapsedRealtime()) / 1000) + " s."
             else -> ""

@@ -43,8 +43,10 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         single = new Mutex(true, @"Local\MoveIt.SingleInstance", out bool first);
+        var shared = ShellShare.Paths(Environment.GetCommandLineArgs());   // "Send to > Move It" in File Explorer
         if (!first)
         {
+            if (shared.Length > 0) ShellShare.Forward(shared);   // the running window takes the files
             var h = FindWindowW(null, "MoveIt");
             if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }   // 9 = SW_RESTORE
             Environment.Exit(0);
@@ -52,6 +54,7 @@ public partial class App : Application
         Toasts.Init();
         try { w = new MainWindow(); if (!(Environment.GetCommandLineArgs().Contains("--startup") && w.StartHiddenOk)) w.Activate(); }   // Windows startup with the tray on: stay in the tray, no window
         catch (Exception ex) { Fail("Main window failed to open", ex); Environment.Exit(1); }
+        if (w != null) { ShellShare.Listen(w); if (shared.Length > 0) w.QueueShared(shared); }
         // folders set to "sort in the background" start watching again. Done after the window is up and off the UI thread (a folder on a sleeping disk or a lost network drive must not delay the first screen)
         _ = Task.Run(() => { try { FolderAuto.StartAll(); } catch { } });
     }

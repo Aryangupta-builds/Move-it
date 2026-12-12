@@ -60,7 +60,7 @@ class ChatService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         if (i?.action == ACT_STOP) { ChatEngine.stopBackground(this); if (!ChatEngine.backgroundActive) stopSelf(); return START_NOT_STICKY }
         if (i?.action == ACT_CANCEL) {
-            val root = java.io.File(filesDir, "chat-files")
+            val root = ChatMode.filesRoot(this)
             val peer = i?.getStringExtra("peer") ?: return START_NOT_STICKY
             Thread { ChatFileTransfer.cancelActive(peer, root) { p, f -> ChatEngine.sendFileFrame(p, f) } }.start()
             return START_NOT_STICKY
@@ -110,6 +110,13 @@ class ChatService : Service() {
 
         private fun action(c: Context, code: Int, act: String) = PendingIntent.getService(c, code, Intent(c, ChatService::class.java).setAction(act), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
+        private val messageNotes = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        fun clearMessageNotes(c: Context) {
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            for (id in messageNotes) nm.cancel(id)
+            messageNotes.clear(); nm.cancel(INFO)
+        }
+
         fun start(c: Context) {
             try { channel(c, CH, "Chat receiving", NotificationManager.IMPORTANCE_LOW) } catch (e: Exception) { }
             val i = Intent(c, ChatService::class.java)
@@ -154,7 +161,8 @@ class ChatService : Service() {
                 val nm = channel(c, CH_MSG, "Chat messages", NotificationManager.IMPORTANCE_DEFAULT)
                 if (!nm.areNotificationsEnabled()) return
                 val name = if (peer.startsWith("g:")) "group \"" + (ChatGroups.get(c, peer.substring(2))?.name ?: "?") + "\"" else ChatDevices.get(c, peer)?.let { ChatProfiles.nameOf(it) } ?: "a device"
-                nm.notify(("chat" + peer).hashCode(), builder(c, CH_MSG).setContentTitle("New chat message").setContentText("From $name").setAutoCancel(true).build())
+                messageNotes.add(("chat" + peer).hashCode())
+                nm.notify(("chat" + peer).hashCode(), builder(c, CH_MSG).setContentTitle("New chat message").setContentText(if (ChatMode.incognito(c)) "Incognito chat" else "From $name").setAutoCancel(true).build())
             } catch (e: Exception) { }
         }
 

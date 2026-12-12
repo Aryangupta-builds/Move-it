@@ -18,6 +18,18 @@ data class ChatMsg(val id: String, val mine: Boolean, val ts: Long, val seq: Lon
 object ChatStore {
     private const val MAX_PER_CHAT = 2000   // the oldest messages are dropped after that (resource limit)
     private val gate = Any()
+    private val mem = HashMap<String, List<ChatMsg>>()   // Incognito: the only copy
+
+    fun forgetMemory() = synchronized(gate) { mem.clear(); nextDue = 0 }
+
+    /** the conversations that exist in the current mode */
+    private fun names(c: Context): List<String> = synchronized(gate) {
+        if (ChatMode.incognito(c)) mem.keys.toList()
+        else File(c.filesDir, "chat_history").listFiles { f -> f.name.endsWith(".json") }?.map { it.name.removeSuffix(".json") } ?: emptyList()
+    }
+
+    /** the device is removed: its chat goes in BOTH modes */
+    fun removeAll(c: Context, peer: String) { synchronized(gate) { mem.remove(peer); try { file(c, peer).delete() } catch (e: Exception) { } } }
 
     private fun file(c: Context, peer: String): File {
         val safe = peer.filter { (it in 'a'..'z') || (it in 'A'..'Z') || (it in '0'..'9') || it == '-' || it == '_' }   // an ID can never point outside the folder
@@ -37,7 +49,7 @@ object ChatStore {
     fun setMuted(c: Context, peer: String, on: Boolean) = c.getSharedPreferences("moveit_chat_mute", Context.MODE_PRIVATE).edit().apply { if (on) putBoolean(peer, true) else remove(peer) }.apply()
 
     /** Clear chat (Phase 5): every message of this conversation is erased from THIS phone (the other device keeps its own copy). Messages that were not sent yet are erased too. */
-    fun clear(c: Context, peer: String) { synchronized(gate) { try { file(c, peer).delete() } catch (e: Exception) { } } }
+    fun clear(c: Context, peer: String) { synchronized(gate) { if (ChatMode.incognito(c)) mem.remove(peer) else try { file(c, peer).delete() } catch (e: Exception) { } } }
 
     private fun expire(c: Context, peer: String, list: MutableList<ChatMsg>) {
         val now = System.currentTimeMillis(); var changed = false
@@ -60,11 +72,14 @@ object ChatStore {
         lastSweep = now
         if (now < nextDue) return@synchronized emptyList<String>()
         nextDue = Long.MAX_VALUE
-        val files = File(c.filesDir, "chat_history").listFiles { f -> f.name.endsWith(".json") } ?: return@synchronized emptyList<String>()
-        files.filter { f -> val before = f.lastModified(); load(c, f.name.removeSuffix(".json")); f.lastModified() != before }.map { it.name.removeSuffix(".json") }
+        names(c).filter { n ->
+            if (ChatMode.incognito(c)) { val before = mem[n]; load(c, n); mem[n] !== before }
+            else { val f = file(c, n); val before = f.lastModified(); load(c, n); f.lastModified() != before }
+        }
     }
 
     private fun load(c: Context, peer: String): MutableList<ChatMsg> {
+        if (ChatMode.incognito(c)) return (mem[peer]?.toMutableList() ?: mutableListOf()).also { expire(c, peer, it) }
         val f = file(c, peer)
         return try {
             val legacy = BooleanArray(1)
@@ -86,6 +101,7 @@ object ChatStore {
     }
 
     private fun store(c: Context, peer: String, list: List<ChatMsg>) {
+        if (ChatMode.incognito(c)) { mem[peer] = ArrayList(list); return }
         val a = JSONArray()
         for (m in list) a.put(JSONObject().put("id", m.id).put("mine", m.mine).put("ts", m.ts).put("seq", m.seq).put("text", m.text).put("status", m.status).put("ttl", m.ttl).put("exp", m.expires).put("view", m.view))
         val f = file(c, peer)
@@ -107,10 +123,7 @@ object ChatStore {
     /** one-view messages opened on this phone whose sender was not told yet */
     fun pendingSeen(c: Context, peer: String): List<String> = synchronized(gate) { load(c, peer).filter { !it.mine && it.view == 2 && it.status == "viewed" }.map { it.id } }
 
-    fun peersWithPending(c: Context): List<String> {
-        val files = File(c.filesDir, "chat_history").listFiles { f -> f.name.endsWith(".json") } ?: return emptyList()
-        return files.map { it.name.removeSuffix(".json") }.filter { pending(c, it).isNotEmpty() || pendingSeen(c, it).isNotEmpty() }
-    }
+    fun peersWithPending(c: Context): List<String> = names(c).filter { pending(c, it).isNotEmpty() || pendingSeen(c, it).isNotEmpty() }
 
     fun addMine(c: Context, peer: String, text: String): ChatMsg = synchronized(gate) {
         var list: List<ChatMsg> = load(c, peer)

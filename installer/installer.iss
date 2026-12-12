@@ -70,6 +70,8 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
 Name: "{autoprograms}\Move It"; Filename: "{app}\MoveIt.exe"; Tasks: startmenu
 Name: "{autodesktop}\Move It"; Filename: "{app}\MoveIt.exe"; Tasks: desktopicon
+; right-click files or folders in File Explorer > Send to > Move It
+Name: "{usersendto}\Move It"; Filename: "{app}\MoveIt.exe"
 
 [Run]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; Check: IsAdminInstallMode

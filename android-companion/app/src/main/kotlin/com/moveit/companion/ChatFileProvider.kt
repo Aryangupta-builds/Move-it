@@ -27,12 +27,13 @@ class ChatFileProvider : ContentProvider() {
         if (seg.size != 2 || seg[0] != "received") return null
         val name = seg[1]
         if (name.isEmpty() || name.contains('/') || name.contains("..")) return null
-        val dir = File(context!!.filesDir, "chat-files/received")
+        val dir = File(ChatMode.filesRoot(context!!), "received")
         val f = File(dir, name)
         return if (f.isFile && f.canonicalFile.parentFile == dir.canonicalFile) f else null
     }
 
-    override fun onCreate() = true
+    // runs at every process start, before any screen or service: leftovers of an incognito session that Android killed are removed here
+    override fun onCreate(): Boolean { ChatMode.wipeFiles(context!!); return true }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("read only")

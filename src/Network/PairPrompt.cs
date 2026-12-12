@@ -35,7 +35,8 @@ public sealed partial class MainWindow
             long now = Environment.TickCount64; if (now - lastWake < 5000) return; lastWake = now;
             // allowed from any normal page, but never during setup, while something is moving, or when a receive session is already open
             if (current == SetupPage || current == MigrationPage) return;
-            if (rxReceiving || Sending || queueRunning || aTransfer || web != null) return;
+            bool leaveMigration = current == AndroidPage && kind != "all";   // an idle "complete migration" page gives way to "share some files"
+            if (rxReceiving || Sending || queueRunning || aTransfer || (web != null && !leaveMigration)) return;
             if (kind == "all") { ShowPage(AndroidPage); StartAndroid(); } else StartReceiving(true);
         }
         catch { }

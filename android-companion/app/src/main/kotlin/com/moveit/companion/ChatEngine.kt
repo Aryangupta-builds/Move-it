@@ -98,7 +98,7 @@ object ChatEngine {
             var tick = 0
             while (true) {
                 try { if (++tick % 2 == 0) networkChanged()   // every 10 seconds: a second check, in case the phone did not report a network change (some tethering cases)
-                    for (p in ChatStore.sweep(ctx)) onChange?.invoke(p); for (k in ChatGroupStore.sweep(ctx)) onChange?.invoke(k); for (p in ChatOneViewFiles.sweep(java.io.File(ctx.filesDir, "chat-files"))) onChange?.invoke(p); Thread.sleep(5_000) } catch (e: Exception) { try { Thread.sleep(5_000) } catch (x: Exception) { } }
+                    for (p in ChatStore.sweep(ctx)) onChange?.invoke(p); for (k in ChatGroupStore.sweep(ctx)) onChange?.invoke(k); for (p in ChatOneViewFiles.sweep(ChatMode.filesRoot(ctx))) onChange?.invoke(p); Thread.sleep(5_000) } catch (e: Exception) { try { Thread.sleep(5_000) } catch (x: Exception) { } }
             }
         }, "moveit-chat-expiry").apply { isDaemon = true }.start()
         if (c.getSharedPreferences("moveit_chat_bg", Context.MODE_PRIVATE).getBoolean("forever", false) && !backgroundActive) startBackground(c, 0)
@@ -119,6 +119,15 @@ object ChatEngine {
             }
             if (left <= 300_000 && !warned) { warned = true; ChatService.info(c, "Chat stops receiving soon", "Receiving in the background ends in about 5 minutes.", true) }   // a warning before the shutdown
         }
+    }
+
+    /** everything off at once, also during a transfer (mode change, or an incognito app being closed) */
+    fun shutdown(c: Context) {
+        synchronized(bgLock) { bgUntil = 0L; bgGen++ }
+        c.getSharedPreferences("moveit_chat_bg", Context.MODE_PRIVATE).edit().putBoolean("forever", false).apply()
+        ChatService.stop(c)
+        pageOpen = false
+        stop()
     }
 
     fun enterPage() { pageOpen = true }
@@ -163,6 +172,7 @@ object ChatEngine {
         val started = System.currentTimeMillis()
         @Volatile var lastRx = System.currentTimeMillis()   // when anything was last heard (a ping counts): a connection silent for a minute is dead
         @Volatile var dead = false
+        @Volatile var accepted = false                      // true: the other device opened this connection
         @Volatile var ch: ChatCrypto.Channel? = null        // set when the handshake is over: nothing is sent or accepted before
         @Volatile var peerCaps: Set<String>? = null         // what the other device told us it understands (null = not known yet; an older version never tells)
         val localIp: String = try { sock.localAddress?.hostAddress ?: "" } catch (e: Exception) { "" }   // the address of THIS phone that the connection uses (Phase 9A)
@@ -211,6 +221,7 @@ object ChatEngine {
     /** null = listening; otherwise a readable reason */
     @Synchronized fun start(c: Context): String? {
         app = c.applicationContext; ChatProfiles.init(c)
+        if (!ChatMode.enabled(c)) return "Local Chat is off. Turn it on in Settings."
         if (server != null) return null
         return try {
             val ss = ServerSocket(); ss.reuseAddress = true; ss.bind(InetSocketAddress(PORT))
@@ -509,10 +520,12 @@ object ChatEngine {
         if (sessions.size >= MAX_SESSIONS && !sessions.containsKey(s.peer)) return false
         val old = sessions[s.peer]
         if (old != null) {
-            if (!incoming || s.peer >= ChatIdentity.deviceId()) return false
-            old.close(); sessions[s.peer] = s; return true
+            // the same device connects again although we still hold its earlier connection (it restarted or changed network): the new one wins
+            val reconnect = old.accepted && System.currentTimeMillis() - old.started > 10_000
+            if (!incoming || (!reconnect && s.peer >= ChatIdentity.deviceId())) return false
+            old.close(); s.accepted = true; sessions[s.peer] = s; return true
         }
-        sessions[s.peer] = s; return true
+        s.accepted = incoming; sessions[s.peer] = s; return true
     }
 
     private fun session(c: Context, peer: String): Session {
@@ -565,7 +578,7 @@ object ChatEngine {
                 if (now - window > 10_000) { window = now; count = 0 }
                 val r = JSONObject(line)
                 ChatFilePanel.listen()
-                val file = ChatFileTransfer.handle(s.peer, r, java.io.File(c!!.filesDir, "chat-files"), s.link == "remote" && !ChatRemote.filesAllowed(c))
+                val file = ChatFileTransfer.handle(s.peer, r, ChatMode.filesRoot(c!!), s.link == "remote" && !ChatRemote.filesAllowed(c))
                 if (file?.free != true && ++count > 40) break   // flooding closes the session
                 if (file != null) {
                     file.reply?.let { s.write(it) }

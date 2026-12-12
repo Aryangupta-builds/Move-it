@@ -48,6 +48,7 @@ class ChatScreen(private val a: MainActivity) {
     }
 
     fun show() {
+        if (!ChatMode.enabled(a)) { a.showHome(); return }
         if (!ChatLock.pass(a) { show() }) return
         ChatLock.hideRecents(a)
         ChatPairNet.stop(); ChatGroupSync.stop(); closeDialogs()
@@ -58,7 +59,7 @@ class ChatScreen(private val a: MainActivity) {
         presence.clear()
         ChatEngine.onPresence = { p -> a.runOnUiThread { presence[p]?.text = presenceText(p); refreshInbox() } }
         ChatEngine.onChange = { _ -> a.runOnUiThread { refreshInbox() } }   // a message arrived or was sent: preview and unread number follow
-        a.showPage("Local Chat", { open = false; ChatPairNet.stop(); ChatServerJoin.stop(); closeDialogs(); ChatEngine.onPresence = null; ChatEngine.onChange = null; inbox = null; ChatEngine.onBackground = null; ChatEngine.leavePage(); a.showHome() }, wide(), wide()) {
+        a.showPage(if (ChatMode.incognito(a)) "Local Chat · Incognito" else "Local Chat", { open = false; ChatPairNet.stop(); ChatServerJoin.stop(); closeDialogs(); ChatEngine.onPresence = null; ChatEngine.onChange = null; inbox = null; ChatEngine.onBackground = null; ChatEngine.leavePage(); a.chooseChat() }, wide(), wide()) {
             val column = listPane()
             val whole = if (!wide()) column else android.widget.LinearLayout(a).apply {
                 column.background = a.box(Theme.card, 20); column.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
@@ -155,9 +156,9 @@ class ChatScreen(private val a: MainActivity) {
                 "Not deleted: files you already saved, and the chat on \"$who\" itself. You can pair again later with a new invitation.")
             .setDanger(true).setPositiveButton("Remove") { _, _ ->
                 ChatGroups.revokeEverywhere(a, d.id); ChatDevices.remove(a, d.id); ChatProfiles.forgetPeer(a, d.id); ChatSafety.forget(a, d.id); ChatRelaySecret.forget(a, d.id); ChatReadMarks.forget(a, d.id); ChatEngine.disconnect(d.id)   // its chat session ends with it
-                val keep = File(a.filesDir, "chat-files")
-                Thread { try { for (m in ChatOneViewFiles.list(keep, d.id)) ChatOneViewFiles.delete(keep, d.id, m.id) } catch (e: Exception) { } }.start()
-                ChatStore.clear(a, d.id); ChatStore.setMuted(a, d.id, false); ChatStore.setTimer(a, d.id, 0)
+                val roots = listOf(File(a.filesDir, "chat-files"), ChatMode.filesRoot(a)).distinct()
+                Thread { for (keep in roots) try { for (m in ChatOneViewFiles.list(keep, d.id)) ChatOneViewFiles.delete(keep, d.id, m.id) } catch (e: Exception) { } }.start()
+                ChatStore.removeAll(a, d.id); ChatStore.setMuted(a, d.id, false); ChatStore.setTimer(a, d.id, 0)
                 ChatFilePanel.forget(d.id)
                 show()
             }
@@ -183,7 +184,10 @@ class ChatScreen(private val a: MainActivity) {
     }
 
     /** a moveit://pair#1... or moveit://join#1... link that was opened from outside the app (a tapped link) */
-    fun openLink(link: String) { if (!ChatLock.pass(a) { openLink(link) }) return; show(); join(link) }
+    fun openLink(link: String) {
+        if (!ChatMode.enabled(a)) { android.widget.Toast.makeText(a, "Local Chat is off. Turn it on in Settings, then open the link again.", android.widget.Toast.LENGTH_LONG).show(); return }
+        if (!ChatLock.pass(a) { openLink(link) }) return; show(); join(link)
+    }
 
     /** opens the one-time invitation and the approval question; returns the invitation text (null: no network) */
     private fun startHost(groupId: String? = null, after: () -> Unit = { show() }): String? {

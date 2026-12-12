@@ -46,7 +46,8 @@ class RingView(c: Context) : View(c) {
         val cx = width / 2f; val cy = height / 2f; val r = size / 2f - sw * 1.3f
         val box = RectF(cx - r, cy - r, cx + r, cy + r)
         p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-        p.color = if (onDark) 0x33FFFFFF else Theme.track; g.drawCircle(cx, cy, r, p)
+        p.color = if (onDark) 0x33FFFFFF else Theme.track
+        if (mode != PROGRESS) g.drawCircle(cx, cy, r, p)
         when (mode) {
             DONE -> {
                 p.color = green; g.drawCircle(cx, cy, r, p)
@@ -66,16 +67,27 @@ class RingView(c: Context) : View(c) {
                 if (isShown) postInvalidateOnAnimation()
             }
             else -> {
+                // a large number over a thick bar; a soft light runs along the filled part so a slow file still looks alive
                 shown += (target - shown) * 0.18f
                 if (abs(target - shown) < 0.002f) shown = target
-                p.color = blue
+                val h = 16 * d; val left = 4 * d; val right = width - 4 * d; val top = height - h - 8 * d
+                p.style = Paint.Style.FILL; p.color = if (onDark) 0x33FFFFFF else Theme.track
+                g.drawRoundRect(RectF(left, top, right, top + h), h / 2, h / 2, p)
                 if (shown > 0f) {
-                    p.alpha = 45; p.strokeWidth = sw * 2.2f; g.drawArc(box, -90f, 360f * shown, false, p)   // soft glow
-                    p.alpha = 255; p.strokeWidth = sw; g.drawArc(box, -90f, 360f * shown, false, p)
+                    val end = left + maxOf(h, (right - left) * shown)
+                    val fill = RectF(left, top, end, top + h)
+                    p.color = blue; g.drawRoundRect(fill, h / 2, h / 2, p)
+                    if (shown < 1f) {
+                        val w = 80 * d
+                        val x = left - w + (SystemClock.uptimeMillis() % 1600) / 1600f * (end - left + w)
+                        p.shader = android.graphics.LinearGradient(x, 0f, x + w, 0f, intArrayOf(0x00FFFFFF, 0x66FFFFFF, 0x00FFFFFF), null, android.graphics.Shader.TileMode.CLAMP)
+                        g.drawRoundRect(fill, h / 2, h / 2, p); p.shader = null
+                    }
                 }
-                p.style = Paint.Style.FILL; p.color = if (onDark) 0xFFFFFFFF.toInt() else Theme.ink; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); p.textSize = size * 0.24f
-                g.drawText("${(shown * 100).toInt()}%", cx, cy - (p.descent() + p.ascent()) / 2, p)
-                if (shown != target && isShown) postInvalidateOnAnimation()
+                p.color = if (onDark) 0xFFFFFFFF.toInt() else Theme.ink; p.textAlign = Paint.Align.CENTER
+                p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.textSize = minOf(56 * d, top * 0.75f)
+                g.drawText("${(shown * 100).toInt()}%", cx, top / 2f - (p.descent() + p.ascent()) / 2, p)
+                if (shown < 1f && isShown) postInvalidateOnAnimation()
             }
         }
     }

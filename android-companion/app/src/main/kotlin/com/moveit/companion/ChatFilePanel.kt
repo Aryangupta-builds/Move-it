@@ -66,7 +66,8 @@ internal object ChatFilePanel {
     }
 
     private fun percent(r: Row) = if (r.size > 0) (100.0 * r.done / r.size).toInt() else 0
-    private fun root(a: Activity) = File(a.filesDir, "chat-files")
+    private fun root(a: Activity) = ChatMode.filesRoot(a)
+    fun forgetAll() { main.post { rows.clear(); box?.removeAllViews() } }
     private fun toast(a: Activity, t: String) = a.runOnUiThread { Toast.makeText(a, t, Toast.LENGTH_LONG).show() }
 
     fun add(a: MainActivity, parent: LinearLayout, deviceId: String) {
@@ -74,7 +75,7 @@ internal object ChatFilePanel {
         if (!cleaned) {   // our own temporary files only
             cleaned = true
             val day = 86_400_000L; val now = System.currentTimeMillis()
-            File(a.cacheDir, "chat-send").listFiles()?.filter { now - it.lastModified() > day }?.forEach { it.deleteRecursively() }
+            ChatMode.sendDir(a).listFiles()?.filter { now - it.lastModified() > day }?.forEach { it.deleteRecursively() }
             File(root(a), "parts").listFiles()?.filter { now - it.lastModified() > 7 * day }?.forEach { it.delete() }
         }
         act = a; peer = deviceId
@@ -159,7 +160,7 @@ internal object ChatFilePanel {
                 try {
                     var name = "file"
                     a.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
-                    val dir = File(a.cacheDir, "chat-send/" + java.util.UUID.randomUUID()).apply { mkdirs() }
+                    val dir = File(ChatMode.sendDir(a), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
                     val copy = File(dir, ChatFiles.safeName(name))
                     a.contentResolver.openInputStream(u)!!.use { s -> copy.outputStream().use { s.copyTo(it) } }
                     offer(a, to, copy)
@@ -180,7 +181,7 @@ internal object ChatFilePanel {
                 var name = "picture"
                 a.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
                 if (!ChatOneViewFiles.isImageName(name)) { toast(a, "Only pictures (JPG, PNG, GIF, BMP, WebP) can be sent as one-view."); return@Thread }
-                dir = File(a.cacheDir, "chat-send/" + java.util.UUID.randomUUID()).apply { mkdirs() }
+                dir = File(ChatMode.sendDir(a), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
                 val copy = File(dir, ChatFiles.safeName(name))
                 var total = 0L
                 a.contentResolver.openInputStream(u)!!.use { s -> copy.outputStream().use { o ->
@@ -210,7 +211,7 @@ internal object ChatFilePanel {
                 val typeCol = android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
                 val rootId = android.provider.DocumentsContract.getTreeDocumentId(tree)
                 val name = ChatFiles.safeName(rootId.substringAfterLast('/').substringAfterLast(':').ifEmpty { "folder" } + ".zip")
-                val dir = File(a.cacheDir, "chat-send/" + java.util.UUID.randomUUID()).apply { mkdirs() }
+                val dir = File(ChatMode.sendDir(a), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
                 val copy = File(dir, name)
                 java.util.zip.ZipOutputStream(copy.outputStream().buffered()).use { zip ->
                     fun walk(id: String, prefix: String, depth: Int) {

@@ -1146,7 +1146,10 @@ public sealed partial class MainWindow : Window
         RxTitle.Text = phone ? "Scan to send files" : "Ready to receive";
         RxName.Text = $"Visible as {DeviceName}  •  {Net.LocalIp()}" + (linkActive ? useCable ? "  •  Cable" : "  •  Wireless" : "");
         ApplyLinkTexts();
-        RxName.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
+        // the phone may ask for the code (when Allow did not go through), so the phone page must show it too
+        if (phone && !rxAnywhere) { RxName.Text = $"Code for the Move It phone app: {code}"; RxName.FontSize = 20; }
+        else RxName.ClearValue(TextBlock.FontSizeProperty);
+        RxName.Visibility = phone && rxAnywhere ? Visibility.Collapsed : Visibility.Visible;
         RxDiagBtn.Visibility = phone ? Visibility.Visible : Visibility.Collapsed;
         RxInstallHint.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         if (!phone) RxWhere.Visibility = Visibility.Collapsed;

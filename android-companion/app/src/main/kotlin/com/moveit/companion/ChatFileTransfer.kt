@@ -29,6 +29,8 @@ internal object ChatFileTransfer {
     private fun key(peer: String, sha: String) = MessageDigest.getInstance("SHA-256").digest((peer + sha).toByteArray()).joinToString("") { "%02X".format(it) }.take(32)
     private fun msg(t: String, id: String) = JSONObject().put("t", t).put("id", id)
 
+    fun forgetAll() { ins.clear(); outs.clear(); ovIds.clear() }
+
     val busy: Boolean get() = ins.values.any { it.accepted || it.finishing } || outs.values.any { it.busyUntil > System.currentTimeMillis() }
 
     /** bytes done and total of the transfers that are moving now */

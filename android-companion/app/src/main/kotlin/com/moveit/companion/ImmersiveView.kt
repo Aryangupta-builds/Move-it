@@ -25,6 +25,8 @@ class ImmersiveView(c: Context) : View(c) {
     var flow = false
     var focusY = 0.42f   // where the rings start, as a fraction of the screen height
 
+    var startDp = 56f   // radius at which a ring appears
+
     private val reduced = reducedMotion(c)
     private val targets = intArrayOf(0xFF3E91FF.toInt(), 0xFF10B981.toInt(), 0xFFEF4444.toInt())
     private var cur = targets[0]
@@ -70,7 +72,7 @@ class ImmersiveView(c: Context) : View(c) {
         glow.shader = null; glow.colorFilter = null
 
         // rings: each one starts small, grows to the screen edge and fades out; five of them, evenly spread in time
-        val start = 56f * d
+        val start = startDp * d
         ring.color = cur
         val n = 5
         for (i in 0 until n) {

@@ -26,6 +26,15 @@ data class GMsg(val id: String, val from: String, val mine: Boolean, val ts: Lon
 object ChatGroupStore {
     private const val MAX = 2000   // per group; the oldest are dropped (resource limit)
     private val gate = Any()
+    private val mem = HashMap<String, List<GMsg>>()   // Incognito: the only copy
+
+    fun forgetMemory() = synchronized(gate) { mem.clear(); lastSweep = 0L; nextDue = Long.MAX_VALUE }
+
+    /** the group conversations that exist in the current mode */
+    private fun names(c: Context): List<String> = synchronized(gate) {
+        if (ChatMode.incognito(c)) mem.keys.toList()
+        else dir(c).listFiles { x -> x.name.endsWith(".json") }?.map { it.name.removeSuffix(".json") } ?: emptyList()
+    }
 
     private fun dir(c: Context) = File(c.filesDir, "chat_groups").also { it.mkdirs() }
 
@@ -81,11 +90,15 @@ object ChatGroupStore {
         if (now >= lastSweep && now - lastSweep < 60_000 && now < nextDue) return hit
         lastSweep = now; nextDue = Long.MAX_VALUE
         try {
-            for (f in dir(c).listFiles { x -> x.name.endsWith(".json") } ?: return hit) {
-                val gid = f.name.removeSuffix(".json")
-                val before = f.lastModified()
-                synchronized(gate) { try { load(c, gid) } catch (e: Exception) { } }
-                if (f.exists() && f.lastModified() != before) hit.add("g:$gid")
+            for (gid in names(c)) synchronized(gate) {
+                if (ChatMode.incognito(c)) {
+                    val before = mem[gid]; load(c, gid)
+                    if (mem[gid] !== before) hit.add("g:$gid")
+                } else {
+                    val f = file(c, gid); val before = f.lastModified()
+                    try { load(c, gid) } catch (e: Exception) { }
+                    if (f.exists() && f.lastModified() != before) hit.add("g:$gid")
+                }
             }
         } catch (e: Exception) { }
         return hit
@@ -109,6 +122,11 @@ object ChatGroupStore {
     }
 
     private fun load(c: Context, gid: String): MutableList<GMsg> {
+        if (ChatMode.incognito(c)) {
+            val list = mem[gid]?.toMutableList() ?: mutableListOf()
+            if (expire(list)) store(c, gid, list)
+            return list
+        }
         val f = file(c, gid)
         return try {
             val legacy = BooleanArray(1)
@@ -131,6 +149,7 @@ object ChatGroupStore {
     }
 
     private fun store(c: Context, gid: String, list: List<GMsg>) {
+        if (ChatMode.incognito(c)) { mem[gid] = ArrayList(list); return }
         val a = JSONArray()
         for (m in list) a.put(JSONObject().put("id", m.id).put("from", m.from).put("mine", m.mine).put("ts", m.ts).put("at", m.at).put("seq", m.seq).put("text", m.text).put("sig", m.sig)
             .put("to", JSONArray(m.to)).put("acked", JSONArray(m.acked)).put("rcpt", JSONObject(m.rcpt)).put("fwd", JSONArray(m.fwd)).put("ep", m.ep).put("ct", m.ct).put("view", m.view).put("ttl", m.ttl).put("exp", m.exp))
@@ -190,8 +209,7 @@ object ChatGroupStore {
     fun pendingReceipts(c: Context, sender: String): List<Triple<String, GMsg, String>> {
         val now = System.currentTimeMillis()
         val res = ArrayList<Triple<String, GMsg, String>>()
-        for (f in dir(c).listFiles { x -> x.name.endsWith(".json") } ?: return res) {
-            val gid = f.name.removeSuffix(".json")
+        for (gid in names(c)) {
             synchronized(gate) { for (m in load(c, gid)) if (m.from == sender) for (by in unforwarded(m, now)) res.add(Triple(gid, m, by)) }
         }
         return res
@@ -203,8 +221,7 @@ object ChatGroupStore {
     fun pending(c: Context, peer: String): List<Pair<String, GMsg>> {
         val now = System.currentTimeMillis()
         val res = ArrayList<Pair<String, GMsg>>()
-        for (f in dir(c).listFiles { x -> x.name.endsWith(".json") } ?: return res) {
-            val gid = f.name.removeSuffix(".json")
+        for (gid in names(c)) {
             synchronized(gate) { for (m in sorted(load(c, gid))) if (waiting(m, peer, now)) res.add(Pair(gid, m)) }
         }
         return res
@@ -213,9 +230,9 @@ object ChatGroupStore {
     fun pendingPeers(c: Context): Set<String> {
         val now = System.currentTimeMillis()
         val res = HashSet<String>()
-        for (f in dir(c).listFiles { x -> x.name.endsWith(".json") } ?: return res)
+        for (gid in names(c))
             synchronized(gate) {
-                for (m in load(c, f.name.removeSuffix(".json"))) {
+                for (m in load(c, gid)) {
                     for (p in m.to) if (waiting(m, p, now)) res.add(p)
                     if (unforwarded(m, now).isNotEmpty()) res.add(m.from)   // the sender still waits for receipts
                 }

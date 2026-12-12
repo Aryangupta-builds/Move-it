@@ -144,8 +144,6 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         if (on) { catCounts.clear(); lastIdx = 0 }
         a.keepRunning(on); a.boostWifi(on)
         if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // dim the screen while the transfer runs (saves battery); the normal brightness comes back when it stops
-        try { a.window.attributes = a.window.attributes.also { it.screenBrightness = if (on) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } } catch (e: Exception) { }
     }
 
     private fun progressCard(from: String? = null, to: String? = null, desc: String = "") {
@@ -275,11 +273,15 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen(if (recv) "Receive from Android" else "Send to Android") { stopAll(); if (recv) a.chooseReceive() else a.chooseSend() }
         a.windowsChooserHeader(host, "How will the two phones connect?", (if (recv) "Receiving from an Android phone or tablet. " else "Sending to an Android phone or tablet. ") + "Wireless is the easy way. Choose Wired only if wireless does not work.")
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
-        row.addView(a.winBigCard(BigLogoView(a, "wifi"), 76, "Wireless", "Both phones on the same Wi-Fi. No cable.") { showMenu() })
+        row.addView(a.winBigCard(BigLogoView(a, "wifi"), 76, "Wireless", if (recv) "Both phones on the same Wi-Fi. This phone waits for the files." else "Both phones on the same Wi-Fi. Pick files, then tap the other phone.") { quickStart() })
         row.addView(a.winBigCard(BigLogoView(a, "usb"), 76, "Wired", "A USB cable between the two phones. Use it when wireless does not work.") { showWired() })
         host.addView(row, LinearLayout.LayoutParams(-1, -2))
+        host.addView(a.ghostButton("Pair the phones first (old way)") { showMenu() })
         a.popIn(List(row.childCount) { row.getChildAt(it) })
     }
+
+    /** AlterSend style: no pairing and no "who sends" step. Send = the file chooser opens at once, then the other phone is searched. Receive = this phone is ready with its code. The 4-digit check code still must match on both phones. */
+    private fun quickStart() { if (linkRecv) showReceive(false) else quickSend(true) }
 
     /** the cable way: USB tethering turns the cable into a small network, then the same pairing steps as Wireless follow */
     private fun showWired() {
@@ -292,7 +294,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 catch (e: Exception) { try { a.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (x: Exception) { } }
             })
         }
-        host.addView(a.primaryButton("The cable is connected, continue") { showMenu() })
+        host.addView(a.primaryButton("The cable is connected, continue") { quickStart() })
         backButton()
     }
 
@@ -367,7 +369,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         try {
             val r = P2pReceiver(a.applicationContext, deviceName,
                 onRequest = { _, decide -> decide(false) }, refusal = { "Choose sends or receives on this phone first." }, onResume = { }, onProgress = { }, onFinish = { _, _ -> },
-                onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { showSenderChoice(); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } },
+                onRole = { _, role -> ui.post { if (g == gen) { if (role == "old") { showReceive(false); myRole = "new"; roleGen = gen } else { quickSend(false); myRole = "old"; roleGen = gen } } else if (roleGen == gen) roleClash(role) } },
                 onPair = { name, code, decide ->
                     ui.post {
                         if (g != gen) decide(false)
@@ -419,9 +421,16 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     /** step 3: the person tapped "sends" ("old") or "receives" ("new") on this phone; the other phone is told and switches to the opposite side by itself */
     private fun chooseSide(role: String) {
-        if (role == "old") showSenderChoice() else showReceive(false)
+        if (role == "old") quickSend(true) else showReceive(false)
         myRole = role; roleGen = gen
         tellPeer(role)
+    }
+
+    /** Fewer steps (like AlterSend): the sending phone goes straight to choosing files; with [open] the file chooser opens at once. "Send everything" is one tap away on that screen. */
+    private fun quickSend(open: Boolean) {
+        showSendFiles()
+        val g = gen
+        if (open) ui.postDelayed({ if (g == gen) openPicker() }, 250)
     }
 
     /** step 4, on the sending phone only: a few files, or everything (full migration) */
@@ -481,7 +490,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     fun showReceive(fromPc: Boolean) {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
-        screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showMenu() }
+        screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
         progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this ${a.deviceWord}" else "From another phone to this ${a.deviceWord}")
         val ips = P2p.localIps()
         if (fromPc) card(if (fromPc) "On the laptop" else "On the other phone",
@@ -805,9 +814,16 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private fun leaveSelect(full: Boolean) { if (pcDone != null) pcBack() else if (full) showOldPhone() else showSendFiles() }
 
+    /** files that came in through "Share > Move It": they are already chosen, the person only connects the other phone */
+    fun sendShared(uris: List<Uri>) {
+        linkRecv = false; picked.clear()
+        showSendFiles()
+        addUris(uris)
+    }
+
     private fun showSendFiles() {
         stopReceiver(); migrate = false; pcDone = null   // the waiting receiver of the menu is not needed while files are chosen
-        screen("Send Files") { showMenu() }
+        screen("Send Files") { showLinkType(linkRecv) }
         card("Choose files", "Pick files as often as you like (select many at once), or drag and drop files here from another app (split-screen).") {
             val line = text("", 13f, Theme.grey); pickedLine = line; addView(line)
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; previewBox = box; addView(box)
@@ -818,6 +834,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             addView(a.ghostButton("Clear selection") { picked.clear(); refreshPicked() })
         }
         host.addView(a.primaryButton("Continue") { if (picked.isEmpty()) { pickedLine?.setText("Choose at least one file first.") } else { showConnect(ArrayList(picked)) } })
+        host.addView(a.ghostButton("Send everything instead (full migration)") { showOldPhone() })
         backButton()
         refreshPicked()
     }
@@ -916,7 +933,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         var left = 0
         for (u in uris) {
             if (picked.any { it.uri == u }) continue
-            var name = "file"; var size = -1L
+            var name = if (u.scheme == "file") u.lastPathSegment ?: "file" else "file"; var size = -1L
             try {
                 a.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
@@ -1097,7 +1114,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         card("Ready to send", "${items.size} item(s), " + a.fmtBytes(items.sumOf { it.size }) + "\nA 4-digit code appears on both phones while connecting. It must be the same.")
         progressCard("phone", "phone", "From this ${a.deviceWord} to another phone")
         card("Choose the receiving phone", "") {
-            val h = text("On the other phone open Phone to Phone and choose NEW phone or Receive files.", 13f, Theme.grey); hint = h; addView(h)
+            val h = text("On the other phone open Receive, then Android, then Wireless. Its name appears below.", 13f, Theme.grey); hint = h; addView(h)
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; found = box; addView(box)
             addView(a.primaryButton("Find nearby phones") { discover(items, code) })
             addView(a.ghostButton("Find with Wi-Fi Direct (no shared Wi-Fi)") {
@@ -1143,6 +1160,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         }
         host.addView(a.dangerButton("Cancel transfer") { if (busy) back() })
         backButton()
+        val g0 = gen
+        ui.postDelayed({ if (g0 == gen && !busy) discover(items, code) }, 300)   // no extra tap: the nearby phones are searched at once
     }
 
     private fun discover(items: List<P2pItem>, code: String) {
