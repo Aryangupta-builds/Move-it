@@ -83,6 +83,8 @@ public sealed record ChatListItem(string Key, string Title, string Preview, long
 public sealed partial class MainWindow
 {
     bool chatWide;                         // the window is wide enough for the two panes
+    bool chatSideOn;                       // the list is really shown (wide AND at least one device is paired)
+    Action? chatSideFit;                   // measures the layout again (a device was added or removed)
     string chatSideFilter = "";            // what is typed in the list's search box
     Action? chatSideRender;                // draws the list of conversations again (a message, a connection or a selection changed)
     TextBox? chatSideSearch;
@@ -143,7 +145,16 @@ public sealed partial class MainWindow
         chatSideFilter = "";
         if (chatWide && openChatPeer == null)
         {
-            try { var first = ChatListItems().FirstOrDefault(i => i.Ts > 0); if (first != null) openChatPeer = first.Key; } catch { }
+            try
+            {
+                if (!ChatNoDevices())   // with no paired device there is nothing to open: the pairing screen shows alone
+                {
+                    var all = ChatListItems();
+                    var first = all.FirstOrDefault(i => i.Ts > 0) ?? all.FirstOrDefault(i => !i.Group) ?? all.FirstOrDefault();   // a paired device with no messages yet opens too
+                    if (first != null) openChatPeer = first.Key;
+                }
+            }
+            catch { }
         }
     }
 
@@ -167,12 +178,13 @@ public sealed partial class MainWindow
     FrameworkElement BuildChatWorkspace(FrameworkElement content)
     {
         ChatCompact(true);
+        chatSideOn = chatWide && !chatPairOnly;
         var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
-        var sideCol = new ColumnDefinition { Width = chatWide ? new GridLength(320) : new GridLength(0) };
+        var sideCol = new ColumnDefinition { Width = chatWide && !chatPairOnly ? new GridLength(320) : new GridLength(0) };
         grid.ColumnDefinitions.Add(sideCol);
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var side = new Grid { RowSpacing = 8, Margin = new Thickness(0, 0, 10, 0), Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(14), Background = ChatPBar, Visibility = chatWide ? Visibility.Visible : Visibility.Collapsed };
+        var side = new Grid { RowSpacing = 8, Margin = new Thickness(0, 0, 10, 0), Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(14), Background = ChatPBar, Visibility = chatWide && !chatPairOnly ? Visibility.Visible : Visibility.Collapsed };
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -235,14 +247,16 @@ public sealed partial class MainWindow
             shell.Width = wide ? Math.Max(700, availW) : double.NaN;
             try { FitBody(ToolScroll, ToolBody); } catch { }   // the chat uses the whole window; Back (top left) closes it
             if (!wide) ChatFitNarrow(windowW, windowH);
-            if (wide == chatWide) return;
-            chatWide = wide; sideCol.Width = wide ? new GridLength(320) : new GridLength(0); side.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+            var sideOn = wide && !chatPairOnly;   // no paired device: no list at all, only the pairing screen in the middle
+            if (wide == chatWide && sideOn == chatSideOn) return;
+            chatWide = wide; chatSideOn = sideOn; sideCol.Width = sideOn ? new GridLength(320) : new GridLength(0); side.Visibility = sideOn ? Visibility.Visible : Visibility.Collapsed;
             chatRender?.Invoke(); chatSideRender?.Invoke();
         }
         chatWorkspaceSize = (_, e) => Fit(e.NewSize.Width, e.NewSize.Height);
         RootGrid.SizeChanged += chatWorkspaceSize;
         chatScrollSize = (_, _) => Fit(RootGrid.ActualWidth, RootGrid.ActualHeight);   // the tool page becomes visible after this is built: measure again then
         ToolScroll.SizeChanged += chatScrollSize;
+        chatSideFit = () => Fit(RootGrid.ActualWidth, RootGrid.ActualHeight);
         Fit(RootGrid.ActualWidth, RootGrid.ActualHeight);
 
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control };
@@ -279,12 +293,17 @@ public sealed partial class MainWindow
             };
             Grid.SetRow(badge, 1); Grid.SetColumn(badge, 2); row.Children.Add(badge);
         }
+        else if (!it.Group && !it.Online)   // a paired device that is away stays in the list, marked Offline, with its history
+        {
+            var off = new TextBlock { Text = "Offline", FontSize = 11, Foreground = ChatPSub, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetRow(off, 1); Grid.SetColumn(off, 2); row.Children.Add(off);
+        }
         var b = new Button
         {
             Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 9, 10, 9), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(12),
             Background = selected ? ChatPSel : ChatPClear
         };
-        var state = it.Group ? "group" : it.Online ? "connected" : "not connected";
+        var state = it.Group ? "group" : it.Online ? "online" : "offline";
         AutomationProperties.SetName(b, it.Title + ", " + state + (it.Unread > 0 ? ", " + it.Unread + " unread" : "") + (it.Preview.Length > 0 ? ", " + it.Preview : ""));
         ToolTipService.SetToolTip(b, it.Title);
         b.Click += (_, _) => ChatSelect(it.Key);
@@ -305,6 +324,7 @@ public sealed partial class MainWindow
     void ChatWorkspaceAfter(StackPanel root)
     {
         ChatNames(root);
+        chatSideFit?.Invoke();   // the list appears after the first device is paired and goes away with the last one
         ChatSideSoon();
     }
 
@@ -353,7 +373,7 @@ public sealed partial class MainWindow
         try { chatSideTimer?.Stop(); } catch { }
         if (chatWorkspaceSize != null) { try { RootGrid.SizeChanged -= chatWorkspaceSize; } catch { } chatWorkspaceSize = null; }
         if (chatScrollSize != null) { try { ToolScroll.SizeChanged -= chatScrollSize; } catch { } chatScrollSize = null; }
-        chatSideRender = null; chatSideSearch = null; chatSideFilter = ""; chatWide = false; chatNarrowConv = null;
+        chatSideRender = null; chatSideFit = null; chatSideOn = false; chatPairOnly = false; chatWasPairOnly = false; chatSideSearch = null; chatSideFilter = ""; chatWide = false; chatNarrowConv = null;
         ChatCompact(false);
     }
 }

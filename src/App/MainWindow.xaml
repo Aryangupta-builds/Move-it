@@ -7,6 +7,8 @@
       <KeyboardAccelerator Key="Escape" Invoked="Back_Accel"/>
       <KeyboardAccelerator Key="Left" Modifiers="Menu" Invoked="Back_Accel"/>
       <KeyboardAccelerator Key="V" Modifiers="Control" Invoked="Paste_Accel"/>
+      <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="Palette_Accel"/>
+      <KeyboardAccelerator Key="V" Modifiers="Control,Shift" Invoked="ClipSend_Accel"/>
     </Grid.KeyboardAccelerators>
     <!-- Narrow/wide layout is applied in code (ApplyLayout in MainWindow.xaml.cs) -->
 
@@ -175,6 +177,9 @@
                     <Border Width="56" Height="56" CornerRadius="16" Background="{StaticResource TileGreen}" HorizontalAlignment="Center"><FontIcon Glyph="&#xE896;" FontSize="26" Foreground="White"/></Border>
                     <TextBlock Text="Receive on this laptop" Style="{StaticResource MiSubhead}" HorizontalAlignment="Center" TextAlignment="Center"/>
                   </StackPanel>
+                </Button>
+                <Button Click="Palette_Click" Style="{StaticResource MiButton}" MinWidth="200" MinHeight="36" CornerRadius="18" HorizontalAlignment="Center" Opacity="0.75" AutomationProperties.Name="Search all tools, Control K">
+                  <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE721;" FontSize="13"/><TextBlock Text="Search   Ctrl+K" FontSize="12"/></StackPanel>
                 </Button>
                 <Button x:Name="UtilLink" Content="More" Style="{StaticResource MiButton}" Click="Util_Click" MinWidth="200" MinHeight="44" CornerRadius="22" HorizontalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="More: chat and tools"/>
               </StackPanel>
@@ -614,6 +619,7 @@
                 </Grid>
               </Border>
               <TextBlock x:Name="RxStatus" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
+              <HyperlinkButton Content="Offer files to the browser" Click="RxOffer_Click" HorizontalAlignment="Center"/>
               <HyperlinkButton x:Name="RxDiagBtn" Content="Not working? Check why" Click="RxDiag_Click" HorizontalAlignment="Center" Visibility="Collapsed"/>
               <TextBlock x:Name="RxNote" Visibility="Collapsed" Style="{StaticResource MiCaption}" Opacity="1" Foreground="{StaticResource WarnBrush}" HorizontalAlignment="Center" TextAlignment="Center"/>
             </StackPanel>
@@ -920,6 +926,16 @@
           <TextBlock Text="This session only. Off stops sharing." Style="{StaticResource MiCaption}"/>
             </StackPanel>
             <ToggleSwitch x:Name="ClipSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Clipboard sharing"/>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Copy clipboard items from a paired device automatically" TextWrapping="Wrap"/>
+          <TextBlock Text="Off: a notification with a Copy button appears and your clipboard is never changed by itself." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <ToggleSwitch x:Name="AutoClipSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Copy clipboard items from a paired device automatically" Toggled="AutoClip_Toggled"/>
           </Grid>
         </Border>
         <local:ActionRow Glyph="&#xE968;" Title="Check connections" Caption="See which network links this laptop can use" Click="Links_Click"/>

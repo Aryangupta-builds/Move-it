@@ -25,6 +25,7 @@ public partial class MainWindow : Window
 
     enum Mode { Install, Uninstall }
     Mode mode = Mode.Install;
+    bool openedAsUninstaller;   // true: the window was started as the uninstaller, so "Keep Move It" closes it; false: reached through the "Uninstall" link, so it goes back
     string installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MOVE IT");
     string? shotDir, tmpSelf;
     bool busy, forceClose, progressVisible;
@@ -50,7 +51,10 @@ public partial class MainWindow : Window
     {
         var args = Environment.GetCommandLineArgs();
         string? Arg(string name) { int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase)); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
-        bool unin = args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase));
+        // uninstaller: --uninstall, or this exe was started under the name MOVE-IT-Uninstall.exe (Windows Settings > Uninstall, or a double click in the install folder)
+        bool unin = args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(Path.GetFileName(Environment.ProcessPath), UninstName, StringComparison.OrdinalIgnoreCase);
+        openedAsUninstaller = unin;
         shotDir = Arg("--shot");
         string? tmpDir = Arg("--tmp");
         string? found = FindInstallDir();
@@ -77,6 +81,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         string? themeArg = Arg("--theme");
         ApplyTheme(themeArg != null ? themeArg.Equals("light", StringComparison.OrdinalIgnoreCase) : WindowsIsLight());
+        if (unin) SetUninstallChrome(true);   // window title + title bar say "Uninstall Move It" before the first frame is ever shown
         pages = new FrameworkElement[] { PageStart, PageCustom, PageProgress, PageDone, PageUConfirm, PageFeedback };
         foreach (var p in pages) { p.RenderTransform = new TranslateTransform(); p.Visibility = Visibility.Collapsed; }
         Shimmer.RenderTransform = new TranslateTransform();
@@ -100,6 +105,13 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closing += OnClosing;
         Closed += OnClosed;
+    }
+
+    // window title, taskbar name and title-bar label: "Uninstall Move It" on the uninstall screen, "Move It Setup" otherwise
+    void SetUninstallChrome(bool on)
+    {
+        string t = on ? "Uninstall Move It" : "Move It Setup";
+        Title = t; TitleTxt.Text = t;
     }
 
     // ---------------------------------------------------------------- light / dark (follows Windows "Choose your default app mode")
@@ -284,11 +296,16 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------- simple handlers
     void Min_Click(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void Close_Click(object s, RoutedEventArgs e) => Close();
-    void Keep_Click(object s, RoutedEventArgs e) => Close();
+    async void Keep_Click(object s, RoutedEventArgs e)
+    {
+        if (openedAsUninstaller || busy) { Close(); return; }
+        mode = Mode.Install; SetUninstallChrome(false);   // came here from the "Uninstall" link: back to the start / update screen
+        await Go(PageStart);
+    }
     async void Cust_Click(object s, RoutedEventArgs e) { RefreshSpace(); await Go(PageCustom); }
     async void Back_Click(object s, RoutedEventArgs e) => await Go(PageStart);
     async void Repair_Click(object s, RoutedEventArgs e) => await StartInstall();   // runs the same installer over the existing files
-    async void UninstLink_Click(object s, RoutedEventArgs e) { mode = Mode.Uninstall; await Go(PageUConfirm); }
+    async void UninstLink_Click(object s, RoutedEventArgs e) { mode = Mode.Uninstall; SetUninstallChrome(true); await Go(PageUConfirm); }
 
     void RefreshSpace()
     {
@@ -597,9 +614,9 @@ public partial class MainWindow : Window
             progressVisible = true; await Go(PageProgress); await Task.Delay(1100); Snap(dir, "3-progress");
             progressVisible = false; speedTarget = 1.4; SetDone(true, "Move It is ready", "Installed. Open it now and send your first file.");
             await Go(PageDone); PlayTick(true); await Task.Delay(1300); Snap(dir, "4-done");
-            mode = Mode.Uninstall; await Go(PageUConfirm); await Task.Delay(700); Snap(dir, "5-uninstall");
+            mode = Mode.Uninstall; SetUninstallChrome(true); await Go(PageUConfirm); await Task.Delay(700); Snap(dir, "5-uninstall");
             // the page people see when Move It is already installed
-            mode = Mode.Install; StartTitle.Text = "Update Move It"; InstallBtn.Content = "Update"; InstalledRow.Visibility = Visibility.Visible;
+            mode = Mode.Install; SetUninstallChrome(false); StartTitle.Text = "Update Move It"; InstallBtn.Content = "Update"; InstalledRow.Visibility = Visibility.Visible;
             await Go(PageStart); await Task.Delay(700); Snap(dir, "6-already-installed");
         }
         catch (Exception ex) { try { File.WriteAllText(Path.Combine(dir, "error.txt"), ex.ToString()); } catch { } }

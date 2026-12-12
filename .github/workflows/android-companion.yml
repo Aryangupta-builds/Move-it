@@ -18,11 +18,27 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v5
         with: { gradle-version: '8.7' }
-      - name: Build debug APK
+      # Two flavors of the same app: "full" (sideloaded, every migration feature) and "store" (Google Play, no restricted permissions)
+      - name: Build debug APKs (full + store)
         working-directory: android-companion
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleFullDebug assembleStoreDebug --no-daemon --stacktrace
+      - name: Unit tests (full + store)
+        working-directory: android-companion
+        run: gradle testFullDebugUnitTest testStoreDebugUnitTest --no-daemon --stacktrace
+      # The store build must never ask for a permission Google Play restricts, and the full build must keep all of them.
+      - name: Check the merged manifests (store has no restricted permissions, full keeps them)
+        run: |
+          RESTRICTED='MANAGE_EXTERNAL_STORAGE|QUERY_ALL_PACKAGES|READ_SMS|RECEIVE_SMS|SEND_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|READ_CALL_LOG|WRITE_CALL_LOG|REQUEST_INSTALL_PACKAGES'
+          COMPONENTS='SmsComposeActivity|SmsDeliverReceiver|MmsDeliverReceiver|RespondViaMessageService|InstallReceiver'
+          store=$(find android-companion/app/build/intermediates -path '*merged_manifest*' -path '*storeDebug*' -name AndroidManifest.xml | head -n1)
+          full=$(find android-companion/app/build/intermediates -path '*merged_manifest*' -path '*fullDebug*' -name AndroidManifest.xml | head -n1)
+          echo "store manifest: $store"; echo "full manifest: $full"
+          test -n "$store" && test -n "$full" || { echo "merged manifest not found"; exit 1; }
+          if grep -nE "android.permission.($RESTRICTED)\"|android:name=\"[^\"]*($COMPONENTS)\"" "$store"; then echo "::error::store manifest still has restricted permissions or components"; exit 1; fi
+          for p in $(echo "$RESTRICTED" | tr '|' ' '); do grep -q "android.permission.$p\"" "$full" || { echo "::error::full manifest lost $p"; exit 1; }; done
+          echo "store manifest: clean. full manifest: complete."
       # Only when the release secrets exist. A SEPARATE artifact: the APK committed to the repo keeps its old signature, so installed apps can still update.
-      - name: Build signed release APK
+      - name: Build signed release (full APK + store bundle)
         if: env.KEYSTORE_B64 != ''
         working-directory: android-companion
         env:
@@ -31,16 +47,24 @@ jobs:
           MOVEIT_KEY_PASSWORD: ${{ secrets.MOVEIT_KEY_PASSWORD }}
         run: |
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          MOVEIT_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" gradle assembleRelease --no-daemon --stacktrace
+          MOVEIT_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" gradle assembleFullRelease bundleStoreRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v6
         if: env.KEYSTORE_B64 != ''
-        with: { name: MoveIt-Companion-release.apk, path: android-companion/app/build/outputs/apk/release/app-release.apk }
+        with: { name: MoveIt-Companion-release.apk, path: android-companion/app/build/outputs/apk/full/release/app-full-release.apk }
+      # the Google Play upload file (an app bundle)
+      - uses: actions/upload-artifact@v6
+        if: env.KEYSTORE_B64 != ''
+        with: { name: MoveIt-Companion-store-release.aab, path: android-companion/app/build/outputs/bundle/storeRelease/app-store-release.aab }
       - name: Put the APK where MOVE IT looks for it
         run: |
           mkdir -p Companion
-          cp android-companion/app/build/outputs/apk/debug/app-debug.apk Companion/MoveIt-Companion.apk
+          # the repo APK that MOVE IT on Windows looks for is always the full build
+          cp android-companion/app/build/outputs/apk/full/debug/app-full-debug.apk Companion/MoveIt-Companion.apk
       - uses: actions/upload-artifact@v6
         with: { name: MoveIt-Companion.apk, path: Companion/MoveIt-Companion.apk }
+      # not committed to the repo: only for testing the Google Play flavor
+      - uses: actions/upload-artifact@v6
+        with: { name: MoveIt-Companion-store-debug.apk, path: android-companion/app/build/outputs/apk/store/debug/app-store-debug.apk }
       - name: Commit the APK back to the repo
         run: |
           git config user.name "github-actions"

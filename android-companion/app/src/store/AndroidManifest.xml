@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Google Play build ("store" flavor). This file is merged on top of src/main/AndroidManifest.xml and REMOVES every permission and component
+  that Google Play restricts. The "full" (sideloaded) build keeps all of them. Nothing here is requested at runtime by this build either:
+  the migration screens check BuildConfig.FULL_MIGRATION and use Android's file pickers instead.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- all-files access, installed-app list, installing apps -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+
+    <!-- text messages (reading, default-SMS-app role, restoring) -->
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.SEND_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_MMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" tools:node="remove" />
+
+    <!-- call history -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" tools:node="remove" />
+
+    <application>
+        <!-- the "default SMS app" pieces only exist so a text-message restore can run in the full build -->
+        <activity android:name=".SmsComposeActivity" tools:node="remove" />
+        <receiver android:name=".SmsDeliverReceiver" tools:node="remove" />
+        <receiver android:name=".MmsDeliverReceiver" tools:node="remove" />
+        <service android:name=".RespondViaMessageService" tools:node="remove" />
+        <!-- app installs (full build only) report back here -->
+        <receiver android:name=".InstallReceiver" tools:node="remove" />
+    </application>
+</manifest>

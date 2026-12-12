@@ -166,6 +166,20 @@ class ChatService : Service() {
             } catch (e: Exception) { }
         }
 
+        /** a clipboard item from a paired device: who and what kind, never the content. With an id it has a Copy button (opens Move It, which then copies: Android only lets the app in front use the clipboard reliably). */
+        fun clipNote(c: Context, title: String, text: String, id: String?) {
+            try {
+                val nm = channel(c, "moveit_chat_clip", "Clipboard from paired devices", NotificationManager.IMPORTANCE_DEFAULT)
+                if (!nm.areNotificationsEnabled()) return
+                val b = builder(c, "moveit_chat_clip").setContentTitle(title).setContentText(text).setAutoCancel(true)
+                if (id != null) {
+                    val copy = PendingIntent.getActivity(c, id.hashCode(), Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("clip_copy", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    b.addAction(android.R.drawable.ic_menu_edit, "Copy", copy)
+                }
+                nm.notify(("clip" + (id ?: "done")).hashCode(), b.build())
+            } catch (e: Exception) { }
+        }
+
         /** a short notice (the end is near, or the time is over) */
         fun info(c: Context, title: String, text: String, extend: Boolean = false) {
             try {

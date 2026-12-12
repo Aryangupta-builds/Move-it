@@ -22,6 +22,7 @@ public class AppSettings
     public bool MobileShare { get; set; } = true;
     public int PerfMode { get; set; } = 0;           // transfer performance profile: 0 Adaptive (default), 1 Efficiency, 2 Balanced, 3 Turbo
     public int CompressMode { get; set; } = 0;       // file compression while sending: 0 Auto (default), 1 Off, 2 Fast, 3 Balanced, 4 Strong
+    public bool AutoReceiveClipboard { get; set; } = false;   // Phase 5: a clipboard item from a paired device is copied by itself only if this is on (default off: a notification with a Copy button is shown instead)
     public bool ChatEnabled { get; set; } = true;   // Local Chat (Beta) is listed under More features; false hides it (the Utilities catalog and the home card text read this)
     public string LastSeenVersion { get; set; } = "";   // the version whose "What's new" the person has seen (empty = never)
     public List<string> TrustedSenders { get; set; } = new();   // laptops the person allowed with "Don't ask again": they may send without the Allow question (still needs the pairing code)

@@ -19,12 +19,12 @@ public sealed partial class MainWindow
     /// the two extra choices on the first step of the card
     void ChatServerChoices(ChatPairFlow f, StackPanel list)
     {
-        list.Children.Add(ChatPairChoice("\uE710", "Create server", "A place for many devices on the same network. You approve who joins.", () => { f.Mode = "server-create"; f.Step = 2; f.Error = ""; ChatPairDraw(); }));
-        list.Children.Add(ChatPairChoice("\uE716", "Join server", "Type the join code, or paste the server link.", () => { f.Mode = "server-join"; f.Step = 2; f.Error = ""; ChatPairDraw(); }));
+        list.Children.Add(ChatPairChoice("\uE710", "Create server", "A place for many devices on the same network. You approve who joins.", () => { f.Mode = "server-create"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Create"));
+        list.Children.Add(ChatPairChoice("\uE716", "Join server", "Type the join code, or paste the server link.", () => { f.Mode = "server-join"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Join"));
         foreach (var g in MyServers())
         {
             var id = g.Id;
-            list.Children.Add(ChatPairChoice("\uE713", g.Name, "Your server: join code and joining on or off.", async () => await ChatServerOpen(f, id)));
+            list.Children.Add(ChatPairChoice("\uE713", g.Name, "Your server: join code and joining on or off.", async () => await ChatServerOpen(f, id), "Open"));
         }
     }
 

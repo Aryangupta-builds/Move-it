@@ -40,8 +40,35 @@ public partial class App : Application
         catch (Exception ex) { Fail("App.xaml failed to load", ex); throw; }
     }
 
+    // "MoveIt.exe --selftest": no window. Exit code 0 = all passed, 1 = a check failed, 2 = the checks could not run.
+    // This is a WinExe: a script must wait for it (PowerShell: Start-Process -Wait -PassThru) to get the output and exit code.
+    static int RunSelfTest()
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var results = Task.Run(async () =>
+            {
+                var all = await SelfTest.RunAll(limit.Token);
+                all.AddRange(await SelfTest.RunProtocol(limit.Token));
+                return all;
+            }).GetAwaiter().GetResult();
+            Console.WriteLine(SelfTest.Format(results));
+            return results.Count > 0 && results.All(r => r.Ok) ? 0 : 1;
+        }
+        catch (Exception ex)
+        {
+            Log("--selftest", ex);
+            Console.Error.WriteLine(ex);
+            return 2;
+        }
+    }
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // before the single-instance check: the self-check must also run while Move It is already open
+        if (Environment.GetCommandLineArgs().Contains("--selftest")) Environment.Exit(RunSelfTest());
+
         single = new Mutex(true, @"Local\MoveIt.SingleInstance", out bool first);
         var shared = ShellShare.Paths(Environment.GetCommandLineArgs());   // "Send to > Move It" in File Explorer
         if (!first)

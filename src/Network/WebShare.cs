@@ -9,7 +9,7 @@ namespace MoveIt;
 // Small web server so a phone/tablet (Android or iPhone) can scan the QR code and send files.
 // Handshake: the page calls /hello with the pairing code; /status doubles as keep-alive + cancel signal;
 // /up uploads one file; /cancel and /done close a batch. All endpoints require the pairing code.
-public class WebShare
+public partial class WebShare
 {
     public const int Port = 50507;
 
@@ -223,6 +223,7 @@ public class WebShare
                         if (File.Exists(lp)) { await Reply(s, 200, "image/png", File.ReadAllBytes(lp)); return; }
                         await Reply(s, 404, "text/plain", "no logo"); return;
                     }
+                    if (route == "/offer" || route.StartsWith("/get/")) { await ServeOffer(c, s, first[1], h); return; }
                     if (route == "/pair")
                     {
                         // "Laptops nearby": the phone asks to connect. The person on the laptop taps Allow; only then the pairing code is handed over.
@@ -791,6 +792,7 @@ input[type=text]{width:100%;padding:15px;border-radius:16px;border:1px solid var
 </section>
 <section class="card view hide" id="vPair"><h2>Enter the pairing code</h2><p class="sub">Type the 6-digit code shown on the PC.</p>
 <input id="code" type="text" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="6-digit pairing code" placeholder="000 000"><div class="msg" id="pmsg" role="alert"></div></section>
+<section class="card hide" id="fromPc" aria-label="Files from the PC"><h2>Files from the PC</h2><div id="pcFiles"></div></section>
 <section class="view hide" id="vSel" style="display:flex;flex-direction:column;gap:14px">
 <div class="card drop" id="drop" tabindex="0" role="group" aria-label="Choose files to send">
 <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
@@ -825,11 +827,46 @@ const ext=n=>{const i=n.lastIndexOf('.');return i>0&&i<n.length-1?n.slice(i+1,i+
 const VIEWS=['vPair','vSel','vTx','vDone'];
 function show(v){VIEWS.forEach(x=>$(x).classList.toggle('hide',x!=v))}
 function chip(t,cls){$('chip').className='chip '+cls;$('chipT').textContent=t}
-$('via').textContent=(CABLE?'USB cable':'Same Wi-Fi')+' · direct to your PC, never through the internet';
+$('via').textContent=(CABLE?'USB cable':'Same Wi-Fi')+' · direct to your PC, never through the internet'+(location.protocol==='http:'?' · Not encrypted: use a network you trust':'');
+// ---------- browser encryption: only in a secure context (HTTPS tunnel). Same record format as WebEnc.cs ----------
+// Plain http:// on the LAN has no crypto.subtle: it stays unencrypted and the page says so.
+const SEC=!!(window.isSecureContext&&window.crypto&&crypto.subtle);
+const REC=16384,PART=4194304;
+let enc=null;
+const te=t=>new TextEncoder().encode(t);
+const join=(...a)=>{const o=new Uint8Array(a.reduce((n,x)=>n+x.length,0));let p=0;for(const x of a){o.set(x,p);p+=x.length}return o};
+const b64=u=>btoa(String.fromCharCode(...u)),unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+const sha=async u=>new Uint8Array(await crypto.subtle.digest('SHA-256',u));
+async function newKeys(){const k=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);return{priv:k.privateKey,pub:new Uint8Array(await crypto.subtle.exportKey('spki',k.publicKey))}}
+async function session(k,pair,j){const srv=unb64(j.k);const peer=await crypto.subtle.importKey('spki',srv,{name:'ECDH',namedCurve:'P-256'},false,[]);
+ const secret=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:peer},k.priv,256));
+ return{sid:j.sid,key:await sha(join(te('MOVEIT-WEB s2r'),te(pair),secret,k.pub,srv))}}
+async function seal(blob){
+ const cn=crypto.getRandomValues(new Uint8Array(16));
+ const key=await crypto.subtle.importKey('raw',await sha(join(enc.key,cn)),'AES-GCM',false,['encrypt']);
+ const plain=new Uint8Array(await blob.arrayBuffer()),out=[];
+ for(let o=0,n=0;o<plain.length;o+=REC,n++){
+  const iv=new Uint8Array(12);new DataView(iv.buffer).setUint32(8,n);
+  const c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain.subarray(o,o+REC)));
+  const len=new Uint8Array(4);new DataView(len.buffer).setUint32(0,c.length);out.push(len,c)}
+ return{body:new Blob(out),cn:Array.from(cn,x=>x.toString(16).padStart(2,'0')).join(''),plain:plain.length}}
+let offerKey='';
+async function offers(){
+if(!connected||location.protocol!=='http:')return;
+try{const r=await fetch('/offer?c='+encodeURIComponent(code),{cache:'no-store'});if(!r.ok)return;const t=await r.text();if(t===offerKey)return;offerKey=t;const a=JSON.parse(t);
+$('fromPc').classList.toggle('hide',!a.length);
+$('pcFiles').replaceChildren(...a.map((f,i)=>{const l=document.createElement('a');l.href='/get/'+i+'?c='+encodeURIComponent(code);l.download='';l.textContent=f.name+' · '+fmt(f.size);l.style.cssText='display:block;padding:10px 0;color:inherit;overflow-wrap:anywhere';return l}))}catch(e){}}
+setInterval(offers,3000);
 // ---------- connect ----------
 async function hello(){
- try{const r=await fetch('/hello?c='+encodeURIComponent(code),{cache:'no-store'});
-  if(r.ok){connected=true;fails=0;chip('Connected','on');try{sessionStorage.setItem('mi',code)}catch(e){}if(!busy&&$('vDone').classList.contains('hide'))show('vSel');upd();start();return}
+ try{let url='/hello?c='+encodeURIComponent(code),keys=null;const pair=code;
+  if(SEC){keys=await newKeys();url+='&k='+encodeURIComponent(b64(keys.pub))}
+  const r=await fetch(url,{cache:'no-store'});
+  if(r.status==400)throw new Error('encryption refused');
+  if(r.ok){
+   // encryption was asked for: an answer without a key is an error, never a plain upload
+   if(SEC){const j=await r.json();if(!j.k||!j.sid)throw new Error('no key');enc=await session(keys,pair,j);$('via').textContent='Uploads are encrypted in this browser · direct to your PC'}
+   connected=true;fails=0;chip('Connected','on');try{sessionStorage.setItem('mi',code)}catch(e){}if(!busy&&$('vDone').classList.contains('hide'))show('vSel');upd();start();return}
   connected=false;chip('Wrong code','err');$('pmsg').textContent='That pairing code does not match. Check the code shown on the PC.';$('pmsg').className='msg bad';show('vPair');$('code').focus();try{sessionStorage.removeItem('mi')}catch(e){}
  }catch(e){connected=false;chip('Not reachable','err');$('pmsg').textContent=CABLE?'Cannot reach the PC over the cable. Check the cable and that USB tethering is on.':'Cannot reach the PC. Make sure both devices are on the same Wi-Fi.';$('pmsg').className='msg bad';if(!busy)show('vPair');setTimeout(hello,3000)}}
 function start(){clearInterval(poll);poll=setInterval(async()=>{
@@ -877,16 +914,22 @@ dz.addEventListener('drop',async e=>{const out=[],its=[...(e.dataTransfer.items|
  add(out)});
 dz.addEventListener('keydown',e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();$('pick').click()}});
 // ---------- sending (same routes and headers as before; X-Rel keeps folder structure) ----------
-function up(x,i,n,off,tot,onp,part){return new Promise(r=>{const f=x.f,q=new XMLHttpRequest();xhrs.push(q);q.open('POST','/up');
+async function up(x,i,n,off,tot,onp,part){const f=x.f;let body=part?f.slice(part.o,part.o+part.l):f,box=null;
+ if(SEC){if(!enc)return'fail';try{box=await seal(body)}catch(e){return'fail'}body=box.body}
+ if(cancelled||lost)return'cancel';
+ return new Promise(r=>{const q=new XMLHttpRequest();xhrs.push(q);q.open('POST','/up');
  const hd=[['X-Code',code],['X-Name',encodeURIComponent(f.name)],['X-Batch',batch],['X-Index',i+1],['X-Count',n],['X-Offset',off],['X-BatchTotal',tot]];
  if(x.rel)hd.push(['X-Rel',encodeURIComponent(x.rel)]);
  if(part)hd.push(['X-FileId','f'+(i+1)],['X-FileSize',f.size],['X-FileOffset',part.o]);
+ if(box)hd.push(['X-Sid',enc.sid],['X-CN',box.cn],['X-PlainLen',box.plain]);
  hd.forEach(([k,v])=>q.setRequestHeader(k,v));
- q.upload.onprogress=p=>onp(p.loaded);
- q.onload=()=>r(q.status==200?'ok':q.status==409?'cancel':'fail');q.onerror=()=>r('fail');q.onabort=()=>r('cancel');q.send(part?f.slice(part.o,part.o+part.l):f)})}
+ q.upload.onprogress=p=>onp(box&&p.total?Math.round(p.loaded*box.plain/p.total):p.loaded);
+ q.onload=()=>{if(q.status==412)hello();r(q.status==200?'ok':q.status==409?'cancel':'fail')};q.onerror=()=>r('fail');q.onabort=()=>r('cancel');q.send(body)})}
 // one big file (when only 1-2 files are sent) goes as 4 parts at the same time: much faster than one single connection
 async function upFile(x,i,n,off,tot,onp){
  const f=x.f,P=(f.size>=8388608&&n<=2)?4:1;
+ // encrypted: a big file goes as 4 MB parts, one after another, so only one part is held in memory
+ if(SEC&&f.size>PART){for(let o=0;o<f.size;o+=PART){const res=await up(x,i,n,off,tot,l=>onp(o+l),{o,l:Math.min(PART,f.size-o)});if(res!='ok')return res}return'ok'}
  if(P==1)return up(x,i,n,off,tot,onp);
  const ch=Math.ceil(f.size/P),got=new Array(P).fill(0);
  const rs=await Promise.all(got.map((_,k)=>up(x,i,n,off,tot,l=>{got[k]=l;onp(got.reduce((a,b)=>a+b,0))},{o:k*ch,l:Math.min(ch,f.size-k*ch)})));

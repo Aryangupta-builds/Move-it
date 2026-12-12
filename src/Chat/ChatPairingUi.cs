@@ -43,6 +43,7 @@ public sealed partial class MainWindow
         openChatPeer = null;
         chatPair = new ChatPairFlow();
         chatPairRender = render;
+        chatPairAddrOpen = false; chatPairAddrText = "";
         render();
     }
 
@@ -165,8 +166,8 @@ public sealed partial class MainWindow
         return row;
     }
 
-    /// one big choice: round icon, title, one grey line
-    Button ChatPairChoice(string glyph, string title, string sub, Action click)
+    /// one clean row: round icon, title, one grey line, and its own button on the right
+    FrameworkElement ChatPairChoice(string glyph, string title, string sub, Action click, string action = "Pair")
     {
         var g = new Grid { ColumnSpacing = 14 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -175,33 +176,51 @@ public sealed partial class MainWindow
         var icon = new Grid { Width = 44, Height = 44, VerticalAlignment = VerticalAlignment.Center };
         icon.Children.Add(new Ellipse { Width = 44, Height = 44, Fill = ChatPChip });
         icon.Children.Add(new FontIcon { Glyph = glyph, FontSize = 18, Foreground = ChatPAccent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         tx.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         tx.Children.Add(new TextBlock { Text = sub, FontSize = 13, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
-        var chev = new FontIcon { Glyph = "\uE76C", FontSize = 12, Foreground = ChatPSub, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(icon, 0); Grid.SetColumn(tx, 1); Grid.SetColumn(chev, 2);
-        g.Children.Add(icon); g.Children.Add(tx); g.Children.Add(chev);
-        var b = new Button
-        {
-            Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 72, Padding = new Thickness(14, 10, 14, 10),
-            Background = ChatPInput, BorderBrush = ChatPLine, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12)
-        };
-        AutomationProperties.SetName(b, title + ". " + sub);
-        b.Click += (_, _) => click();
-        return b;
+        var go = new Button { Content = action, Style = ChatRes("MiPrimaryButton"), MinWidth = 84, Height = 36, CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(go, action + ": " + title);
+        go.Click += (_, _) => click();
+        Grid.SetColumn(icon, 0); Grid.SetColumn(tx, 1); Grid.SetColumn(go, 2);
+        g.Children.Add(icon); g.Children.Add(tx); g.Children.Add(go);
+        return new Border { Child = g, MinHeight = 72, Padding = new Thickness(14, 10, 14, 10), Background = ChatPInput, BorderBrush = ChatPLine, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12) };
+    }
+
+    bool chatPairAddrOpen; string chatPairAddrText = "";   // "Connect by address" stays as the person left it when the screen is drawn again
+
+    /// the second way, kept out of the way: paste the moveit:// invitation or code (the same code path as before)
+    FrameworkElement ChatPairAddress(ChatPairFlow f)
+    {
+        var box = new TextBox { PlaceholderText = "moveit://…", AcceptsReturn = false, CornerRadius = new CornerRadius(8), MinHeight = 40, Text = chatPairAddrText };
+        AutomationProperties.SetName(box, "Invitation or address");
+        box.TextChanged += (_, _) => chatPairAddrText = box.Text;
+        Button? go = null;
+        async Task Submit() { if (go == null || !go.IsEnabled) return; go.IsEnabled = false; try { await ChatPairFromCode(f, box.Text); } finally { go.IsEnabled = true; } }
+        go = ChatPairPrimary("Connect", async () => await Submit());
+        go.HorizontalAlignment = HorizontalAlignment.Right;
+        box.KeyDown += async (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; await Submit(); } };
+        var body = new StackPanel { Spacing = 10, Margin = new Thickness(0, 4, 0, 4) };
+        body.Children.Add(new TextBlock { Text = "Paste the invitation or code that the other device shows.", FontSize = 13, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(box); body.Children.Add(go);
+        var exp = new Expander { Header = "Connect by address", IsExpanded = chatPairAddrOpen, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = body };
+        exp.Expanding += (_, _) => chatPairAddrOpen = true;
+        exp.Collapsed += (_, _) => chatPairAddrOpen = false;
+        return exp;
     }
 
     void ChatPairStep1(ChatPairFlow f, StackPanel card)
     {
         card.Children.Add(ChatPairTitle("Pair a device"));
-        card.Children.Add(ChatPairHelp("Both devices need Move It open on the same Wi-Fi, a cable or USB tethering. What do you want to do?"));
+        card.Children.Add(ChatPairHelp("Open Move It on the other device, on the same Wi-Fi, a cable or USB tethering."));
         var list = new StackPanel { Spacing = 10 };
-        list.Children.Add(ChatPairChoice("\uE8EA", "Add a phone or tablet", "This laptop shows a QR code. Scan it with Move It on the other device.", async () => await ChatPairHost(f)));
+        list.Children.Add(ChatPairChoice("\uE8EA", "Phone or tablet", "This laptop shows a QR code. Scan it with Move It on the other device.", async () => await ChatPairHost(f)));
         list.Children.Add(ChatPairChoice("\uE770", "Add this laptop to another device", "Show a QR for a phone to scan. For another laptop you copy the code instead.", async () => await ChatPairOffer(f)));
-        list.Children.Add(ChatPairChoice("\uE77F", "I have an invitation or code", "Paste the moveit:// code that the other device shows.", () => { f.Mode = "paste"; f.Step = 2; f.Error = ""; ChatPairDraw(); }));
         ChatServerChoices(f, list);
         card.Children.Add(list);
-        card.Children.Add(ChatPairButtons(ChatPairSecondary("Cancel", ChatPairClose)));
+        card.Children.Add(ChatPairAddress(f));
+        if (!chatPairOnly) card.Children.Add(ChatPairButtons(ChatPairSecondary("Cancel", ChatPairClose)));   // with no paired device there is nothing to go back to
     }
 
     void ChatPairStep2(ChatPairFlow f, StackPanel card)
@@ -230,6 +249,10 @@ public sealed partial class MainWindow
         if (f.Qr != null) { tile.Child = new Image { Source = f.Qr, Width = 236, Height = 236 }; AutomationProperties.SetName(tile, "QR code for pairing"); }
         else tile.Child = new ProgressRing { IsActive = true, Width = 40, Height = 40, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         card.Children.Add(tile);
+        var wait = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 10 };
+        wait.Children.Add(new ProgressRing { IsActive = true, Width = 18, Height = 18 });
+        wait.Children.Add(new TextBlock { Text = f.Qr != null ? "Waiting for the other device…" : "Preparing the code…", FontSize = 13, Foreground = ChatPSub, VerticalAlignment = VerticalAlignment.Center });
+        card.Children.Add(wait);
         card.Children.Add(ChatPairButtons(
             ChatPairSecondary("Back", () => ChatPairBack(f)),
             ChatPairSecondary(offer ? "Copy code (for another laptop)" : "Copy invitation", () =>
@@ -249,6 +272,7 @@ public sealed partial class MainWindow
 
         if (f.Code.Length > 0)
         {
+            card.Children.Add(new TextBlock { Text = "Verification code", FontSize = 12, Foreground = ChatPSub, HorizontalAlignment = HorizontalAlignment.Center });
             var codeTile = new Border
             {
                 Background = ChatPInput, CornerRadius = new CornerRadius(12), Padding = new Thickness(20, 14, 20, 14), HorizontalAlignment = HorizontalAlignment.Center,
@@ -328,6 +352,17 @@ public sealed partial class MainWindow
     const string ChatPairNoNetwork = "No network. Join Wi-Fi, plug in a cable or turn on USB tethering first.";
     const string ChatPairIncomplete = "Pairing was not completed. The other device did not confirm, so nothing was added. Try again.";
 
+    /// nobody finished pairing within the 5 minutes the QR lives: stop, say so, and show the first step again (nothing was added)
+    async Task ChatPairTimeout(ChatPairFlow f)
+    {
+        try { await Task.Delay(TimeSpan.FromMinutes(5), f.Cts.Token); }
+        catch (OperationCanceledException) { return; }
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (chatPair == f && (f.Step == 2 || f.Step == 3) && !f.Approved) ChatPairBack(f, "Timed out. Pairing was not finished in 5 minutes, so nothing was added. Try again.");
+        });
+    }
+
     async Task ChatPairHost(ChatPairFlow f)
     {
         f.Mode = "host"; f.Step = 2; f.Error = ""; f.Qr = null; f.Link = ""; ChatPairDraw();
@@ -335,7 +370,7 @@ public sealed partial class MainWindow
         try { link = ChatPairNet.Host(DeviceName, ChatPairAsk(f), ChatPairApproved(f), () => ChatPairFail(f, ChatPairIncomplete), null); }
         catch (Exception ex) { ChatPairFail(f, ex.Message); return; }
         if (link == null) { ChatPairFail(f, ChatPairNoNetwork); return; }
-        f.Link = link; f.Qr = await ChatPairQr(link);
+        f.Link = link; _ = ChatPairTimeout(f); f.Qr = await ChatPairQr(link);
         if (chatPair == f && f.Step == 2) ChatPairDraw();
     }
 
@@ -346,7 +381,7 @@ public sealed partial class MainWindow
         try { link = ChatOffer.Host(invite => DispatcherQueue.TryEnqueue(async () => await ChatPairAccept(f, invite))); }
         catch (Exception ex) { ChatPairFail(f, ex.Message); return; }
         if (link == null) { ChatPairFail(f, ChatPairNoNetwork); return; }
-        f.Link = link; f.Qr = await ChatPairQr(link);
+        f.Link = link; _ = ChatPairTimeout(f); f.Qr = await ChatPairQr(link);
         if (chatPair == f && f.Step == 2) ChatPairDraw();
     }
 

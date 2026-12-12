@@ -40,6 +40,18 @@ public sealed partial class MainWindow
         t.Start(WebShare.Port);
     }
 
+    // PC -> browser: pick files the connected browser may download (same network only)
+    async void RxOffer_Click(object s, RoutedEventArgs e)
+    {
+        var target = web;
+        if (target == null || rxAnywhere) { await Msg("Offer files", "This works on the same Wi-Fi only. Choose the same-network option first."); return; }
+        var p = Init(new Windows.Storage.Pickers.FileOpenPicker()); p.FileTypeFilter.Add("*");
+        var files = await p.PickMultipleFilesAsync();
+        if (files.Count == 0 || web != target) return;
+        target.Offer(files.Select(f => f.Path));
+        RxStatus.Text = files.Count + " file(s) are now listed on the connected browser's page.";
+    }
+
     async void RxDiag_Click(object s, RoutedEventArgs e)
     {
         RxDiagBtn.IsEnabled = false;

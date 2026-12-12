@@ -3,6 +3,7 @@ on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
+  pull_request:
   workflow_dispatch:
     inputs:
       release_tag:
@@ -30,6 +31,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path Companion | Out-Null
           Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile 'Companion/cloudflared.exe'
           if ((Get-Item 'Companion/cloudflared.exe').Length -lt 1000000) { Write-Host '::warning::cloudflared download looks too small'; exit 1 }
+      - name: Relay self-test
+        run: node tools/relay/relay-selftest.js
       - name: Publish
         shell: pwsh
         run: |
@@ -115,6 +118,20 @@ jobs:
             xc_err.txt
             **/obj/x64/Release/**/*.json
           if-no-files-found: ignore
+      - name: App self-tests
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\publish\MoveIt.exe" -ArgumentList '--selftest' -PassThru -RedirectStandardOutput selftest.txt -RedirectStandardError selftest-err.txt
+          $null = $p.Handle   # without this ExitCode stays empty
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Write-Host '::error::self-test timed out'; exit 1 }
+          Get-Content selftest.txt, selftest-err.txt
+          exit $p.ExitCode
+      - name: Sign MoveIt.exe (skipped without the signing secrets)
+        env:
+          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        shell: pwsh
+        run: ./tools/sign.ps1 publish/MoveIt.exe
       - uses: actions/upload-artifact@v6
         with:
           name: MoveIt-Portable
@@ -169,6 +186,9 @@ jobs:
           (Select-String -Path installer/installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value | Out-File installer/setup-window/inner/version.txt -Encoding ascii -NoNewline
           Write-Host "payload bytes: $bytes"
       - name: Build the custom MOVE IT setup window (WPF) - this becomes the final MOVE-IT-Setup.exe
+        env:
+          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
         shell: pwsh
         run: |
           dotnet publish installer/setup-window/MoveItSetup.csproj -c Release -r win-x64 -o setup-out
@@ -184,6 +204,7 @@ jobs:
           # MOVE-IT-Setup.exe + .sha256 are what the in-app updater (Updates.cs) looks for.
           # MoveIt-Setup.exe is the same file under the fixed name the website links to.
           $exe = 'installer-out/MOVE-IT-Setup.exe'
+          ./tools/sign.ps1 $exe   # before the hash: the updater checks the signed file
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           "$hash  MOVE-IT-Setup.exe" | Out-File 'installer-out/MOVE-IT-Setup.exe.sha256' -Encoding ascii
           Copy-Item $exe 'installer-out/MoveIt-Setup.exe'

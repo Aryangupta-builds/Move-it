@@ -1,0 +1,13 @@
+MOVE IT - Phase 1 to 5, merged full repo (base: Move-it (4).zip). Phase 6 is NOT included.
+
+Added while merging:
+- Browser upload encryption (WebCrypto, same format as WebEnc.cs) on HTTPS pages; plain LAN http stays unencrypted and says so.
+- Web Chat page: same dark/light mobile style as the other pages.
+
+Checked here: relay self-test, page scripts parse, browser encryption round trip against a Node copy of the server rules,
+XAML/XML/YAML parse. NOT done here: C# compile, Android compile, MoveIt.exe --selftest (no dotnet/Gradle), real devices.
+
+Manual test: GitHub Actions (build + android-companion) green; phone browser upload over the HTTPS link and over LAN;
+PC -> browser download; Ctrl+K; clipboard both ways; full and store APK.
+Not included: PWA install metadata.
+Ctrl+Shift+V works inside Move It only (not a global hotkey).

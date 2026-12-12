@@ -34,8 +34,8 @@ object ChatEngine {
     private const val MAX_SESSIONS = 20
     private const val SESSION_MAX_MS = 12 * 3600 * 1000L   // a session lives at most this long: then both sides connect again with NEW keys (session expiry)
     private const val GROUP_MSG_VERSION = 2
-    /** what this version understands beyond the basics: ov1 = one-view messages between two devices, gov1 = one-view messages in a group, gtl1 = disappearing messages in a group, fov1 = one-view pictures. Sent inside the encrypted channel (a peer without it is never sent one-view frames). */
-    private val CAPS = listOf("ov1", "gov1", "gtl1", "fov1", "prof1")
+    /** what this version understands beyond the basics: ov1 = one-view messages between two devices, gov1 = one-view messages in a group, gtl1 = disappearing messages in a group, fov1 = one-view pictures, clip1 = clipboard items (text and small pictures). Sent inside the encrypted channel (a peer without it is never sent one-view frames). */
+    private val CAPS = listOf("ov1", "gov1", "gtl1", "fov1", "prof1", "clip1")
     private const val OLD_TIMER_TEXT = "That device runs an older Move It that cannot make group messages disappear (it would keep them). Update Move It on it, then try again. Nothing was sent to it."
     private const val OLD_VERSION_TEXT = "That device runs an older Move It that cannot receive one-view messages (it would never show them). Update Move It on it, then try again. Nothing was sent."
     private const val MAX_CT = 33000   // 8000 characters of up to 3 bytes each, plus nonce and tag, as base64
@@ -174,6 +174,7 @@ object ChatEngine {
         @Volatile var dead = false
         @Volatile var accepted = false                      // true: the other device opened this connection
         @Volatile var ch: ChatCrypto.Channel? = null        // set when the handshake is over: nothing is sent or accepted before
+        val clip = ClipWire.Assembler()                     // the clipboard item that is arriving on this session (Phase 5)
         @Volatile var peerCaps: Set<String>? = null         // what the other device told us it understands (null = not known yet; an older version never tells)
         val localIp: String = try { sock.localAddress?.hostAddress ?: "" } catch (e: Exception) { "" }   // the address of THIS phone that the connection uses (Phase 9A)
         /** the kind of network link this chat runs on: ethernet, usb, wifi, wifidirect, other or routed. Worked out once, when the chat starts. */
@@ -565,7 +566,7 @@ object ChatEngine {
 
     private fun loop(s: Session) {
         val c = app
-        var count = 0; var window = System.currentTimeMillis()
+        var count = 0; var clipCount = 0; var window = System.currentTimeMillis()
         Thread({ keepalive(s) }, "moveit-chat-ping").start()
         Thread({ try { if (c != null) ChatRelaySecret.toSend(c, s.peer)?.let { s.write(JSONObject().put("t", "rkey").put("k", it)) } } catch (e: Exception) { } }, "moveit-chat-room").start()
         Thread({ try { if (c != null && peerHas(s, "prof1")) s.write(ChatProfiles.frame(c)) } catch (e: Exception) { } }, "moveit-chat-prof").start()   // who we are: name, photo and kind (Phase 6b), only to a device that understands it
@@ -575,8 +576,10 @@ object ChatEngine {
                 val line = String(s.ch!!.open(raw), Charsets.UTF_8)   // a frame that is not authentic or not the next one throws: the session ends
                 val now = System.currentTimeMillis()
                 s.lastRx = now
-                if (now - window > 10_000) { window = now; count = 0 }
+                if (now - window > 10_000) { window = now; count = 0; clipCount = 0 }
                 val r = JSONObject(line)
+                val t0 = r.optString("t")
+                if (t0 == "clip" || t0 == "clipok" || t0 == "clipno") { if (++clipCount > 160) break; handleClip(c!!, s, r); continue }   // a picture is up to 107 frames: its own limit, so it never trips the normal flood limit
                 ChatFilePanel.listen()
                 val file = ChatFileTransfer.handle(s.peer, r, ChatMode.filesRoot(c!!), s.link == "remote" && !ChatRemote.filesAllowed(c))
                 if (file?.free != true && ++count > 40) break   // flooding closes the session
@@ -651,6 +654,63 @@ object ChatEngine {
             if (synchronized(sessions) { !sessions.containsKey(s.peer) }) ChatFileTransfer.interrupted(s.peer)
             onChange?.invoke(s.peer); onPresence?.invoke(s.peer)
         }
+    }
+
+    // ---- clipboard items (Phase 5). Only from an authenticated, paired device that said clip1; every frame goes through the session channel (never plain).
+    private const val OLD_CLIP_TEXT = "That device runs an older Move It that cannot receive clipboard items. Update Move It on it, then try again. Nothing was sent."
+    private val clipWait = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.LinkedBlockingQueue<String>>()
+
+    private fun clipReason(code: String) = when (code) {
+        "size" -> "The other device refused it: too big."
+        "type" -> "The other device refused it: not a valid text or picture."
+        "order" -> "The transfer got out of order. Try again."
+        "off" -> "The other device does not accept clipboard items right now."
+        else -> "The other device refused it."
+    }
+
+    private fun handleClip(c: Context, s: Session, r: JSONObject) {
+        val id = r.optString("id")
+        if (id.isEmpty() || id.length > 64) return
+        if (ChatDevices.get(c, s.peer)?.approved != true || s.peerCaps?.contains(ClipWire.CAP) != true) return   // never from a peer that did not say clip1: ignored, not answered
+        when (r.optString("t")) {
+            "clipok" -> { clipWait[s.peer + "/" + id]?.offer(""); return }
+            "clipno" -> { clipWait[s.peer + "/" + id]?.offer(r.optString("r", "x").ifEmpty { "x" }); return }
+        }
+        val k = r.optString("k")
+        if ((k == "png" || k == "jpg") && s.link == "remote" && !ChatRemote.filesAllowed(c)) { s.write(JSONObject().put("t", "clipno").put("id", id).put("r", "off")); return }
+        val (why, done) = s.clip.accept(s.peer, r)
+        if (why != null) { s.write(JSONObject().put("t", "clipno").put("id", id).put("r", why)); return }
+        if (done == null) return
+        s.write(JSONObject().put("t", "clipok").put("id", id))
+        try { ClipInbox.arrived(c, done) } catch (e: Exception) { }
+    }
+
+    /** paired devices connected right now that understand clip1: (id, name) */
+    fun clipTargets(c: Context): List<Pair<String, String>> {
+        val live = synchronized(sessions) { sessions.values.toList() }
+        return live.filter { !it.dead && it.peerCaps?.contains(ClipWire.CAP) == true }.mapNotNull { x -> ChatDevices.get(c, x.peer)?.takeIf { it.approved }?.let { Pair(x.peer, ChatProfiles.nameOf(it)) } }
+    }
+
+    /** Call from a background thread. null = the other device confirmed it, otherwise a readable reason. Never sent to a device that did not say clip1. */
+    fun sendClip(c: Context, peer: String, kind: String, data: ByteArray): String? {
+        app = c.applicationContext
+        val dev = ChatDevices.get(c, peer)
+        if (dev == null || !dev.approved) return "This device is not paired."
+        val id = java.util.UUID.randomUUID().toString().replace("-", "")
+        val (frames, why) = ClipWire.frames(id, kind, data)
+        if (frames == null) return why
+        val key = "$peer/$id"; val q = java.util.concurrent.LinkedBlockingQueue<String>(1)
+        clipWait[key] = q
+        return try {
+            val s = session(c, peer)
+            if (!peerHas(s, ClipWire.CAP)) return OLD_CLIP_TEXT
+            if (kind != "text" && s.link == "remote" && !ChatRemote.filesAllowed(c)) return "Pictures are not sent over remote access. Turn on files over remote access, or use the same network. Nothing was sent."
+            for (f in frames) s.write(f)
+            val res = q.poll(15, java.util.concurrent.TimeUnit.SECONDS) ?: return "The device did not confirm in time."
+            if (res.isEmpty()) null else clipReason(res)
+        } catch (e: Exception) {
+            if (e is IllegalStateException) e.message ?: "Could not send." else if (e is java.net.SocketTimeoutException) "The device did not answer in time." else "The connection broke. Try again."
+        } finally { clipWait.remove(key) }
     }
 
     // ---- group messages (Phase 3, part 2B). Topology: every member is paired with the OWNER only (that is how it joined), so a member sends to the owner and the owner

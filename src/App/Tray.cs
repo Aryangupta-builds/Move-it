@@ -40,6 +40,7 @@ public sealed class TrayIcon : IDisposable
     readonly IntPtr hwnd; readonly string iconPath;
     readonly Func<string> status; readonly Action open, settings, exit;
     readonly SubclassProc proc; IntPtr hIcon; bool added;
+    public Func<bool>? CanSendClip; public Action? SendClip;   // Phase 5: "Send clipboard to paired device", listed only while a paired device is connected and understands it
     public Func<bool>? IsSharing; public Action? StopShare;   // a share link is live: the menu gets "Stop sharing link" (works with the window closed)
 
     public TrayIcon(IntPtr hwnd, string iconPath, Func<string> status, Action open, Action settings, Action exit)
@@ -103,12 +104,13 @@ public sealed class TrayIcon : IDisposable
         AppendMenuW(m, MF_STRING | MF_GRAYED, (UIntPtr)99, status());
         AppendMenuW(m, MF_SEPARATOR, UIntPtr.Zero, null);
         if (IsSharing?.Invoke() == true && StopShare != null) AppendMenuW(m, MF_STRING, (UIntPtr)4, "Stop sharing link");
+        if (CanSendClip?.Invoke() == true && SendClip != null) AppendMenuW(m, MF_STRING, (UIntPtr)5, "Send clipboard to paired device");
         AppendMenuW(m, MF_STRING, (UIntPtr)2, "Settings");
         AppendMenuW(m, MF_STRING, (UIntPtr)3, "Exit");
         GetCursorPos(out var p); SetForegroundWindow(hwnd);
         int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.X, p.Y, 0, hwnd, IntPtr.Zero);
         DestroyMenu(m);
-        if (cmd == 1) open(); else if (cmd == 2) settings(); else if (cmd == 3) exit(); else if (cmd == 4) StopShare?.Invoke();
+        if (cmd == 1) open(); else if (cmd == 2) settings(); else if (cmd == 3) exit(); else if (cmd == 4) StopShare?.Invoke(); else if (cmd == 5) SendClip?.Invoke();
     }
 
     public void Dispose() => Hide();

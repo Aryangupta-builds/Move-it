@@ -441,7 +441,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         host.addView(text("The other phone is ready to receive.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
         row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Some files", "Choose only the files you want to send.") { showSendFiles() })
-        row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Everything", "Full migration: photos, videos, files, contacts, call history, calendar and apps.") { showOldPhone() })
+        if (Distribution.FULL) row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Everything", "Full migration: photos, videos, files, contacts, call history, calendar and apps.") { showOldPhone() })
         host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
         a.popIn(List(row.childCount) { row.getChildAt(it) })
         backButton()
@@ -529,7 +529,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             })
             addView(st); addView(box)
         }
-        if (!fromPc) permCard("For a full migration, allow these first", listOf(
+        if (!fromPc && Distribution.FULL) permCard("For a full migration, allow these first", listOf(
             filesNeed(),
             need("Contacts", "To add the contacts.", Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
             need("Call history", "To add the call history.", Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG),
@@ -542,7 +542,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val receiver = P2pReceiver(a.applicationContext, deviceName,
             onRequest = { r, decide -> ui.post { if (g == gen) incoming(r, decide) else decide(false) } },
             refusal = { r ->
-                if (r.migrate && !P2pData.hasFiles(a.applicationContext)) "Allow \"All files access\" on the new phone, then send again."
+                if (r.migrate && !Distribution.FULL) "This phone has the Google Play version of Move It, which cannot receive a full migration. Install the full version, or send only files."
+                else if (r.migrate && !P2pData.hasFiles(a.applicationContext)) "Allow \"All files access\" on the new phone, then send again."
                 else if (!r.migrate && P2p.freeBytes() in 0 until r.bytes) "Not enough free space on the receiving phone."
                 else null
             },
@@ -829,12 +830,12 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; previewBox = box; addView(box)
             setOnDragListener { _, ev -> onDrop(ev) }
             addView(a.primaryButton("Choose files") { openPicker() })
-            addView(a.ghostButton("Browse by category") { showBrowse() })
+            if (Distribution.FULL) addView(a.ghostButton("Browse by category") { showBrowse() })
             addView(a.ghostButton("Review chosen files") { showPicked() })
             addView(a.ghostButton("Clear selection") { picked.clear(); refreshPicked() })
         }
         host.addView(a.primaryButton("Continue") { if (picked.isEmpty()) { pickedLine?.setText("Choose at least one file first.") } else { showConnect(ArrayList(picked)) } })
-        host.addView(a.ghostButton("Send everything instead (full migration)") { showOldPhone() })
+        if (Distribution.FULL) host.addView(a.ghostButton("Send everything instead (full migration)") { showOldPhone() })
         backButton()
         refreshPicked()
     }
@@ -960,7 +961,19 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     // ---------------- old phone: full migration ----------------
+    /** store build: the full-migration screens are replaced by one clear explanation plus the file chooser */
+    private fun showFullBuildOnly() {
+        migrate = false; pcDone = null
+        screen("Full migration") { showSendFiles() }
+        card("Full migration is in the full version", Distribution.storeNote("Full migration")) {
+            addView(a.primaryButton("Choose files instead") { showSendFiles() })
+            addView(a.ghostButton("Get the full version") { a.openReleases() })
+        }
+        backButton()
+    }
+
     private fun showOldPhone() {
+        if (!Distribution.FULL) { showFullBuildOnly(); return }
         migrate = true; cancel = AtomicBoolean(false); pcDone = null
         screen("Old phone") { showMenu() }
         permCard("Allow what you want to move", listOf(

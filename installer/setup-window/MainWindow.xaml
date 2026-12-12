@@ -16,6 +16,7 @@
     <LinearGradientBrush x:Key="CardBg" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#0A1020" Offset="0"/><GradientStop Color="#05070D" Offset="1"/></LinearGradientBrush>
     <LinearGradientBrush x:Key="TitleGrad" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#9FD6FF" Offset="1"/></LinearGradientBrush>
     <LinearGradientBrush x:Key="AccentGrad" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#2F7BFF" Offset="0"/><GradientStop Color="#22D3EE" Offset="1"/></LinearGradientBrush>
+    <SolidColorBrush x:Key="DangerText" Color="#F43F5E"/>
     <LinearGradientBrush x:Key="DangerGrad" StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#F43F5E" Offset="0"/><GradientStop Color="#FB7185" Offset="1"/></LinearGradientBrush>
 
     <Style x:Key="BigBtn" TargetType="Button">
@@ -49,6 +50,19 @@
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <ContentPresenter x:Name="cp" Margin="8,4" HorizontalAlignment="Center"/>
         <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cp" Property="TextElement.Foreground" Value="{DynamicResource TextMain}"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <!-- red "Uninstall" link: fixed danger colour (never swapped by the theme), softer on hover, ring when focused with the keyboard -->
+    <Style x:Key="DangerLinkBtn" TargetType="Button">
+      <Setter Property="Foreground" Value="{StaticResource DangerText}"/><Setter Property="FontSize" Value="14"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="bd" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" Padding="7,3">
+          <ContentPresenter x:Name="cp" HorizontalAlignment="Center" TextElement.Foreground="{StaticResource DangerText}"/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="#1AF43F5E"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource DangerText}"/></Trigger>
+        </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
@@ -112,7 +126,7 @@
           <!-- our own title bar -->
           <Grid x:Name="TitleBar" Background="Transparent">
             <StackPanel Orientation="Horizontal" Margin="22,0,0,0" VerticalAlignment="Center">
-              <Image Source="logo.png" Width="20" Height="20"/><TextBlock Text="Move It Setup" Foreground="{DynamicResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel>
+              <Image Source="logo.png" Width="20" Height="20"/><TextBlock x:Name="TitleTxt" Text="Move It Setup" Foreground="{DynamicResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,14,0" VerticalAlignment="Top">
               <Button x:Name="ThemeBtn" Content="&#xE706;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBtn}" Click="Theme_Click" ToolTip="Light or dark" Margin="0,0,4,0"/>
               <Button x:Name="MinBtn" Content="&#x2014;" Style="{StaticResource TitleBtn}" Click="Min_Click"/>
@@ -165,7 +179,7 @@
                 <StackPanel x:Name="InstalledRow" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,0" Visibility="Collapsed">
                   <Button x:Name="RepairBtn" Content="Repair" Style="{StaticResource LinkBtn}" Click="Repair_Click"/>
                   <TextBlock Text="&#x2022;" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="6,0"/>
-                  <Button x:Name="UninstLinkBtn" Content="Uninstall" Style="{StaticResource LinkBtn}" Click="UninstLink_Click"/>
+                  <Button x:Name="UninstLinkBtn" Content="Uninstall" Style="{StaticResource DangerLinkBtn}" Click="UninstLink_Click"/>
                 </StackPanel>
                 <TextBlock Text="This installer is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway." Foreground="{DynamicResource Faint}" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" Margin="0,22,0,0"/>
               </StackPanel>
@@ -236,7 +250,7 @@
 
               <!-- UNINSTALL CONFIRM -->
               <StackPanel x:Name="PageUConfirm" VerticalAlignment="Center">
-                <TextBlock Text="Remove Move It?" FontFamily="{StaticResource HeadFont}" FontSize="38" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock x:Name="UHead" Text="Uninstall Move It" FontFamily="{StaticResource HeadFont}" FontSize="38" FontWeight="Bold" Foreground="{DynamicResource TextMain}"/>
                 <TextBlock Text="This takes the app off your PC. Files you received stay exactly where they are." Foreground="{DynamicResource Muted}" FontSize="15" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,26"/>
                 <CheckBox x:Name="DelChk" Content="Also delete my settings and transfer history" Style="{StaticResource Switch}" Margin="0,0,0,28"/>
                 <Button x:Name="UninstallBtn" Content="Uninstall" Style="{StaticResource DangerBtn}" Click="Uninstall_Click"/>

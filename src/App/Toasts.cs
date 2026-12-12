@@ -17,7 +17,7 @@ public static class Toasts
     public static void Init()
     {
         // button clicks of the question notification (Update / Skip / Always update); the handler must be added before Register()
-        try { AppNotificationManager.Default.NotificationInvoked += (_, e) => { try { if (e.Arguments.TryGetValue("act", out var act)) { if (act == "stopshare") StopShareRequested?.Invoke(); else if (act == "stopchat") StopChatRequested?.Invoke(); else if (act == "morechat") MoreChatRequested?.Invoke(); else if (act == "cancelfiles") { if (e.Arguments.TryGetValue("peer", out var p)) CancelFilesRequested?.Invoke(p); } else Answered?.Invoke(act); } } catch { } }; } catch { }
+        try { AppNotificationManager.Default.NotificationInvoked += (_, e) => { try { if (e.Arguments.TryGetValue("act", out var act)) { if (act == "stopshare") StopShareRequested?.Invoke(); else if (act == "stopchat") StopChatRequested?.Invoke(); else if (act == "morechat") MoreChatRequested?.Invoke(); else if (act == "copyclip") { if (e.Arguments.TryGetValue("id", out var cid)) CopyClipRequested?.Invoke(cid); } else if (act == "cancelfiles") { if (e.Arguments.TryGetValue("peer", out var p)) CancelFilesRequested?.Invoke(p); } else Answered?.Invoke(act); } } catch { } }; } catch { }
         try { AppNotificationManager.Default.Register(); ok = true; } catch { ok = false; }
         shareUp = true; ShareOff();   // a "Server is open" notification left by a Move It that was killed: nothing is shared now (forced once, even though this process posted none)
         chatUp = true; ChatOff();     // the same for "Chat is receiving in the background"
@@ -285,6 +285,34 @@ public static class Toasts
     }
 
     // a plain notification that does not need a progress notification before it (used by the automatic updates)
+    /// <summary>The person pressed "Copy" in the notification of a clipboard item from a paired device.</summary>
+    public static event Action<string>? CopyClipRequested;
+
+    /// <summary>can Windows notifications be shown at all (false: the caller asks in a dialog instead)</summary>
+    public static bool Ready => ok;
+
+    // a clipboard item arrived: what kind and from whom, never the content (it could be a password). Nothing is copied until the person presses Copy.
+    public static void ClipArrived(string from, string what, string id)
+    {
+        if (!ok) return;
+        try
+        {
+            var n = new AppNotificationBuilder().AddText("Clipboard from " + Clip(from, 40)).AddText(what)
+                .AddButton(new AppNotificationButton("Copy").AddArgument("act", "copyclip").AddArgument("id", id))
+                .BuildNotification();
+            n.Tag = "moveit-clip-" + id; n.Group = Group; n.ExpiresOnReboot = true; n.Expiration = DateTimeOffset.Now.AddMinutes(10);
+            AppNotificationManager.Default.Show(n);
+        }
+        catch { }
+    }
+
+    // feedback for something the person did on purpose (sending the clipboard) or turned on (auto copy): not tied to the "transfer finished" switch
+    public static void ClipNote(string title, string text)
+    {
+        if (!ok) return;
+        try { AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText(title).AddText(text).BuildNotification()); } catch { }
+    }
+
     public static void Notify(string title, string text)
     {
         if (!ok || !DoneOn) return;   // same switch as "transfer finished" (Settings > Notifications)

@@ -13,6 +13,22 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1   // grows with every GitHub build, so a new APK can replace the old one
         versionName = "2.0.0"
     }
+    buildFeatures { buildConfig = true }
+    // Two ways to ship the same app (same package ID and the same signing keys):
+    //   full  = the sideloaded APK from GitHub: every migration feature (texts, call log, app list, all-files access, app install)
+    //   store = the Google Play build: none of Play's restricted permissions (see src/store/AndroidManifest.xml); file pickers only
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("full") {
+            dimension = "distribution"
+            buildConfigField("boolean", "FULL_MIGRATION", "true")
+        }
+        create("store") {
+            dimension = "distribution"
+            buildConfigField("boolean", "FULL_MIGRATION", "false")
+            versionNameSuffix = "-store"
+        }
+    }
     // ONE fixed key for every build: without it GitHub makes a new random debug key each time and Android refuses to install the new APK over the old app
     signingConfigs {
         getByName("debug") {

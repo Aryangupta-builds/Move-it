@@ -9,7 +9,7 @@ namespace MoveIt;
 // Spec 29: automatic self-check. These tests need only this laptop (loopback + a temporary folder), so they can be run before the
 // two-laptop tests in QA_CHECKLIST.md. Nothing outside a temporary folder is touched; the folder is deleted at the end.
 // A PASS here does NOT replace the real two-laptop, installer and UI tests.
-public static class SelfTest
+public static partial class SelfTest
 {
     public sealed record Result(string Name, bool Ok, string Detail);
 

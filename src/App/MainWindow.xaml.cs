@@ -80,6 +80,9 @@ public sealed partial class MainWindow : Window
             TrayStatus, ShowFromTray, () => { ShowFromTray(); RefreshSettingsUi(); ShowPage(SettingsPage); }, () => { ShowFromTray(); exitRequested = true; Close(); });
         tray.IsSharing = () => lshare != null && !lshare.Stopped && !lshare.IsExpired;
         tray.StopShare = () => ShareClose("Sharing stopped from the tray menu. The link no longer works.");
+        tray.CanSendClip = () => cfg.ChatEnabled && ChatEngine.ClipTargets().Count > 0;
+        tray.SendClip = () => DispatcherQueue.TryEnqueue(() => _ = SendClipboardToPaired());
+        InitClipboardSync();
         if (cfg.TrayEnabled) tray.Show();
         RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtons();
         RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); StartAutoScheduler(); RefreshTrustedUi(); _ = WhatsNewOnStart(); };
@@ -342,7 +345,7 @@ public sealed partial class MainWindow : Window
         FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; AutoResumeSwitch.IsOn = cfg.AutoResume; Net.AllowPlainFallback = cfg.AllowPlain;
         PerfCombo.SelectedIndex = Math.Clamp(cfg.PerfMode, 0, 3); Adaptive.Selected = (PerfProfile)PerfCombo.SelectedIndex;
         CompressCombo.SelectedIndex = Math.Clamp(cfg.CompressMode, 0, 4); CzPolicy.Mode = (CzMode)CompressCombo.SelectedIndex;
-        JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
+        AutoClipSwitch.IsOn = cfg.AutoReceiveClipboard; JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
         // a name the person chose replaces the generic "This laptop" label everywhere
         bool named = !string.IsNullOrWhiteSpace(cfg.DeviceName);
         HomeInfo.Text = (named ? "" : "This laptop: ") + $"{DeviceName}  •  {Net.LocalIp()}";

@@ -18,16 +18,17 @@ import java.io.FileNotFoundException
 class ChatFileProvider : ContentProvider() {
     companion object {
         const val AUTHORITY = "com.moveit.companion.chatfiles"
+        fun clipUri(f: File): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath("clip").appendPath(f.name).build()   // Phase 5: a received clipboard picture (read only)
         fun uriFor(f: File): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath("received").appendPath(f.name).build()
         fun mime(name: String): String = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
     }
 
     private fun fileOf(uri: Uri): File? {
         val seg = uri.pathSegments
-        if (seg.size != 2 || seg[0] != "received") return null
+        if (seg.size != 2 || (seg[0] != "received" && seg[0] != "clip")) return null
         val name = seg[1]
         if (name.isEmpty() || name.contains('/') || name.contains("..")) return null
-        val dir = File(ChatMode.filesRoot(context!!), "received")
+        val dir = if (seg[0] == "clip") File(context!!.cacheDir, "clip") else File(ChatMode.filesRoot(context!!), "received")
         val f = File(dir, name)
         return if (f.isFile && f.canonicalFile.parentFile == dir.canonicalFile) f else null
     }

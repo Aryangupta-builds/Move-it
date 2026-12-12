@@ -112,9 +112,9 @@ class ChatConversationScreen(private val a: MainActivity) {
             head.addView(round("search", "Search messages", Theme.field, Theme.ink) { openSearch() }, a.lp(48, 48, end = 4))
             head.addView(round("more", "More options", Theme.field, Theme.ink) {
                 val muted = ChatStore.muted(a, deviceId)   // the menu has only what is used every day; the rest is under Advanced in Contact info
-                ChatMessageKit.menu(a, listOf("Contact info", "Search", if (muted) "Unmute notifications" else "Mute notifications", "Disappearing messages", "Clear chat", "Remove device"), listOf(
-                    { info() }, { openSearch() }, { toggleMute(deviceId) }, { disappearing(deviceId) }, { clearChat(deviceId) }, { ChatDevices.get(a, deviceId)?.let { a.chat.removeDevice(it) } }),
-                    icons = listOf("person", "search", if (muted) "bell" else "bellOff", "history", "clear", "trash"), danger = setOf(5))
+                ChatMessageKit.menu(a, listOf("Contact info", "Search", if (muted) "Unmute notifications" else "Mute notifications", "Disappearing messages", "Send clipboard", "Clear chat", "Remove device"), listOf(
+                    { info() }, { openSearch() }, { toggleMute(deviceId) }, { disappearing(deviceId) }, { sendClipboard(deviceId) }, { clearChat(deviceId) }, { ChatDevices.get(a, deviceId)?.let { a.chat.removeDevice(it) } }),
+                    icons = listOf("person", "search", if (muted) "bell" else "bellOff", "history", "copy", "clear", "trash"), danger = setOf(6))
             }, a.lp(48, 48))
             root.addView(head)
 
@@ -257,6 +257,33 @@ class ChatConversationScreen(private val a: MainActivity) {
         ChatMessageKit.menu(a, listOf("Files", "Folder", "Gallery", "One-view picture", "One-view message"), listOf(
             { ChatFilePanel.pickFiles(a) }, { ChatFilePanel.pickFolder(a) }, { ChatFilePanel.pickFiles(a, "image/*") }, { ChatFilePanel.pickOneView(a) }, oneViewText),
             listOf("file", "folder", "image", "oneview", "eye"))
+    }
+
+    /** sends what is on the clipboard NOW, only because the person tapped this: text up to 32 KB or a PNG/JPEG up to 5 MB, encrypted, only to a device that understands it */
+    private fun sendClipboard(deviceId: String) {
+        val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val item = try { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) } catch (e: Exception) { null }
+        if (item == null) { toast("The clipboard is empty."); return }
+        var kind = "text"; var data: ByteArray? = null
+        val txt = item.text?.toString()
+        if (!txt.isNullOrEmpty()) data = txt.toByteArray(Charsets.UTF_8)
+        else item.uri?.let { u ->
+            val mt = try { a.contentResolver.getType(u) } catch (e: Exception) { null }
+            kind = if (mt == "image/png") "png" else if (mt == "image/jpeg") "jpg" else ""
+            if (kind.isNotEmpty()) data = try {
+                a.contentResolver.openInputStream(u)?.use { ins ->
+                    val out = java.io.ByteArrayOutputStream(); val b = ByteArray(16384); var total = 0
+                    while (true) { val n = ins.read(b); if (n < 0) break; total += n; if (total > ClipWire.MAX_IMAGE) { out.reset(); break }; out.write(b, 0, n) }
+                    out.toByteArray().takeIf { it.isNotEmpty() }
+                }
+            } catch (e: Exception) { null }
+        }
+        val d = data
+        if (d == null) { toast("Only copied text or a PNG or JPEG picture (up to 5 MB) can be sent this way."); return }
+        Thread {
+            val err = ChatEngine.sendClip(a, deviceId, kind, d)
+            a.runOnUiThread { toast(err ?: "Clipboard sent, encrypted.") }
+        }.start()
     }
 
     private fun disappearing(deviceId: String) {

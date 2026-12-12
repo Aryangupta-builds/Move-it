@@ -136,6 +136,7 @@ class DeviceBackup(private val a: MainActivity) {
 
     // ---------------- entry points (the three Settings rows) ----------------
     fun fullStart() {
+        if (!Distribution.FULL) { a.showFullBuildOnly("Backing up the whole phone"); return }
         if (busy()) return
         job = Job.FULL
         a.showSheet("Backup full device",
@@ -153,6 +154,7 @@ class DeviceBackup(private val a: MainActivity) {
     }
 
     fun restoreStart() {
+        if (!Distribution.FULL) { a.showFullBuildOnly("Restoring a whole-phone backup"); return }
         if (busy() || needFiles()) return
         Thread {
             val places = ArrayList<Pair<String, File>>()
@@ -189,7 +191,7 @@ class DeviceBackup(private val a: MainActivity) {
 
     /** true = the permission is missing and a sheet explaining it was shown */
     private fun needFiles(): Boolean {
-        if (P2pData.hasFiles(a)) return false
+        if (P2pData.hasFiles(a) || (!Distribution.FULL && job == Job.ONE)) return false
         a.showSheet("Allow all files access", "Move It needs \"All files access\" to read your files for a backup, and to put them back. Allow it, then come back and try again.",
             listOf(Triple("Open settings", true, {
                 try {

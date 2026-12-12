@@ -14,13 +14,16 @@ namespace MoveIt;
 // Phase 3 adds one-to-one messages inside each device card (ChatMessagesUi.cs). Phase 1 made the trusted device list; Phase 2 adds the Groups part below it (ChatGroupsUi.cs).
 public sealed partial class MainWindow
 {
-    async void ChatDevices_Click(object s, RoutedEventArgs e)
+    async void ChatDevices_Click(object s, RoutedEventArgs e) => await OpenChat(null);
+
+    // start: null = the chooser, or the title of one of its cards
+    async Task OpenChat(string? start)
     {
-        if (toolBusy) return;
+        if (toolBusy || !cfg.ChatEnabled) return;
         ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); ChatServerJoin.Stop();
         StartChatEngine();
         if (ChatLockOn() && !await ChatVerify()) return;
-        await ShowToolPage("Chat", ChatLockWrap(BuildChatChooser()), onClose: () => { ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); ChatServerJoin.Stop(); StopChatEngine(); chatLockHost = null; chatLockPage = null; });
+        await ShowToolPage(start ?? "Chat", ChatLockWrap(BuildChatChooser(start)), onClose: () => { ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); ChatServerJoin.Stop(); StopChatEngine(); chatLockHost = null; chatLockPage = null; });
     }
 
     /// the small card at the top: one primary button starts the pairing steps
@@ -41,6 +44,10 @@ public sealed partial class MainWindow
         return new Border { Padding = new Thickness(16), CornerRadius = new CornerRadius(12), Background = ChatPBar, BorderBrush = ChatPLine, BorderThickness = new Thickness(1), Child = g };
     }
 
+    bool chatPairOnly;       // no paired device: only the centred "Pair a device" screen (no list, no empty conversation)
+    bool chatWasPairOnly;
+    static bool ChatNoDevices() { try { return !ChatDevices.All().Any(d => d.Approved); } catch { return false; } }
+
     static Style ChatRes(string key) => (Style)Application.Current.Resources[key];
 
     FrameworkElement BuildChatDevicesPanel()
@@ -52,6 +59,18 @@ public sealed partial class MainWindow
         {
             root.Children.Clear(); chatPresenceLabels.Clear();
             UpdateChatTheme();
+            chatPairOnly = ChatNoDevices();
+            if (chatPairOnly)   // nothing is paired yet: go straight to pairing. The last device removed brings the person back here too.
+            {
+                openChatPeer = null;
+                if (chatPair == null) { chatPair = new ChatPairFlow(); chatPairRender = Render; }
+            }
+            else if (chatWasPairOnly && chatWide && openChatPeer == null)   // the first device was just paired: open its chat beside the list
+            {
+                try { var first = ChatListItems().FirstOrDefault(i => !i.Group) ?? ChatListItems().FirstOrDefault(); if (first != null) openChatPeer = first.Key; } catch { }
+            }
+            chatWasPairOnly = chatPairOnly;
+            root.VerticalAlignment = chatPairOnly ? VerticalAlignment.Center : VerticalAlignment.Top;
             if (openChatPeer != null)   // the open conversation: wide window = beside the list on the left, narrow window = it replaces the page (Back arrow in its header)
             {
                 var conv = BuildChatConversationView(openChatPeer, Render);

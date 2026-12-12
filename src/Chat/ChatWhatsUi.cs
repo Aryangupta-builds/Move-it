@@ -118,7 +118,7 @@ public sealed partial class MainWindow
         return b;
     }
 
-    static string ChatShortPresence(string peer) => ChatEngine.IsOnline(peer) ? "Online  •  encrypted" : "Not connected";
+    static string ChatShortPresence(string peer) => ChatEngine.IsOnline(peer) ? "Online  •  encrypted" : "Offline";
 
     static string ChatTimerLabel(long s) => s switch
     {

@@ -333,16 +333,7 @@ public sealed class LinkShare
         var rh = rq.Headers["Range"]; var ifr = rq.Headers["If-Range"];
         if (rh != null && (ifr == null || ifr == etag))
         {
-            if (!rh.StartsWith("bytes=") || rh.Contains(',')) { await Text(rs, 416, "Bad range"); return; }
-            var p = rh[6..].Split('-', 2);
-            bool okA = long.TryParse(p[0], out var a);
-            bool okB = long.TryParse(p.Length > 1 ? p[1] : "", out var b);
-            // anything that is not a number (or empty) is refused instead of being read as "to the end"
-            if (p.Length != 2 || (p[0].Length > 0 && (!okA || a < 0)) || (p[1].Length > 0 && (!okB || b < 0))) { await Text(rs, 416, "Bad range"); return; }
-            if (!okA && okB) { start = Math.Max(0, len - b); end = len - 1; }   // "-N" = the last N bytes
-            else if (okA) { start = a; end = okB ? Math.Min(b, len - 1) : len - 1; }
-            else { await Text(rs, 416, "Bad range"); return; }
-            if (start >= len || start > end) { rs.AddHeader("Content-Range", $"bytes */{len}"); await Text(rs, 416, "Bad range"); return; }
+            if (!HttpRange.TryParse(rh, len, out start, out end)) { rs.AddHeader("Content-Range", $"bytes */{len}"); await Text(rs, 416, "Bad range"); return; }
             partial = true;
         }
         if (rq.HttpMethod == "HEAD")   // only asks for the size: no download entry, so no "Finished" row appears

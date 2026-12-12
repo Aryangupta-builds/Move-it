@@ -23,7 +23,7 @@ namespace MoveIt;
 public static partial class ChatEngine
 {
     public const int Port = 50621, MaxText = 8000, MaxLine = 131072, MaxSessions = 20, SessionMaxMs = 12 * 3600 * 1000, GroupMsgVersion = 2, MaxCt = 33000;   // MaxCt: 8000 characters of up to 3 bytes each, plus nonce and tag, as base64
-    public static readonly string[] Caps = { "ov1", "gov1", "gtl1", "fov1", "prof1" };   // what this version understands beyond the basics: ov1 = one-view messages between two devices, gov1 = one-view messages in a group, gtl1 = disappearing messages in a group, fov1 = one-view images. Sent inside the encrypted channel (a peer without it is never sent one-view frames)
+    public static readonly string[] Caps = { "ov1", "gov1", "gtl1", "fov1", "prof1", "clip1" };   // what this version understands beyond the basics: ov1 = one-view messages between two devices, gov1 = one-view messages in a group, gtl1 = disappearing messages in a group, fov1 = one-view images, clip1 = clipboard items (text and small pictures). Sent inside the encrypted channel (a peer without it is never sent one-view frames)
     const string OldTimerText = "That device runs an older Move It that cannot make group messages disappear (it would keep them). Update Move It on it, then try again. Nothing was sent to it.";
     const string OldVersionText = "That device runs an older Move It that cannot receive one-view messages (it would never show them). Update Move It on it, then try again. Nothing was sent.";
     static readonly object gate = new();
@@ -159,6 +159,7 @@ public static partial class ChatEngine
         public long LastRx = Environment.TickCount64;   // when anything was last heard (a ping counts): a connection silent for a minute is dead
         public volatile bool Dead;
         public ChatCrypto.Channel? Ch;   // set when the handshake is over: nothing is sent or accepted before
+        public readonly ClipWire.Assembler Clip = new();   // the clipboard item that is arriving on this session (Phase 5)
         public volatile string[]? PeerCaps;   // what the other device told us it understands (null = not known yet; an older version never tells)
         string? link, localIp;
         /// the kind of network link this chat runs on (Phase 9A): ethernet, usb, wifi, wifidirect, other, virtual or routed. Worked out once.
@@ -461,7 +462,7 @@ public static partial class ChatEngine
 
     static async Task Loop(Session s)
     {
-        int count = 0; long window = Environment.TickCount64;
+        int count = 0, clipCount = 0; long window = Environment.TickCount64;
         _ = Task.Run(() => Keepalive(s));
         if (ChatRelaySecret.ToSend(s.Peer) is { } roomKey) _ = Task.Run(async () => { try { await Send(s, new { t = "rkey", k = roomKey }); } catch { } });
         _ = Task.Run(async () => { try { if (await PeerHas(s, "prof1")) await Send(s, ChatProfiles.Frame()); } catch { } });   // who we are: name, photo and kind (Phase 6b), only to a device that understands it
@@ -473,10 +474,11 @@ public static partial class ChatEngine
                 if (raw == null) break;
                 var line = Encoding.UTF8.GetString(s.Ch!.Open(raw));   // a frame that is not authentic or not the next one throws: the session ends
                 s.LastRx = Environment.TickCount64;
-                if (Environment.TickCount64 - window > 10_000) { window = Environment.TickCount64; count = 0; }
+                if (Environment.TickCount64 - window > 10_000) { window = Environment.TickCount64; count = 0; clipCount = 0; }
                 using var d = JsonDocument.Parse(line);
                 var r = d.RootElement;
                 var (isFile, free) = await HandleFile(s, r);
+                if (IsClipFrame(r)) { if (++clipCount > 160) break; await HandleClip(s, r); continue; }   // a picture is up to 107 frames: its own limit (one picture per 10 seconds), so it never trips the normal flood limit
                 if (!free && ++count > 40) break;   // flooding closes the session
                 if (isFile) continue;
                 switch (r.GetProperty("t").GetString())

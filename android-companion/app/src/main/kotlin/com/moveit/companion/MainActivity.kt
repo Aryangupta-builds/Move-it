@@ -782,8 +782,10 @@ class MainActivity : Activity() {
         val items = listOf<Pair<String, () -> Unit>>(
             "Transfer history" to { showHistory() },
             "Phone to phone" to { p2p.showLinkType() },
-            "Save text messages" to { saveSmsCopy() },
-            "Restore text messages" to { smsRestoreStart() },
+            *(if (Distribution.FULL) arrayOf<Pair<String, () -> Unit>>(
+                "Save text messages" to { saveSmsCopy() },
+                "Restore text messages" to { smsRestoreStart() }
+            ) else emptyArray<Pair<String, () -> Unit>>()),
             "Settings" to { showSettings() }
         )
         var i = 0
@@ -1023,9 +1025,9 @@ class MainActivity : Activity() {
         fun add(cat: Int, c: View) { cards.add(cat to c) }
         // Backup: the only tool section in Settings
         add(2, settingsGroup("Backup", "Copies that stay with you: on this ${deviceWord}, a USB drive or a folder you choose.") {
-            addView(actionRow("usb", "Backup full device", "Files, contacts, calls, calendar and texts.") { backup.fullStart() }, lp(top = 8))
+            addView(actionRow("usb", "Backup full device", if (Distribution.FULL) "Files, contacts, calls, calendar and texts." else "Needs the full version (not on Google Play).") { backup.fullStart() }, lp(top = 8))
             addView(actionRow("folder", "Backup one file", "Copy a single file to a drive or folder.") { backup.oneStart() }, lp(top = 8))
-            addView(actionRow("upload", "Restore from a backup", "Put things back from a Move It backup.") { backup.restoreStart() }, lp(top = 8))
+            addView(actionRow("upload", "Restore from a backup", if (Distribution.FULL) "Put things back from a Move It backup." else "Needs the full version (not on Google Play).") { backup.restoreStart() }, lp(top = 8))
         })
         // Appearance
         add(0, settingsGroup("Appearance", "System, light or dark.") {
@@ -1064,6 +1066,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
             if (chatOn) {
                 addView(actionRow("person", "Your profile", "Your name and photo for paired devices.") { ChatProfileUi.show(this@MainActivity) }, lp(top = 8))
+                addView(switchRow("Copy clipboard items automatically", "Off: a notification with a Copy button appears and your clipboard is never changed by itself.", ClipInbox.auto(this@MainActivity)) { v -> ClipInbox.setAuto(this@MainActivity, v) }, lp(top = 8))
                 addView(actionRow("devices", "Pair devices", "Add a Windows laptop, a phone or a tablet.") { chat.show() }, lp(top = 8))
             }
         })
@@ -1207,7 +1210,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openReleases() {
+    /** store build: tells the person, once and clearly, that this feature is in the sideloaded full version */
+    internal fun showFullBuildOnly(feature: String) {
+        showSheet("Full version only", Distribution.storeNote(feature),
+            listOf(Triple("Get the full version", true, { openReleases() }), Triple("Close", false, { })))
+    }
+
+    internal fun openReleases() {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Aryangupta-builds/Move-it/releases"))) } catch (e: Exception) { }
     }
 
@@ -1667,6 +1676,11 @@ class MainActivity : Activity() {
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); handleIntent(i) }
 
     private fun handleIntent(i: Intent?) {
+        i?.getStringExtra("clip_copy")?.let { id ->   // the Copy button of a clipboard notification (Phase 5)
+            i.removeExtra("clip_copy")
+            android.widget.Toast.makeText(this, if (ClipInbox.copy(this, id)) "Copied" else "That clipboard item expired. Ask the other device to send it again.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if (i != null && (i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE)) { handleShare(i); return }
         val d = i?.data ?: return
         // a Local Chat invitation or code opened as a link (moveit://pair#1... / moveit://join#1...): it never pairs by itself, the pairing pages ask first
@@ -2042,7 +2056,7 @@ class MainActivity : Activity() {
             progress(3, 0f, "Looking for contacts…")
             if (!has(Manifest.permission.READ_CONTACTS)) scanned["contacts"] = cat("contacts", "denied", 0, 0, "Permission was not given.")
             else { val n = contactCount(); scanned["contacts"] = cat("contacts", if (n == 0) "empty" else "ok", n, n * 200L, "Sent as one .vcf file (names, phones, emails).") }
-            progress(4, 0f, "Listing apps…"); apps = appList()
+            progress(4, 0f, if (Distribution.FULL) "Listing apps…" else "Skipping the app list…"); apps = if (Distribution.FULL) appList() else JSONArray()
             progress(5, 0f, "Checking accounts…"); accounts = accountList()
             progress(6, 0f, "Scan complete")
             report(100, "Scan complete", "choose")
@@ -2783,7 +2797,7 @@ class MainActivity : Activity() {
     private fun pickFiles() {
         say("Connected to $laptopName. Choose the files to send.", 0x5522C55E)
         sharedForPc?.let { sharedForPc = null; addAndConfirm(it); return }
-        if (browsePick) {
+        if (browsePick && Distribution.FULL) {
             p2p.browseForLaptop({ connected = false; showStage(0) }) { items ->
                 showStage(2)
                 val list = ArrayList<Job>()

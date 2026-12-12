@@ -72,38 +72,80 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(() => open(this, null!));
     }
 
-    // More: four tall (9:16) posters; a group opens into its own posters
+    // More: four wide (16:9) cards in a 2 x 2 grid (one column when the window is narrow); a group opens into its own cards.
+    // The whole section sits in the middle of the page, horizontally and vertically; when it is taller than the window the page scrolls.
     FrameworkElement BuildUtilitiesPanel()
     {
-        var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
+        var shell = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+        shell.Children.Add(host);
+        // vertical centring: the page area below the title is the minimum height of the section
+        SizeChangedEventHandler fit = (_, _) =>
+        {
+            try { shell.MinHeight = Math.Max(0, ToolScroll.ActualHeight - ToolTitle.ActualHeight - 50); } catch { }
+        };
+        shell.Loaded += (_, _) => { try { ToolScroll.SizeChanged -= fit; ToolScroll.SizeChanged += fit; fit(null!, null!); } catch { } };
+        shell.Unloaded += (_, _) => { try { ToolScroll.SizeChanged -= fit; } catch { } };
+
         var cats = UtilCatalog().OrderBy(c => c.head == "Local Chat" ? 0 : 1).ToList();
         void Home()
         {
             ToolTitle.Text = "More";
-            host.Content = PosterRow(cats.Select(c => Poster(c.items[0], c.head, string.Join("\n", c.items.Select(i => i.Title)), () =>
+            host.Content = CardGrid(cats.Select(c => Poster(c.items[0], c.head, string.Join("\n", c.items.Select(i => i.Title)), () =>
             {
                 if (c.items.Length == 1) { OpenUtil(c.items[0].Open); return; }
                 ToolTitle.Text = c.head;
-                var page = new StackPanel { Spacing = 16 };
+                var page = new StackPanel { Spacing = 20, HorizontalAlignment = HorizontalAlignment.Stretch };
                 var back = new Button { Content = "All options", Style = (Style)Application.Current.Resources["MiButton"], HorizontalAlignment = HorizontalAlignment.Center };
                 back.Click += (_, _) => Home();
-                page.Children.Add(PosterRow(c.items.Select(i => Poster(i, i.Title, i.Line, () => OpenUtil(i.Open)))));
+                page.Children.Add(CardGrid(c.items.Select(i => Poster(i, i.Title, i.Line, () => OpenUtil(i.Open))).ToList()));
                 page.Children.Add(back);
                 host.Content = page;
-            })));
+            })).ToList());
         }
         Home();
-        return host;
+        return shell;
     }
 
-    // one row that shrinks to fit a narrow window
-    static FrameworkElement PosterRow(IEnumerable<Button> posters)
+    const double CardGap = 20, CardTwoColumnsFrom = 640;
+
+    // the cards as a grid with equal spacing: 2 columns, or 1 column below 640 px; every card is exactly 16:9 (an odd last card is centred under the others)
+    static FrameworkElement CardGrid(IReadOnlyList<Button> cards)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        foreach (var p in posters) row.Children.Add(p);
-        return new Viewbox { Child = row, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Center };
+        var grid = new Grid { ColumnSpacing = CardGap, RowSpacing = CardGap, MaxWidth = 920, HorizontalAlignment = HorizontalAlignment.Stretch, XYFocusKeyboardNavigation = Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode.Enabled };
+        foreach (var c in cards) grid.Children.Add(c);
+        int cols = 0; double lastW = 0;
+        void Layout()
+        {
+            double w = grid.ActualWidth;
+            if (w < 100 || cards.Count == 0) return;
+            int want = w >= CardTwoColumnsFrom ? 2 : 1;
+            double colW = (w - (want - 1) * CardGap) / want;
+            if (want == cols && Math.Abs(colW - lastW) < 0.5) return;
+            if (want != cols)
+            {
+                cols = want;
+                grid.ColumnDefinitions.Clear(); grid.RowDefinitions.Clear();
+                for (int k = 0; k < cols; k++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                for (int k = 0; k < (cards.Count + cols - 1) / cols; k++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+            lastW = colW;
+            for (int i = 0; i < cards.Count; i++)
+            {
+                var c = cards[i];
+                bool alone = cols == 2 && i == cards.Count - 1 && cards.Count % 2 == 1;
+                Grid.SetRow(c, i / cols); Grid.SetColumn(c, alone ? 0 : i % cols); Grid.SetColumnSpan(c, alone ? 2 : 1);
+                c.HorizontalAlignment = alone ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+                c.Width = alone ? colW : double.NaN;
+                c.Height = Math.Max(150, colW * 9 / 16);
+            }
+        }
+        grid.SizeChanged += (_, _) => Layout();
+        grid.Loaded += (_, _) => Layout();
+        return grid;
     }
 
+    // one card: icon tile, title and subtitle as one block in the middle, the same colours as before; hover and keyboard focus show a light ring
     static Button Poster(UtilItem it, string title, string line, Action open)
     {
         var c = Convert.ToUInt32(it.C1[1..], 16);
@@ -112,13 +154,40 @@ public sealed partial class MainWindow
         bg.GradientStops.Add(new GradientStop { Color = Shade(0.95), Offset = 0 });
         bg.GradientStops.Add(new GradientStop { Color = Shade(0.35), Offset = 1 });
         var white = new SolidColorBrush(Microsoft.UI.Colors.White);
-        var grid = new Grid { Padding = new Thickness(20) };
-        grid.Children.Add(new FontIcon { Glyph = it.Glyph, FontSize = 72, Foreground = white, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 48, 0, 0) });
-        var text = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Bottom };
-        text.Children.Add(new TextBlock { Text = title, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = white, TextWrapping = TextWrapping.Wrap });
-        text.Children.Add(new TextBlock { Text = line, FontSize = 13, Foreground = white, Opacity = 0.9, TextWrapping = TextWrapping.Wrap });
-        grid.Children.Add(text);
-        var b = new Button { Padding = new Thickness(0), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(20), Content = new Border { Width = 225, Height = 400, CornerRadius = new CornerRadius(20), Background = bg, Child = grid } };
+        var tile = new Border
+        {
+            Width = 48, Height = 48, CornerRadius = new CornerRadius(14), HorizontalAlignment = HorizontalAlignment.Left,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(56, 255, 255, 255)),
+            Child = new FontIcon { Glyph = it.Glyph, FontSize = 24, Foreground = white, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+        };
+        AutomationProperties.SetAccessibilityView(tile, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var text = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(22, 14, 22, 14) };
+        text.Children.Add(tile);
+        text.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = white, TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(new TextBlock { Text = line, FontSize = 13, Foreground = white, Opacity = 0.9, TextWrapping = TextWrapping.Wrap, MaxLines = 4, TextTrimming = TextTrimming.CharacterEllipsis });
+        var scale = new ScaleTransform { ScaleX = 1, ScaleY = 1 };
+        var clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        var ring = new Border
+        {
+            CornerRadius = new CornerRadius(20), Background = bg, BorderThickness = new Thickness(3), BorderBrush = clear, Child = text,
+            RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5), RenderTransform = scale
+        };
+        var b = new Button
+        {
+            Padding = new Thickness(0), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(20), Content = ring, Background = clear,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+            UseSystemFocusVisuals = false
+        };
+        bool hover = false, focus = false;
+        void Look()
+        {
+            ring.BorderBrush = focus ? white : hover ? new SolidColorBrush(Windows.UI.Color.FromArgb(140, 255, 255, 255)) : clear;
+            scale.ScaleX = scale.ScaleY = hover || focus ? 1.02 : 1;
+        }
+        b.PointerEntered += (_, _) => { hover = true; Look(); };
+        b.PointerExited += (_, _) => { hover = false; Look(); };
+        b.GotFocus += (_, _) => { focus = b.FocusState == FocusState.Keyboard; Look(); };   // the ring is for the keyboard; a mouse click does not leave it behind
+        b.LostFocus += (_, _) => { focus = false; Look(); };
         AutomationProperties.SetName(b, title + ". " + line);
         b.Click += (_, _) => open();
         return b;
