@@ -59,21 +59,47 @@ public sealed partial class MainWindow
         return ChatRgb(ChatHues[h % (uint)ChatHues.Length]);
     }
 
-    static string ChatInitials(string name)
+    /// the device icon for a paired device (Phase 6a): laptop for Windows, phone for Android. No initials. [kind] "tablet" / "phone" / "laptop" overrides it once a device tells its kind (Phase 6b).
+    static string ChatDeviceGlyph(string? platform, string? kind = null) => kind switch
     {
-        var parts = (name ?? "").Split(new[] { ' ', '-', '_', '.' }, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0) return "?";
-        var s = parts.Length == 1 ? parts[0].Substring(0, Math.Min(2, parts[0].Length)) : parts[0].Substring(0, 1) + parts[1].Substring(0, 1);
-        return s.ToUpperInvariant();
+        "tablet" => "\uE70A", "phone" => "\uE8EA", "laptop" => "\uE7F8",
+        _ => platform == "android" ? "\uE8EA" : "\uE7F8"
+    };
+
+    static readonly Dictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage> chatPhotoCache = new();
+
+    /// a brush that paints a profile photo (base64 JPEG); [key] names this picture version so it is decoded once. null = it cannot be shown.
+    static ImageBrush? ChatPhotoBrush(string key, string b64)
+    {
+        try
+        {
+            if (b64.Length == 0) return null;
+            if (!chatPhotoCache.TryGetValue(key, out var bmp))
+            {
+                if (chatPhotoCache.Count > 64) chatPhotoCache.Clear();
+                bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                bmp.SetSource(new MemoryStream(Convert.FromBase64String(b64)).AsRandomAccessStream());
+                chatPhotoCache[key] = bmp;
+            }
+            return new ImageBrush { ImageSource = bmp, Stretch = Stretch.UniformToFill };
+        }
+        catch { return null; }
     }
 
-    /// a round picture with the initials (or a people icon for a group); online = a small green dot (null = no dot)
-    static FrameworkElement ChatAvatar(string name, double size, bool group = false, bool? online = null)
+    /// a round picture: the photo the device sent (or, with [own], our own photo); without one a device icon (a people icon for a group). online = a small green dot (null = no dot). [name] only picks the colour.
+    static FrameworkElement ChatAvatar(string name, double size, bool group = false, bool? online = null, string? platform = null, string? peerId = null, bool own = false)
     {
         var g = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
-        g.Children.Add(new Ellipse { Width = size, Height = size, Fill = ChatHue(name) });
-        if (group) g.Children.Add(new FontIcon { Glyph = "\uE716", FontSize = size * 0.46, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-        else g.Children.Add(new TextBlock { Text = ChatInitials(name), FontSize = size * 0.38, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        ImageBrush? photo = null;
+        string kind = "";
+        if (own) { var o = ChatProfiles.Own(); photo = ChatPhotoBrush("own:" + o.Ver, o.Photo); kind = ChatProfiles.OwnKind; }
+        else if (!group && peerId != null && ChatProfiles.Peer(peerId) is { } pp) { photo = ChatPhotoBrush(peerId + ":" + pp.Ver, pp.Photo); kind = pp.Kind; }
+        if (photo != null) g.Children.Add(new Ellipse { Width = size, Height = size, Fill = photo });
+        else
+        {
+            g.Children.Add(new Ellipse { Width = size, Height = size, Fill = ChatHue(name) });
+            g.Children.Add(new FontIcon { Glyph = group ? "\uE716" : ChatDeviceGlyph(own ? "windows" : platform, kind), FontSize = size * 0.46, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        }
         if (online == true)
             g.Children.Add(new Ellipse { Width = size * 0.27, Height = size * 0.27, Fill = ChatRgb("#2FD07A"), Stroke = ChatPBar, StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
         AutomationProperties.SetAccessibilityView(g, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
@@ -114,14 +140,16 @@ public sealed partial class MainWindow
     }
 
     /// one line of the contact-info panel: icon, text, optional grey second line
-    Button ChatInfoRow(string glyph, string text, string? sub, Func<Task> act)
+    Button ChatInfoRow(string glyph, string text, string? sub, Func<Task> act, bool danger = false)
     {
         var content = new Grid { ColumnSpacing = 14 };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var icon = new FontIcon { Glyph = glyph, FontSize = 17, Foreground = ChatPSub, VerticalAlignment = VerticalAlignment.Center, Width = 22 };
+        var icon = new FontIcon { Glyph = glyph, FontSize = 17, Foreground = danger ? ChatRgb("#EF4444") : ChatPSub, VerticalAlignment = VerticalAlignment.Center, Width = 22 };
         var tx = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
-        tx.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
+        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+        if (danger) label.Foreground = ChatRgb("#EF4444");
+        tx.Children.Add(label);
         if (!string.IsNullOrEmpty(sub)) tx.Children.Add(new TextBlock { Text = sub, FontSize = 12, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
         Grid.SetColumn(icon, 0); Grid.SetColumn(tx, 1);
         content.Children.Add(icon); content.Children.Add(tx);
@@ -133,6 +161,33 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(b, text + (string.IsNullOrEmpty(sub) ? "" : ", " + sub));
         b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", ex.Message); } };
         return b;
+    }
+
+    readonly HashSet<string> chatAdvancedOpen = new();   // conversations whose Advanced section is open
+
+    /// a section that is closed until its row is pressed (Phase 5: Advanced). [rows] are indented under it.
+    FrameworkElement ChatAdvancedSection(string key, string title, string sub, params FrameworkElement[] rows)
+    {
+        var inner = new StackPanel { Spacing = 2, Margin = new Thickness(22, 0, 0, 0), Visibility = chatAdvancedOpen.Contains(key) ? Visibility.Visible : Visibility.Collapsed };
+        foreach (var r in rows) inner.Children.Add(r);
+        var chevron = new FontIcon { Glyph = "\uE76C", FontSize = 12, Foreground = ChatPSub, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5), RenderTransform = new RotateTransform { Angle = inner.Visibility == Visibility.Visible ? 90 : 0 } };
+        Button? head = null;
+        head = ChatInfoRow("\uE713", title, sub, () =>
+        {
+            var open = inner.Visibility != Visibility.Visible;
+            inner.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            ((RotateTransform)chevron.RenderTransform).Angle = open ? 90 : 0;
+            if (open) chatAdvancedOpen.Add(key); else chatAdvancedOpen.Remove(key);
+            AutomationProperties.SetName(head!, title + ", " + (open ? "open" : "closed"));
+            return Task.CompletedTask;
+        });
+        var g = (Grid)head.Content;
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(chevron, 2); g.Children.Add(chevron);
+        AutomationProperties.SetName(head, title + ", " + (inner.Visibility == Visibility.Visible ? "open" : "closed"));
+        var box = new StackPanel { Spacing = 2 };
+        box.Children.Add(head); box.Children.Add(inner);
+        return box;
     }
 
     // ---- the files part of the attach menu (the same actions the old buttons had) ----
@@ -341,14 +396,19 @@ public sealed partial class MainWindow
 
     FrameworkElement BuildDeviceConversationView(string key, ChatDevice d, Action render)
     {
-        var title = d.Nickname.Length > 0 ? d.Nickname : d.Name;
+        var title = ChatProfiles.NameOf(d);
         var status = new TextBlock { Text = ChatShortPresence(d.Id), Tag = "short", FontSize = 12, Foreground = ChatPSub, TextTrimming = TextTrimming.CharacterEllipsis };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);   // a screen reader says when the device connects or goes away
         chatPresenceLabels[d.Id] = status;
 
         var messages = new StackPanel { Spacing = 0, Margin = new Thickness(16, 8, 16, 10) };
-        messages.Children.Add(ChatEncryptionChip(() => "Messages are sent only over an encrypted connection to this device (its identity is verified first, and every connection uses new keys). If no such connection can be made, nothing is sent. "
-            + ChatSavedText() + "\n\n" + ChatSecurityText(d) + "\n\nOne-view: the other person can open it once, then the text is erased on both devices (an unopened one is erased after 7 days). It is sent only while the other device is connected and runs a version that supports it. Move It blocks screenshots of its window while it is open where Windows allows it, but it cannot stop someone from photographing the screen or copying what they read."));
+        messages.Children.Add(ChatEncryptionChip(() => new List<ChatInfoSection>
+        {
+            new("\uE72E", "Private between the two devices", "Messages are sent only over an encrypted connection to this device.\nIts identity is checked first and every connection uses new keys.\nIf no safe connection can be made, nothing is sent."),
+            new("\uE74E", "Saved on this laptop", ChatSavedText()),
+            new("\uE77B", "Is this the right device?", ChatSecurityText(d)),
+            new("\uE7B3", "One-view messages", "The other person can open one once, then the text is erased on both devices (an unopened one is erased after 7 days).\nIt works only while the other device is connected and up to date.\nMove It blocks screenshots of its window where Windows allows it, but it cannot stop someone photographing the screen or copying what they read.")
+        }));
         var list = ChatDeviceMessageList(d, render);
         list.Margin = new Thickness(0);
         messages.Children.Add(list);
@@ -380,33 +440,53 @@ public sealed partial class MainWindow
         Task Nick() => ChatNick(d, render);
         Task Safety() => ChatSafetyNumber(d, render);
         Task Disappear() => ChatDisappearDevice(d, render);
+        Task Mute() { ChatStore.SetMuted(d.Id, !ChatStore.Muted(d.Id)); render(); return Task.CompletedTask; }
+        Task Remove() => ChatRemoveDevice(d, render);
+        async Task Clear()
+        {
+            if (!await Confirm("Clear this chat?", $"All messages with \"{title}\" are erased from this laptop, including messages that were not sent yet.\n\nNot deleted: \"{title}\" keeps its own copy, and files you already saved stay.", "Clear chat", "Cancel")) return;
+            ChatStore.Clear(d.Id); ChatForgetFiles(d.Id); render(); ChatSideSoon();
+        }
 
         FrameworkElement Info()
         {
             var ips = ChatPeers.Ips(d.Id);
             var p = new StackPanel { Spacing = 2 };
-            p.Children.Add(ChatInfoHead(title, (d.Platform == "android" ? "Android" : "Windows") + (ips.Count > 0 ? "  •  " + string.Join(", ", ips) : "  •  address not known yet"), false, ChatEngine.IsOnline(d.Id)));
-            p.Children.Add(ChatInfoRow("\uE70F", "Nickname", d.Nickname.Length > 0 ? d.Nickname + " (only you see it)" : "Only you see it", Nick));
-            p.Children.Add(ChatInfoRow("\uE72E", "Safety number", SafetyLine(d), Safety));
-            p.Children.Add(ChatInfoRow("\uE823", "Disappearing messages", ChatTimerLabel(ChatStore.Timer(d.Id)), Disappear));
-            p.Children.Add(ChatInfoRow("\uE774", "Remote access", null, () => ChatRemoteDialog(d)));
-            p.Children.Add(ChatInfoRow("\uE707", "Set address", ips.Count > 0 ? ips[0] : "Not known yet", SetAddress));
-            p.Children.Add(ChatInfoRow("\uE896", "Default hosting time for files", null, ChatPickHostingTime));
+            p.Children.Add(ChatInfoHead(title, (d.Platform == "android" ? "Android" : "Windows") + (ips.Count > 0 ? "  •  " + string.Join(", ", ips) : "  •  address not known yet"), false, ChatEngine.IsOnline(d.Id), d.Platform, d.Id));
+            var muted = ChatStore.Muted(d.Id);
+            p.Children.Add(ChatInfoRow("\uE70F", "Nickname", d.Nickname.Length > 0 ? d.Nickname + " (only you see it)" : "Only you see it.", Nick));
             p.Children.Add(ChatInfoRow("\uE721", "Search in this chat", null, () => { ChatToggleSearch(key, render); return Task.CompletedTask; }));
+            p.Children.Add(ChatInfoRow(muted ? "\uE7ED" : "\uE7EE", muted ? "Unmute notifications" : "Mute notifications", muted ? "Notifications for this device are off." : "No notification for new messages from this device.", Mute));
+            p.Children.Add(ChatInfoRow("\uE823", "Disappearing messages", ChatTimerLabel(ChatStore.Timer(d.Id)), Disappear));
+            p.Children.Add(ChatInfoRow("\uE72E", "Verify this device", SafetyLine(d), Safety));
+            p.Children.Add(ChatInfoRow("\uE894", "Clear chat", "Erases the messages on this laptop only.", Clear));
+            p.Children.Add(ChatAdvancedSection(key, "Advanced", "Address, remote access and hosting time",
+                ChatInfoRow("\uE707", "Set address", ips.Count > 0 ? ips[0] : "Not known yet. Type the other device's IP address when it is not found by itself.", SetAddress),
+                ChatInfoRow("\uE774", "Remote access", "Chat with this device over the internet, only while you allow it.", () => ChatRemoteDialog(d)),
+                ChatInfoRow("\uE896", "Default hosting time", "How long this laptop keeps receiving after you send a file.", ChatPickHostingTime)));
+            p.Children.Add(ChatInfoRow("\uE74D", "Remove device", "Deletes the pairing and this chat from this laptop. It asks first.", Remove, true));
             p.Children.Add(new TextBlock { Text = ChatSecurityText(d), FontSize = 12, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12, 14, 12, 6) });
             return p;
         }
-        static string SafetyLine(ChatDevice dd) { try { return ChatSafety.IsVerified(dd) ? "Compared by you" : "Not compared yet"; } catch { return ""; } }
+        static string SafetyLine(ChatDevice dd) { try { return ChatSafety.IsVerified(dd) ? "Verified: you compared the numbers." : "Not verified yet. Compare a number with the other device to be sure nobody sat between you."; } catch { return ""; } }
 
-        var more = new MenuFlyout();
-        void AddMore(string text, Func<Task> act) { var mi = new MenuFlyoutItem { Text = text }; mi.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", ex.Message); } }; more.Items.Add(mi); }
-        AddMore("Contact info", () => { ChatToggleInfo(key, render); return Task.CompletedTask; });
-        AddMore("Search in chat", () => { ChatToggleSearch(key, render); return Task.CompletedTask; });
-        AddMore("Disappearing messages", Disappear);
-        AddMore("Safety number", Safety);
-        AddMore("Nickname", Nick);
+        var more = new MenuFlyout();   // only what is used every day; the rest is in Contact info (Advanced)
+        void AddMore(string text, string glyph, Func<Task> act, bool danger = false)
+        {
+            var mi = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph } };
+            if (danger) mi.Foreground = ChatRgb("#EF4444");
+            mi.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", ex.Message); } };
+            more.Items.Add(mi);
+        }
+        var mutedNow = ChatStore.Muted(d.Id);
+        AddMore("Contact info", "\uE77B", () => { ChatToggleInfo(key, render); return Task.CompletedTask; });
+        AddMore("Search", "\uE721", () => { ChatToggleSearch(key, render); return Task.CompletedTask; });
+        AddMore(mutedNow ? "Unmute notifications" : "Mute notifications", mutedNow ? "\uE7ED" : "\uE7EE", Mute);
+        AddMore("Disappearing messages", "\uE823", Disappear);
+        AddMore("Clear chat", "\uE894", Clear);
+        AddMore("Remove device", "\uE74D", Remove, true);
 
-        var frame = ChatConvFrame(key, title, false, true, ChatEngine.IsOnline(d.Id), status, messages, composer, Info, more, render);
+        var frame = ChatConvFrame(key, title, false, true, ChatEngine.IsOnline(d.Id), status, messages, composer, Info, more, render, d.Platform);
         ChatEnableDrop(frame, d.Id);
         return frame;
     }
@@ -417,7 +497,12 @@ public sealed partial class MainWindow
         var status = new TextBlock { Text = "Group  •  " + g.Members.Count + (g.Members.Count == 1 ? " device" : " devices"), FontSize = 12, Foreground = ChatPSub, TextTrimming = TextTrimming.CharacterEllipsis };
 
         var messages = new StackPanel { Spacing = 0, Margin = new Thickness(16, 8, 16, 10) };
-        messages.Children.Add(ChatEncryptionChip(() => "Messages go to the owner of the group, which forwards them to the others, so the owner's device must be on with chat open (or receiving in the background). Each message is signed by its sender.\n\nOne-view: each member can open it once, then the text is erased on that device (an unopened one is erased after 7 days). It is sent only to devices that run a version that supports it, and you are not told who opened it. Move It blocks screenshots of its window while it is open where Windows allows it, but it cannot stop someone from photographing the screen or copying what they read."));
+        messages.Children.Add(ChatEncryptionChip(() => new List<ChatInfoSection>
+        {
+            new("\uE716", "Through the group owner", "Messages go to the owner of the group, which forwards them to the others.\nSo the owner's device must be on with chat open (or receiving in the background)."),
+            new("\uE72E", "Signed and encrypted", "Each message is signed by its sender and sent over an encrypted connection."),
+            new("\uE7B3", "One-view messages", "Each member can open one once, then the text is erased on that device (an unopened one is erased after 7 days).\nIt is sent only to devices that support it, and you are not told who opened it.\nMove It blocks screenshots of its window where Windows allows it, but it cannot stop someone photographing the screen or copying what they read.")
+        }));
         var list = ChatGroupMessageList(g, render);
         list.Margin = new Thickness(0);
         messages.Children.Add(list);
@@ -508,22 +593,25 @@ public sealed partial class MainWindow
     }
 
     /// the centred "messages are encrypted" note; clicking it shows the full explanation that used to fill the top of the page
-    UIElement ChatEncryptionChip(Func<string> full)
+    UIElement ChatEncryptionChip(Func<List<ChatInfoSection>> sections)
     {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        line.Children.Add(new FontIcon { Glyph = "\uE72E", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+        line.Children.Add(new TextBlock { Text = "Messages are end-to-end encrypted. Click for details.", FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
         var chip = new Button
         {
-            Content = new TextBlock { Text = "\uD83D\uDD12  Messages are end-to-end encrypted. Click for details.", FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
+            Content = line,
             HorizontalAlignment = HorizontalAlignment.Center, Background = ChatPChip, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 2, 0, 8)
         };
         AutomationProperties.SetName(chip, "Messages are end-to-end encrypted. Open for details.");
-        chip.Click += async (_, _) => await Msg("Encryption and privacy", full());
+        chip.Click += async (_, _) => await ChatInfoDialog("Encryption and privacy", sections());
         return chip;
     }
 
-    FrameworkElement ChatInfoHead(string title, string sub, bool group, bool online)
+    FrameworkElement ChatInfoHead(string title, string sub, bool group, bool online, string? platform = null, string? peerId = null)
     {
         var p = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 14) };
-        var av = ChatAvatar(title, 88, group, group ? null : online); av.HorizontalAlignment = HorizontalAlignment.Center;
+        var av = ChatAvatar(title, 88, group, group ? null : online, platform, peerId); av.HorizontalAlignment = HorizontalAlignment.Center;
         p.Children.Add(av);
         p.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
         p.Children.Add(new TextBlock { Text = sub, FontSize = 12, Foreground = ChatPSub, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
@@ -531,7 +619,7 @@ public sealed partial class MainWindow
     }
 
     /// header, optional search strip, the scrolling messages, the composer, and the contact-info panel on top at the right
-    FrameworkElement ChatConvFrame(string key, string title, bool group, bool isDevice, bool online, TextBlock status, StackPanel messages, FrameworkElement composer, Func<FrameworkElement> info, MenuFlyout more, Action render)
+    FrameworkElement ChatConvFrame(string key, string title, bool group, bool isDevice, bool online, TextBlock status, StackPanel messages, FrameworkElement composer, Func<FrameworkElement> info, MenuFlyout more, Action render, string? platform = null, string? peerId = null)
     {
         var grid = new Grid();
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -552,7 +640,7 @@ public sealed partial class MainWindow
         var names = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
         names.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 });
         names.Children.Add(status);
-        var av = ChatAvatar(title, 40, group, isDevice ? online : null);
+        var av = ChatAvatar(title, 40, group, isDevice ? online : null, platform, isDevice ? key : null);
         Grid.SetColumn(av, 0); Grid.SetColumn(names, 1);
         who.Children.Add(av); who.Children.Add(names);
         var whoBtn = new Button { Content = who, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Background = ChatPClear, BorderThickness = new Thickness(0), Padding = new Thickness(4, 2, 4, 2), CornerRadius = new CornerRadius(10) };

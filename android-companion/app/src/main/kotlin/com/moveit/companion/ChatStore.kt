@@ -32,6 +32,13 @@ object ChatStore {
     fun timer(c: Context, peer: String) = c.getSharedPreferences("moveit_chat_timer", Context.MODE_PRIVATE).getLong(peer, 0)
     fun setTimer(c: Context, peer: String, s: Long) = c.getSharedPreferences("moveit_chat_timer", Context.MODE_PRIVATE).edit().putLong(peer, s).apply()
 
+    /** Mute (Phase 5): no notification for new messages of this device. Messages are still received and kept. */
+    fun muted(c: Context, peer: String) = c.getSharedPreferences("moveit_chat_mute", Context.MODE_PRIVATE).getBoolean(peer, false)
+    fun setMuted(c: Context, peer: String, on: Boolean) = c.getSharedPreferences("moveit_chat_mute", Context.MODE_PRIVATE).edit().apply { if (on) putBoolean(peer, true) else remove(peer) }.apply()
+
+    /** Clear chat (Phase 5): every message of this conversation is erased from THIS phone (the other device keeps its own copy). Messages that were not sent yet are erased too. */
+    fun clear(c: Context, peer: String) { synchronized(gate) { try { file(c, peer).delete() } catch (e: Exception) { } } }
+
     private fun expire(c: Context, peer: String, list: MutableList<ChatMsg>) {
         val now = System.currentTimeMillis(); var changed = false
         for (i in list.indices) {

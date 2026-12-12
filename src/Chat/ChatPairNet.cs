@@ -75,6 +75,9 @@ public static class ChatPairNet
 
     public static void Stop() { lock (gate) StopLocked(); }
 
+    /// a pairing invitation is open right now (Phase 8B: a server join waits until it is over)
+    public static bool Hosting { get { lock (gate) return listener != null; } }
+
     static void StopLocked()
     {
         try { cts?.Cancel(); } catch { }

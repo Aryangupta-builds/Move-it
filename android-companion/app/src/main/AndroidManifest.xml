@@ -106,5 +106,7 @@
         <service android:name=".ShareService" android:exported="false" android:foregroundServiceType="dataSync|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Temporary file-sharing link server that the user starts and stops" />
         </service>
+        <!-- Phase 4a: a received chat file can be handed to one other app (Open), read only, only from the Local Chat "received" folder -->
+        <provider android:name=".ChatFileProvider" android:authorities="com.moveit.companion.chatfiles" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

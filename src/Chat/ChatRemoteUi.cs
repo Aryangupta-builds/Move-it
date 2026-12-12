@@ -55,7 +55,7 @@ public sealed partial class MainWindow
                 body0.Children.Add(relayBox); body0.Children.Add(relayRow); body0.Children.Add(relayResult);
             }
             var dlg = new ContentDialog
-            {
+            { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                 Title = "Remote access", Content = body0,
                 PrimaryButtonText = on ? "Turn off (revoke)" : "Turn on...", SecondaryButtonText = on ? "This device..." : "", CloseButtonText = "Close",
                 XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
@@ -73,7 +73,7 @@ public sealed partial class MainWindow
                 warn.Children.Add(pick);
                 warn.Children.Add(new TextBlock { Text = "Opening port " + ChatRemote.DefaultPort + " on your router makes it visible on the internet. Only paired and allowed devices get any answer, but open it only when you need it and close it again afterwards. Files over remote stay off until you allow them.", TextWrapping = TextWrapping.Wrap });
                 var r1 = await new ContentDialog
-                {
+                { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                     Title = "Turn on remote access", Content = warn, PrimaryButtonText = "Turn on", CloseButtonText = "Cancel",
                     XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
                 }.ShowAsync();
@@ -95,7 +95,7 @@ public sealed partial class MainWindow
             };
             body.Children.Add(test); body.Children.Add(result);
             var r2 = await new ContentDialog
-            {
+            { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                 Title = "Allow this device remotely", Content = body, PrimaryButtonText = "Save", SecondaryButtonText = allowed != null ? "Stop allowing" : "", CloseButtonText = "Cancel",
                 XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
             }.ShowAsync();

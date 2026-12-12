@@ -65,7 +65,7 @@ public sealed partial class MainWindow
 
     void AddChatDeviceList(StackPanel root, Action render)
     {
-        var devices = ChatDevices.All().Where(d => d.Approved).OrderBy(d => (d.Nickname.Length > 0 ? d.Nickname : d.Name), StringComparer.CurrentCultureIgnoreCase).ToList();
+        var devices = ChatDevices.All().Where(d => d.Approved).OrderBy(d => (ChatProfiles.NameOf(d)), StringComparer.CurrentCultureIgnoreCase).ToList();
         if (devices.Count == 0)
         {
             root.Children.Add(ChatEmptyState("\uE716", "No paired devices yet",
@@ -76,14 +76,14 @@ public sealed partial class MainWindow
 
         foreach (var d in devices)
         {
-            var label = d.Nickname.Length > 0 ? d.Nickname : d.Name;
+            var label = ChatProfiles.NameOf(d);
             var card = new StackPanel { Spacing = 10 };
             var head = new Grid { ColumnSpacing = 12 };
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var avatar = ChatAvatar(label, 46, false, ChatEngine.IsOnline(d.Id));
+            var avatar = ChatAvatar(label, 46, false, ChatEngine.IsOnline(d.Id), d.Platform, d.Id);
 
             var tx = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
             tx.Children.Add(new TextBlock { Text = label, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
@@ -94,7 +94,7 @@ public sealed partial class MainWindow
             chatPresenceLabels[d.Id] = presence;   // follows the connection live
             status.Children.Add(presence);
             tx.Children.Add(status);
-            tx.Children.Add(new TextBlock { Text = (d.Nickname.Length > 0 ? d.Name + "  •  " : "") + "ID " + d.Id[..Math.Min(12, d.Id.Length)] + "  •  Paired " + DateTimeOffset.FromUnixTimeMilliseconds(d.LastSeen).LocalDateTime.ToString("g"), FontSize = 11, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
+            tx.Children.Add(new TextBlock { Text = (ChatProfiles.NameOf(d) != d.Name ? d.Name + "  •  " : "") + "ID " + d.Id[..Math.Min(12, d.Id.Length)] + "  •  Paired " + DateTimeOffset.FromUnixTimeMilliseconds(d.LastSeen).LocalDateTime.ToString("g"), FontSize = 11, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
             tx.Children.Add(new TextBlock { Text = ChatSecurityText(d), FontSize = 11, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
@@ -115,9 +115,9 @@ public sealed partial class MainWindow
             }
             Item(isOpen ? "Close messages" : "Messages", () => { openChatPeer = isOpen ? null : d.Id; render(); return Task.CompletedTask; });
             Item("Rename (nickname)", async () => { await RenameChatDevice(d); render(); });
-            Item("Safety number", async () => { await ShowSafetyNumber(d); render(); });
+            Item("Verify this device", async () => { await ShowSafetyNumber(d); render(); });
             fly.Items.Add(new MenuFlyoutSeparator());
-            Item("Remove", async () => await ChatRemoveDevice(d, render), danger: true);
+            Item("Remove device", async () => await ChatRemoveDevice(d, render), danger: true);
             more.Flyout = fly;
             actions.Children.Add(more);
 
@@ -129,12 +129,20 @@ public sealed partial class MainWindow
         }
     }
 
+    /// Remove device (Phase 5): says what is deleted, asks first, then deletes exactly that
     async Task ChatRemoveDevice(ChatDevice d, Action render)
     {
         var inGroups = ChatGroups.OwnedWith(d.Id);
-        var extra = inGroups.Count == 0 ? "" : $" It will also be removed from {inGroups.Count} of your groups and their key version goes up.";
-        if (!await Confirm("Remove this device?", $"\"{(d.Nickname.Length > 0 ? d.Nickname : d.Name)}\" will no longer be trusted for chat on this laptop. It can be paired again later with a new invitation." + extra, "Remove", "Cancel")) return;
+        var who = ChatProfiles.NameOf(d);
+        var groups = inGroups.Count == 0 ? "" : $"\n\u2022 It is removed from {inGroups.Count} of your groups, and their key version goes up.";
+        if (!await Confirm("Remove this device?",
+            $"\"{who}\" is removed from this laptop.\n\nDeleted from this laptop:\n\u2022 The pairing: it can no longer connect or be trusted for chat.\n\u2022 Your chat with it: all messages, waiting one-view pictures and file bubbles.{groups}\n\nNot deleted: files you already saved, and the chat on \"{who}\" itself. You can pair again later with a new invitation.",
+            "Remove", "Cancel")) return;
         ChatGroups.RevokeEverywhere(d.Id);
-        ChatDevices.Remove(d.Id); ChatSafety.Forget(d.Id); ChatRelaySecret.Forget(d.Id); ChatReadMarks.Forget(d.Id); ChatEngine.Disconnect(d.Id); render();   // its chat session ends with it
+        ChatDevices.Remove(d.Id); ChatProfiles.ForgetPeer(d.Id); ChatSafety.Forget(d.Id); ChatRelaySecret.Forget(d.Id); ChatReadMarks.Forget(d.Id); ChatEngine.Disconnect(d.Id);   // its chat session ends with it
+        try { foreach (var m in ChatOneViewFiles.List(d.Id)) ChatOneViewFiles.Delete(d.Id, m.Id); } catch { }
+        ChatStore.Forget(d.Id); ChatForgetFiles(d.Id);
+        if (openChatPeer == d.Id) openChatPeer = null;
+        render(); chatSideRender?.Invoke();
     }
 }

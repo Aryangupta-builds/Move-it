@@ -140,6 +140,9 @@ object ChatPairNet {
         }
     }
 
+    /** a pairing invitation is open right now (Phase 8B: a server join waits until it is over) */
+    val hosting: Boolean get() = synchronized(this) { server?.isClosed == false }
+
     @Synchronized fun stop() { try { server?.close() } catch (e: Exception) { }; server = null; ChatPairing.revokeInvites() }
 
     /**

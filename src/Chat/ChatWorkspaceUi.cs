@@ -78,7 +78,7 @@ public static class ChatReadMarks
     public static void Forget(string key) { lock (gate) { var d = Load(); if (d.Remove(key)) Save(); } }
 }
 
-public sealed record ChatListItem(string Key, string Title, string Preview, long Ts, int Unread, bool Online, bool Group);
+public sealed record ChatListItem(string Key, string Title, string Preview, long Ts, int Unread, bool Online, bool Group, string Platform = "");
 
 public sealed partial class MainWindow
 {
@@ -87,6 +87,7 @@ public sealed partial class MainWindow
     Action? chatSideRender;                // draws the list of conversations again (a message, a connection or a selection changed)
     TextBox? chatSideSearch;
     SizeChangedEventHandler? chatWorkspaceSize;
+    SizeChangedEventHandler? chatScrollSize;   // the page area itself (below the window header) changed: the chat re-fits so it fills it exactly
     Microsoft.UI.Dispatching.DispatcherQueueTimer? chatSideTimer;   // many events in a short time (file progress) draw the list only once
     const double ChatWideFrom = 760;       // content width from which the list is shown next to the conversation
 
@@ -105,7 +106,7 @@ public sealed partial class MainWindow
             var h = ChatStore.History(d.Id);
             var last = h.Count > 0 ? h[^1] : null;
             var preview = last == null ? (d.Platform == "android" ? "Android" : "Windows") : (last.View != 0 ? "One-view message" : (last.Mine ? "You: " : "") + ChatOneLine(last.Text));
-            items.Add(new ChatListItem(d.Id, d.Nickname.Length > 0 ? d.Nickname : d.Name, preview, last?.Ts ?? 0, ChatReadMarks.Unread(d.Id, h.Select(m => (m.Id, m.Mine)).ToList()), ChatEngine.IsOnline(d.Id), false));
+            items.Add(new ChatListItem(d.Id, ChatProfiles.NameOf(d), preview, last?.Ts ?? 0, ChatReadMarks.Unread(d.Id, h.Select(m => (m.Id, m.Mine)).ToList()), ChatEngine.IsOnline(d.Id), false, d.Platform));
         }
         foreach (var g in ChatGroups.All().Where(x => ChatGroups.Intact(x)))
         {
@@ -146,15 +147,32 @@ public sealed partial class MainWindow
         }
     }
 
+    /// Local Chat uses the whole page area: no big centred title (it sits in the chat's own slim top bar), no side margins, no 1000 px limit.
+    /// on=false gives the normal tool-page look back for the next tool.
+    void ChatCompact(bool on)
+    {
+        try
+        {
+            ToolTitle.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+            ToolBody.Margin = on ? new Thickness(8, 4, 8, 8) : new Thickness(12, 8, 12, 24);
+            ToolBody.MaxWidth = on ? double.PositiveInfinity : 1000;
+            ToolBody.Tag = on ? "compact" : null;
+            if (!on) ToolBody.Width = double.NaN;
+            FitBody(ToolScroll, ToolBody);
+        }
+        catch { }
+    }
+
     /// the page and, next to it, the list of conversations (hidden when the window is narrow)
     FrameworkElement BuildChatWorkspace(FrameworkElement content)
     {
+        ChatCompact(true);
         var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
         var sideCol = new ColumnDefinition { Width = chatWide ? new GridLength(320) : new GridLength(0) };
         grid.ColumnDefinitions.Add(sideCol);
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var side = new Grid { RowSpacing = 8, Margin = new Thickness(0, 0, 12, 0), Padding = new Thickness(16, 12, 16, 12), CornerRadius = new CornerRadius(14), Background = ChatPBar, Visibility = chatWide ? Visibility.Visible : Visibility.Collapsed };
+        var side = new Grid { RowSpacing = 8, Margin = new Thickness(0, 0, 10, 0), Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(14), Background = ChatPBar, Visibility = chatWide ? Visibility.Visible : Visibility.Collapsed };
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -173,9 +191,8 @@ public sealed partial class MainWindow
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var beta = ChatBetaBadge();
-        Grid.SetColumn(headText, 0); Grid.SetColumn(beta, 1); Grid.SetColumn(manage, 3);
-        head.Children.Add(headText); head.Children.Add(beta); head.Children.Add(manage);
+        Grid.SetColumn(headText, 0); Grid.SetColumn(manage, 3);
+        head.Children.Add(headText); head.Children.Add(manage);
         var list = new StackPanel { Spacing = 2 };
         var listScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
         Grid.SetRow(head, 0); Grid.SetRow(search, 1); Grid.SetRow(listScroll, 3);
@@ -196,13 +213,27 @@ public sealed partial class MainWindow
         Grid.SetColumn(side, 0); Grid.SetColumn(content, 1);
         grid.Children.Add(side); grid.Children.Add(content);
 
+        // slim top bar: the page title and BETA sit here, small, instead of a big centred heading above everything
+        var barTitle = new TextBlock { Text = "Local Chat", FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetHeadingLevel(barTitle, AutomationHeadingLevel.Level1);
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Height = 36, Margin = new Thickness(6, 0, 6, 6) };
+        bar.Children.Add(barTitle); bar.Children.Add(ChatBetaBadge());
+        var shell = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+        shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        shell.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(bar, 0); Grid.SetRow(grid, 1);
+        shell.Children.Add(bar); shell.Children.Add(grid);
+
         // the layout follows the WINDOW (the page is centred and takes only the width of its content, so its own width cannot tell)
         void Fit(double windowW, double windowH)
         {
             var wide = windowW >= ChatWideFrom + 140;
-            grid.Height = wide ? Math.Max(460, windowH - 190) : double.NaN;   // the list and the conversation scroll inside; the page itself does not grow without end
-            grid.Width = wide ? Math.Clamp(windowW - 120, 700, 1400) : double.NaN;
-            try { ToolBody.MaxWidth = wide ? 1440 : 1000; ToolCloseBtn.Visibility = wide ? Visibility.Collapsed : Visibility.Visible; FitBody(ToolScroll, ToolBody); } catch { }   // the chat uses the whole window; Back (top left) closes it
+            // fill the page area exactly (measured, not guessed from the window): the list and the conversation scroll inside, the page itself does not scroll
+            double availH = ToolScroll.ActualHeight > 200 ? ToolScroll.ActualHeight - 14 : windowH - 120;
+            double availW = ToolScroll.ActualWidth > 200 ? ToolScroll.ActualWidth - 20 : windowW - 100;
+            shell.Height = wide ? Math.Max(420, availH) : double.NaN;
+            shell.Width = wide ? Math.Max(700, availW) : double.NaN;
+            try { ToolCloseBtn.Visibility = wide ? Visibility.Collapsed : Visibility.Visible; FitBody(ToolScroll, ToolBody); } catch { }   // the chat uses the whole window; Back (top left) closes it
             if (!wide) ChatFitNarrow(windowW, windowH);
             if (wide == chatWide) return;
             chatWide = wide; sideCol.Width = wide ? new GridLength(320) : new GridLength(0); side.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
@@ -210,6 +241,8 @@ public sealed partial class MainWindow
         }
         chatWorkspaceSize = (_, e) => Fit(e.NewSize.Width, e.NewSize.Height);
         RootGrid.SizeChanged += chatWorkspaceSize;
+        chatScrollSize = (_, _) => Fit(RootGrid.ActualWidth, RootGrid.ActualHeight);   // the tool page becomes visible after this is built: measure again then
+        ToolScroll.SizeChanged += chatScrollSize;
         Fit(RootGrid.ActualWidth, RootGrid.ActualHeight);
 
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control };
@@ -217,7 +250,7 @@ public sealed partial class MainWindow
         grid.KeyboardAccelerators.Add(find);
 
         chatSideRender();
-        return grid;
+        return shell;
     }
 
     Button ChatSideItem(ChatListItem it, bool selected)
@@ -229,7 +262,7 @@ public sealed partial class MainWindow
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var avatar = ChatAvatar(it.Title, 46, it.Group, it.Group ? null : it.Online);
+        var avatar = ChatAvatar(it.Title, 46, it.Group, it.Group ? null : it.Online, it.Platform, it.Group ? null : it.Key);
         var title = new TextBlock { Text = it.Title, FontSize = 15, FontWeight = it.Unread > 0 ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
         var time = new TextBlock { Text = ChatSideTime(it.Ts), FontSize = 11, Foreground = it.Unread > 0 ? ChatPAccent : ChatPSub, VerticalAlignment = VerticalAlignment.Center };
         var sub = new TextBlock { Text = it.Preview, FontSize = 13, Foreground = ChatPSub, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
@@ -264,47 +297,6 @@ public sealed partial class MainWindow
         openChatPeer = key;
         chatRender?.Invoke();
         chatSideRender?.Invoke();
-    }
-
-    /// only the open conversation, in the wide layout. false = it is gone (removed device, deleted or locked group): the caller draws the normal page
-    bool RenderChatFocus(StackPanel root, Action render)
-    {
-        var key = openChatPeer!;
-        var card = new StackPanel { Spacing = 8 };
-        string? newest;
-        if (key.StartsWith("g:"))
-        {
-            var g = ChatGroups.All().FirstOrDefault(x => "g:" + x.Id == key);
-            if (g == null || !ChatGroups.Intact(g)) return false;
-            card.Children.Add(new TextBlock { Text = g.Name, Style = ChatRes("MiSubhead"), TextWrapping = TextWrapping.Wrap });
-            card.Children.Add(new TextBlock { Text = "Group  •  " + g.Members.Count + (g.Members.Count == 1 ? " device" : " devices") + "  •  Key version " + g.Epoch, Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-            var settings = new Button { Content = "Group settings", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
-            settings.Click += (_, _) => { openChatGroup = g.Id; ChatSelect(null); };
-            card.Children.Add(settings);
-            AddGroupConversation(card, g, render);
-            newest = ChatGroupStore.History(g.Id) is { Count: > 0 } gh ? gh[^1].Id : null;
-        }
-        else
-        {
-            var d = ChatDevices.All().FirstOrDefault(x => x.Id == key && x.Approved);
-            if (d == null) return false;
-            card.Children.Add(new TextBlock { Text = d.Nickname.Length > 0 ? d.Nickname : d.Name, Style = ChatRes("MiSubhead"), TextWrapping = TextWrapping.Wrap });
-            var presence = new TextBlock { Text = ChatPresenceText(d.Id), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap };
-            AutomationProperties.SetLiveSetting(presence, AutomationLiveSetting.Polite);   // a screen reader says when the device connects or goes away
-            chatPresenceLabels[d.Id] = presence; card.Children.Add(presence);
-            card.Children.Add(new TextBlock { Text = ChatSecurityText(d), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            var nick = new Button { Content = "Nickname", Style = ChatRes("MiButton") };
-            nick.Click += async (_, _) => { await RenameChatDevice(d); render(); };
-            var safety = new Button { Content = "Safety number", Style = ChatRes("MiButton") };
-            safety.Click += async (_, _) => { await ShowChatSafetyFromWorkspace(d); render(); };
-            row.Children.Add(nick); row.Children.Add(safety); card.Children.Add(row);
-            AddChatConversation(card, d, render);
-            newest = ChatStore.History(d.Id) is { Count: > 0 } dh ? dh[^1].Id : null;
-        }
-        ChatReadMarks.MarkRead(key, newest);   // what is on screen now counts as read
-        root.Children.Add(new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(14), Background = ChatPBar, Child = card });
-        return true;
     }
 
     Task ShowChatSafetyFromWorkspace(ChatDevice d) => ShowSafetyNumber(d);
@@ -360,7 +352,9 @@ public sealed partial class MainWindow
     {
         try { chatSideTimer?.Stop(); } catch { }
         if (chatWorkspaceSize != null) { try { RootGrid.SizeChanged -= chatWorkspaceSize; } catch { } chatWorkspaceSize = null; }
+        if (chatScrollSize != null) { try { ToolScroll.SizeChanged -= chatScrollSize; } catch { } chatScrollSize = null; }
         chatSideRender = null; chatSideSearch = null; chatSideFilter = ""; chatWide = false; chatNarrowConv = null;
-        try { ToolBody.MaxWidth = 1000; ToolCloseBtn.Visibility = Visibility.Visible; FitBody(ToolScroll, ToolBody); } catch { }
+        try { ToolCloseBtn.Visibility = Visibility.Visible; } catch { }
+        ChatCompact(false);
     }
 }

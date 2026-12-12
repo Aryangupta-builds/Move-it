@@ -752,6 +752,16 @@ object LinkBrand {
  * localhost.run prints the https address (xxxx.lhr.life) on the shell channel. A third party relays the traffic
  * (it can see it). If this fails the screen offers the same-Wi-Fi link instead. NOT tested on a real phone yet.
  */
+/** the last lines of the SSH conversation with the tunnel host, so a failure on a real device can be diagnosed */
+object TunnelLog : com.jcraft.jsch.Logger {
+    private val lines = java.util.ArrayDeque<String>()
+    @Synchronized fun add(line: String) { lines.addLast("${System.currentTimeMillis() % 1000000} $line"); while (lines.size > 250) lines.removeFirst() }
+    fun start(way: String) { JSch.setLogger(this); add("---- new try ($way) ----") }
+    @Synchronized fun text(): String = lines.joinToString("\n")
+    override fun isEnabled(level: Int) = true
+    override fun log(level: Int, message: String) = add(message)
+}
+
 class LinkTunnel(private val localPort: Int, private val result: (String?, String?) -> Unit) {
     @Volatile private var stopped = false
     @Volatile private var sess: Session? = null
@@ -788,6 +798,7 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
             var url: String? = null
             try {
                 step = "connecting to localhost.run (port 22)"
+                TunnelLog.start(if (useShell) "shell" else "exec")
                 val s = JSch().getSession("nokey", "localhost.run", 22)
                 s.setConfig("StrictHostKeyChecking", "no")   // the host key is not pinned yet (decision for the owner)
                 s.setServerAliveInterval(15000)
@@ -821,6 +832,7 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
                 why = "$step: timeout (localhost.run sent no address)"
             } catch (e: Throwable) {
                 why = "$step: " + reason(e)
+                TunnelLog.add("FAILED at $why / $e")
                 if (url != null) { close(); if (!stopped) result(null, why); return }
             }
             close()
@@ -991,9 +1003,10 @@ class ShareLinkScreen(private val a: MainActivity) {
             col.addView(a.label(f.name.substringAfterLast('/'), 13.5f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
             col.addView(a.label(a.fmtBytes(f.size), 11.5f, Theme.grey))
             row.addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(a.label("\u2715", 16f, Theme.hint).apply {
-                gravity = android.view.Gravity.CENTER; contentDescription = "Remove " + f.name; isClickable = true
+            row.addView(android.widget.FrameLayout(a).apply {
+                contentDescription = "Remove " + f.name; isClickable = true
                 setOnClickListener { picked.remove(f); refreshSetup() }
+                addView(GlyphIcon(a, "close").apply { tint = Theme.hint }, android.widget.FrameLayout.LayoutParams(a.dp(16), a.dp(16), android.view.Gravity.CENTER))
             }, android.widget.LinearLayout.LayoutParams(a.dp(44), a.dp(40)))
             box.addView(row, a.lp(top = 8))
         }
@@ -1169,7 +1182,7 @@ class ShareLinkScreen(private val a: MainActivity) {
 
     /** Share: the MOVE IT card (picture) together with the link text; a short MOVE IT line goes in front of the link. Both can be switched off in Settings. */
     private fun shareNow() {
-        val link = currentLink() ?: return
+        val link = currentLink() ?: directLink() ?: return
         val srv = server
         val text = ShareCard.brandedText(a, link)
         var uri: android.net.Uri? = null
@@ -1199,12 +1212,13 @@ class ShareLinkScreen(private val a: MainActivity) {
                 linkV = a.label("", 13f, Theme.ink).also { it.setTextIsSelectable(true); it.typeface = android.graphics.Typeface.MONOSPACE; it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 16)) }
                 statusV = a.label("", 12f, Theme.grey).also { it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 8)) }
                 val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
-                row.addView(a.primaryButton("Copy link") { currentLink()?.let { l -> copyText(l) } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
+                row.addView(a.primaryButton("Copy link") { (currentLink() ?: directLink())?.let { l -> copyText(l) } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
                 row.addView(a.ghostButton("Share") { shareNow() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
                 addView(row, a.lp(top = 8))
                 retryBtn = null
                 if (!ShareRun.local) {   // a local link has only one address and no tunnel to retry
                     addView(a.ghostButton("Copy direct link") { directLink()?.let { l -> copyText(l) } })
+                    addView(a.ghostButton("Copy connection log") { copyText(TunnelLog.text()) })
                     retryBtn = a.ghostButton("Try the public link again") { server?.let { startTunnel(it); refreshLive() } }.also { it.visibility = android.view.View.GONE; addView(it) }
                 }
             }, a.lp(bottom = 12))

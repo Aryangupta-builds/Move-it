@@ -2,7 +2,6 @@ package com.moveit.companion
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
@@ -127,7 +126,7 @@ class DeviceBackup(private val a: MainActivity) {
     private enum class Job { FULL, ONE }
     private var job = Job.FULL
     private var oneFile: Uri? = null
-    private var dlg: AlertDialog? = null
+    private var dlg: ChatSheet.Dlg? = null
     private var bar: ProgressBar? = null
     private var hidden = false
     private var pickSrc: Src? = null
@@ -254,13 +253,14 @@ class DeviceBackup(private val a: MainActivity) {
     // ---------------- progress window (the real work runs in BackupService) ----------------
     private fun showProgress() {
         a.runOnUiThread {
-            if (dlg?.isShowing == true || a.isFinishing) return@runOnUiThread
+            if (dlg?.isShowing() == true || a.isFinishing) return@runOnUiThread
             val b = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; isIndeterminate = true }
             val box = LinearLayout(a).apply { setPadding(a.dp(24), a.dp(8), a.dp(24), 0); addView(b, LinearLayout.LayoutParams(-1, -2)) }
-            val d = AlertDialog.Builder(a).setTitle(BackupRun.title).setMessage(BackupRun.line + "\n\nYou can hide this. It keeps going in the background.").setView(box).setCancelable(false)
-                .setNegativeButton("Stop", null).setNeutralButton("Hide") { _, _ -> hidden = true }.create()
+            val d = ChatSheet.Builder(a).setTitle(BackupRun.title).setMessage(BackupRun.line + "\n\nYou can hide this. It keeps going in the background.").setView(box).setCancelable(false)
+                .setNegativeButton("Stop") { _, _ -> BackupRun.stop.set(true); dlg?.setMessage("Stopping..."); BackupRun.report("Stopping...", BackupRun.pct, true) }
+                .setNegativeKeepsOpen(true)   // Stop does not close the window: it shows "Stopping..." until the service ends
+                .setNeutralButton("Hide") { _, _ -> hidden = true }.create()
             d.show()
-            d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { BackupRun.stop.set(true); d.setMessage("Stopping..."); BackupRun.report("Stopping...", BackupRun.pct, true) }
             dlg = d; bar = b
             render()
         }
@@ -268,7 +268,7 @@ class DeviceBackup(private val a: MainActivity) {
 
     private fun render() {
         val d = dlg ?: return
-        if (!d.isShowing) return
+        if (!d.isShowing()) return
         if (!BackupRun.stop.get()) d.setMessage(BackupRun.line + "\n\nYou can hide this. It keeps going in the background.")
         val p = BackupRun.pct
         bar?.let { if (p < 0) it.isIndeterminate = true else { it.isIndeterminate = false; it.progress = p } }

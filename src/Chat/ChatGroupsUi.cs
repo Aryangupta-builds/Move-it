@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     static string ChatDeviceLabel(string id, string fallbackName)
     {
         var known = ChatDevices.Get(id);
-        return known != null && known.Nickname.Length > 0 ? known.Nickname : fallbackName;
+        return known != null ? (known.Nickname.Length > 0 ? known.Nickname : ChatProfiles.Peer(known.Id) is { Name.Length: > 0 } kp ? kp.Name : fallbackName) : fallbackName;
     }
 
     async Task<string?> AskChatText(string title, string value, string placeholder)
@@ -30,7 +30,7 @@ public sealed partial class MainWindow
         try
         {
             var tb = new TextBox { Text = value, MaxLength = 40, PlaceholderText = placeholder };
-            var r = await new ContentDialog { Title = title, Content = tb, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = title, Content = tb, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             return r == ContentDialogResult.Primary ? tb.Text.Trim() : null;
         }
         finally { dialogOpen = false; }
@@ -51,7 +51,7 @@ public sealed partial class MainWindow
                 var cb = new CheckBox { Content = GroupTtl.Labels[i], IsChecked = mask == 0 || (mask & (1 << i)) != 0 };
                 boxes.Add(cb); panel.Children.Add(cb);
             }
-            var r = await new ContentDialog { Title = "Allowed timers", Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Allowed timers", Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             if (r != ContentDialogResult.Primary) return -1;
             int m = 0;
             for (int i = 0; i < boxes.Count; i++) if (boxes[i].IsChecked == true) m |= 1 << i;
@@ -210,7 +210,7 @@ public sealed partial class MainWindow
             foreach (var d in candidates)
             {
                 bool was = g.Revoked.Contains(d.Id);
-                var item = new MenuFlyoutItem { Text = (d.Nickname.Length > 0 ? d.Nickname : d.Name) + "  (" + (d.Platform == "android" ? "Android" : "Windows") + (was ? ", removed earlier" : "") + ")" };
+                var item = new MenuFlyoutItem { Text = (ChatProfiles.NameOf(d)) + "  (" + (d.Platform == "android" ? "Android" : "Windows") + (was ? ", removed earlier" : "") + ")" };
                 item.Click += async (_, _) =>
                 {
                     if (was && !await Confirm("Add it again?", "This device was removed from the group before. Add it again only if you want it back.", "Add", "Cancel")) return;

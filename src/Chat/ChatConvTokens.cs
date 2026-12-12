@@ -108,6 +108,6 @@ public sealed partial class MainWindow
     {
         if (chatNarrowConv == null) return;
         chatNarrowConv.Width = Math.Clamp(windowW - 80, 300, 860);
-        chatNarrowConv.Height = Math.Max(420, windowH - 190);
+        chatNarrowConv.Height = Math.Max(420, ToolScroll.ActualHeight > 200 ? ToolScroll.ActualHeight - 70 : windowH - 150);   // under the slim top bar
     }
 }

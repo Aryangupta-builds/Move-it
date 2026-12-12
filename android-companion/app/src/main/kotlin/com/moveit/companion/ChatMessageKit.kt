@@ -43,8 +43,28 @@ internal object ChatMessageKit {
     }
 
     /** the long-press menu of one message */
-    fun menu(a: MainActivity, names: List<String>, acts: List<() -> Unit>) {
-        android.app.AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setItems(names.toTypedArray()) { _, i -> acts[i]() }.show()
+    fun menu(a: MainActivity, names: List<String>, acts: List<() -> Unit>, icons: List<String?>? = null, danger: Set<Int> = emptySet()) {
+        ChatSheet.menu(a, names.mapIndexed { i, n -> ChatSheet.Row(icons?.getOrNull(i) ?: iconFor(n), n, i in danger, acts[i]) })
+    }
+
+    /** the line icon of a menu row, chosen by its words (every row of every chat menu has one) */
+    private fun iconFor(n: String): String? = when {
+        n.startsWith("Copy") -> "copy"
+        n.startsWith("Retry") || n.startsWith("Send again") -> "retry"
+        n.startsWith("Contact info") -> "person"
+        n.startsWith("Group info") -> "info"
+        n.contains("isappearing") -> "history"
+        n.contains("one-view", true) -> "oneview"
+        n.startsWith("Search") -> "search"
+        n.startsWith("Remote access") -> "globe"
+        n.startsWith("Set address") -> "pencil"
+        n.startsWith("Default hosting") -> "sliders"
+        n.startsWith("Encryption") -> "lock"
+        n.startsWith("Groups") -> "people"
+        n.contains("lock", true) -> "lock"
+        n.contains("background", true) -> "bell"
+        n.startsWith("Remove") || n.startsWith("Delete") -> "trash"
+        else -> null
     }
 
     /** unsent text of each conversation, in memory only (as on the laptop): it is never written to storage */
@@ -65,6 +85,15 @@ internal object ChatMessageKit {
         val d = Date(ms)
         return if (dayKey(ms) == dayKey(System.currentTimeMillis())) DateFormat.getTimeInstance(DateFormat.SHORT).format(d)
         else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(d)
+    }
+
+    /** the time of day only (Phase 2a): the date is on the day line between the messages, not inside the bubble */
+    fun time(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
+
+    /** a round-less icon button for a header (no background): [kind] is a GlyphIcon name */
+    fun iconButton(a: MainActivity, kind: String, desc: String, tap: () -> Unit): android.view.View = android.widget.FrameLayout(a).apply {
+        contentDescription = desc; isClickable = true; setOnClickListener { ChatSheet.tapped(this); tap() }
+        addView(GlyphIcon(a, kind).apply { tint = Theme.ink; importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO }, android.widget.FrameLayout.LayoutParams(a.dp(22), a.dp(22), android.view.Gravity.CENTER))
     }
 
     private fun dayText(ms: Long): String {

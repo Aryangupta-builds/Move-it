@@ -1,6 +1,5 @@
 package com.moveit.companion
 
-import android.app.AlertDialog
 import android.widget.EditText
 
 /**
@@ -78,9 +77,9 @@ class ChatGroupsScreen(private val a: MainActivity) {
                                 })
                             }
                             addView(a.ghostButton("Remove") {
-                                AlertDialog.Builder(a).setTitle("Remove this device from the group?")
+                                ChatSheet.Builder(a).setTitle("Remove this device from the group?")
                                     .setMessage("\"" + deviceLabel(m.id, m.name) + "\" loses its place in \"" + g.name + "\" and a new group key is made that it does not get, so it cannot read messages sent after this. The device itself only learns about the removal after it gets a group update (use \"Send the group update\"). Anything it already received, and the old keys it held, stay on that device: Move It cannot delete them from there.")
-                                    .setPositiveButton("Remove") { _, _ -> change(g.id) { ChatGroups.removeMember(a, g.id, m.id) } }
+                                    .setDanger(true).setPositiveButton("Remove") { _, _ -> change(g.id) { ChatGroups.removeMember(a, g.id, m.id) } }
                                     .setNegativeButton("Cancel", null).show()
                             })
                         } else if (m.role != GroupRole.OWNER) {
@@ -102,16 +101,16 @@ class ChatGroupsScreen(private val a: MainActivity) {
                 addView(a.label("Disappearing messages in this group: " + ChatGroupConversationScreen.timerPolicyText(g) + " Send the group update afterwards so the other devices apply it.", 12f, Theme.grey))
                 addView(a.ghostButton("Rename") { askText("Group name", g.name) { n -> change(g.id) { ChatGroups.rename(a, g.id, n) } } })
                 addView(a.ghostButton("Rotate key version") {
-                    AlertDialog.Builder(a).setTitle("Rotate the key version?")
+                    ChatSheet.Builder(a).setTitle("Rotate the key version?")
                         .setMessage("The group moves to a new key version and you make a new group key. Each device gets it when it connects to this phone; until then it cannot read new messages. Use it after you lose a device or doubt one. Messages already sent keep their old key.")
                         .setPositiveButton("Rotate") { _, _ -> change(g.id) { ChatGroups.rotateKey(a, g.id) } }
                         .setNegativeButton("Cancel", null).show()
                 })
             }
             addView(a.dangerButton("Delete group on this phone") {
-                AlertDialog.Builder(a).setTitle("Delete this group?")
+                ChatSheet.Builder(a).setTitle("Delete this group?")
                     .setMessage("\"" + g.name + "\" is deleted from this phone. Messages are not built yet, so nothing else is affected. Paired devices stay paired.")
-                    .setPositiveButton("Delete") { _, _ -> ChatGroups.delete(a, g.id); show() }
+                    .setDanger(true).setPositiveButton("Delete") { _, _ -> ChatGroups.delete(a, g.id); show() }
                     .setNegativeButton("Cancel", null).show()
             }, a.lp(top = 8))
         }
@@ -130,7 +129,7 @@ class ChatGroupsScreen(private val a: MainActivity) {
     /** the owner picks which disappearing-message timers the group allows (a mask; 0 = no restriction) */
     private fun chooseTimers(g: ChatGroup) {
         val checked = BooleanArray(GroupTtl.OPTIONS.size) { g.ttlMask == 0 || (g.ttlMask and (1 shl it)) != 0 }
-        AlertDialog.Builder(a).setTitle("Allowed timers")
+        ChatSheet.Builder(a).setTitle("Allowed timers")
             .setMultiChoiceItems(GroupTtl.LABELS, checked) { _, i, on -> checked[i] = on }
             .setPositiveButton("Save") { _, _ ->
                 var mask = 0
@@ -146,7 +145,7 @@ class ChatGroupsScreen(private val a: MainActivity) {
 
     private fun choosePerms(g: ChatGroup, m: GroupMember) {
         val checked = BooleanArray(permLabels.size) { (m.perms and permLabels[it].first) != 0 }
-        AlertDialog.Builder(a).setTitle("What may " + deviceLabel(m.id, m.name) + " do?")
+        ChatSheet.Builder(a).setTitle("What may " + deviceLabel(m.id, m.name) + " do?")
             .setMultiChoiceItems(permLabels.map { it.second }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
             .setPositiveButton("Save") { _, _ ->
                 var mask = 0
@@ -159,12 +158,12 @@ class ChatGroupsScreen(private val a: MainActivity) {
     private fun chooseDevice(g: ChatGroup) {
         val list = ChatDevices.all(a).filter { d -> d.approved && g.members.none { it.id == d.id } }
         if (list.isEmpty()) { toast("No other paired device. Pair one first."); return }
-        val names = list.map { d -> d.nickname.ifEmpty { d.name } + "  (" + platformText(d.platform) + (if (g.revoked.contains(d.id)) ", removed earlier" else "") + ")" }.toTypedArray()
-        AlertDialog.Builder(a).setTitle("Add which device?")
+        val names = list.map { d -> ChatProfiles.nameOf(d) + "  (" + platformText(d.platform) + (if (g.revoked.contains(d.id)) ", removed earlier" else "") + ")" }.toTypedArray()
+        ChatSheet.Builder(a).setTitle("Add which device?")
             .setItems(names) { _, i ->
                 val d = list[i]
                 if (g.revoked.contains(d.id)) {
-                    AlertDialog.Builder(a).setTitle("Add it again?").setMessage("This device was removed from the group before. Add it again only if you want it back.")
+                    ChatSheet.Builder(a).setTitle("Add it again?").setMessage("This device was removed from the group before. Add it again only if you want it back.")
                         .setPositiveButton("Add") { _, _ -> change(g.id) { ChatGroups.addMember(a, g.id, d) } }
                         .setNegativeButton("Cancel", null).show()
                 } else change(g.id) { ChatGroups.addMember(a, g.id, d) }
@@ -174,7 +173,7 @@ class ChatGroupsScreen(private val a: MainActivity) {
 
     private fun askText(title: String, value: String, done: (String) -> Unit) {
         val input = EditText(a).apply { setText(value); setSingleLine() }
-        AlertDialog.Builder(a).setTitle(title).setView(input)
+        ChatSheet.Builder(a).setTitle(title).setView(input)
             .setPositiveButton("OK") { _, _ -> val t = input.text.toString().trim(); if (t.isNotEmpty()) done(t) }
             .setNegativeButton("Cancel", null).show()
     }
@@ -202,7 +201,7 @@ class ChatGroupsScreen(private val a: MainActivity) {
 
     /** this phone gets the current signed state from the owner (a code that was scanned or pasted) */
     fun syncFrom(link: String) {
-        val wait = AlertDialog.Builder(a).setTitle("Getting the update…").setMessage("Connecting").setCancelable(false).show()
+        val wait = ChatSheet.Builder(a).setTitle("Getting the update…").setMessage("Connecting").setCancelable(false).show()
         Thread {
             try {
                 val (r, name) = ChatGroupSync.fetch(a, link.trim())

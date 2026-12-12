@@ -9,7 +9,7 @@ public sealed partial class MainWindow
 {
     bool settingsNavBusy;
 
-    StackPanel[] SettingsSections() => new[] { SecGeneral, SecAppearance, SecConnection, SecTransfers, SecCleanup, SecBackup, SecApps, SecSync, SecLink, SecAbout };
+    StackPanel[] SettingsSections() => new[] { SecGeneral, SecAppearance, SecConnection, SecTransfers, SecCleanup, SecBackup, SecApps, SecSync, SecLink, SecChat, SecAbout };
 
     void ShowSettingsSection(int index)
     {
@@ -18,6 +18,7 @@ public sealed partial class MainWindow
         // the sections do not exist yet then, and touching them stops the window from opening (XamlParseException).
         if (SetNav == null || SetNavCombo == null || Array.Exists(all, x => x == null)) return;
         if (index < 0 || index >= all.Length) index = 0;
+        if (all[index] == SecChat) { try { ChatProfileEnsureCard(); } catch { } }   // Local Chat section: your profile (Phase 6b)
         for (int i = 0; i < all.Length; i++) all[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         // a new section always starts at its top (a shorter section would otherwise keep the old scroll offset)
         SetScroll?.ChangeView(null, 0, null, true);

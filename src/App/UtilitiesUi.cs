@@ -11,7 +11,10 @@ public sealed partial class MainWindow
 {
     sealed record UtilItem(string Glyph, string Title, string Line, string Tile, string C1, string C2, RoutedEventHandler Open);
 
-    List<(string head, UtilItem[] items)> UtilCatalog() => new()
+    /// the tools of More features and of the first-run step; Local Chat is left out while it is turned off in Settings
+    List<(string head, UtilItem[] items)> UtilCatalog() => UtilCatalogAll().Where(c => c.head != "Local Chat" || cfg.ChatEnabled).ToList();
+
+    List<(string head, UtilItem[] items)> UtilCatalogAll() => new()
     {
         ("Keep things up to date", new[]
         {
@@ -33,7 +36,7 @@ public sealed partial class MainWindow
         }),
         ("Local Chat", new[]   // last on purpose: the first-run step shows only the first 8 tools
         {
-            new UtilItem("\uE8BD", "Local Chat", "Beta: private messages and files between your paired Windows and Android devices.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", ChatDevices_Click),
+            new UtilItem("\uE8BD", "Local Chat", "Private messages and files between your paired Windows and Android devices.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", ChatDevices_Click),
         }),
     };
 
@@ -42,6 +45,7 @@ public sealed partial class MainWindow
     {
         UtilCard.Visibility = cfg.ShowUtilities && !cfg.HasTransferred ? Visibility.Visible : Visibility.Collapsed;
         UtilLink.Visibility = cfg.ShowUtilities && cfg.HasTransferred ? Visibility.Visible : Visibility.Collapsed;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UtilCard, "More features: " + (cfg.ChatEnabled ? "Local Chat, " : "") + "updater, organizer, cleaner, sync and more");
     }
 
     void MarkTransferred()
@@ -97,9 +101,18 @@ public sealed partial class MainWindow
                     Style = (Style)Application.Current.Resources["CardButton"], HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 130, Content = sp
                 };
-                AutomationProperties.SetName(btn, it.Title + ". " + it.Line);
+                bool beta = it.Title == "Local Chat";   // still under development: a BETA pill sits in the top corner of its button
+                AutomationProperties.SetName(btn, it.Title + (beta ? " (beta)" : "") + ". " + it.Line);
                 btn.Click += (_, _) => OpenUtil(it.Open);
                 Grid.SetRow(btn, i / 2); Grid.SetColumn(btn, i % 2); grid.Children.Add(btn);
+                if (beta)
+                {
+                    var pill = ChatBetaBadge();
+                    pill.HorizontalAlignment = HorizontalAlignment.Right; pill.VerticalAlignment = VerticalAlignment.Top; pill.Margin = new Thickness(0, 10, 10, 0);
+                    pill.IsHitTestVisible = false;   // a click on the pill still opens the tool
+                    AutomationProperties.SetAccessibilityView(pill, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);   // the button's own name already says "beta"
+                    Grid.SetRow(pill, i / 2); Grid.SetColumn(pill, i % 2); grid.Children.Add(pill);
+                }
             }
             root.Children.Add(grid);
         }

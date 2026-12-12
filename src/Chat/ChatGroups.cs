@@ -44,6 +44,7 @@ public static class ChatGroups
     {
         ChatVault.WriteText(FilePath, "groups", "list", JsonSerializer.Serialize(list, J));   // sealed, through a temporary file: a crash cannot leave half a file
         Remember(list);                   // AFTER the groups: a crash in between only makes the rollback check weaker, never wrongly locks a group
+        _ = Task.Run(ChatEngine.ServerLinksChanged);   // on another thread: the relay code reads the groups again
     }
 
     // ---- rollback check. This laptop remembers the highest version it ever stored for every group (groups.seen, signed with the device key).
@@ -197,7 +198,8 @@ public static class ChatGroups
         if (!GroupRules.Can(g, me, a, target)) throw new InvalidOperationException("This device is not allowed to do that in this group.");
     }
 
-    public static ChatGroup Create(string name, string myName)
+    /// [server] null = an ordinary group; otherwise the group is made as a Local Chat server (Phase 8B) with this device as its admin
+    public static ChatGroup Create(string name, string myName, ServerInfo? server = null)
     {
         var n = GroupRules.CleanName(name);
         if (n.Length == 0) throw new InvalidOperationException("Give the group a name.");
@@ -208,7 +210,7 @@ public static class ChatGroups
             var list = Load();
             if (list.Count >= MaxGroups) throw new InvalidOperationException("There are already " + MaxGroups + " groups on this laptop. Delete one first.");
             var owner = new GroupMember(me, ChatPairing.Clean(myName), "windows", ChatId.B64(ChatId.PublicKey()), GroupRole.Owner, GroupPerm.All, now);
-            var g = Seal(new ChatGroup(ChatId.B64(RandomNumberGenerator.GetBytes(16)), n, me, 1, 1, false, new() { owner }, new(), now, ""));
+            var g = Seal(new ChatGroup(ChatId.B64(RandomNumberGenerator.GetBytes(16)), n, me, 1, 1, server != null, new() { owner }, new(), now, "", 0, server));
             var err = GroupRules.Validate(g);
             if (err != null) throw new InvalidOperationException(err);
             if (!ChatGroupKeys.OwnerSync(g, null)) throw new InvalidOperationException("The key store of this Windows account is locked, so the group key cannot be made. Nothing was created.");
@@ -267,7 +269,7 @@ public static class ChatGroups
     {
         Need(g, me, GroupAction.RemoveMember, deviceId);
         var rev = g.Revoked.Where(r => r != deviceId).Append(deviceId).TakeLast(GroupRules.MaxRevoked).ToList();
-        return g with { Members = g.Members.Where(m => m.Id != deviceId).ToList(), Revoked = rev, Epoch = g.Epoch + 1 };
+        return g with { Members = g.Members.Where(m => m.Id != deviceId).ToList(), Revoked = rev, Epoch = g.Epoch + 1, Server = g.Server == null ? null : g.Server with { CoAdmins = g.Server.CoAdmins.Where(x => x != deviceId).ToList() } };
     });
 
     public static ChatGroup SetRole(string id, string deviceId, string role) => Mutate(id, (g, me) =>
@@ -276,7 +278,10 @@ public static class ChatGroups
         if (role is not (GroupRole.Admin or GroupRole.Member)) throw new InvalidOperationException("Unknown role.");
         if (role == GroupRole.Admin && !g.AdminsEnabled) throw new InvalidOperationException("Turn on administrators first.");
         // an administrator starts with every permission, a member goes back to the plain default; the owner can adjust it afterwards
-        return g with { Members = g.Members.Select(m => m.Id == deviceId ? m with { Role = role, Perms = role == GroupRole.Admin ? GroupPerm.All : GroupPerm.MemberDefault } : m).ToList() };
+        var members = g.Members.Select(m => m.Id == deviceId ? m with { Role = role, Perms = role == GroupRole.Admin ? GroupPerm.All : GroupPerm.MemberDefault } : m).ToList();
+        // in a server the co-admin list (the order of takeover) follows the roles: a new co-admin goes to the end of the list
+        var server = g.Server == null ? null : g.Server with { CoAdmins = g.Server.CoAdmins.Where(x => x != deviceId).Concat(role == GroupRole.Admin ? new[] { deviceId } : Array.Empty<string>()).ToList() };
+        return g with { Members = members, Server = server };
     });
 
     public static ChatGroup SetPerms(string id, string deviceId, int perms) => Mutate(id, (g, me) =>
@@ -290,6 +295,7 @@ public static class ChatGroups
     public static ChatGroup SetAdminsEnabled(string id, bool on) => Mutate(id, (g, me) =>
     {
         Need(g, me, GroupAction.ToggleAdmins);
+        if (g.Server != null && !on) throw new InvalidOperationException("A server always has co-admins switched on.");
         if (on) return g with { AdminsEnabled = true };
         return g with { AdminsEnabled = false, Members = g.Members.Select(m => m.Role == GroupRole.Admin ? m with { Role = GroupRole.Member, Perms = GroupPerm.MemberDefault } : m).ToList() };
     });
@@ -302,10 +308,19 @@ public static class ChatGroups
         return g with { TtlMask = mask == GroupTtl.AllBits ? 0 : mask };
     });
 
+    /// the owner (the server's admin) changes how the server is reached. Local to Global keeps the join code; only the way to the host changes. The relay itself comes in Phase 8D.
+    public static ChatGroup SetServerMode(string id, string mode, string relay) => Mutate(id, (g, me) =>
+    {
+        Need(g, me, GroupAction.ChangeServer);
+        if (g.Server == null) throw new InvalidOperationException("This group is not a server.");
+        if (mode is not (GroupRules.ModeLocal or GroupRules.ModeGlobal)) throw new InvalidOperationException("Unknown server mode.");
+        return g with { Server = g.Server with { Mode = mode, Relay = mode == GroupRules.ModeLocal ? "" : (relay ?? "").Trim() } };
+    });
+
     public static ChatGroup RotateKey(string id) => Mutate(id, (g, me) => { Need(g, me, GroupAction.RotateKey); return g with { Epoch = g.Epoch + 1 }; });
 
     /// removes this laptop's copy of the group (works for a locked group too). It never touches other devices.
-    public static void Delete(string id) { lock (gate) { var list = Load(); if (list.RemoveAll(x => x.Id == id) > 0) Store(list); } ChatGroupKeys.Delete(id); }
+    public static void Delete(string id) { lock (gate) { var list = Load(); if (list.RemoveAll(x => x.Id == id) > 0) Store(list); } ChatGroupKeys.Delete(id); try { ServerCodes.Remove(id); } catch { } }
 
     /// groups owned by this laptop that contain [deviceId]
     public static List<ChatGroup> OwnedWith(string deviceId)

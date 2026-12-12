@@ -22,6 +22,8 @@ public class AppSettings
     public bool MobileShare { get; set; } = true;
     public int PerfMode { get; set; } = 0;           // transfer performance profile: 0 Adaptive (default), 1 Efficiency, 2 Balanced, 3 Turbo
     public int CompressMode { get; set; } = 0;       // file compression while sending: 0 Auto (default), 1 Off, 2 Fast, 3 Balanced, 4 Strong
+    public string LastSeenVersion { get; set; } = "";   // the version whose "What's new" the person has seen (empty = never)
+    public List<string> TrustedSenders { get; set; } = new();   // laptops the person allowed with "Don't ask again": they may send without the Allow question (still needs the pairing code)
     public bool AutoResume { get; set; } = true;     // when the connection drops: find the other laptop again (also on another route) and continue by itself. Off = the person presses "Resume interrupted transfer"
     public bool AllowPlain { get; set; } = false;    // spec 26: opt-in only: unencrypted TCP with an older MoveIt that cannot encrypt
     public int SecurityRev { get; set; } = 0;        // 1 = the old "unencrypted allowed" default has been switched off once

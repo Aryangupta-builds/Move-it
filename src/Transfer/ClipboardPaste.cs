@@ -77,7 +77,7 @@ public sealed partial class MainWindow
             if (picture != null) body.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(picture)), MaxHeight = 320, MaxWidth = 420 });
             foreach (var p in paths.GetRange(0, Math.Min(8, paths.Count))) body.Children.Add(new TextBlock { Text = Path.GetFileName(p), TextWrapping = TextWrapping.Wrap });
             if (paths.Count > 8) body.Children.Add(new TextBlock { Text = $"and {paths.Count - 8} more" });
-            var answer = await new ContentDialog { Title = "Send to this chat?", Content = body, PrimaryButtonText = "Send", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var answer = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Send to this chat?", Content = body, PrimaryButtonText = "Send", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             if (answer == ContentDialogResult.Primary) await OfferChatFiles(peer, paths);
         }
         finally { chatPasting = false; }

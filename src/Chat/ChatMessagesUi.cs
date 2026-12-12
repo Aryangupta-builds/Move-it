@@ -93,13 +93,26 @@ public sealed partial class MainWindow
             }
             var why = m.Mine && m.Status == "failed" && chatFail.TryGetValue(m.Id, out var reason) ? "Not sent: " + reason : null;
             if (m.View != 0) { ChatAddRun(list, ChatViewBubble(d.Id, m, retry, why, render), m.Mine ? "me" : "other"); continue; }   // one-view: the text is never drawn in the list
-            ChatAddRun(list, ChatBubble(null, m.Text, ChatStamp(m.Ts) + (m.Mine ? "  " + ChatTicks(m.Status) : "") + ChatDeletes(m), m.Mine, retry, why, m.Id == focusRef, hl), m.Mine ? "me" : "other");
+            ChatAddRun(list, ChatBubble(null, m.Text, ChatTime(m.Ts) + ChatStatusSuffix(m.Mine, m.Status) + ChatDeletes(m), m.Mine, retry, why, m.Id == focusRef, hl, ChatTickOf(m.Mine, m.Status)), m.Mine ? "me" : "other");
         }
         return list;
     }
 
-    /// sending, one tick = sent, two = delivered
-    static string ChatTicks(string s) => s switch { "sending" => "…", "sent" => "✓", "delivered" => "✓✓", "failed" => "not sent", _ => "" };
+    /// one tick = sent, two = delivered, two in the read colour = read (drawn by ChatTickShape); a message that is still sending, or failed, shows the word instead
+    static string? ChatTickOf(bool mine, string s) => mine && (s == "sent" || s == "delivered" || s == "read") ? s : null;
+    static string ChatStatusSuffix(bool mine, string s) => mine && ChatTickOf(mine, s) == null && ChatStatus(s).Length > 0 ? "  •  " + ChatStatus(s) : "";
+    /// groups: one tick = at least one member has it, two = everybody has it (the words "delivered to 2 of 3" stay next to the time)
+    static string? ChatGroupTick(GMsg m) => m.To.Count == 0 ? null : m.To.All(x => m.Acked.Contains(x)) ? "delivered" : m.To.Any(x => m.Acked.Contains(x)) ? "sent" : null;
+    /// the time of day only: the date is on the day chip between the messages, not inside the bubble
+    static string ChatTime(long ms) => ChatLocal(ms).ToString("t");
+    /// the line under a one-view note: time, then the ticks
+    static StackPanel ChatMetaRow(string stamp, string? tick)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        row.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+        if (tick != null) row.Children.Add(ChatTickShape.Make(tick));
+        return row;
+    }
 
     void AddChatConversation(StackPanel card, ChatDevice d, Action render)
     {
@@ -120,17 +133,8 @@ public sealed partial class MainWindow
             var err = await ChatEngine.SendText(d.Id, t);
             if (err != null) await Msg("Message not sent", err + "\n\nIt stays in the list: use Retry.");
         };
-        var addr = new Button { Content = "Set address", Style = ChatRes("MiButton") };
-        addr.Click += async (_, _) =>
-        {
-            var ip = await AskChatText("Address of this device", ips.Count > 0 ? ips[0] : "", "192.168.1.20");
-            if (string.IsNullOrWhiteSpace(ip)) return;
-            try { ChatPeers.Set(d.Id, ip); } catch (Exception ex) { await Msg("Not saved", ex.Message); }
-            render();
-        };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        row.Children.Add(send); row.Children.Add(addr);
-        row.Children.Add(ChatFileButton("Remote access", () => ChatRemoteDialog(d)));
+        row.Children.Add(send);
         row.Children.Add(ChatFileButton("Disappearing messages", async () =>
         {
             long[] secs = { 0, 30, 60, 300, 3600, 86400, 604800 };
@@ -148,6 +152,11 @@ public sealed partial class MainWindow
             else await Msg("Message not sent", err + "\n\nIt stays in the list: use Retry.");
         }));
         card.Children.Add(box); card.Children.Add(hint); card.Children.Add(row);
+        // Phase 5: address, remote access and hosting time are not loose buttons any more; they are under a closed Advanced section, one line each
+        card.Children.Add(ChatAdvancedSection("legacy:" + d.Id, "Advanced", "Address, remote access and hosting time",
+            ChatInfoRow("\uE707", "Set address", ips.Count > 0 ? ips[0] : "Not known yet. Type the other device's IP address when it is not found by itself.", () => ChatSetAddress(d, render)),
+            ChatInfoRow("\uE774", "Remote access", "Chat with this device over the internet, only while you allow it.", () => ChatRemoteDialog(d)),
+            ChatInfoRow("\uE896", "Default hosting time", "How long this laptop keeps receiving after you send a file.", ChatPickHostingTime)));
         card.Children.Add(new TextBlock { Text = "One-view: the other person can open it once, then the text is erased on both devices (an unopened one is erased after 7 days). It is sent only while the other device is connected and runs a version that supports it. Move It blocks screenshots of its window while it is open where Windows allows it, but it cannot stop someone from photographing the screen or copying what they read.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
         AddChatFiles(card, d);
     }
@@ -178,9 +187,9 @@ public sealed partial class MainWindow
             _ => "One-view message: erased, it was never opened"
         };
         bubble.Children.Add(new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        var stamp = ChatStamp(m.Ts) + (m.Mine ? "  •  " + ChatStatus(m.Status) : "");
+        var stamp = ChatTime(m.Ts) + ChatStatusSuffix(m.Mine, m.Status);
         if (m.View == 1 && m.Expires > 0) { var at = ChatLocal(m.Expires); stamp += "  •  erased unopened on " + at.ToString("g"); }
-        bubble.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+        bubble.Children.Add(ChatMetaRow(stamp, ChatTickOf(m.Mine, m.Status)));
         if (m.View == 1 && !m.Mine)
         {
             var open = new Button { Content = "Open…", Style = ChatRes("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Left };
@@ -199,7 +208,7 @@ public sealed partial class MainWindow
     }
 
     /// a one-view message in a group: only a note and (for a received, unopened one) the Open button. Its text is not in the list, not copyable, not searched and not in a notification.
-    Border ChatGroupViewBubble(ChatGroup g, GMsg m, string who, string stamp, Button? again, string? why, Action render)
+    Border ChatGroupViewBubble(ChatGroup g, GMsg m, string who, string stamp, Button? again, string? why, Action render, string? tick = null)
     {
         var mine = m.From == ChatId.DeviceId();
         var bubble = new StackPanel { Spacing = 4 };
@@ -209,7 +218,7 @@ public sealed partial class MainWindow
             : m.View switch { 1 => "One-view message", 2 => "One-view message: opened, the text is erased", _ => "One-view message: erased, it was never opened" };
         bubble.Children.Add(new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         if (!mine && m.View == 1) { var left = ChatLocal(m.At + 7L * 86_400_000); stamp += "  •  erased unopened on " + left.ToString("g"); }
-        bubble.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+        bubble.Children.Add(ChatMetaRow(stamp, tick));
         if (!mine && m.View == 1)
         {
             var open = new Button { Content = "Open…", Style = ChatRes("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Left };
@@ -247,7 +256,7 @@ public sealed partial class MainWindow
             var note = explain;
             if (!protectedNow) note += "\n\nWindows could not block screenshots and screen recording of this window here. Anyone can capture or photograph the screen. Open it only if you accept that.";
             var ask = await new ContentDialog
-            {
+            { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                 Title = "Open this one-view message?",
                 Content = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = "Open", CloseButtonText = "Not now", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
@@ -271,7 +280,7 @@ public sealed partial class MainWindow
                         Text = protectedNow ? "Screenshots and screen recording of this window are blocked while it is open. Someone can still photograph the screen." : "Windows could not block screenshots here. Anyone can still capture or photograph the screen.",
                         Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap
                     });
-                    await new ContentDialog { Title = "One-view message", Content = body, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                    await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "One-view message", Content = body, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                 }
                 finally { shown.Text = ""; }   // the text is dropped from the screen element at once; a managed string cannot be wiped from memory (see the notes)
             }
@@ -293,7 +302,7 @@ public sealed partial class MainWindow
             var note = "You can see this picture only once. When it opens, the sealed copy is erased from this laptop, so nobody can open it again in Move It. It is shown from memory only: nothing is saved as a file.";
             if (!protectedNow) note += "\n\nWindows could not block screenshots and screen recording of this window here. Anyone can capture or photograph the screen. Open it only if you accept that.";
             var ask = await new ContentDialog
-            {
+            { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                 Title = "Open this one-view picture?",
                 Content = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = "Open", CloseButtonText = "Not now", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
@@ -323,7 +332,7 @@ public sealed partial class MainWindow
                             Text = protectedNow ? "Screenshots and screen recording of this window are blocked while it is open. Someone can still photograph the screen." : "Windows could not block screenshots here. Anyone can still capture or photograph the screen.",
                             Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap
                         });
-                        await new ContentDialog { Title = "One-view picture", Content = body, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                        await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "One-view picture", Content = body, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { problem = "The picture could not be shown. It has been erased from this laptop, so ask the sender to send it again."; }
                     finally { img.Source = null; ras?.Dispose(); Array.Clear(bytes); }
@@ -353,9 +362,10 @@ public sealed partial class MainWindow
     void ChatArrived(string peer)
     {
         if (openChatPeer == peer && AppWindow.IsVisible) return;   // its conversation is on screen
+        if (!peer.StartsWith("g:") && ChatStore.Muted(peer)) return;   // Mute (Phase 5)
         var d = ChatDevices.Get(peer);
         var gname = peer.StartsWith("g:") ? ChatGroups.Get(peer[2..])?.Name : null;
-        Toasts.ChatMessage(gname != null ? "group \"" + gname + "\"" : d == null ? "a device" : (d.Nickname.Length > 0 ? d.Nickname : d.Name));
+        Toasts.ChatMessage(gname != null ? "group \"" + gname + "\"" : d == null ? "a device" : (ChatProfiles.NameOf(d)));
     }
 
     static string ChatBackgroundText()
@@ -426,7 +436,7 @@ public sealed partial class MainWindow
             try
             {
                 var combo = new ComboBox { ItemsSource = new[] { "15 minutes", "30 minutes", "1 hour", "2 hours", "Until I stop it" }, SelectedIndex = LastChatDuration(), HorizontalAlignment = HorizontalAlignment.Stretch };
-                var r = await new ContentDialog { Title = "How long should this laptop keep receiving?", Content = combo, PrimaryButtonText = "Start", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "How long should this laptop keep receiving?", Content = combo, PrimaryButtonText = "Start", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                 if (r != ContentDialogResult.Primary) return;
                 var minutes = new[] { 15, 30, 60, 120, 0 }[Math.Max(0, combo.SelectedIndex)];
                 try { File.WriteAllText(ChatDurationFile, combo.SelectedIndex.ToString()); } catch { }
@@ -481,7 +491,7 @@ public sealed partial class MainWindow
     }
 
     /// one message: the text (a long one is folded), a line with time and status, a Copy link that shows on hover or keyboard focus, the right-click menu, and an optional action button (Retry / Send again)
-    Border ChatBubble(string? who, string text, string stamp, bool mine, Button? extra, string? note = null, bool found = false, string? highlight = null)
+    Border ChatBubble(string? who, string text, string stamp, bool mine, Button? extra, string? note = null, bool found = false, string? highlight = null, string? tick = null)
     {
         var bubble = new StackPanel { Spacing = 2 };
         if (who != null && !mine) bubble.Children.Add(new TextBlock { Text = who, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12, Foreground = ChatHue(who), TextWrapping = TextWrapping.Wrap });   // a member of a group: its own colour
@@ -499,6 +509,7 @@ public sealed partial class MainWindow
         }
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };   // time and ticks at the bottom right, like WhatsApp
         row.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+        if (tick != null) row.Children.Add(ChatTickShape.Make(tick));
         var copyLink = new HyperlinkButton { Content = "Copy", Padding = new Thickness(6, 0, 6, 0), MinHeight = 0, FontSize = 12, Opacity = 0 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(copyLink, "Copy message");
         copyLink.Click += (_, _) => copyLink.Content = ChatCopy(text) ? "Copied" : "Could not copy";
@@ -688,7 +699,7 @@ public sealed partial class MainWindow
     {
         var g = h.Key.StartsWith("g:") ? ChatGroups.Get(h.Key[2..]) : null;
         var dev = g == null ? ChatDevices.Get(h.Key) : null;
-        var devName = dev == null ? "a device" : dev.Nickname.Length > 0 ? dev.Nickname : dev.Name;
+        var devName = dev == null ? "a device" : ChatProfiles.NameOf(dev);
         var who = h.Mine ? "You" : g != null ? ChatDeviceLabel(h.From, GroupRules.Find(g, h.From)?.Name ?? "A device that left the group") : devName;
         var head = who + (showConversation ? "  •  " + (g != null ? "group \"" + g.Name + "\"" : devName) : "") + "  •  " + ChatStamp(h.Time);
         var col = new StackPanel { Spacing = 2 };
@@ -800,8 +811,8 @@ public sealed partial class MainWindow
             var why = open && chatFail.TryGetValue(m.Id, out var reason) ? "Not delivered to everybody yet: " + reason : null;
             var who = mine ? "You" : ChatDeviceLabel(m.From, GroupRules.Find(g, m.From)?.Name ?? "A device that left the group");
             var runKey = mine ? "me" : who; var firstOfRun = runKey != lastRun; lastRun = runKey;
-            if (m.View != 0) { ChatAddRun(list, ChatGroupViewBubble(g, m, who, ChatStamp(at) + (mine ? "  •  " + GroupStatus(g, m) : ""), again, why, render), runKey); continue; }   // one-view: the text is never drawn in the list
-            ChatAddRun(list, ChatBubble(firstOfRun ? who : null, m.Text, ChatStamp(at) + (mine ? "  •  " + GroupStatus(g, m) : "") + GroupDeletes(m), mine, again, why, ChatSearch.GroupRef(m.From, m.Id) == focusRef, hl), runKey);
+            if (m.View != 0) { ChatAddRun(list, ChatGroupViewBubble(g, m, who, ChatTime(at) + (mine && GroupStatus(g, m) is { Length: > 0 } gs1 ? "  •  " + gs1 : ""), again, why, render, mine ? ChatGroupTick(m) : null), runKey); continue; }   // one-view: the text is never drawn in the list
+            ChatAddRun(list, ChatBubble(firstOfRun ? who : null, m.Text, ChatTime(at) + (mine && GroupStatus(g, m) is { Length: > 0 } gs2 ? "  •  " + gs2 : "") + GroupDeletes(m), mine, again, why, ChatSearch.GroupRef(m.From, m.Id) == focusRef, hl, mine ? ChatGroupTick(m) : null), runKey);
         }
         return list;
     }

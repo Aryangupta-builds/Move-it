@@ -85,9 +85,9 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
             else when (m.view) { 1 -> "One-view message"; 2 -> "One-view message: opened, the text is erased"; else -> "One-view message: erased, it was never opened" }
         return kit.bubble(mine) {
             addView(kit.text(if (mine) title else "$who\n$title", mine, 16f))
-            var stamp = ChatMessageKit.stamp(at) + (if (mine) "  •  " + status(g, m) else "")
-            if (!mine && m.view == 1) stamp += "  •  erased unopened on " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(m.at + 7L * 86_400_000))
-            addView(kit.text(stamp, mine, 11f))
+            var extra = statusPart(g, m, mine)
+            if (!mine && m.view == 1) extra += "  •  erased unopened on " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(m.at + 7L * 86_400_000))
+            addView(kit.meta(mine, ChatMessageKit.time(at), extra, if (mine) tickOf(m) else null), a.lp(-2).also { it.gravity = android.view.Gravity.END })
             val why = failReason[m.id]
             if (mine && why != null && m.to.any { !m.acked.contains(it) }) addView(kit.text("Not delivered to everybody yet: $why", mine, 12f))
             if (!mine && m.view == 1) addView(a.primaryButton("Open…") {
@@ -97,6 +97,10 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
             if (canSendAgain) addView(a.ghostButton("Send again") { sendAgain(g.id, m.id) }.also { if (busy) { it.isEnabled = false; it.alpha = 0.4f } })
         }
     }
+
+    /** one tick = at least one member has it, two = everybody has it (the words "delivered to 2 of 3" stay next to the time) */
+    private fun tickOf(m: GMsg): String? = if (m.to.isEmpty()) null else if (m.to.all { m.acked.contains(it) }) "delivered" else if (m.to.any { m.acked.contains(it) }) "sent" else null
+    private fun statusPart(g: ChatGroup, m: GMsg, mine: Boolean): String = if (!mine) "" else status(g, m).let { if (it.isEmpty()) "" else "  •  $it" }
 
     private fun status(g: ChatGroup, m: GMsg): String {
         if (m.to.isEmpty()) return ""
@@ -115,7 +119,7 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
         ChatEngine.visiblePeer = "g:$gid"
         tooLong = draft.length > ChatEngine.MAX_TEXT
         ChatEngine.onChange = { p -> a.runOnUiThread { if (p == "g:$gid") refresh(); a.chat.fillSide() } }
-        a.showPage(g.name, { leave(); stateFor = null; focusRef = null; tooLong = false; back(gid) }, a.chat.wide()) {
+        a.showPage(g.name, { leave(); stateFor = null; focusRef = null; tooLong = false; back(gid) }, a.chat.wide(), a.chat.wide()) {
             val cur = GroupTtl.effective(g.ttlMask, ChatGroupStore.timer(a, gid))
             val root = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             val input = EditText(a).apply {
@@ -149,7 +153,7 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
             }
             fun timer() {
                 val idx = GroupTtl.OPTIONS.indices.filter { GroupTtl.allowed(g.ttlMask, GroupTtl.OPTIONS[it]) }
-                android.app.AlertDialog.Builder(a).setTitle("New messages disappear after everybody has them")
+                ChatSheet.Builder(a).setTitle("New messages disappear after everybody has them")
                     .setSingleChoiceItems(idx.map { GroupTtl.LABELS[it] }.toTypedArray(), maxOf(0, idx.indexOfFirst { GroupTtl.OPTIONS[it] == cur })) { d, i ->
                         ChatGroupStore.setTimer(a, gid, GroupTtl.OPTIONS[idx[i]]); d.dismiss(); show(gid)
                     }
@@ -157,17 +161,17 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
             }
             fun openSearch() { leave(); search.show("g:$gid") { show(gid) } }
             fun info() {
-                android.app.AlertDialog.Builder(a).setTitle("Group info").setMessage(g.members.joinToString("\n") { it.name } + "\n\n" + captionText(g) +
+                ChatSheet.Builder(a).setTitle("Group info").setMessage(g.members.joinToString("\n") { it.name } + "\n\n" + captionText(g) +
                     "\n\nNew messages: " + (if (cur == 0L) "do not disappear" else "disappear " + GroupTtl.LABELS[GroupTtl.OPTIONS.indexOf(cur)].lowercase()) + ". " + timerPolicyText(g) +
                     "\n\nOne-view: each member can open it once; an unopened one is erased after 7 days.").setPositiveButton("Close", null).show()
             }
             val head = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-            head.addView(ChatInbox.avatar(a, g.name, 40), a.lp(40, 40, end = 8))
+            head.addView(ChatInbox.avatar(a, g.name, 40, group = true), a.lp(40, 40, end = 8))
             val cap = a.label("", 13f, Theme.grey)
             caption = cap
             head.addView(cap, LinearLayout.LayoutParams(0, -2, 1f))
-            head.addView(kit.round("\uD83D\uDD0D", "Search messages", Theme.field, Theme.ink) { openSearch() }, a.lp(48, 48, end = 4))
-            head.addView(kit.round("\u22EE", "More options", Theme.field, Theme.ink) {
+            head.addView(kit.round("search", "Search messages", Theme.field, Theme.ink) { openSearch() }, a.lp(48, 48, end = 4))
+            head.addView(kit.round("more", "More options", Theme.field, Theme.ink) {
                 ChatMessageKit.menu(a, listOf("Group info", "Disappearing messages", "Send as one-view"), listOf({ info() }, { timer() }, { sendOne() }))
             }, a.lp(48, 48))
             root.addView(head)
@@ -180,7 +184,7 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
             hintView = hv
             if (tooLong) hv.text = "This message is ${draft.length - ChatEngine.MAX_TEXT} characters too long."
             root.addView(hv)
-            val send = kit.round("\u27A4", "Send. Long press to send as one-view", 0xFF2B7FFF.toInt(), -1) {
+            val send = kit.round("send", "Send. Long press to send as one-view", 0xFF2B7FFF.toInt(), -1) {
                 val t = ChatMessageKit.newlines(input.text.toString())
                 if (t.isNotBlank() && t.length <= ChatEngine.MAX_TEXT) {
                     input.setText(""); draft = ""
@@ -233,7 +237,7 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
             val mine = m.from == me
             val at = minOf(m.ts, m.at)   // the earlier of the sender's time and the time it arrived here
             lastDay = ChatMessageKit.addDay(a, list, at, lastDay)
-            val who = if (mine) "You" else (ChatDevices.get(a, m.from)?.let { it.nickname.ifEmpty { it.name } } ?: GroupRules.find(g, m.from)?.name ?: "A device that left the group")
+            val who = if (mine) "You" else (ChatDevices.get(a, m.from)?.let { ChatProfiles.nameOf(it) } ?: GroupRules.find(g, m.from)?.name ?: "A device that left the group")
             if (m.view != 0) {   // one-view: the text is never drawn in the list
                 val open1 = mine && m.to.any { !m.acked.contains(it) }
                 if (!open1) failReason.remove(m.id)
@@ -250,13 +254,13 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
             val card = kit.bubble(mine) {
                 if (!mine) addView(kit.text(who, mine, 13f))
                 addView(kit.text(if (full) m.text else ChatMessageKit.folded(m.text), mine, 16f))
-                addView(kit.text(ChatMessageKit.stamp(at) + (if (mine) "  •  " + status(g, m) else "") + deletes(m), mine, 11f))
+                addView(kit.meta(mine, ChatMessageKit.time(at), statusPart(g, m, mine) + deletes(m), if (mine) tickOf(m) else null), a.lp(-2).also { it.gravity = android.view.Gravity.END })
                 val why = failReason[m.id]
                 if (open && why != null) addView(kit.text("Not delivered to everybody yet: $why", mine, 12f))
                 if (isLong) addView(a.ghostButton(if (full) "Show less" else "Show the whole message") { if (full) opened.remove(m.id) else opened.add(m.id); refresh() })
                 if (canSendAgain) addView(a.ghostButton("Send again") { sendAgain(gid, m.id) }.also { if (busy) { it.isEnabled = false; it.alpha = 0.4f } })
             }
-            card.setOnLongClickListener { messageMenu(gid, m, canSendAgain && !busy); true }   // long-press: copy / send again
+            card.setOnLongClickListener { ChatSheet.tapped(card); messageMenu(gid, m, canSendAgain && !busy); true }   // long-press: copy / send again
             if (ChatSearch.groupRef(m.from, m.id) == fr) { card.background = a.box(if (mine) 0xFF2B6FEA.toInt() else Theme.field, 16, Theme.acc); focusCard = card }   // the message opened from a search
             list.addView(card, a.lp(-2, top = 8).also { it.gravity = if (mine) android.view.Gravity.END else android.view.Gravity.START })
         }

@@ -87,14 +87,14 @@ public sealed partial class MainWindow
     {
         var conn = ChatEngine.IsOnline(d.Id) ? "Connection: encrypted, and this device proved the key saved at pairing." : "Connection: none right now (a message is only sent over an encrypted connection).";
         var saved = ChatSavedText();
-        string safety; try { safety = ChatSafety.IsVerified(d) ? "Safety number: compared by you." : "Safety number: not compared yet."; } catch { safety = "Safety number: not available."; }
+        string safety; try { safety = ChatSafety.IsVerified(d) ? "Verified: you compared the numbers." : "Not verified yet (Contact info > Verify this device)."; } catch { safety = "Verification: not available."; }
         return conn + "\n" + saved + "\n" + safety;
     }
 
     async Task ShowSafetyNumber(ChatDevice d)
     {
         if (dialogOpen) return;
-        if (!ChatSafety.SelfTest()) { await Msg("Safety number not available", "The check of the safety-number calculation failed, so no number is shown. Please report this."); return; }
+        if (!ChatSafety.SelfTest()) { await Msg("Verify this device is not available", "The check of the safety-number calculation failed, so no number is shown. Please report this."); return; }
         dialogOpen = true;
         try
         {
@@ -103,9 +103,9 @@ public sealed partial class MainWindow
             var verified = ChatSafety.IsVerified(d);
             var panel = new StackPanel { Spacing = 10 };
             panel.Children.Add(new TextBlock { Text = rows, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), FontSize = 20, IsTextSelectionEnabled = true });
-            panel.Children.Add(new TextBlock { Text = "Open the same page on \"" + (d.Nickname.Length > 0 ? d.Nickname : d.Name) + "\" and compare, in person or on a call. If the numbers are identical, nobody sat between the two devices when they were paired. If they differ, remove the device and pair again.", TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(new TextBlock { Text = "Both devices must show the same number. Open Verify this device on \"" + (ChatProfiles.NameOf(d)) + "\" and compare, in person or on a call. If the numbers are identical, nobody sat between the two devices when they were paired. If they differ, remove the device and pair again.", TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(new TextBlock { Text = "Marking it only saves a note on this laptop. Connections are always checked against the key saved at pairing, with or without this note.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-            var r = await new ContentDialog { Title = "Safety number", Content = panel, PrimaryButtonText = verified ? "Remove the mark" : "They match: mark as compared", CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Verify this device", Content = panel, PrimaryButtonText = verified ? "Remove the mark" : "They match: mark as compared", CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             if (r == ContentDialogResult.Primary) ChatSafety.SetVerified(d, !verified);
         }
         finally { dialogOpen = false; }

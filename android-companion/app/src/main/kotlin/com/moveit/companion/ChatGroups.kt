@@ -22,15 +22,19 @@ object GroupPerm {
 
 enum class GroupUpdate { UPDATED, CURRENT, REMOVED }
 
-enum class GroupAction { SEND_MESSAGE, SEND_FILE, CREATE_INVITE, APPROVE_DEVICE, REMOVE_MEMBER, CHANGE_ROLES, CHANGE_PERMISSIONS, RENAME, ROTATE_KEY, TOGGLE_ADMINS, CHANGE_TIMER_POLICY }
+enum class GroupAction { SEND_MESSAGE, SEND_FILE, CREATE_INVITE, APPROVE_DEVICE, REMOVE_MEMBER, CHANGE_ROLES, CHANGE_PERMISSIONS, RENAME, ROTATE_KEY, TOGGLE_ADMINS, CHANGE_TIMER_POLICY, CHANGE_SERVER }
 
 /** public information only. name, platform and key are display data; the signed part is the ID, role and permissions (see canonical) */
 data class GroupMember(val id: String, val name: String, val platform: String, val publicKey: String, val role: String, val perms: Int, val addedAt: Long)
 
+/** Server (Phase 8B), same as ServerInfo in ChatGroupRules.cs. null = an ordinary group. mode is "local" or "global"; coAdmins is the ORDER in which co-admins take over hosting (used from 8C). */
+data class ServerInfo(val mode: String, val hostNo: Long, val relay: String, val coAdmins: List<String>)
+
 data class ChatGroup(
     val id: String, val name: String, val ownerId: String, val version: Long, val epoch: Int, val adminsEnabled: Boolean,
     val members: List<GroupMember>, val revoked: List<String>, val createdAt: Long, val signature: String,
-    val ttlMask: Int = 0   // Phase 8D: which disappearing-message timers the group allows, one bit per GroupTtl.OPTIONS entry. 0 = no restriction (signed exactly as before)
+    val ttlMask: Int = 0,   // Phase 8D: which disappearing-message timers the group allows, one bit per GroupTtl.OPTIONS entry. 0 = no restriction (signed exactly as before)
+    val server: ServerInfo? = null
 )
 
 /** the timers of disappearing messages in a group, and the owner's policy (a bit mask over [OPTIONS]). Same as GroupTtl in ChatGroupRules.cs. */
@@ -62,6 +66,10 @@ object GroupTtl {
 object GroupRules {
     const val MAX_MEMBERS = 50
     const val MAX_REVOKED = 200
+    const val MAX_CO_ADMINS = 3
+    const val MAX_RELAY_LENGTH = 200
+    const val MODE_LOCAL = "local"
+    const val MODE_GLOBAL = "global"
 
     fun find(g: ChatGroup, id: String): GroupMember? = g.members.firstOrNull { it.id == id }
 
@@ -103,6 +111,17 @@ object GroupRules {
         if (g.members.isEmpty() || g.members.size > MAX_MEMBERS) return "The group has a wrong number of devices."
         if (g.revoked.size > MAX_REVOKED) return "The group has too many removed devices."
         if (g.ttlMask < 0 || g.ttlMask > GroupTtl.ALL_BITS) return "The timer policy is not valid."
+        val sv = g.server
+        if (sv != null) {
+            if (sv.mode != MODE_LOCAL && sv.mode != MODE_GLOBAL) return "The server mode is not valid."
+            if (sv.hostNo < 1) return "The server host number is not valid."
+            if (sv.relay.length > MAX_RELAY_LENGTH || sv.relay.any { it.isISOControl() || it == '|' || it == ',' }) return "The server relay is not valid."
+            if (sv.mode == MODE_LOCAL && sv.relay.isNotEmpty()) return "A local server has no relay."
+            if (sv.coAdmins.size > MAX_CO_ADMINS || sv.coAdmins.toSet().size != sv.coAdmins.size) return "The co-admin list is not valid."
+            if (!g.adminsEnabled) return "A server needs co-admins switched on."
+            // the co-admin list and the members with the role "admin" are the same devices
+            if (g.members.filter { it.role == GroupRole.ADMIN }.map { it.id }.sorted() != sv.coAdmins.sorted()) return "The co-admin list does not match the members."
+        }
         val seen = HashSet<String>()
         var owners = 0
         for (m in g.members) {
@@ -131,6 +150,7 @@ object GroupRules {
         sb.append(g.revoked.size).append('\n')
         for (r in g.revoked.sorted()) sb.append(r).append('\n')
         if (g.ttlMask != 0) sb.append("ttl|").append(g.ttlMask).append('\n')   // only when a policy is set: a group without one is signed exactly as before
+        g.server?.let { sb.append("server|").append(it.mode).append('|').append(it.hostNo).append('|').append(it.relay).append('|').append(it.coAdmins.joinToString(",")).append('\n') }   // only for a server; the co-admin ORDER is signed
         return sb.toString().toByteArray(Charsets.UTF_8)
     }
 }
@@ -153,12 +173,14 @@ object ChatGroups {
         .put("adminsEnabled", g.adminsEnabled).put("createdAt", g.createdAt).put("signature", g.signature).put("ttlMask", g.ttlMask)
         .put("members", JSONArray().also { a -> g.members.forEach { a.put(memberJson(it)) } })
         .put("revoked", JSONArray().also { a -> g.revoked.forEach { a.put(it) } })
+        .also { o -> g.server?.let { s -> o.put("server", JSONObject().put("mode", s.mode).put("hostNo", s.hostNo).put("relay", s.relay).put("coAdmins", JSONArray().also { a -> s.coAdmins.forEach { a.put(it) } })) } }
 
     private fun parse(o: JSONObject): ChatGroup {
         val ms = o.getJSONArray("members"); val rv = o.getJSONArray("revoked")
         return ChatGroup(o.getString("id"), o.getString("name"), o.getString("ownerId"), o.getLong("version"), o.getInt("epoch"), o.getBoolean("adminsEnabled"),
             List(ms.length()) { i -> ms.getJSONObject(i).let { m -> GroupMember(m.getString("id"), m.getString("name"), m.getString("platform"), m.getString("publicKey"), m.getString("role"), m.getInt("perms"), m.optLong("addedAt", 0L)) } },
-            List(rv.length()) { i -> rv.getString(i) }, o.optLong("createdAt", 0L), o.getString("signature"), o.optInt("ttlMask", 0))
+            List(rv.length()) { i -> rv.getString(i) }, o.optLong("createdAt", 0L), o.getString("signature"), o.optInt("ttlMask", 0),
+            o.optJSONObject("server")?.let { s -> val ca = s.getJSONArray("coAdmins"); ServerInfo(s.getString("mode"), s.getLong("hostNo"), s.optString("relay", ""), List(ca.length()) { i -> ca.getString(i) }) })
     }
 
     private fun load(c: Context): MutableList<ChatGroup> {
@@ -180,6 +202,7 @@ object ChatGroups {
         val a = JSONArray(); list.forEach { a.put(groupJson(it)) }
         c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, ChatVault.sealToText("groups", "list", a.toString())).commit()   // sealed. commit: it is on disk before the screen says "done"
         remember(c, list)   // AFTER the groups: a crash in between only makes the rollback check weaker, never wrongly locks a group
+        ChatEngine.serverLinksChanged()   // runs on its own thread
     }
 
     // ---- rollback check. This phone remembers the highest version it ever stored for every group (signed with the device key). A group list that is put
@@ -293,7 +316,8 @@ object ChatGroups {
 
     private fun now() = System.currentTimeMillis()
 
-    fun create(c: Context, name: String, myName: String): ChatGroup {
+    /** [server] null = an ordinary group; otherwise it is made as a Local Chat server (Phase 8B) with this device as its admin */
+    fun create(c: Context, name: String, myName: String, server: ServerInfo? = null): ChatGroup {
         val n = GroupRules.cleanName(name)
         if (n.isEmpty()) throw IllegalStateException("Give the group a name.")
         val me = ChatIdentity.deviceId()
@@ -303,7 +327,7 @@ object ChatGroups {
             if (list.size >= MAX_GROUPS) throw IllegalStateException("There are already $MAX_GROUPS groups on this phone. Delete one first.")
             val owner = GroupMember(me, ChatPairing.clean(myName), "android", ChatIdentity.b64(ChatIdentity.publicKey()), GroupRole.OWNER, GroupPerm.ALL, t)
             val id = ChatIdentity.b64(ByteArray(16).also { SecureRandom().nextBytes(it) })
-            val g = seal(ChatGroup(id, n, me, 1, 1, false, listOf(owner), emptyList(), t, ""))
+            val g = seal(ChatGroup(id, n, me, 1, 1, server != null, listOf(owner), emptyList(), t, "", 0, server))
             GroupRules.validate(g)?.let { throw IllegalStateException(it) }
             if (!ChatGroupKeys.ownerSync(c, g, null)) throw IllegalStateException("The key of this phone could not be opened, so the group key cannot be made. Nothing was created.")
             list.add(g); store(c, list)
@@ -353,7 +377,7 @@ object ChatGroups {
     fun removeMember(c: Context, id: String, deviceId: String) = mutate(c, id) { g, me ->
         need(g, me, GroupAction.REMOVE_MEMBER, deviceId)
         val rev = (g.revoked.filter { it != deviceId } + deviceId).takeLast(GroupRules.MAX_REVOKED)
-        g.copy(members = g.members.filter { it.id != deviceId }, revoked = rev, epoch = g.epoch + 1)
+        g.copy(members = g.members.filter { it.id != deviceId }, revoked = rev, epoch = g.epoch + 1, server = g.server?.let { it.copy(coAdmins = it.coAdmins.filter { x -> x != deviceId }) })
     }
 
     fun setRole(c: Context, id: String, deviceId: String, role: String) = mutate(c, id) { g, me ->
@@ -361,7 +385,9 @@ object ChatGroups {
         if (role != GroupRole.ADMIN && role != GroupRole.MEMBER) throw IllegalStateException("Unknown role.")
         if (role == GroupRole.ADMIN && !g.adminsEnabled) throw IllegalStateException("Turn on administrators first.")
         // an administrator starts with every permission, a member goes back to the plain default; the owner can adjust it afterwards
-        g.copy(members = g.members.map { if (it.id == deviceId) it.copy(role = role, perms = if (role == GroupRole.ADMIN) GroupPerm.ALL else GroupPerm.MEMBER_DEFAULT) else it })
+        // in a server the co-admin list (the order of takeover) follows the roles: a new co-admin goes to the end of the list
+        val server = g.server?.let { s -> s.copy(coAdmins = s.coAdmins.filter { x -> x != deviceId } + (if (role == GroupRole.ADMIN) listOf(deviceId) else emptyList())) }
+        g.copy(members = g.members.map { if (it.id == deviceId) it.copy(role = role, perms = if (role == GroupRole.ADMIN) GroupPerm.ALL else GroupPerm.MEMBER_DEFAULT) else it }, server = server)
     }
 
     fun setPerms(c: Context, id: String, deviceId: String, perms: Int) = mutate(c, id) { g, me ->
@@ -373,6 +399,7 @@ object ChatGroups {
     /** switching administrators off turns every administrator back into a member */
     fun setAdminsEnabled(c: Context, id: String, on: Boolean) = mutate(c, id) { g, me ->
         need(g, me, GroupAction.TOGGLE_ADMINS)
+        if (g.server != null && !on) throw IllegalStateException("A server always has co-admins switched on.")
         if (on) g.copy(adminsEnabled = true)
         else g.copy(adminsEnabled = false, members = g.members.map { if (it.role == GroupRole.ADMIN) it.copy(role = GroupRole.MEMBER, perms = GroupPerm.MEMBER_DEFAULT) else it })
     }
@@ -384,10 +411,18 @@ object ChatGroups {
         g.copy(ttlMask = if (mask == GroupTtl.ALL_BITS) 0 else mask)
     }
 
+    /** the owner (the server's admin) changes how the server is reached. Local to Global keeps the join code. The relay itself comes in Phase 8D. */
+    fun setServerMode(c: Context, id: String, mode: String, relay: String) = mutate(c, id) { g, me ->
+        need(g, me, GroupAction.CHANGE_SERVER)
+        val s = g.server ?: throw IllegalStateException("This group is not a server.")
+        if (mode != GroupRules.MODE_LOCAL && mode != GroupRules.MODE_GLOBAL) throw IllegalStateException("Unknown server mode.")
+        g.copy(server = s.copy(mode = mode, relay = if (mode == GroupRules.MODE_LOCAL) "" else relay.trim()))
+    }
+
     fun rotateKey(c: Context, id: String) = mutate(c, id) { g, me -> need(g, me, GroupAction.ROTATE_KEY); g.copy(epoch = g.epoch + 1) }
 
     /** removes this phone's copy of the group (works for a locked group too). It never touches other devices. */
-    fun delete(c: Context, id: String) { synchronized(gate) { val l = load(c); if (l.removeAll { it.id == id }) store(c, l) }; ChatGroupKeys.delete(c, id) }
+    fun delete(c: Context, id: String) { synchronized(gate) { val l = load(c); if (l.removeAll { it.id == id }) store(c, l) }; ChatGroupKeys.delete(c, id); try { ServerCodes.remove(c, id) } catch (e: Exception) { } }
 
     /** groups owned by this phone that contain [deviceId] */
     fun ownedWith(c: Context, deviceId: String): List<ChatGroup> {

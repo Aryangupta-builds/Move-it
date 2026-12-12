@@ -46,7 +46,7 @@ object ChatDevices {
         c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, ChatVault.sealToText("devices", "list", a.toString())).commit()   // sealed. commit: the entry is on disk before the screen says "paired"
     }
 
-    fun all(c: Context): List<ChatDevice> = synchronized(gate) { load(c).filter { it.approved }.sortedBy { (it.nickname.ifEmpty { it.name }).lowercase() } }
+    fun all(c: Context): List<ChatDevice> = synchronized(gate) { load(c).filter { it.approved }.sortedBy { (ChatProfiles.nameOf(it)).lowercase() } }
     fun get(c: Context, id: String): ChatDevice? = synchronized(gate) { load(c).firstOrNull { it.id == id } }
 
     fun save(c: Context, d: ChatDevice) {

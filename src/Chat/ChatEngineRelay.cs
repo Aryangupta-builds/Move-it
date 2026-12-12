@@ -19,6 +19,32 @@ namespace MoveIt;
 // A relayed chat is treated as "remote" everywhere: it needs remote access ON and the device allowed, it counts towards the remote chat limit, and files need the remote files switch.
 public static partial class ChatEngine
 {
+    // ---- Global servers: the admin and each member of a server in "global" mode reach each other through the relay named in the admin's SIGNED server state.
+    // Only that pair and only through the relay (never a direct connection from the internet). The handshake and the encryption are the same as everywhere.
+    /// peer -> relay address, for every intact Global server this device shares with that peer as admin and member
+    static Dictionary<string, string> ServerLinks()
+    {
+        var links = new Dictionary<string, string>();
+        try
+        {
+            var me = ChatId.DeviceId();
+            foreach (var g in ChatGroups.All())
+            {
+                if (g.Server == null || g.Server.Mode != GroupRules.ModeGlobal || ChatRemote.ParseRelay(g.Server.Relay) == null) continue;
+                if (!g.Members.Any(m => m.Id == me) || !ChatGroups.Intact(g)) continue;
+                if (g.OwnerId == me) { foreach (var m in g.Members) if (m.Id != me) links.TryAdd(m.Id, g.Server.Relay); }
+                else links.TryAdd(g.OwnerId, g.Server.Relay);
+            }
+        }
+        catch { }
+        return links;
+    }
+
+    static string? ServerRelayFor(string peer) => ServerLinks().TryGetValue(peer, out var a) ? a : null;
+
+    /// a server was changed, joined or deleted: waiting connections follow, and chats that are no longer allowed are closed
+    public static void ServerLinksChanged() { RelayRefresh(); RemoteChanged(); }
+
     static string RelayRoom(string a, string b)
     {
         var (x, y) = string.CompareOrdinal(a, b) <= 0 ? (a, b) : (b, a);
@@ -66,6 +92,7 @@ public static partial class ChatEngine
                 var addr = ChatRemote.Relay;
                 if (ChatRemote.ParseRelay(addr) != null) foreach (var p in ChatRemote.AllowedPeers().Take(8)) want[p] = addr;
             }
+            if (listener != null) foreach (var (p, a) in ServerLinks().Take(ChatServerRelay.MaxMembersThroughRelay)) want[p] = a;   // the server's relay wins: both ends must use the same one
             foreach (var k in standby.Keys.ToList())
                 if (!want.TryGetValue(k, out var a) || a != standby[k].Addr) { try { standby[k].Cts.Cancel(); } catch { } standby.Remove(k); }
             foreach (var (peer, addr) in want)

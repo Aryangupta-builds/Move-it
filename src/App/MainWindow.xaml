@@ -819,13 +819,14 @@
           <ListViewItem AutomationProperties.Name="Apps and accounts"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE71D;" FontSize="16"/><TextBlock Text="Apps and accounts" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Folder Sync"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE895;" FontSize="16"/><TextBlock Text="Folder Sync" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Link sharing"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE71B;" FontSize="16"/><TextBlock Text="Link sharing" VerticalAlignment="Center"/></StackPanel></ListViewItem>
+          <ListViewItem AutomationProperties.Name="Local Chat"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE8BD;" FontSize="16"/><TextBlock Text="Local Chat" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="About"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE946;" FontSize="16"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></ListViewItem>
               </ListView>
             </Grid>
             <ScrollViewer x:Name="SetScroll" Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0" SizeChanged="SetScroll_SizeChanged">
               <StackPanel x:Name="SetColumn" HorizontalAlignment="Left" Margin="0,6,0,28" Spacing="12">
                 <AutoSuggestBox x:Name="SetSearch" PlaceholderText="Search settings" QueryIcon="Find" HorizontalAlignment="Stretch" TextChanged="SetSearch_TextChanged" QuerySubmitted="SetSearch_Submitted" AutomationProperties.Name="Search settings"/>
-                <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Clean up</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>Folder Sync</x:String><x:String>Link sharing</x:String><x:String>About</x:String></ComboBox>
+                <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Clean up</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>Folder Sync</x:String><x:String>Link sharing</x:String><x:String>Local Chat</x:String><x:String>About</x:String></ComboBox>
       <StackPanel x:Name="SecGeneral" Spacing="8">
         <TextBlock Text="General" Style="{StaticResource SettingPageTitle}"/>
         <Border Style="{StaticResource SettingCard}">
@@ -977,6 +978,16 @@
           <Grid ColumnSpacing="16">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Laptops that may send without asking" TextWrapping="Wrap"/>
+          <TextBlock x:Name="TrustedCaption" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Button x:Name="TrustedForgetBtn" Grid.Column="1" Content="Forget all" Click="TrustedForget_Click" Style="{StaticResource MiButton}" VerticalAlignment="Center" AutomationProperties.Name="Forget remembered laptops"/>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="Receive files from phone / tablet (QR code)" TextWrapping="Wrap"/>
           <TextBlock Text="Uploads from the Move It Android app (latest version) are encrypted. Uploads from a phone or tablet browser use plain HTTP on your Wi-Fi and are NOT encrypted. Turn this off when you do not need it." Style="{StaticResource MiCaption}"/>
             </StackPanel>
@@ -1097,6 +1108,9 @@
           </Grid>
         </Border>
       </StackPanel>
+      <StackPanel x:Name="SecChat" Spacing="8" Visibility="Collapsed">
+        <TextBlock Text="Local Chat" Style="{StaticResource SettingPageTitle}"/>
+      </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="About" Style="{StaticResource SettingPageTitle}"/>
         <Border Style="{StaticResource SettingCard}">
@@ -1123,6 +1137,20 @@
             </Grid>
             <TextBlock x:Name="UpdateText" Style="{StaticResource MiCaption}"/>
           </StackPanel>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="What's new and feedback"/>
+              <TextBlock Text="Feedback opens your own mail program with the Move It and Windows version filled in. Nothing is sent by Move It itself." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Content="What's new" Click="WhatsNew_Click" Style="{StaticResource MiButton}"/>
+              <Button Content="Send feedback" Click="Feedback_Click" Style="{StaticResource MiButton}"/>
+              <Button Content="Report a problem" Click="Issues_Click" Style="{StaticResource MiButton}"/>
+            </StackPanel>
+          </Grid>
         </Border>
         <Border Style="{StaticResource SettingCard}">
           <StackPanel Spacing="6">

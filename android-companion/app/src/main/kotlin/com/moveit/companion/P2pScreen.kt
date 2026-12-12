@@ -2,7 +2,6 @@ package com.moveit.companion
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -257,7 +256,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         box.removeAllViews()
         for (n in permNeeds) {
             val ok = n.ok()
-            box.addView(text((if (ok) "✓  " else "○  ") + n.title, 15f, Theme.ink, true).apply { setPadding(0, a.dp(12), 0, 0) })
+            box.addView(LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, a.dp(12), 0, 0)
+                addView(GlyphIcon(a, if (ok) "check" else "info").apply { tint = if (ok) Theme.ok else Theme.warn }, a.lp(18, 18, end = 10))
+                addView(text(n.title, 15f, Theme.ink, true))
+            })
             box.addView(text(if (ok) "Allowed" else n.why, 12f, Theme.grey))
             if (!ok) box.addView(a.ghostButton("Allow") { n.ask() })
         }
@@ -766,7 +769,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             card(label, if (installed) "Installed on this ${a.deviceWord}" else "Not installed yet") {
                 // the copied installer is the version from the OLD phone: the Play Store knows if a newer version supports this phone
                 addView(a.ghostButton("Get the latest version (Play Store)") {
-                    AlertDialog.Builder(a).setTitle("Update $label?").setMessage("The copied app is the version from your old phone. The Play Store can give you the latest version that supports this ${a.deviceWord}. Open the Play Store page?")
+                    ChatSheet.Builder(a).setTitle("Update $label?").setMessage("The copied app is the version from your old phone. The Play Store can give you the latest version that supports this ${a.deviceWord}. Open the Play Store page?")
                         .setPositiveButton("Open Play Store") { _, _ ->
                             try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + d.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                             catch (e: Exception) { try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + d.name))) } catch (e2: Exception) { } }
@@ -776,15 +779,15 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                     val app = a.applicationContext
                     Thread {
                         try { P2pData.install(app, d) }
-                        catch (e: Exception) { ui.post { AlertDialog.Builder(a).setTitle("Could not install").setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() } }
+                        catch (e: Exception) { ui.post { ChatSheet.Builder(a).setTitle("Could not install").setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() } }
                     }.start()
                 })
             }
         }
         host.addView(a.ghostButton("Refresh list") { showApps() })
         if (dirs.isNotEmpty()) host.addView(a.dangerButton("Delete the received app files") {
-            AlertDialog.Builder(a).setTitle("Delete app files?").setMessage("Installed apps stay. Only the copied installer files are removed.")
-                .setPositiveButton("Delete") { _, _ -> P2pData.appsDir(a).deleteRecursively(); showMenu() }.setNegativeButton("Keep", null).show()
+            ChatSheet.Builder(a).setTitle("Delete app files?").setMessage("Installed apps stay. Only the copied installer files are removed.")
+                .setPositiveButton("Delete") { _, _ -> P2pData.appsDir(a).deleteRecursively(); showMenu() }.setDanger(true).setNegativeButton("Keep", null).show()
         })
         backButton()
     }
@@ -870,10 +873,10 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         tx.addView(text(item.name, 14f, Theme.ink).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
         tx.addView(text(a.fmtBytes(item.size), 12f, Theme.grey))
         row.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(text("\u2715", 18f, Theme.grey).apply {
-            setPadding(a.dp(12), a.dp(8), a.dp(4), a.dp(8)); contentDescription = "Remove from the list"
-            isClickable = true; setOnClickListener { picked.remove(item); refreshPicked() }
-        })
+        row.addView(android.widget.FrameLayout(a).apply {
+            contentDescription = "Remove from the list"; isClickable = true; setOnClickListener { picked.remove(item); refreshPicked() }
+            addView(GlyphIcon(a, "close").apply { tint = Theme.grey }, android.widget.FrameLayout.LayoutParams(a.dp(18), a.dp(18), android.view.Gravity.CENTER))
+        }, LinearLayout.LayoutParams(a.dp(44), a.dp(40)))
         return row
     }
 

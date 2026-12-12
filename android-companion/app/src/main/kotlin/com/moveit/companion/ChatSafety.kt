@@ -63,7 +63,7 @@ object ChatSafety {
     fun statusText(c: Context, d: ChatDevice): String =
         (if (ChatEngine.isOnline(d.id)) "Connection: encrypted, and this device proved the key saved at pairing." else "Connection: none right now (a message is only sent over an encrypted connection).") + "\n" +
         savedText(c) + "\n" +
-        (if (isVerified(c, d)) "Safety number: compared by you." else "Safety number: not compared yet.")
+        (if (isVerified(c, d)) "Verified: you compared the numbers." else "Not verified yet (Contact info > Verify this device).")
 
     fun savedText(c: Context): String {
         val t = if (ChatVault.available) "Saved messages are encrypted on this phone (the key stays in the Android Keystore)."

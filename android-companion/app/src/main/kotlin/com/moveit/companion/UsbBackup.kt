@@ -1,7 +1,6 @@
 package com.moveit.companion
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -57,7 +56,7 @@ class UsbBackup(private val a: MainActivity) {
         val stop = AtomicBoolean(false)
         val bar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = uris.size; progress = 0 }
         val box = LinearLayout(a).apply { setPadding(a.dp(24), a.dp(8), a.dp(24), 0); addView(bar, LinearLayout.LayoutParams(-1, -2)) }
-        val dlg = AlertDialog.Builder(a).setTitle("Backing up").setMessage("Starting...").setView(box).setCancelable(false)
+        val dlg = ChatSheet.Builder(a).setTitle("Backing up").setMessage("Starting...").setView(box).setCancelable(false)
             .setNegativeButton("Stop") { _, _ -> stop.set(true) }.create()
         dlg.show()
         val cr = a.contentResolver

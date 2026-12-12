@@ -2,18 +2,30 @@ package com.moveit.companion
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Outline
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.DragEvent
+import android.view.Gravity
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 
-/** Local Chat, files on Android (Phase 6D): document picker, drag and drop, progress, accept, cancel, retry, "Save a copy". The list lives in memory. */
+/**
+ * Local Chat, files on Android (Phase 6D, bubbles in Phase 4a): document picker, drag and drop, progress, accept, cancel, retry, Open and Save. The list lives in memory.
+ * Every file is a bubble aligned by sender: a picture shows as a thumbnail (tap = full screen), any other file as a card with a type icon, name and size.
+ * A one-view picture is never shown as a thumbnail.
+ */
 internal object ChatFilePanel {
     const val REQ_PICK = 4601
     const val REQ_SAVE = 4602
@@ -25,6 +37,12 @@ internal object ChatFilePanel {
         var file: File? = null   // outgoing: our private copy of the chosen document
         var oneView = false      // Phase 8E: a picture that is kept sealed and shown once inside Move It
         var bar: ProgressBar? = null
+        val ts = System.currentTimeMillis()   // when this device first heard of the file: the time under the bubble
+        var thumb: Bitmap? = null             // a small picture for the bubble (never for a one-view picture)
+        var thumbTried = false
+        var preview: Bitmap? = null           // first page of a PDF or a frame of a video (never for a one-view picture)
+        var pages = 0                         // page count of a PDF
+        var previewTried = false
     }
     private val rows = LinkedHashMap<String, Row>()   // main thread only
     private val main = Handler(Looper.getMainLooper())
@@ -43,7 +61,7 @@ internal object ChatFilePanel {
         if (name.isNotEmpty()) r.name = name
         if (state != "cancelled" && state != "failed") { r.done = done; r.size = size }
         r.state = state
-        if (state == "sent") r.file?.delete()   // only our copy, never the original
+        if (state == "sent" && !(isImage(r.name) && !r.oneView)) r.file?.delete()   // only our copy, never the original; a sent picture keeps it (app cache, removed after a day) for its thumbnail and full view
         if (redraw) draw() else r.bar?.progress = percent(r)
     }
 
@@ -83,6 +101,9 @@ internal object ChatFilePanel {
         }.start()
     }
 
+    /** a cleared or removed chat: its file bubbles go too (the files already saved stay) */
+    fun forget(deviceId: String) { rows.keys.removeAll { it.startsWith("$deviceId/") }; if (peer == deviceId) draw() }
+
     fun pickFiles(a: MainActivity, type: String = "*/*") = a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), REQ_PICK)
     fun pickFolder(a: MainActivity) = a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER)
     fun pickOneView(a: MainActivity) = a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_PICK_OV)
@@ -101,12 +122,12 @@ internal object ChatFilePanel {
         val saved = prefs(a).getInt("send", -1)
         if (ChatEngine.backgroundActive && ChatEngine.backgroundUntil != 1L) go()
         else if (saved in times.indices) use(saved)
-        else android.app.AlertDialog.Builder(a).setTitle("Keep hosting for how long?").setItems(times) { _, i -> use(i) }
+        else ChatSheet.Builder(a).setTitle("Keep hosting for how long?").setItems(times) { _, i -> use(i) }
             .setNegativeButton("Cancel") { d, _ -> d.cancel() }.setOnCancelListener { cancel() }.show()
     }
 
     private fun chooseDefault(a: MainActivity) {
-        android.app.AlertDialog.Builder(a).setTitle("When I send files")
+        ChatSheet.Builder(a).setTitle("When I send files")
             .setSingleChoiceItems(arrayOf("Ask every time") + times, prefs(a).getInt("send", -1) + 1) { d, i -> prefs(a).edit().putInt("send", i - 1).apply(); d.dismiss() }
             .setNeutralButton("Battery settings") { _, _ ->   // the person decides there; some phones stop background work without it
                 try { a.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { toast(a, "Open the phone's battery settings for Move It.") }
@@ -236,7 +257,7 @@ internal object ChatFilePanel {
 
     /** a one-view PICTURE: asks, then [ChatOneViewFiles.take] erases the sealed copy BEFORE the picture is shown from memory. It is never written to a folder or a temporary file. */
     private fun openOnce(a: MainActivity, r: Row) {
-        android.app.AlertDialog.Builder(a).setTitle("Open this one-view picture?")
+        ChatSheet.Builder(a).setTitle("Open this one-view picture?")
             .setMessage("You can see this picture only once. When it opens, the sealed copy is erased from this phone, so nobody can open it again in Move It. It is shown from memory only: nothing is saved as a file.\n\nScreenshots are blocked where Android allows it. Someone can still photograph the screen.")
             .setPositiveButton("Open") { _, _ ->
                 Thread {
@@ -296,7 +317,7 @@ internal object ChatFilePanel {
         }
         val note = TextView(a).apply { text = "Screenshots of this screen are blocked where Android allows it. Someone can still photograph the screen."; textSize = 12f; setPadding(a.dp(20), a.dp(8), a.dp(20), a.dp(8)) }
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(img); addView(note) }
-        val dlg = android.app.AlertDialog.Builder(a).setTitle("One-view picture").setView(body).setPositiveButton("Close", null).create()
+        val dlg = ChatSheet.Builder(a).setTitle("One-view picture").setView(body).setPositiveButton("Close", null).create()
         dlg.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dlg.setOnDismissListener {
             if (android.os.Build.VERSION.SDK_INT >= 28 && anim is android.graphics.drawable.AnimatedImageDrawable) anim.stop()
@@ -307,52 +328,243 @@ internal object ChatFilePanel {
         if (android.os.Build.VERSION.SDK_INT >= 28 && anim is android.graphics.drawable.AnimatedImageDrawable) anim.start()
     }
 
-    private fun draw() {
-        val a = act ?: return
-        val list = box ?: return
-        list.removeAllViews()
-        for (r in rows.values.filter { it.peer == peer }) {
-            val waitingToOpen = r.oneView && r.incoming && r.state == "received" && ChatOneViewFiles.exists(root(a), r.peer, r.id)
-            val words = when (r.state) {
-                "offered" -> if (r.oneView) "wants to send you a one-view picture" else "wants to send you this file"
-                "waiting" -> "waiting for the other device to accept"
-                "received" -> if (r.oneView) (if (waitingToOpen) "kept sealed, waiting to be opened" else "opened or expired: erased") else r.state
-                else -> r.state
+    // ---------- bubbles (Phase 4a) ----------
+    private val SENT = 0xFF2B6FEA.toInt()
+    private val pictureKinds = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
+    private val riskyKinds = setOf("apk", "exe", "bat", "cmd", "msi", "scr", "vbs", "js", "ps1", "jar", "com", "lnk")
+    private fun isImage(name: String) = name.substringAfterLast('.', "").lowercase() in pictureKinds
+
+    private fun maxBubble(a: MainActivity) = minOf(a.dp(536), ((a.resources.displayMetrics.widthPixels - if (a.chat.wide()) a.dp(376) else 0) * 0.78f).toInt())
+
+    /** the newest received file with this name (a repeat is saved as "name (2)") */
+    private fun receivedFile(a: Activity, r: Row): File? {
+        val dot = r.name.lastIndexOf('.').let { if (it < 0) r.name.length else it }
+        val same = Regex(Regex.escape(r.name.substring(0, dot)) + "( \\(\\d+\\))?" + Regex.escape(r.name.substring(dot)))
+        return File(root(a), "received").listFiles()?.filter { same.matches(it.name) && it.length() == r.size }?.maxByOrNull { it.lastModified() }
+    }
+
+    /** the picture of a bubble on this phone: the received file, or our own private copy of what we sent */
+    private fun pictureFile(a: Activity, r: Row): File? = (if (r.incoming) (if (r.state == "received") receivedFile(a, r) else null) else r.file)?.takeIf { it.isFile }
+
+    private fun loadThumb(a: MainActivity, r: Row) {
+        val f = pictureFile(a, r) ?: return
+        r.thumbTried = true
+        Thread {
+            val bmp = ChatFileViewer.decode(f, 640)
+            main.post { r.thumb = bmp; if (peer == r.peer) draw() }
+        }.start()
+    }
+
+    private val videoKinds = setOf("mp4", "mov", "mkv", "webm", "3gp", "m4v", "avi")
+    private fun previewable(name: String) = name.substringAfterLast('.', "").lowercase().let { it == "pdf" || it in videoKinds }
+
+    /**
+     * first page of a PDF (Android's own PdfRenderer, with the page count) or a frame of a video (MediaMetadataRetriever). Only these kinds, files up to 300 MB, off the main thread;
+     * a password-protected or damaged file simply gets no preview. The picture is cut to the shape of the card (260 x 150) from the top.
+     */
+    private fun loadPreview(a: MainActivity, r: Row) {
+        val f = (if (r.incoming) (if (r.state == "received") receivedFile(a, r) else null) else r.file)?.takeIf { it.isFile && it.length() < 300_000_000L } ?: return
+        r.previewTried = true
+        Thread {
+            var bmp: Bitmap? = null
+            var count = 0
+            try {
+                if (f.extension.equals("pdf", true)) {
+                    val pfd = android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+                    try {
+                        val pr = android.graphics.pdf.PdfRenderer(pfd)
+                        try {
+                            count = pr.pageCount
+                            if (count > 0) {
+                                val pg = pr.openPage(0)
+                                try {
+                                    val w = 640; val h = (w.toFloat() * pg.height / pg.width).toInt().coerceIn(1, 4000)
+                                    val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                    b.eraseColor(-1)   // a PDF page has no background of its own
+                                    pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    bmp = b
+                                } finally { pg.close() }
+                            }
+                        } finally { pr.close() }
+                    } finally { pfd.close() }
+                } else {
+                    val mr = android.media.MediaMetadataRetriever()
+                    try {
+                        mr.setDataSource(f.path)
+                        val fr = mr.getFrameAtTime(1_000_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: mr.getFrameAtTime(0L)
+                        bmp = if (fr != null && fr.width > 640) Bitmap.createScaledBitmap(fr, 640, (640f * fr.height / fr.width).toInt().coerceAtLeast(1), true).also { fr.recycle() } else fr
+                    } finally { try { mr.release() } catch (e: Exception) { } }
+                }
+            } catch (e: Throwable) { bmp = null }
+            val whole = bmp
+            val cut = if (whole == null) null else {
+                val ch = (whole.width * 150f / 260f).toInt().coerceAtLeast(1)
+                if (ch < whole.height) Bitmap.createBitmap(whole, 0, 0, whole.width, ch).also { whole.recycle() } else whole
             }
-            val from = (if (r.incoming) "From this device" else "From this phone") + (if (r.oneView) " · ONE-VIEW" else "")
-            list.addView(TextView(a).apply { text = r.name; setTextColor(Theme.grey) }, a.lp(top = 8))
-            list.addView(a.label("$from · ${r.name.substringAfterLast('.', "").uppercase()} · ${android.text.format.Formatter.formatFileSize(a, r.size)} · $words", 12f, Theme.grey))
-            val moving = r.state == "receiving" || r.state == "sending"
-            r.bar = if (moving) ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = percent(r) } else null
-            r.bar?.let { list.addView(it) }
-            fun button(t: String, run: () -> Unit) = list.addView(a.ghostButton(t, run))
-            if (r.incoming && (r.state == "offered" || r.state == "receiving" || r.state == "failed")) button(if (r.state == "offered") "Accept" else "Resume") {
+            val total = count
+            main.post { r.preview = cut; r.pages = total; if (peer == r.peer) draw() }
+        }.start()
+    }
+
+    private fun saveCopy(a: MainActivity, r: Row) {
+        saving = receivedFile(a, r)
+        if (saving != null) a.startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(ChatFileProvider.mime(r.name)).putExtra(Intent.EXTRA_TITLE, r.name), REQ_SAVE)
+        else toast(a, "The file is not on this phone any more.")
+    }
+
+    private fun openFile(a: MainActivity, r: Row) {
+        if (r.name.substringAfterLast('.', "").lowercase() in riskyKinds) { toast(a, "For safety Move It does not open this kind of file. Use Save, and open it yourself if you trust it."); return }
+        val f = receivedFile(a, r)
+        if (f == null) { toast(a, "The file is not on this phone any more."); return }
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(ChatFileProvider.uriFor(f), ChatFileProvider.mime(f.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { a.startActivity(i) } catch (e: Exception) { toast(a, "No app on this phone can open this kind of file. Use Save instead.") }
+    }
+
+    private fun openPicture(a: MainActivity, r: Row) {
+        val f = pictureFile(a, r)
+        if (f == null) { toast(a, "The picture is not on this phone any more."); return }
+        ChatFileViewer.show(a, f, r.name, if (r.incoming) ({ saveCopy(a, r) }) else null)
+    }
+
+    private fun bubble(a: MainActivity, mine: Boolean, pad: Int, build: LinearLayout.() -> Unit) = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(a.dp(pad), a.dp(if (pad < 12) pad else 8), a.dp(pad), a.dp(if (pad < 12) pad else 6))
+        background = a.box(if (mine) SENT else if (Theme.dark) 0xFF252B38.toInt() else -1, 16, 0).apply {
+            val rr = a.dp(16).toFloat(); val t = a.dp(4).toFloat()
+            cornerRadii = floatArrayOf(rr, rr, rr, rr, if (mine) t else rr, if (mine) t else rr, if (mine) rr else t, if (mine) rr else t)
+        }
+        build()
+    }
+
+    /** a small action inside the bubble (not a full-width button) */
+    private fun chip(a: MainActivity, t: String, mine: Boolean, run: () -> Unit) = TextView(a).apply {
+        text = t; textSize = 13f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(if (mine) -1 else Theme.acc)
+        setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7))
+        background = a.box(if (mine) 0x33FFFFFF else Theme.field, 14, 0)
+        isClickable = true; contentDescription = t
+        setOnClickListener { ChatSheet.tapped(this); run() }
+    }
+
+    private fun tile(a: MainActivity, glyph: String, mine: Boolean) = FrameLayout(a).apply {
+        background = a.box(if (mine) 0x33FFFFFF else Theme.field, 12, 0)
+        addView(GlyphIcon(a, glyph).apply { tint = if (mine) -1 else Theme.ink; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, FrameLayout.LayoutParams(a.dp(22), a.dp(22), Gravity.CENTER))
+    }
+
+    private fun wordsOf(r: Row, waitingToOpen: Boolean): String = when (r.state) {
+        "offered" -> "waiting for you to accept"
+        "waiting" -> "waiting for the other device"
+        "sending" -> "sending ${percent(r)}%"
+        "receiving" -> "receiving ${percent(r)}%"
+        "sent" -> ""   // the ticks say it: the other device has the whole file
+        "received" -> if (r.oneView) (if (waitingToOpen) "sealed, waiting to be opened" else "opened or expired: erased") else ""
+        "cancelled" -> "cancelled"
+        "failed" -> "not completed"
+        else -> r.state
+    }
+
+    private fun rowView(a: MainActivity, r: Row): View {
+        val mine = !r.incoming
+        val moving = r.state == "receiving" || r.state == "sending"
+        val waitingToOpen = r.oneView && r.incoming && r.state == "received" && ChatOneViewFiles.exists(root(a), r.peer, r.id)
+        val fg = if (mine) -1 else Theme.ink
+        val sub = if (mine) 0xCCFFFFFF.toInt() else Theme.grey
+        val thumb = if (!r.oneView && isImage(r.name)) r.thumb else null   // a one-view picture never gets a thumbnail
+        val size = android.text.format.Formatter.formatFileSize(a, r.size)
+        val ext = r.name.substringAfterLast('.', "").uppercase()
+        val box = bubble(a, mine, if (thumb != null) 4 else 12) {
+            if (thumb != null) {
+                val w = minOf(a.dp(260), maxBubble(a) - a.dp(8))
+                val h = (w.toFloat() * thumb.height / thumb.width).toInt().coerceIn(a.dp(110), a.dp(340))
+                addView(ImageView(a).apply {
+                    setImageBitmap(thumb); scaleType = ImageView.ScaleType.CENTER_CROP
+                    contentDescription = "Picture ${r.name}. Tap to open."
+                    clipToOutline = true
+                    outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, a.dp(12).toFloat()) } }
+                    setOnClickListener { openPicture(a, r) }
+                }, LinearLayout.LayoutParams(w, h))
+            } else {
+                val title = if (r.oneView) "One-view picture" else r.name
+                if (doc != null) {
+                    val w = minOf(a.dp(260), maxBubble(a) - a.dp(24)); val h = (w * 150f / 260f).toInt()
+                    addView(ImageView(a).apply {
+                        setImageBitmap(doc); scaleType = ImageView.ScaleType.CENTER_CROP
+                        contentDescription = "Preview of ${r.name}"
+                        clipToOutline = true
+                        outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, a.dp(10).toFloat()) } }
+                        if (r.incoming && r.state == "received") { contentDescription = "Preview of ${r.name}. Tap to open the file."; setOnClickListener { openFile(a, r) } }
+                    }, LinearLayout.LayoutParams(w, h).also { it.bottomMargin = a.dp(8) })
+                }
+                val line2 = if (r.oneView) size else (if (r.pages > 0) "${r.pages} ${if (r.pages == 1) "page" else "pages"} · " else "") + (if (ext.isEmpty()) "FILE" else ext) + " · " + size
+        val doc = if (!r.oneView) r.preview else null   // a PDF or video: the first page or frame above the name
+                addView(LinearLayout(a).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(tile(a, if (r.oneView) "oneview" else if (isImage(r.name)) "image" else "file", mine), a.lp(44, 44, end = 12))
+                    addView(LinearLayout(a).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(a.label(title, 15f, fg).apply { maxWidth = maxBubble(a) - a.dp(24 + 44 + 12); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
+                        addView(a.label(line2, 12f, sub))
+                    })
+                })
+            }
+            if (moving) {
+                val pb = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 100; progress = percent(r)
+                    progressTintList = ColorStateList.valueOf(if (mine) -1 else Theme.acc)
+                    progressBackgroundTintList = ColorStateList.valueOf(if (mine) 0x55FFFFFF else Theme.line)
+                }
+                r.bar = pb
+                addView(pb, LinearLayout.LayoutParams(minOf(a.dp(240), maxBubble(a) - a.dp(24)), a.dp(8)).also { it.topMargin = a.dp(8) })   // pixels here, not dp
+            } else r.bar = null
+            val words = wordsOf(r, waitingToOpen)
+            val tick = if (mine && r.state == "sent") "delivered" else null   // "sent" for a file arrives when the other device has all of it: two ticks
+            addView(LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                if (thumb != null) setPadding(a.dp(8), a.dp(4), a.dp(8), a.dp(2))
+                addView(a.label(ChatMessageKit.time(r.ts) + (if (words.isEmpty()) "" else "  •  $words"), 11f, sub))
+                if (tick != null) addView(TickMarks(a, tick), a.lp(16, 11, start = 6))
+            }, a.lp(-2, top = 4).also { it.gravity = Gravity.END })
+
+            val actions = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            fun act(t: String, run: () -> Unit) = actions.addView(chip(a, t, mine, run), a.lp(-2, end = 8))
+            if (r.incoming && (r.state == "offered" || r.state == "receiving" || r.state == "failed")) act(if (r.state == "offered") "Accept" else "Resume") {
                 Thread {
                     val ok = try { ChatFileTransfer.accept(r.peer, r.id, root(a))?.let { a.runOnUiThread { ChatEngine.holdForFiles(a) }; ChatEngine.sendFileFrame(r.peer, it) } == true } catch (e: Exception) { false }
                     if (!ok) toast(a, "Not received: check the connection and the free space.")
                 }.start()
             }
-            if (r.state == "offered" || r.state == "waiting" || moving) button(if (r.state == "offered") "Decline" else "Cancel") {
+            if (r.state == "offered" || r.state == "waiting" || moving) act(if (r.state == "offered") "Decline" else "Cancel") {
                 Thread { ChatEngine.sendFileFrame(r.peer, ChatFileTransfer.cancel(r.peer, r.id, root(a))) }.start()
             }
             val copy = r.file
-            if ((r.state == "cancelled" || r.state == "failed") && copy != null && copy.isFile) button("Retry") {
+            if ((r.state == "cancelled" || r.state == "failed") && copy != null && copy.isFile) act("Retry") {
                 rows.remove("${r.peer}/${r.id}"); draw()
                 Thread { try { ChatEngine.sendFileFrame(r.peer, ChatFileTransfer.cancel(r.peer, r.id, root(a))); offer(a, r.peer, copy, r.oneView) } catch (e: Exception) { toast(a, "Could not send the file.") } }.start()
             }
             if (waitingToOpen) {
-                button("Open (once)") { openOnce(a, r) }
-                button("Erase without opening") {
+                act("Open (once)") { openOnce(a, r) }
+                act("Erase without opening") {
                     Thread { ChatOneViewFiles.delete(root(a), r.peer, r.id); main.post { draw() } }.start()
                 }
             }
-            if (r.state == "received" && !r.oneView) button("Save a copy") {
-                // the newest received file with this name (a repeat is saved as "name (2)")
-                val dot = r.name.lastIndexOf('.').let { if (it < 0) r.name.length else it }
-                val same = Regex(Regex.escape(r.name.substring(0, dot)) + "( \\(\\d+\\))?" + Regex.escape(r.name.substring(dot)))
-                saving = File(root(a), "received").listFiles()?.filter { same.matches(it.name) && it.length() == r.size }?.maxByOrNull { it.lastModified() }
-                if (saving != null) a.startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, r.name), REQ_SAVE)
+            if (r.incoming && r.state == "received" && !r.oneView) {
+                if (thumb == null) act("Open") { if (isImage(r.name)) openPicture(a, r) else openFile(a, r) }
+                act("Save") { saveCopy(a, r) }
             }
+            if (actions.childCount > 0) addView(actions, a.lp(-2, top = 8).also { it.gravity = if (thumb != null) Gravity.START else Gravity.END }.also { if (thumb != null) it.setMargins(a.dp(8), a.dp(8), a.dp(8), a.dp(4)) })
+        }
+        return box
+    }
+
+    private fun draw() {
+        val a = act ?: return
+        val list = box ?: return
+        list.removeAllViews()
+        for (r in rows.values.filter { it.peer == peer }) {
+            if (!r.oneView && isImage(r.name) && r.thumb == null && !r.thumbTried && pictureFile(a, r) != null) loadThumb(a, r)
+            if (!r.oneView && !isImage(r.name) && r.preview == null && !r.previewTried && previewable(r.name)) loadPreview(a, r)
+            val mine = !r.incoming
+            list.addView(rowView(a, r), a.lp(-2, top = 8).also { it.gravity = if (mine) Gravity.END else Gravity.START })
         }
     }
 }

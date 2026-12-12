@@ -18,12 +18,16 @@ public static class GroupPerm
     public const int MemberDefault = SendMessages | SendFiles;   // a new member can chat and share files, nothing else
 }
 
-public enum GroupAction { SendMessage, SendFile, CreateInvite, ApproveDevice, RemoveMember, ChangeRoles, ChangePermissions, Rename, RotateKey, ToggleAdmins, ChangeTimerPolicy }
+public enum GroupAction { SendMessage, SendFile, CreateInvite, ApproveDevice, RemoveMember, ChangeRoles, ChangePermissions, Rename, RotateKey, ToggleAdmins, ChangeTimerPolicy, ChangeServer }
 
 // Public information only. Name, platform and key of a member are display data; the signed part is the ID, role and permissions (see Canonical).
 public sealed record GroupMember(string Id, string Name, string Platform, string PublicKey, string Role, int Perms, long AddedAt);
 // TtlMask (Phase 8D): which disappearing-message timers this group allows, one bit per GroupTtl.Options entry. 0 = no restriction (the state is then signed exactly as before).
-public sealed record ChatGroup(string Id, string Name, string OwnerId, long Version, int Epoch, bool AdminsEnabled, List<GroupMember> Members, List<string> Revoked, long CreatedAt, string Signature, int TtlMask = 0);
+// Server (Phase 8B): null = an ordinary group (signed exactly as before). Otherwise this group is a Local Chat SERVER: Mode is "local" or "global", HostNo is the number of the host (it only goes up,
+// 8C uses it for failover), Relay is where a global server is reached (empty for local; the relay itself comes in 8D) and CoAdmins is the ORDER in which co-admins take over hosting.
+// The owner is the server's admin. A co-admin is a member with the role "admin"; the list and the roles must always agree (see GroupRules.Validate).
+public sealed record ServerInfo(string Mode, long HostNo, string Relay, List<string> CoAdmins);
+public sealed record ChatGroup(string Id, string Name, string OwnerId, long Version, int Epoch, bool AdminsEnabled, List<GroupMember> Members, List<string> Revoked, long CreatedAt, string Signature, int TtlMask = 0, ServerInfo? Server = null);
 
 /// the timers of disappearing messages in a group, and the owner's policy (a bit mask over [Options]). Pure code, the same on Android.
 public static class GroupTtl
@@ -57,7 +61,8 @@ public static class GroupTtl
 
 public static class GroupRules
 {
-    public const int MaxMembers = 50, MaxRevoked = 200;
+    public const int MaxMembers = 50, MaxRevoked = 200, MaxCoAdmins = 3, MaxRelayLength = 200;
+    public const string ModeLocal = "local", ModeGlobal = "global";
 
     public static GroupMember? Find(ChatGroup g, string id) => g.Members.FirstOrDefault(m => m.Id == id);
 
@@ -105,6 +110,19 @@ public static class GroupRules
         if (g.Members.Count == 0 || g.Members.Count > MaxMembers) return "The group has a wrong number of devices.";
         if (g.Revoked.Count > MaxRevoked) return "The group has too many removed devices.";
         if (g.TtlMask < 0 || g.TtlMask > GroupTtl.AllBits) return "The timer policy is not valid.";
+        if (g.Server != null)
+        {
+            var s = g.Server;
+            if (s.Mode is not (ModeLocal or ModeGlobal)) return "The server mode is not valid.";
+            if (s.HostNo < 1) return "The server host number is not valid.";
+            if (s.Relay == null || s.Relay.Length > MaxRelayLength || s.Relay.Any(c => char.IsControl(c) || c is '|' or ',')) return "The server relay is not valid.";
+            if (s.Mode == ModeLocal && s.Relay.Length > 0) return "A local server has no relay.";
+            if (s.CoAdmins == null || s.CoAdmins.Count > MaxCoAdmins || s.CoAdmins.Distinct().Count() != s.CoAdmins.Count) return "The co-admin list is not valid.";
+            if (!g.AdminsEnabled) return "A server needs co-admins switched on.";
+            // the co-admin list and the members with the role "admin" are the same devices
+            var admins = g.Members.Where(m => m.Role == GroupRole.Admin).Select(m => m.Id).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            if (!admins.SequenceEqual(s.CoAdmins.OrderBy(x => x, StringComparer.Ordinal))) return "The co-admin list does not match the members.";
+        }
         var seen = new HashSet<string>();
         int owners = 0;
         foreach (var m in g.Members)
@@ -138,6 +156,7 @@ public static class GroupRules
         sb.Append(N(g.Revoked.Count)).Append('\n');
         foreach (var r in g.Revoked.OrderBy(x => x, StringComparer.Ordinal)) sb.Append(r).Append('\n');
         if (g.TtlMask != 0) sb.Append("ttl|").Append(N(g.TtlMask)).Append('\n');   // only when a policy is set: a group without one is signed exactly as before
+        if (g.Server != null) sb.Append("server|").Append(g.Server.Mode).Append('|').Append(N(g.Server.HostNo)).Append('|').Append(g.Server.Relay).Append('|').Append(string.Join(",", g.Server.CoAdmins)).Append('\n');   // only for a server; the co-admin ORDER is part of what is signed
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 }

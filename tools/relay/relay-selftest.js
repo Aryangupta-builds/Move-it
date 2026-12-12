@@ -51,6 +51,70 @@ async function tlsCheck() {
   } catch (e) { console.log('FAIL TLS exception ' + e); failed++; }
   rp.kill(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { }
 }
+// SERVER ROOMS (Phase 8D): a host parks several "multi" listeners in one room, members dial the same room, every dialer gets its own pipe
+async function serverChecks() {
+  const SP = 50997;
+  const rp = spawn('node', [path.join(__dirname, 'moveit-relay.js'), '--plain', '--port', String(SP), '--dial-wait', '1', '--per-ip', '4', '--server-per-ip', '12', '--pool-max', '3', '--room-pipes', '3'], { stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 700));
+  const open = (hello) => new Promise((res, rej) => {
+    const s = net.connect(SP, '127.0.0.1'); let buf = ''; const lines = []; const waiting = [];
+    s.on('data', (d) => { buf += d.toString('utf8'); let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); const w = waiting.shift(); if (w) w(l); else lines.push(l); } });
+    s.on('error', () => { }); const closed = new Promise((r2) => s.on('close', () => r2(true)));
+    const next = (ms = 3000) => new Promise((r2) => { if (lines.length) return r2(lines.shift()); const t = setTimeout(() => r2(null), ms); waiting.push((l) => { clearTimeout(t); r2(l); }); });
+    s.on('connect', () => { s.write(hello); res({ s, next, closed }); }); s.on('error', rej);
+  });
+  const hello = (role, r, extra) => JSON.stringify(Object.assign({ t: 'relay', v: 1, room: r, role }, extra || {})) + '\n';
+  const host = (r) => open(hello('listen', r, { multi: true }));
+  const dial = (r) => open(hello('dial', r));
+  try {
+    const R = room('server-1');
+    // 1. three host listeners, three members: each member gets its OWN pipe to a different host connection
+    const h1 = await host(R), h2 = await host(R), h3 = await host(R);
+    const m1 = await dial(R), m2 = await dial(R), m3 = await dial(R);
+    const answers = [await h1.next(), await h2.next(), await h3.next(), await m1.next(), await m2.next(), await m3.next()];
+    ok(answers.every((a) => a === '{"t":"ok"}'), 'server room: 3 host connections and 3 members are matched');
+    m1.s.write('one\n'); m2.s.write('two\n'); m3.s.write('three\n');
+    const got = [await h1.next(), await h2.next(), await h3.next()];
+    ok(got[0] === 'one' && got[1] === 'two' && got[2] === 'three', 'server room: the oldest waiting host connection is matched first, every member has its own pipe');
+    h2.s.write('only for two\n'); ok((await m2.next()) === 'only for two' && (await m1.next(300)) === null, 'server room: bytes never cross into another member\'s pipe');
+    // 2. --room-pipes: the room has 3 open pipes, a fourth member is turned away
+    const hx = await host(R); const m4 = await dial(R);
+    ok((await m4.next()) === '{"t":"none"}', 'server room: a room cannot have more than --room-pipes pipes');
+    [h1, h2, h3, m1, m2, m3, hx, m4].forEach((c) => c.s.destroy());
+    await new Promise((r) => setTimeout(r, 400));
+    // 3. --pool-max: a fourth waiting host connection is refused, and a newer one never replaces an older one
+    const R2 = room('server-2');
+    const a = await host(R2), b = await host(R2), c = await host(R2), d = await host(R2);
+    ok((await d.next()) === '{"t":"err"}', 'server room: more than --pool-max waiting host connections are refused');
+    const m = await dial(R2); ok((await a.next()) === '{"t":"ok"}' && (await m.next()) === '{"t":"ok"}', 'server room: a newer host connection does not replace the older ones');
+    // 4. a member that comes while all host connections are busy waits and is matched when the host parks a new one
+    const R3 = room('server-3');
+    const early = await dial(R3); const late = await host(R3);
+    ok((await early.next()) === '{"t":"ok"}' && (await late.next()) === '{"t":"ok"}', 'server room: a member that waits is matched when the host parks a connection');
+    // 5. "multi" is only for a listener, and only true
+    const e1 = await open(hello('dial', room('x'), { multi: true })); ok((await e1.next()) === '{"t":"err"}', '"multi" with dial is refused');
+    const e2 = await open(hello('listen', room('x'), { multi: false })); ok((await e2.next()) === '{"t":"err"}', '"multi":false is refused');
+    const e3 = await open(hello('listen', room('x'), { multi: 'yes' })); ok((await e3.next()) === '{"t":"err"}', '"multi" that is not true is refused');
+    [a, b, c, d, m, early, late].forEach((x) => x.s.destroy());
+    await new Promise((r) => setTimeout(r, 400));
+    // 6. a server host may hold more connections than --per-ip (4), up to --server-per-ip (12), a plain address may not
+    const many = []; for (let i = 0; i < 3; i++) many.push(await host(room('cap' + i)));   // marks this address as a host
+    for (let i = 0; i < 6; i++) many.push(await open(hello('listen', room('plain' + i))));   // 9 open connections in all
+    const tenth = await open(hello('listen', room('plain-x'))); const tenthClosed = await Promise.race([tenth.closed, new Promise((r) => setTimeout(() => r(false), 500))]);
+    ok(tenthClosed === false, 'a server host may have more than --per-ip connections (up to --server-per-ip)');
+    many.push(tenth); many.forEach((x) => x.s.destroy());
+  } catch (e) { console.log('FAIL server-room exception ' + e); failed++; }
+  rp.kill();
+  // an address that is NOT a host stays at --per-ip
+  const rp2 = spawn('node', [path.join(__dirname, 'moveit-relay.js'), '--plain', '--port', String(SP), '--per-ip', '4'], { stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 700));
+  try {
+    const cs = []; for (let i = 0; i < 4; i++) cs.push(await open(hello('listen', room('n' + i))));
+    const fifth = await open(hello('listen', room('n5'))); ok(await Promise.race([fifth.closed, new Promise((r) => setTimeout(() => r(false), 800))]), 'an address that is not a host stays at --per-ip');
+    cs.forEach((x) => x.s.destroy());
+  } catch (e) { console.log('FAIL non-host exception ' + e); failed++; }
+  rp2.kill();
+}
 function ipKeyCheck() {
   const src = require('fs').readFileSync(path.join(__dirname, 'moveit-relay.js'), 'utf8');
   const ipKey = new Function(src.match(/function ipKey[\s\S]*?\n}/)[0] + '; return ipKey;')();
@@ -87,6 +151,7 @@ function ipKeyCheck() {
     const many = []; for (let i = 0; i < 6; i++) many.push(await client('listen', room('m' + i)));
     const seventh = await client('listen', room('m7')); await seventh.closed; ok(true, 'more than --per-ip connections from one address are refused');
     many.forEach((c) => c.s.destroy());
+    await serverChecks();
     await tlsCheck();
   } catch (e) { console.log('FAIL exception ' + e); failed++; }
   p.kill(); console.log(failed ? failed + ' check(s) failed' : 'all checks passed'); process.exit(failed ? 1 : 0);

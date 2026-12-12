@@ -82,7 +82,7 @@ public sealed partial class MainWindow : Window
         tray.StopShare = () => ShareClose("Sharing stopped from the tray menu. The link no longer works.");
         if (cfg.TrayEnabled) tray.Show();
         RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtons();
-        RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); StartAutoScheduler(); };
+        RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); StartAutoScheduler(); RefreshTrustedUi(); _ = WhatsNewOnStart(); };
         _ = Task.Run(RecoverIncoming);   // reads the disk (partial files, leftover folders): not on the UI thread, a slow hard disk must not delay the first screen
         ExtendsContentIntoTitleBar = true; SetTitleBar(HeaderBar);
         AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
@@ -256,6 +256,7 @@ public sealed partial class MainWindow : Window
     }
     async void Back_Accel(KeyboardAccelerator a, KeyboardAcceleratorInvokedEventArgs e)
     {
+        if (chatViewer != null) { e.Handled = true; CloseChatViewer(); return; }   // the full-window picture viewer of Local Chat
         // Esc / Alt+Left must not also fire when a dialog or dropdown is open (Esc is meant to close that first)
         if (current == HomePage || VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Count > 0) return;
         e.Handled = true; await GoBackAsync();
@@ -276,7 +277,9 @@ public sealed partial class MainWindow : Window
 
     async void Root_PointerPressed(object s, PointerRoutedEventArgs e)
     {
-        if (e.GetCurrentPoint(RootGrid).Properties.IsXButton1Pressed && current != HomePage) await GoBackAsync();
+        if (!e.GetCurrentPoint(RootGrid).Properties.IsXButton1Pressed) return;
+        if (chatViewer != null) { CloseChatViewer(); return; }
+        if (current != HomePage) await GoBackAsync();
     }
     async void Back_Click(object s, RoutedEventArgs e) => await GoBackAsync();
 
@@ -645,6 +648,7 @@ public sealed partial class MainWindow : Window
     }
 
     readonly RateMeter txRate = new(); long txTotal; int txFiles;
+    long autoBase = -1;   // first byte count seen by an automatic resume; real progress after it gives the retry budget back
     long txStartMs, txEndMs; double txPeak; string txReportPath = "";   // real measurements only: start/end tick of the byte transfer, highest smoothed speed seen
 
     bool txAnimating;   // particles start only when bytes really flow
@@ -657,6 +661,8 @@ public sealed partial class MainWindow : Window
         txTotal = p.Total;
         double speed = txRate.Update(p.Done, Environment.TickCount64);
         if (speed > txPeak) txPeak = speed;
+        // The 5 automatic resumes are for links that give no progress. An attempt that really moved 8 MB or more gives its try back, so a flaky link that keeps advancing is not stopped halfway.
+        if (autoTries > 0) { if (autoBase < 0) autoBase = p.Done; else if (p.Done - autoBase >= (8L << 20)) { autoTries = 0; autoBase = -1; } } else autoBase = -1;
         double secs = (Environment.TickCount64 - txStartMs) / 1000.0;
         double avg = secs >= 2 && p.Done > 0 ? p.Done / secs : 0;
         TxBar.Value = pct; TxPercent.Text = $"{pct:0}%";
@@ -932,7 +938,7 @@ public sealed partial class MainWindow : Window
         PickPanel.Visibility = Visibility.Collapsed; SendingPanel.Visibility = Visibility.Visible; SendStageFull.Visibility = Visibility.Visible; UpdateHeaderStage();
         TxResult.Visibility = Visibility.Collapsed; TxLive.Visibility = Visibility.Visible;
         CancelBtn.IsEnabled = true;
-        TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); txTotal = 0; txFiles = 0; txStartMs = Environment.TickCount64; txEndMs = 0; txPeak = 0; txReportPath = ""; lastTxProg = null; if (txTechOpen) TxTech.Text = "";
+        TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); autoBase = -1; txTotal = 0; txFiles = 0; txStartMs = Environment.TickCount64; txEndMs = 0; txPeak = 0; txReportPath = ""; lastTxProg = null; if (txTechOpen) TxTech.Text = "";
         txAnimating = false; SendParticle.Start(); SendParticle.SetDevice("Laptop"); SendParticle.Connect();
         TxDevices.Text = $"From {DeviceName}  →  To {targetName}  •  {ActiveLink(targetIp)}";
         SetWiredWatch(targetIp);
@@ -1410,6 +1416,7 @@ public sealed partial class MainWindow : Window
     static void FitBody(ScrollViewer sv, StackPanel body)
     {
         double w = sv.ActualWidth; if (w < 120) return;
+        if (body.Tag is string t && t == "compact") { body.Width = Math.Max(320, w - 16); return; }   // Local Chat: the whole page area
         body.Width = Math.Max(320, Math.Min(body.MaxWidth, w - 48));
     }
 

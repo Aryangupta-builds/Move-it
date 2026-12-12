@@ -17,10 +17,10 @@ public sealed partial class MainWindow
     async void ChatDevices_Click(object s, RoutedEventArgs e)
     {
         if (toolBusy) return;
-        ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop();
+        ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); ChatServerJoin.Stop();
         StartChatEngine();
         if (ChatLockOn() && !await ChatVerify()) return;
-        await ShowToolPage("Local Chat", ChatLockWrap(BuildChatDevicesPanel()), opened: () => { try { ToolTitle.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "  BETA", FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ChatPAccent }); } catch { } }, onClose: () => { ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); StopChatEngine(); chatLockHost = null; chatLockPage = null; });
+        await ShowToolPage("Local Chat", ChatLockWrap(BuildChatDevicesPanel()), onClose: () => { ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); ChatServerJoin.Stop(); StopChatEngine(); chatLockHost = null; chatLockPage = null; });
     }
 
     /// the small card at the top: one primary button starts the pairing steps
@@ -33,7 +33,7 @@ public sealed partial class MainWindow
         var title = new TextBlock { Text = "Devices & groups", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         tx.Children.Add(title);
-        tx.Children.Add(new TextBlock { Text = "Pair a device to chat. Both devices need Move It open on the same Wi-Fi, a cable or USB tethering.", FontSize = 13, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
+        tx.Children.Add(new TextBlock { Text = "Pair a device, or create and join a server. Both devices need Move It open on the same Wi-Fi, a cable or USB tethering.", FontSize = 13, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap });
         var pair = new Button { Content = "Pair new device", Style = ChatRes("MiPrimaryButton"), Height = 42, CornerRadius = new CornerRadius(21), Padding = new Thickness(20, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center };
         pair.Click += (_, _) => ChatPairStart(render);
         Grid.SetColumn(tx, 0); Grid.SetColumn(pair, 1);
@@ -140,7 +140,7 @@ public sealed partial class MainWindow
             try
             {
                 var r = await new ContentDialog
-                {
+                { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                     Title = "Add " + p.Request.Name + "?",
                     Content = new TextBlock
                     {
@@ -244,7 +244,7 @@ public sealed partial class MainWindow
         try
         {
             var tb = new TextBox { Text = d.Nickname, MaxLength = 40, PlaceholderText = d.Name };
-            var r = await new ContentDialog { Title = "Nickname (only you see it)", Content = tb, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Nickname (only you see it)", Content = tb, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             if (r == ContentDialogResult.Primary) ChatDevices.Save(d with { Nickname = tb.Text.Trim() });
         }
         finally { dialogOpen = false; }

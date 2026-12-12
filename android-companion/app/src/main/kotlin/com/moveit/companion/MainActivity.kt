@@ -3,7 +3,6 @@ package com.moveit.companion
 import android.Manifest
 import android.accounts.AccountManager
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -231,6 +230,7 @@ class MainActivity : Activity() {
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        ChatProfiles.init(this)
         try { ChatEngine.resumeBackground(this) } catch (e: Exception) { }   // Local Chat: only a choice of "until I stop it" comes back
         installCrashReporter()
         Theme.init(this)
@@ -396,7 +396,7 @@ class MainActivity : Activity() {
             val prefs = getSharedPreferences("crash", MODE_PRIVATE)
             val txt = prefs.getString("last", null) ?: return
             prefs.edit().remove("last").apply()
-            AlertDialog.Builder(this).setTitle("The app closed by itself last time")
+            ChatSheet.Builder(this).setTitle("The app closed by itself last time")
                 .setMessage(txt)
                 .setPositiveButton("Copy") { _, _ ->
                     try { (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Move It error", txt)) } catch (x: Throwable) { }
@@ -410,11 +410,16 @@ class MainActivity : Activity() {
      * (like the Windows window). Pages with a row of cards (Home, Send, Receive, Transfers) use the wide column; every other page a narrower one.
      */
     private var colWide = false
+    /** tablet Local Chat (Phase 2b): the page uses the whole window width, with a thin margin, so the list and the conversation fill the screen */
+    private var chatFull = false
     private fun applyWide() {
         val wide = resources.configuration.screenWidthDp >= 840
         val pad = if (tablet && !wide) 32 else 24
-        colView.setPadding(dp(pad), dp(24), dp(pad), dp(28))
-        colView.maxPx = if (!tablet) dp(520) else if (colWide) dp(1240) else dp(640 + pad * 2)
+        if (chatFull && tablet) { colView.setPadding(dp(12), dp(10), dp(12), dp(10)); colView.maxPx = dp(6000) }
+        else {
+            colView.setPadding(dp(pad), dp(24), dp(pad), dp(28))
+            colView.maxPx = if (!tablet) dp(520) else if (colWide) dp(1240) else dp(640 + pad * 2)
+        }
         cardsHost.orientation = LinearLayout.VERTICAL
         for (v in listOfNotNull(c1v, c2v, c3v, homeV, transV, devV, histV, setV, p2pV, pageV)) v.layoutParams = LinearLayout.LayoutParams(-1, -2)
         colView.requestLayout()
@@ -424,7 +429,7 @@ class MainActivity : Activity() {
 
     /** the Send / Receive pages use the wide column on a tablet (cards in one row or a 2 x 2 grid); every other page keeps the normal column */
     private var pageWide = false
-    internal fun setColumn(wide: Boolean) { if (colWide != wide) { colWide = wide; applyWide() } }
+    internal fun setColumn(wide: Boolean) { if (colWide != wide || chatFull) { colWide = wide; chatFull = false; applyWide() } }
     private fun applyPageWidth() = setColumn(pageWide)
 
     // the connect steps, one after the other: choose Wireless or USB cable -> (USB cable guide) -> pair with the laptop
@@ -463,14 +468,16 @@ class MainActivity : Activity() {
     internal fun setPageTitle(t: String) { titleV?.text = t; titleV?.visibility = View.VISIBLE }
 
     /** A full page with the Windows header (Back pill + big title). [build] fills the page; [back] is what Back does. */
-    internal fun showPage(title: String, back: () -> Unit, wide: Boolean = false, build: LinearLayout.() -> Unit) {
+    internal fun showPage(title: String, back: () -> Unit, wide: Boolean = false, full: Boolean = false, build: LinearLayout.() -> Unit) {
         val p = pageV ?: return
         p.removeAllViews(); p.gravity = Gravity.TOP; p.minimumHeight = 0
         hideMainViews()
-        pageWide = wide; applyPageWidth()
+        pageWide = wide
+        if (full && tablet) { if (!chatFull) { chatFull = true; applyWide() } } else applyPageWidth()
         p.visibility = View.VISIBLE
         backAction = back
         setPageTitle(title)
+        if (full && tablet) titleV?.visibility = View.GONE   // the panes carry their own headers
         p.build()
         mainView.scrollTo(0, 0); fadeIn(p)
     }
@@ -997,6 +1004,7 @@ class MainActivity : Activity() {
         })
         // Local Chat
         add(4, settingsGroup("Local Chat (Beta)", "Under development. Private messages and files between your paired devices.") {
+            addView(actionRow("person", "Your profile", "Your name and photo for paired devices.") { ChatProfileUi.show(this@MainActivity) }, lp(top = 8))
             addView(actionRow("devices", "Pair devices", "Add a Windows laptop, a phone or a tablet.") { chat.show() }, lp(top = 8))
         })
         // Notifications
@@ -1017,7 +1025,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
             addView(actionRow("shield", "App permissions", "") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } }, lp(top = 8))
             addView(actionRow("info", "Connection log", "Why receiving did not start, in plain lines.") {
-                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Connection log")
+                ChatSheet.Builder(this@MainActivity).setTitle("Connection log")
                     .setMessage(P2pDiag.text().ifEmpty { "Nothing yet. Open a Receive screen first." } + "\n\nAddresses: " + P2p.localIps().joinToString(", ").ifEmpty { "none (no Wi-Fi, cable or USB tethering)" })
                     .setPositiveButton("Close", null).show()
             }, lp(top = 8))
@@ -1055,7 +1063,7 @@ class MainActivity : Activity() {
             addView(actionRow("up", "Check for a new version", "") { openReleases() }, lp(top = 8))
         })
         showSettingsCategories(s, cards)
-        hideMainViews(); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0)
+        hideMainViews(); setColumn(resources.configuration.screenWidthDp >= 720); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0)
         if (settingsSel >= 0 && resources.configuration.screenWidthDp < 720) backAction = { settingsSel = -1; showSettings() }
         else backAction = { showHome() }
         if (fresh) fadeIn(s)
@@ -1122,15 +1130,14 @@ class MainActivity : Activity() {
             row.addView(label(names[n], 16f, Theme.ink))
             menu.addView(row, lp(bottom = 4))
         }
-        val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val detail = MaxWidthLinear(this, dp(720)).apply { orientation = LinearLayout.VERTICAL }
         if (settingsSel >= 0) detail.addView(label(names[settingsSel].uppercase(), 12f, Theme.grey, true).apply { if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true }, lp(bottom = 8))
         for ((cat, card) in cards) if (cat == settingsSel) detail.addView(card, lp(bottom = 12))
         if (wide) {
             val two = LinearLayout(this)
             two.addView(menu, LinearLayout.LayoutParams(dp(260), -2))
             val holder = android.widget.FrameLayout(this)
-            val room = resources.configuration.screenWidthDp - 340
-            holder.addView(detail, android.widget.FrameLayout.LayoutParams(if (room > 720) dp(720) else -1, -2, Gravity.CENTER_HORIZONTAL))
+            holder.addView(detail, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
             two.addView(holder, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = dp(24) })
             body.addView(two, lp())
         } else if (settingsSel < 0) body.addView(menu, lp())
@@ -1205,7 +1212,7 @@ class MainActivity : Activity() {
     private var smsPrev: String? = null
 
     private fun smsRestoreStart() {
-        AlertDialog.Builder(this).setTitle("Put text messages back")
+        ChatSheet.Builder(this).setTitle("Put text messages back")
             .setMessage("1. Choose the messages file (\"MOVE IT messages.xml\" or an SMS Backup & Restore XML file).\n2. Android asks to make Move It your default SMS app. Allow it, only for this.\n3. The messages are added (ones already on the phone are skipped).\n4. Set your normal SMS app as the default again.\n\nPicture messages (MMS) are not restored. Nothing is sent anywhere.")
             .setPositiveButton("Choose file") { _, _ ->
                 try {
@@ -1240,14 +1247,14 @@ class MainActivity : Activity() {
         if (f == null || !SmsRestore.isDefault(this)) {
             android.widget.Toast.makeText(this, "Not done: Move It was not made the default SMS app. Nothing was changed.", android.widget.Toast.LENGTH_LONG).show(); return
         }
-        val dlg = AlertDialog.Builder(this).setTitle("Putting messages back…").setMessage("0 messages checked").setCancelable(false).show()
+        val dlg = ChatSheet.Builder(this).setTitle("Putting messages back…").setMessage("0 messages checked").setCancelable(false).show()
         Thread {
             val r = SmsRestore.run(this, f) { n -> ui.post { try { dlg.setMessage("$n messages checked") } catch (e: Exception) { } } }
             ui.post {
                 try { dlg.dismiss() } catch (e: Exception) { }
                 val t = if (r.error.isEmpty()) "${r.added} added, ${r.skipped} were already there" + (if (r.failed > 0) ", ${r.failed} could not be added" else "") + "."
                         else "Stopped: ${r.error}\n${r.added} added before that."
-                AlertDialog.Builder(this).setTitle(if (r.error.isEmpty()) "Done" else "Problem").setMessage(t + "\n\nNow set your normal SMS app as the default again, or you will not get your messages there.")
+                ChatSheet.Builder(this).setTitle(if (r.error.isEmpty()) "Done" else "Problem").setMessage(t + "\n\nNow set your normal SMS app as the default again, or you will not get your messages there.")
                     .setPositiveButton("Open default apps") { _, _ -> smsGiveBack() }.setCancelable(false).show()
             }
         }.start()
@@ -1422,7 +1429,7 @@ class MainActivity : Activity() {
             else { @Suppress("DEPRECATION") val c = r.wifiConfiguration; ssid = c?.SSID ?: ""; pass = c?.preSharedKey ?: "" }
         } catch (e: Exception) { }
         ssid = ssid.trim('"'); pass = pass.trim('"')
-        AlertDialog.Builder(this).setTitle("Hotspot is on")
+        ChatSheet.Builder(this).setTitle("Hotspot is on")
             .setMessage("1. On the laptop, join this Wi-Fi:\n\nName:  $ssid\nPassword:  $pass\n\n2. On the laptop open Move It, choose Wireless. Its QR code now carries the hotspot address.\n3. Come back here and tap Scan QR Code.\n\nNo router and no mobile data needed. This hotspot has no internet, only the transfer.")
             .setPositiveButton("Close", null)
             .setNegativeButton("Turn hotspot off") { _, _ -> try { hotRes?.close() } catch (e: Exception) { }; hotRes = null; say("Hotspot is off.") }
@@ -1432,7 +1439,7 @@ class MainActivity : Activity() {
     override fun onDestroy() { ChatLock.gone(); try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
-        AlertDialog.Builder(this).setTitle("Use this phone's hotspot")
+        ChatSheet.Builder(this).setTitle("Use this phone's hotspot")
             .setMessage("No router needed, and no mobile data is used for the transfer itself.\n\n1. Turn on this phone's Mobile hotspot (5 GHz band if the phone offers it).\n2. Connect the laptop to the hotspot's Wi-Fi name.\n3. On the laptop open Move It: its QR code now carries the hotspot address. Scan it here.\n\nTip: set the laptop's hotspot connection to \"metered\" so Windows does not update in the background.")
             .setPositiveButton("Open hotspot settings") { _, _ -> openTetherSettings() }
             .setNegativeButton("Close", null).show()
@@ -1509,7 +1516,7 @@ class MainActivity : Activity() {
             val best = maxOf(a, maxOf(b, c))
             val advice = (if (best in 1..10239) "Link is under 10 MB/s. For top speed use the 5 GHz Wi-Fi or this phone's hotspot." else "") + wifiHint().let { if (it.isEmpty()) "" else (if (best in 1..10239) "\n" else "") + it }
             val live = if (best > 0) "Speed test: up to ${mb(best)} (${if (tunedParts <= 1) "1 connection" else "$tunedParts connections"} work best)." + (if (advice.isEmpty()) "" else "\n$advice") else ""
-            if (live.isNotEmpty()) ui.post { if (connected && !uploading && status.text.startsWith("Connected")) status.text = status.text.toString().substringBefore("\n\u26A1") + "\n\u26A1 " + live }
+            if (live.isNotEmpty()) ui.post { if (connected && !uploading && status.text.startsWith("Connected")) status.text = status.text.toString().substringBefore("\nSpeed test:") + "\n" + live }
             linkLine = if (best > 0) "Link test: up to ${mb(best)}  •  " + (if (tunedParts <= 1) "1 connection works best" else "$tunedParts connections work best") + (if (advice.isEmpty()) "" else "\n$advice") else "Link test: no result"
             ui.post { tLink?.text = linkLine }
             linkResult = "Link test: 1 connection ${mb(a)}, 4 connections ${mb(b)}, 8 connections ${mb(c)}. Big files use ${if (tunedParts <= 1) "1 connection" else "$tunedParts parallel connections"}."
@@ -1618,6 +1625,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
         if (rq == ShareLinkScreen.REQ_FILES || rq == ShareLinkScreen.REQ_TREE) { shareLink.onResult(rq, rs, data); return }
         if (rq == ChatFilePanel.REQ_PICK || rq == ChatFilePanel.REQ_SAVE || rq == ChatFilePanel.REQ_FOLDER || rq == ChatFilePanel.REQ_PICK_OV) { ChatFilePanel.onResult(this, rq, rs, data); return }
+        if (rq == ChatProfileUi.REQ_PHOTO) { ChatProfileUi.onResult(this, rs, data); return }
         if (rq == ChatLock.REQ) { ChatLock.onResult(rs == RESULT_OK); return }
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }
         if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
@@ -1767,7 +1775,7 @@ class MainActivity : Activity() {
                     live.size == 1 -> useFoundLaptop(live[0].key, live[0].value.port)
                     else -> {
                         val names = live.map { it.value.name + "  (" + it.key + ")" }.toTypedArray()
-                        AlertDialog.Builder(this).setTitle("Which laptop?").setItems(names) { _, w -> useFoundLaptop(live[w].key, live[w].value.port) }.setNegativeButton("Cancel", null).show()
+                        ChatSheet.Builder(this).setTitle("Which laptop?").setItems(names) { _, w -> useFoundLaptop(live[w].key, live[w].value.port) }.setNegativeButton("Cancel", null).show()
                     }
                 }
             }
@@ -1790,7 +1798,7 @@ class MainActivity : Activity() {
                 val name = hi.optString("name", "your laptop"); laptopName = name; linkResult = ""; linkLine = ""
                 webEnc = try { if (hi.has("k") && hi.optString("sid").isNotEmpty()) WebEnc.finish(kp, hi.getString("k"), hi.getString("sid"), code) else null } catch (e: Exception) { null }
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
-                val lock = if (webEnc != null) "\n\uD83D\uDD12 File contents are encrypted." else "\nThis laptop has an older Move It: files are sent WITHOUT encryption. Update Move It on the laptop."
+                val lock = if (webEnc != null) "\nFile contents are encrypted." else "\nThis laptop has an older Move It: files are sent WITHOUT encryption. Update Move It on the laptop."
                 connected = true; PairedLaptops.add(applicationContext, name, savedHost, savedPort); say("Connected to $name$via$lock", 0x5522C55E)
                 if (pickMode) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
             } catch (e: Exception) { connected = false; say("Could not connect: ${connectError(e)}\n${connectHelp(onUsb)}", 0x55EF4444) }
@@ -2180,8 +2188,10 @@ class MainActivity : Activity() {
     // small pill at the top (like "Sent $23.00 · Platinum" in the shot): slides in, stays, fades out
     private fun sentChip(text: String) {
         val host = overlayScreen.parent as? FrameLayout ?: return
-        val chip = TextView(this).apply {
-            this.text = "✓  $text"; textSize = ts(13f); setTextColor(WHITE); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        val chip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(GlyphIcon(this@MainActivity, "check").apply { tint = Theme.ok }, LinearLayout.LayoutParams(dp(16), dp(16)).also { it.marginEnd = dp(8) })
+            addView(TextView(this@MainActivity).apply { this.text = text; textSize = ts(13f); setTextColor(WHITE); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             setPadding(dp(16), dp(10), dp(16), dp(10)); alpha = 0f
             background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
         }
@@ -2658,7 +2668,7 @@ class MainActivity : Activity() {
             val sp = getSharedPreferences("moveit", MODE_PRIVATE)
             if (sp.getBoolean("askedBattery", false)) return
             sp.edit().putBoolean("askedBattery", true).apply()
-            AlertDialog.Builder(this).setTitle("Keep transfers running")
+            ChatSheet.Builder(this).setTitle("Keep transfers running")
                 .setMessage("Allow Move It to work in the background, so a long transfer does not stop when the screen turns off.")
                 .setPositiveButton("Allow") { _, _ ->
                     try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
@@ -2713,7 +2723,7 @@ class MainActivity : Activity() {
         if (list.isEmpty()) { startPicked(list); return }
         val head = list.size.toString() + " file(s), " + fmtBytes(list.sumOf { it.size })
         val on = BooleanArray(list.size) { true }
-        val b = AlertDialog.Builder(this).setTitle("Send to $laptopName").setCancelable(false)
+        val b = ChatSheet.Builder(this).setTitle("Send to $laptopName").setCancelable(false)
         if (list.size > 300) {
             b.setMessage(head + "\n\nThis is a large selection, so the single files are not listed.")
         } else {
@@ -2761,7 +2771,7 @@ class MainActivity : Activity() {
         val total = jobs.sumOf { it.size }
         if (jobs.isEmpty()) {
             try { post("/done", null, "X-Failed" to "0") } catch (ignored: Exception) { }
-            say("✓ Nothing to send.", 0x5522C55E)
+            say("Nothing to send.", 0x5522C55E)
             end(K_OK, "Nothing to send", listOf("The laptop plan had no files.")); return
         }
         val catTotal = LinkedHashMap<String, Int>()
@@ -2802,7 +2812,7 @@ class MainActivity : Activity() {
             }
             ui.post {
                 tRing?.setProgress(frac)
-                for ((id, tr) in catRows) { val d = minOf(catDone[id]?.get() ?: 0, tr.third); tr.second.progress = d; tr.first.text = if (d >= tr.third) "✓ ${tr.third}" else "$d / ${tr.third}"; if (d >= tr.third) tr.first.setTextColor(GREEN) }
+                for ((id, tr) in catRows) { val d = minOf(catDone[id]?.get() ?: 0, tr.third); tr.second.progress = d; tr.first.text = "$d / ${tr.third}"; if (d >= tr.third) tr.first.setTextColor(GREEN) }
                 tFile?.text = name
                 tPrevName?.text = name; tPrevSub?.text = (if (name.contains('.')) name.substringAfterLast('.').uppercase() + " file" else "File") + "  •  " + n + " of " + jobs.size
                 tCount?.text = "File $n of ${jobs.size}"
@@ -2944,7 +2954,7 @@ class MainActivity : Activity() {
                 end(K_PROBLEM, "Connection lost", listOf("$okCount of ${jobs.size} files arrived.", "Keep the phone and the laptop connected, then scan the QR code and start again."))
             }
             failed == 0 -> {
-                say("✓ Done. ${jobs.size} file(s) sent.", 0x5522C55E)
+                say("Done. ${jobs.size} file(s) sent.", 0x5522C55E)
                 end(K_OK, "Transfer complete", listOf("${jobs.size} file(s) sent", "${fmtBytes(total)} in ${fmtTime(secs)}", "They are on the laptop in the Android-Migration folder."), speedTxt)
             }
             else -> {

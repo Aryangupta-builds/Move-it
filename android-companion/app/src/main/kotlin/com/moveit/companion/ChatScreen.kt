@@ -1,6 +1,6 @@
 package com.moveit.companion
 
-import android.app.AlertDialog
+import java.io.File
 import android.widget.EditText
 import android.widget.ImageView
 
@@ -10,11 +10,12 @@ class ChatScreen(private val a: MainActivity) {
         get() = (a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: "")
             .ifBlank { android.os.Build.MODEL }.trim().take(40)
 
-    private var waitDlg: AlertDialog? = null
-    private var askDlg: AlertDialog? = null
+    private var waitDlg: ChatSheet.Dlg? = null
+    private var askDlg: ChatSheet.Dlg? = null
     private var session = 0          // every invitation gets a number: a late "it ended" from an OLD invitation must not close the dialog of a NEW one
     private var open = false         // this page is the one on screen (a pairing that finishes later must not pull the person back here)
     private val groups by lazy { ChatGroupsScreen(a) }
+    private val servers by lazy { ChatServerScreen(a) { show() } }
     private val conversation by lazy { ChatConversationScreen(a) }
     private val groupChat by lazy { ChatGroupConversationScreen(a) { show() } }   // a group conversation opened from the list: Back returns to this page
     private var inbox: android.widget.LinearLayout? = null      // the list of conversations (Phase 11B)
@@ -57,97 +58,116 @@ class ChatScreen(private val a: MainActivity) {
         presence.clear()
         ChatEngine.onPresence = { p -> a.runOnUiThread { presence[p]?.text = presenceText(p); refreshInbox() } }
         ChatEngine.onChange = { _ -> a.runOnUiThread { refreshInbox() } }   // a message arrived or was sent: preview and unread number follow
-        a.showPage("Local Chat", { open = false; ChatPairNet.stop(); closeDialogs(); ChatEngine.onPresence = null; ChatEngine.onChange = null; inbox = null; ChatEngine.onBackground = null; ChatEngine.leavePage(); a.showHome() }, wide()) {
-            ChatInbox.query = ""
-            val column = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            val top = android.widget.LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-            top.addView(a.label("BETA", 11f, Theme.acc, true).apply { background = a.box(Theme.field, 12, 0); setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4)) }, a.lp(-2))
-            val bgOn = ChatEngine.backgroundActive
-            top.addView(a.label(if (bgOn) "  Receiving in the background" else "", 12f, Theme.grey), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-            top.addView(a.label("\u22EE", 22f, Theme.ink).apply {
-                gravity = android.view.Gravity.CENTER; contentDescription = "More options"
-                setOnClickListener {
-                    ChatMessageKit.menu(a, listOf("Groups", if (ChatLock.on(a)) "Turn app lock off" else "Turn app lock on", if (bgOn) "Stop receiving in the background" else "Receive in the background"), listOf(
-                        { open = false; ChatPairNet.stop(); closeDialogs(); groups.show() }, { ChatLock.toggle(a) { show() } },
-                        { if (bgOn) { ChatEngine.stopBackground(a); show() } else AlertDialog.Builder(a).setTitle("Receive in the background").setMessage("Without it, this phone only receives messages while the Chat pages are open. When it is on, a notification stays visible with a Stop button, and it uses battery, so it ends by itself. Android can still stop it (battery saver, force stop). Messages travel encrypted. " + ChatSafety.savedText(a))
-                            .setPositiveButton("Choose time") { _, _ -> chooseBackground() }.setNegativeButton("Cancel", null).show(); Unit }))
-                }
-            }, a.lp(48, 48))
-            val find = android.widget.EditText(a).apply {
-                hint = "Search chats"; setSingleLine(); visibility = android.view.View.GONE; setTextColor(Theme.ink); setHintTextColor(Theme.hint)
-            }
-            top.addView(a.label("\uD83D\uDD0D", 18f, Theme.ink).apply {
-                gravity = android.view.Gravity.CENTER; contentDescription = "Search chats"
-                setOnClickListener { if (find.visibility == android.view.View.GONE) { find.visibility = android.view.View.VISIBLE; find.requestFocus() } else { find.setText(""); find.visibility = android.view.View.GONE } }
-            }, top.childCount - 1, a.lp(48, 48))
-            column.addView(top)
-            column.addView(find)
-            val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            inbox = box
-            find.addTextChangedListener(object : android.text.TextWatcher {
-                override fun afterTextChanged(s: android.text.Editable?) { ChatInbox.query = s?.toString()?.trim() ?: ""; ChatInbox.fill(a, box) { openConversation(it) } }
-                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
-                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
-            })
-            ChatInbox.fill(a, box) { openConversation(it) }
-            val frame = android.widget.FrameLayout(a)
-            frame.addView(android.widget.ScrollView(a).apply { addView(box); clipToPadding = false; setPadding(0, 0, 0, a.dp(80)) })
-            frame.addView(a.label("+", 28f, -1).apply {
-                gravity = android.view.Gravity.CENTER; contentDescription = "New chat"; background = a.box(0xFF2B7FFF.toInt(), 28, 0); elevation = a.dp(4).toFloat()
-                setOnClickListener {
-                    AlertDialog.Builder(a).setTitle("New chat").setItems(arrayOf("Add a device: show my QR", "Join: scan a QR", "Join: paste an invitation", "How pairing works")) { _, n ->
-                        when (n) {
-                            0 -> showQr()
-                            1 -> a.scanQr("Point at the chat QR on the other device") { join(it) }
-                            2 -> ask("Paste the invitation", "") { join(it) }
-                            else -> AlertDialog.Builder(a).setMessage("Pair a device. Both devices need Move It open on the same Wi-Fi, a cable or USB tethering. To add a Windows laptop: on the laptop choose \"Join: show my QR\", then scan it here. To chat, open \"Messages\" on a paired device: both devices need Chat open.").setPositiveButton("Close", null).show()
-                        }
-                    }.show()
-                }
-            }, android.widget.FrameLayout.LayoutParams(a.dp(56), a.dp(56), android.view.Gravity.BOTTOM or android.view.Gravity.END).also { it.setMargins(0, 0, a.dp(8), a.dp(8)) })
-            column.addView(frame, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+        a.showPage("Local Chat", { open = false; ChatPairNet.stop(); ChatServerJoin.stop(); closeDialogs(); ChatEngine.onPresence = null; ChatEngine.onChange = null; inbox = null; ChatEngine.onBackground = null; ChatEngine.leavePage(); a.showHome() }, wide(), wide()) {
+            val column = listPane()
             val whole = if (!wide()) column else android.widget.LinearLayout(a).apply {
+                column.background = a.box(Theme.card, 20); column.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
                 addView(column, android.widget.LinearLayout.LayoutParams(a.dp(360), -1))
-                addView(a.label("Select a chat to start messaging", 14f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, android.widget.LinearLayout.LayoutParams(0, -1, 1f))
+                addView(a.label("Select a chat to start messaging", 14f, Theme.grey).apply { gravity = android.view.Gravity.CENTER; background = a.box(Theme.field, 20, 0) }, android.widget.LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = a.dp(12) })
             }
             addView(whole, a.lp(h = 480))
             conversation.fitHeight(whole)
         }
     }
 
-    internal fun wide() = a.resources.configuration.screenWidthDp >= 720
-    private var sideBox: android.widget.LinearLayout? = null
-
-    /** tablet: the chat list stays on the left of an open conversation */
-    internal fun panes(content: android.view.View): android.view.View {
-        sideBox = null
-        if (!wide()) return content
+    /** the left pane: its own header (Chats, BETA, search, more), the list and the New chat button. Used by the chat list page and, on a tablet, beside an open conversation. */
+    private fun listPane(): android.widget.LinearLayout {
+        ChatInbox.query = ""
+        val column = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val top = android.widget.LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        top.addView(a.label("Chats", 20f, Theme.ink, true), a.lp(-2, end = 10))
+        top.addView(a.label("BETA", 11f, Theme.acc, true).apply { background = a.box(Theme.field, 12, 0); setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4)) }, a.lp(-2))
+        val bgOn = ChatEngine.backgroundActive
+        top.addView(a.label(if (bgOn) "  Receiving in the background" else "", 12f, Theme.grey), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(ChatMessageKit.iconButton(a, "more", "More options") {
+            run {
+                ChatMessageKit.menu(a, listOf("Groups", if (ChatLock.on(a)) "Turn app lock off" else "Turn app lock on", if (bgOn) "Stop receiving in the background" else "Receive in the background"), listOf(
+                    { open = false; ChatPairNet.stop(); closeDialogs(); groups.show() }, { ChatLock.toggle(a) { show() } },
+                    { if (bgOn) { ChatEngine.stopBackground(a); show() } else ChatSheet.Builder(a).setTitle("Receive in the background").setMessage("Without it, this phone only receives messages while the Chat pages are open. When it is on, a notification stays visible with a Stop button, and it uses battery, so it ends by itself. Android can still stop it (battery saver, force stop). Messages travel encrypted. " + ChatSafety.savedText(a))
+                        .setPositiveButton("Choose time") { _, _ -> chooseBackground() }.setNegativeButton("Cancel", null).show(); Unit }), listOf("people", "lock", "bell"))
+            }
+        }, a.lp(48, 48))
+        val find = android.widget.EditText(a).apply {
+            hint = "Search chats"; setSingleLine(); visibility = android.view.View.GONE; setTextColor(Theme.ink); setHintTextColor(Theme.hint)
+        }
+        top.addView(ChatMessageKit.iconButton(a, "search", "Search chats") { if (find.visibility == android.view.View.GONE) { find.visibility = android.view.View.VISIBLE; find.requestFocus() } else { find.setText(""); find.visibility = android.view.View.GONE } }, top.childCount - 1, a.lp(48, 48))
+        column.addView(top)
+        column.addView(find)
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        sideBox = box
-        box.post { fillSide() }   // after the conversation has marked its messages as read
+        inbox = box
+        find.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) { ChatInbox.query = s?.toString()?.trim() ?: ""; ChatInbox.fill(a, box) { openConversation(it) } }
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+        })
+        ChatInbox.fill(a, box) { openConversation(it) }
+        val frame = android.widget.FrameLayout(a)
+        frame.addView(android.widget.ScrollView(a).apply { addView(box); clipToPadding = false; setPadding(0, 0, 0, a.dp(80)) })
+        frame.addView(android.widget.FrameLayout(a).apply {
+            addView(GlyphIcon(a, "plus").apply { tint = -1; importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO }, android.widget.FrameLayout.LayoutParams(a.dp(26), a.dp(26), android.view.Gravity.CENTER))
+            contentDescription = "New chat"; background = a.box(0xFF2B7FFF.toInt(), 28, 0); elevation = a.dp(4).toFloat()
+            setOnClickListener {
+                ChatSheet.Builder(a).setTitle("New chat").setItems(arrayOf("Add a device: show my QR", "Join: scan a QR", "Join: paste an invitation", "Create server", "Join server", "My servers", "How pairing works")) { _, n ->
+                    when (n) {
+                        0 -> showQr()
+                        1 -> a.scanQr("Point at the chat QR on the other device") { join(it) }
+                        2 -> ask("Paste the invitation", "") { join(it) }
+                        3 -> { ChatPairNet.stop(); closeDialogs(); servers.create() }
+                        4 -> servers.join()
+                        5 -> { closeDialogs(); servers.list() }
+                        else -> ChatSheet.Builder(a).setMessage("Pair a device. Both devices need Move It open on the same Wi-Fi, a cable or USB tethering. To add a Windows laptop: on the laptop choose \"Join: show my QR\", then scan it here. To chat, open \"Messages\" on a paired device: both devices need Chat open.").setPositiveButton("Close", null).show()
+                    }
+                }.show()
+            }
+        }, android.widget.FrameLayout.LayoutParams(a.dp(56), a.dp(56), android.view.Gravity.BOTTOM or android.view.Gravity.END).also { it.setMargins(0, 0, a.dp(8), a.dp(8)) })
+        column.addView(frame, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+        return column
+    }
+
+    internal fun wide() = a.resources.configuration.screenWidthDp >= 720
+
+    /** tablet: the chat list (with its own header) stays on the left of an open conversation, each pane a rounded card */
+    internal fun panes(content: android.view.View): android.view.View {
+        if (!wide()) return content
+        val left = listPane().apply { background = a.box(Theme.card, 20); setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8)) }
+        left.post { fillSide() }   // after the conversation has marked its messages as read
+        content.background = a.box(Theme.field, 20, 0)
+        (content as? android.widget.LinearLayout)?.setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
         return android.widget.LinearLayout(a).apply {
-            addView(android.widget.ScrollView(a).apply { addView(box) }, android.widget.LinearLayout.LayoutParams(a.dp(360), -1))
-            addView(content, android.widget.LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = a.dp(16) })
+            addView(left, android.widget.LinearLayout.LayoutParams(a.dp(360), -1))
+            addView(content, android.widget.LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = a.dp(12) })
         }
     }
 
-    internal fun fillSide() { sideBox?.let { ChatInbox.fill(a, it) { item -> openConversation(item) } } }
+    internal fun fillSide() { val box = inbox ?: return; ChatInbox.fill(a, box) { item -> openConversation(item) } }
 
     internal fun nickname(d: ChatDevice, done: () -> Unit) = ask("Nickname (only you see it)", d.nickname) { n -> ChatDevices.save(a, d.copy(nickname = n.trim().take(40))); done() }
 
+    /** Remove device (Phase 5): says what is deleted, asks first, then deletes exactly that */
     internal fun removeDevice(d: ChatDevice) {
-                        val inGroups = ChatGroups.ownedWith(a, d.id).size
-                        val extra = if (inGroups == 0) "" else " It will also be removed from $inGroups of your groups and their key version goes up."
-                        AlertDialog.Builder(a).setTitle("Remove this device?")
-                            .setMessage("\"" + d.nickname.ifEmpty { d.name } + "\" will no longer be trusted for chat on this phone. It can be paired again later with a new invitation." + extra)
-                            .setPositiveButton("Remove") { _, _ -> ChatGroups.revokeEverywhere(a, d.id); ChatDevices.remove(a, d.id); ChatSafety.forget(a, d.id); ChatRelaySecret.forget(a, d.id); ChatReadMarks.forget(a, d.id); ChatEngine.disconnect(d.id); show() }   // its chat session ends with it
-                            .setNegativeButton("Cancel", null).show()
+        val inGroups = ChatGroups.ownedWith(a, d.id).size
+        val who = ChatProfiles.nameOf(d)
+        val groups = if (inGroups == 0) "" else "\n\u2022 It is removed from $inGroups of your groups, and their key version goes up."
+        ChatSheet.Builder(a).setTitle("Remove this device?")
+            .setMessage("\"$who\" is removed from this phone.\n\nDeleted from this phone:\n" +
+                "\u2022 The pairing: it can no longer connect or be trusted for chat.\n" +
+                "\u2022 Your chat with it: all messages, waiting one-view pictures and file bubbles.$groups\n\n" +
+                "Not deleted: files you already saved, and the chat on \"$who\" itself. You can pair again later with a new invitation.")
+            .setDanger(true).setPositiveButton("Remove") { _, _ ->
+                ChatGroups.revokeEverywhere(a, d.id); ChatDevices.remove(a, d.id); ChatProfiles.forgetPeer(a, d.id); ChatSafety.forget(a, d.id); ChatRelaySecret.forget(a, d.id); ChatReadMarks.forget(a, d.id); ChatEngine.disconnect(d.id)   // its chat session ends with it
+                val keep = File(a.filesDir, "chat-files")
+                Thread { try { for (m in ChatOneViewFiles.list(keep, d.id)) ChatOneViewFiles.delete(keep, d.id, m.id) } catch (e: Exception) { } }.start()
+                ChatStore.clear(a, d.id); ChatStore.setMuted(a, d.id, false); ChatStore.setTimer(a, d.id, 0)
+                ChatFilePanel.forget(d.id)
+                show()
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun chooseBackground() {
         val labels = arrayOf("15 minutes", "30 minutes", "1 hour", "2 hours", "Until I stop it")
         val minutes = intArrayOf(15, 30, 60, 120, 0)
-        AlertDialog.Builder(a).setTitle("How long should this phone keep receiving?")
+        ChatSheet.Builder(a).setTitle("How long should this phone keep receiving?")
             .setSingleChoiceItems(labels, a.getSharedPreferences("moveit_chat_bg", 0).getInt("last", 2)) { dialog, which ->
                 dialog.dismiss()
                 a.getSharedPreferences("moveit_chat_bg", 0).edit().putInt("last", which).apply()
@@ -172,7 +192,7 @@ class ChatScreen(private val a: MainActivity) {
             ChatPairNet.host(myName, { p, answer ->
                 a.runOnUiThread {
                     if (a.isFinishing || mine != session) answer(false)
-                    else askDlg = AlertDialog.Builder(a)
+                    else askDlg = ChatSheet.Builder(a)
                         .setTitle("Allow " + p.request.name + "?")
                         .setMessage((if (p.request.platform == "android") "Android" else "Windows") + " device  •  ID " + p.deviceId.take(12) +
                             (if (p.request.groupId.isEmpty()) "" else "\n\nIt asks to join the group \"" + (ChatGroups.get(a, p.request.groupId)?.name ?: "?") + "\"" +
@@ -241,7 +261,7 @@ class ChatScreen(private val a: MainActivity) {
         val invite = if (groupId == null) startHost() else startHost(groupId) { open = false; groups.detail(groupId) }
         if (invite == null) { toast("Join Wi-Fi, plug in a cable or turn on USB tethering first."); return }
         val mine = session
-        waitDlg = AlertDialog.Builder(a).setTitle("Adding a device…").setMessage("Connecting")
+        waitDlg = ChatSheet.Builder(a).setTitle("Adding a device…").setMessage("Connecting")
             .setNegativeButton("Cancel") { _, _ -> if (mine == session) { ChatPairNet.stop(); waitDlg = null } }.show()
         Thread {
             try {
@@ -262,10 +282,11 @@ class ChatScreen(private val a: MainActivity) {
     }
 
     private fun join(link: String) {
+        if (link.trim().startsWith("moveit://server#")) { servers.joinNow(link); return }   // a server QR or link
         if (link.trim().startsWith("moveit://sync#")) { groups.syncFrom(link); return }   // a group update code, not a pairing
         if (link.trim().startsWith("moveit://join#")) { joinOffer(link); return }
         val name = myName
-        val wait = AlertDialog.Builder(a).setTitle("Joining…").setMessage("Connecting").setCancelable(false).show()
+        val wait = ChatSheet.Builder(a).setTitle("Joining…").setMessage("Connecting").setCancelable(false).show()
         Thread {
             try {
                 val d = ChatPairNet.join(link, name, { code -> a.runOnUiThread { wait.setMessage("Check that the other device shows:\n\n$code\n\nThen approve there.") } }, { dev -> ChatDevices.save(a, dev) }, a,
@@ -283,19 +304,19 @@ class ChatScreen(private val a: MainActivity) {
         val n = ChatSafety.numberFor(d).split(" ")
         val rows = (0 until 3).joinToString("\n") { r -> n.drop(r * 4).take(4).joinToString("   ") }
         val verified = ChatSafety.isVerified(a, d)
-        val name = d.nickname.ifEmpty { d.name }
+        val name = ChatProfiles.nameOf(d)
         val tv = android.widget.TextView(a).apply {
-            text = rows + "\n\nOpen the same page on \"" + name + "\" and compare, in person or on a call. If the numbers are identical, nobody sat between the two devices when they were paired. If they differ, remove the device and pair again.\n\nMarking it only saves a note on this phone. Connections are always checked against the key saved at pairing, with or without this note."
+            text = "Both devices must show the same number.\n\n" + rows + "\n\nOpen Verify this device on \"" + name + "\" and compare, in person or on a call. If the numbers are identical, nobody sat between the two devices when they were paired. If they differ, remove the device and pair again.\n\nMarking it only saves a note on this phone. Connections are always checked against the key saved at pairing, with or without this note."
             setTextIsSelectable(true); setPadding(48, 24, 48, 0)
         }
-        AlertDialog.Builder(a).setTitle("Safety number").setView(tv)
+        ChatSheet.Builder(a).setTitle("Verify this device").setView(tv)
             .setPositiveButton(if (verified) "Remove the mark" else "They match: mark as compared") { _, _ -> ChatSafety.setVerified(a, d, !verified); show() }
             .setNegativeButton("Close", null).show()
     }
 
     private fun ask(title: String, value: String, done: (String) -> Unit) {
         val input = EditText(a).apply { setText(value); setSingleLine() }
-        AlertDialog.Builder(a).setTitle(title).setView(input)
+        ChatSheet.Builder(a).setTitle(title).setView(input)
             .setPositiveButton("OK") { _, _ -> done(input.text.toString()) }
             .setNegativeButton("Cancel", null).show()
     }

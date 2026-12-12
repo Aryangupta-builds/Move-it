@@ -113,8 +113,8 @@ class ChatSearchScreen(private val a: MainActivity) {
     private fun row(h: ChatHit, q: String): View {
         val g = if (h.key.startsWith("g:")) ChatGroups.get(a, h.key.substring(2)) else null
         val dev = if (g == null) ChatDevices.get(a, h.key) else null
-        val devName = dev?.let { it.nickname.ifEmpty { it.name } } ?: "a device"
-        val who = if (h.mine) "You" else if (g != null) (ChatDevices.get(a, h.from)?.let { it.nickname.ifEmpty { it.name } } ?: GroupRules.find(g, h.from)?.name ?: "A device that left the group") else devName
+        val devName = dev?.let { ChatProfiles.nameOf(it) } ?: "a device"
+        val who = if (h.mine) "You" else if (g != null) (ChatDevices.get(a, h.from)?.let { ChatProfiles.nameOf(it) } ?: GroupRules.find(g, h.from)?.name ?: "A device that left the group") else devName
         val head = who + (if (all) "  •  " + (if (g != null) "group \"${g.name}\"" else devName) else "") + "  •  " + ChatMessageKit.stamp(h.time)
         return a.settingsCard(head, "") {
             val sp = SpannableString(h.snippet)

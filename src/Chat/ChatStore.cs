@@ -33,6 +33,17 @@ public static class ChatStore
     public static long Timer(string peer) { try { return long.TryParse(File.ReadAllText(TimerFile(peer)), out var t) ? Math.Clamp(t, 0, 604_800) : 0; } catch { return 0; } }
     public static void SetTimer(string peer, long seconds) { Directory.CreateDirectory(Dir); File.WriteAllText(TimerFile(peer), seconds.ToString()); }
 
+    // Mute (Phase 5): no notification for new messages of this device. Messages are still received and kept. A marker file next to the conversation.
+    static string MuteFile(string peer) => Path.ChangeExtension(PathFor(peer), ".mute");
+    public static bool Muted(string peer) { try { return File.Exists(MuteFile(peer)); } catch { return false; } }
+    public static void SetMuted(string peer, bool on) { try { if (on) { Directory.CreateDirectory(Dir); File.WriteAllText(MuteFile(peer), "1"); } else File.Delete(MuteFile(peer)); } catch { } }
+
+    /// Clear chat (Phase 5): every message of this conversation is erased from THIS laptop (the other device keeps its own copy). Messages that were not sent yet are erased too.
+    public static void Clear(string peer) { lock (gate) { try { File.Delete(PathFor(peer)); } catch { } } }
+
+    /// a removed device: its messages, disappearing-messages setting and mute marker
+    public static void Forget(string peer) { Clear(peer); try { File.Delete(TimerFile(peer)); } catch { } SetMuted(peer, false); }
+
     static void Expire(string peer, List<ChatMsg> list)
     {
         var now = Ms(); var changed = false;

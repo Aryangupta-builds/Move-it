@@ -14,7 +14,7 @@ import android.widget.TextView
  * The "read" marks are only the ID of the newest message that was on screen. They stay on this phone and are never sent to the other device.
  * Limit: a message that disappeared before it was read is not counted as unread.
  */
-internal data class ChatListItem(val key: String, val title: String, val preview: String, val ts: Long, val unread: Int, val online: Boolean, val group: Boolean)
+internal data class ChatListItem(val key: String, val title: String, val preview: String, val ts: Long, val unread: Int, val online: Boolean, val group: Boolean, val platform: String = "")
 
 internal object ChatReadMarks {
     private val gate = Any()
@@ -60,7 +60,7 @@ internal object ChatInbox {
                 last.view != 0 -> "One-view message"
                 else -> (if (last.mine) "You: " else "") + oneLine(last.text)
             }
-            out.add(ChatListItem(d.id, d.nickname.ifEmpty { d.name }, preview, last?.ts ?: 0L, ChatReadMarks.unread(a, d.id, h.map { it.id to it.mine }), ChatEngine.isOnline(d.id), false))
+            out.add(ChatListItem(d.id, ChatProfiles.nameOf(d), preview, last?.ts ?: 0L, ChatReadMarks.unread(a, d.id, h.map { it.id to it.mine }), ChatEngine.isOnline(d.id), false, d.platform))
         }
         for (g in ChatGroups.all(a)) {
             if (!ChatGroups.intact(a, g)) continue
@@ -70,7 +70,7 @@ internal object ChatInbox {
             val preview = when {
                 last == null -> "Group  •  " + g.members.size + (if (g.members.size == 1) " device" else " devices")
                 last.view != 0 -> "One-view message"
-                else -> (if (last.mine) "You" else (ChatDevices.get(a, last.from)?.let { it.nickname.ifEmpty { it.name } } ?: "Member")) + ": " + oneLine(last.text)
+                else -> (if (last.mine) "You" else (ChatDevices.get(a, last.from)?.let { ChatProfiles.nameOf(it) } ?: "Member")) + ": " + oneLine(last.text)
             }
             out.add(ChatListItem(key, g.name, preview, if (last == null) 0L else (if (last.at > 0) last.at else last.ts), ChatReadMarks.unread(a, key, h.map { it.id to it.mine }), false, true))
         }
@@ -99,13 +99,23 @@ internal object ChatInbox {
         for (item in items.filter { it.title.contains(query, true) }) box.addView(row(a, item, open), a.lp(bottom = 8))
     }
 
-    /** round initials; the colour comes from the name, so a chat looks the same everywhere */
-    fun avatar(a: MainActivity, name: String, size: Int): android.widget.TextView {
+    /** a round picture: the photo the device sent (or, with [own], our own photo); without one a device icon (laptop for Windows, phone for Android, people for a group). [kind] "tablet", "phone" or "laptop" overrides the platform icon; when [peerId] is given the kind the device told us is used. [name] only picks the colour. */
+    fun avatar(a: MainActivity, name: String, size: Int, platform: String = "", group: Boolean = false, kind: String = "", peerId: String? = null, own: Boolean = false): View {
         val colors = intArrayOf(0xFF2B6FEA.toInt(), 0xFF7C4DDB.toInt(), 0xFFC2417A.toInt(), 0xFFB45309.toInt(), 0xFF0E7490.toInt(), 0xFF4F5B93.toInt())
-        val initials = name.trim().split(" ").filter { it.isNotEmpty() }.take(2).joinToString("") { String(Character.toChars(it.codePointAt(0))) }.uppercase()
-        return a.label(initials, size / 3f, -1, true).apply {
-            gravity = Gravity.CENTER; background = a.box(colors[(name.hashCode() and 0x7fffffff) % colors.size], size / 2, 0)
+        var photo: android.graphics.Bitmap? = null
+        var told = kind
+        if (own) { val o = ChatProfiles.own(); photo = ChatProfiles.photoBitmap("own:" + o.ver, o.photo); told = ChatProfiles.ownKind(a) }
+        else if (!group && peerId != null) ChatProfiles.peer(peerId)?.let { photo = ChatProfiles.photoBitmap(peerId + ":" + it.ver, it.photo); if (told.isEmpty()) told = it.kind }
+        val icon = if (group) "people" else if (told == "tablet" || told == "phone" || told == "laptop") told else if (platform == "android") "phone" else "laptop"
+        val px = a.dp((size * 55) / 100)
+        return android.widget.FrameLayout(a).apply {
+            background = a.box(colors[(name.hashCode() and 0x7fffffff) % colors.size], size / 2, 0)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            val pic = photo
+            if (pic != null) {
+                clipToOutline = true   // the round background cuts the picture to a circle
+                addView(android.widget.ImageView(a).apply { setImageBitmap(pic); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, android.widget.FrameLayout.LayoutParams(-1, -1))
+            } else addView(GlyphIcon(a, icon).apply { tint = -1; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, android.widget.FrameLayout.LayoutParams(px, px, Gravity.CENTER))
         }
     }
 
@@ -117,7 +127,7 @@ internal object ChatInbox {
             isClickable = true
             minimumHeight = a.dp(56)   // a comfortable touch target
         }
-        outer.addView(avatar(a, item.title, 48), a.lp(48, 48, end = 12))
+        outer.addView(avatar(a, item.title, 48, item.platform, item.group, peerId = if (item.group) null else item.key), a.lp(48, 48, end = 12))
         val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         outer.addView(r, LinearLayout.LayoutParams(0, -2, 1f))
         val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -125,7 +135,7 @@ internal object ChatInbox {
         top.addView(dot, a.lp(9, 9, end = 8))
         val title = a.label(item.title, 16f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; if (item.unread > 0) setTypeface(null, Typeface.BOLD) }
         top.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(a.label(time(a, item.ts), 11f, Theme.grey), a.lp(start = 8))
+        top.addView(a.label(time(a, item.ts), 11f, Theme.grey), a.lp(w = -2, start = 8))
         r.addView(top)
         val bottom = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val sub = a.label(item.preview, 14f, Theme.grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
@@ -135,7 +145,7 @@ internal object ChatInbox {
                 gravity = Gravity.CENTER; minWidth = a.dp(20); setPadding(a.dp(6), a.dp(1), a.dp(6), a.dp(1))
                 background = a.box(Theme.acc, 10, 0); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            bottom.addView(badge, a.lp(start = 8))
+            bottom.addView(badge, a.lp(w = -2, start = 8))
         }
         r.addView(bottom, a.lp(top = 4, start = 17))
         val state = if (item.group) "group" else if (item.online) "connected" else "not connected"

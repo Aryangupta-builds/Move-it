@@ -185,8 +185,7 @@ internal fun MainActivity.optionCard(kind: String, tile: Int, title: String, cap
 internal fun MainActivity.headerIconButton(kind: String, desc: String, click: () -> Unit): View = FrameLayout(this).apply {
     background = rip(box(Theme.card, 18))
     contentDescription = desc; isClickable = true
-    if (kind == "more") addView(TextView(this@headerIconButton).apply { text = "\u22EE"; textSize = ts(18f); setTextColor(Theme.ink); gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
-    else addView(GlyphIcon(this@headerIconButton, kind).apply { tint = Theme.ink }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+    addView(GlyphIcon(this@headerIconButton, kind).apply { tint = Theme.ink }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
     setOnClickListener { click() }
 }
 

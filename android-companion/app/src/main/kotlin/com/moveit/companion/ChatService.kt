@@ -36,7 +36,7 @@ class ChatService : Service() {
         val now = ChatFileTransfer.busyPeers()
         for (p in now) {
             val (done, total) = ChatFileTransfer.progress(p)
-            val name = ChatDevices.get(this, p)?.let { it.nickname.ifEmpty { it.name } } ?: "a device"
+            val name = ChatDevices.get(this, p)?.let { ChatProfiles.nameOf(it) } ?: "a device"
             val cancel = PendingIntent.getService(this, noteId(p), Intent(this, ChatService::class.java).setAction(ACT_CANCEL).putExtra("peer", p), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(noteId(p), builder(this, CH).setContentTitle("Files with $name").setOngoing(true).setOnlyAlertOnce(true)
                 .setProgress(100, if (total > 0) (100.0 * done / total).toInt() else 0, total == 0L)
@@ -150,9 +150,10 @@ class ChatService : Service() {
         fun messageNote(c: Context, peer: String) {
             try {
                 if (ChatEngine.visiblePeer == peer && foreground(c)) return
+                if (ChatStore.muted(c, peer)) return   // Mute (Phase 5)
                 val nm = channel(c, CH_MSG, "Chat messages", NotificationManager.IMPORTANCE_DEFAULT)
                 if (!nm.areNotificationsEnabled()) return
-                val name = if (peer.startsWith("g:")) "group \"" + (ChatGroups.get(c, peer.substring(2))?.name ?: "?") + "\"" else ChatDevices.get(c, peer)?.let { it.nickname.ifEmpty { it.name } } ?: "a device"
+                val name = if (peer.startsWith("g:")) "group \"" + (ChatGroups.get(c, peer.substring(2))?.name ?: "?") + "\"" else ChatDevices.get(c, peer)?.let { ChatProfiles.nameOf(it) } ?: "a device"
                 nm.notify(("chat" + peer).hashCode(), builder(c, CH_MSG).setContentTitle("New chat message").setContentText("From $name").setAutoCancel(true).build())
             } catch (e: Exception) { }
         }

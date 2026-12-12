@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         if (f == null) return;
         try { f.Cts.Cancel(); } catch { }
         f.Approval?.TrySetResult(false);
-        if (f.Mode.Length > 0) { try { ChatPairNet.Stop(); } catch { } try { ChatOffer.Stop(); } catch { } }
+        if (f.Mode.Length > 0 && f.Mode is not ("server-create" or "server-code")) { try { ChatPairNet.Stop(); } catch { } try { ChatOffer.Stop(); } catch { } }
     }
 
     void ChatPairClose() { ChatPairAbort(); chatPairRender?.Invoke(); }
@@ -64,7 +64,7 @@ public sealed partial class MainWindow
         if (chatPair != f) return;
         try { f.Cts.Cancel(); } catch { }
         f.Approval?.TrySetResult(false);
-        if (f.Mode.Length > 0) { try { ChatPairNet.Stop(); } catch { } try { ChatOffer.Stop(); } catch { } }
+        if (f.Mode.Length > 0 && f.Mode is not ("server-create" or "server-code")) { try { ChatPairNet.Stop(); } catch { } try { ChatOffer.Stop(); } catch { } }
         f.Cts = new CancellationTokenSource();
         f.Approval = null; f.Approved = false; f.Mode = ""; f.Step = 1; f.Qr = null; f.Link = ""; f.Code = ""; f.Details = ""; f.Info = ""; f.Error = error;
         ChatPairDraw();
@@ -78,7 +78,7 @@ public sealed partial class MainWindow
         ChatSideSoon();
         if (chatPair != f) { chatPairRender?.Invoke(); return; }   // it was cancelled after the device was approved: just refresh the page
         f.Approval = null; f.Step = 4; f.Error = ""; f.DeviceId = d?.Id;
-        f.Result = message ?? (d == null ? "Paired." : "\"" + (d.Nickname.Length > 0 ? d.Nickname : d.Name) + "\" is now a trusted device. Your messages are end-to-end encrypted.");
+        f.Result = message ?? (d == null ? "Paired." : "\"" + (ChatProfiles.NameOf(d)) + "\" is now a trusted device. Your messages are end-to-end encrypted.");
         ChatPairDraw();
     }
 
@@ -199,12 +199,14 @@ public sealed partial class MainWindow
         list.Children.Add(ChatPairChoice("\uE8EA", "Add a phone or tablet", "This laptop shows a QR code. Scan it with Move It on the other device.", async () => await ChatPairHost(f)));
         list.Children.Add(ChatPairChoice("\uE770", "Add this laptop to another device", "Show a QR for a phone to scan. For another laptop you copy the code instead.", async () => await ChatPairOffer(f)));
         list.Children.Add(ChatPairChoice("\uE77F", "I have an invitation or code", "Paste the moveit:// code that the other device shows.", () => { f.Mode = "paste"; f.Step = 2; f.Error = ""; ChatPairDraw(); }));
+        ChatServerChoices(f, list);
         card.Children.Add(list);
         card.Children.Add(ChatPairButtons(ChatPairSecondary("Cancel", ChatPairClose)));
     }
 
     void ChatPairStep2(ChatPairFlow f, StackPanel card)
     {
+        if (f.Mode.StartsWith("server-")) { ChatServerStep2(f, card); return; }
         if (f.Mode == "paste")
         {
             card.Children.Add(ChatPairTitle("Paste the code"));

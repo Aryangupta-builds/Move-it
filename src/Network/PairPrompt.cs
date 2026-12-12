@@ -47,22 +47,28 @@ public sealed partial class MainWindow
         var tcs = new TaskCompletionSource<bool>();
         DispatcherQueue.TryEnqueue(async () =>
         {
+            if (IsTrustedSender(who)) { tcs.TrySetResult(true); return; }   // allowed before with "Don't ask again" (Settings > Transfers can forget it)
             if (pairDialogOpen || dialogOpen) { tcs.TrySetResult(false); return; }
             pairDialogOpen = true;
             try
             {
+                var remember = new CheckBox { Content = $"Don't ask again for {who}", Margin = new Thickness(0, 12, 0, 0) };
+                var body = new StackPanel();
+                body.Children.Add(new TextBlock
+                {
+                    Text = $"{who} wants to send {count} file(s), {Fmt(total)}, to this laptop. Only allow it if it is your laptop. " +
+                           "You will not be asked again for this laptop until you stop receiving.",
+                    TextWrapping = TextWrapping.Wrap
+                });
+                body.Children.Add(remember);
                 var d = new ContentDialog
                 {
                     XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Receive files?",
-                    Content = new TextBlock
-                    {
-                        Text = $"{who} wants to send {count} file(s), {Fmt(total)}, to this laptop. Only allow it if it is your laptop. " +
-                               "You will not be asked again for this laptop until you stop receiving.",
-                        TextWrapping = TextWrapping.Wrap
-                    },
+                    Content = body,
                     PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close
                 };
                 var r = await d.ShowAsync();
+                if (r == ContentDialogResult.Primary && remember.IsChecked == true) TrustSender(who);
                 tcs.TrySetResult(r == ContentDialogResult.Primary);
             }
             catch { tcs.TrySetResult(false); }

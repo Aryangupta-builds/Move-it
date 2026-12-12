@@ -1,6 +1,5 @@
 package com.moveit.companion
 
-import android.app.AlertDialog
 import android.app.Dialog
 import android.graphics.Rect
 import android.text.InputFilter
@@ -69,10 +68,10 @@ class ChatConversationScreen(private val a: MainActivity) {
         focusRef = focus
         peer = deviceId
         ChatEngine.visiblePeer = deviceId
-        name = d.nickname.ifEmpty { d.name }
+        name = ChatProfiles.nameOf(d)
         tooLong = draft.length > ChatEngine.MAX_TEXT
         ChatEngine.onChange = { p -> a.runOnUiThread { if (peer == p) refresh(); a.chat.fillSide() } }
-        a.showPage(name, { val r = returnTo; leave(); stateFor = null; focusRef = null; if (r != null) r() else a.chat.show() }, a.chat.wide()) {
+        a.showPage("Local Chat", { val r = returnTo; leave(); stateFor = null; focusRef = null; if (r != null) r() else a.chat.show() }, a.chat.wide(), a.chat.wide()) {
             fun status(p: String) = if (ChatEngine.isOnline(p)) "Connected, encrypted" else "Offline. Messages wait on this device"
             val pv = a.label(status(deviceId), 13f, Theme.grey)
             ChatEngine.onPresence = { p -> a.runOnUiThread { if (peer == p) pv.text = status(p) } }
@@ -93,29 +92,34 @@ class ChatConversationScreen(private val a: MainActivity) {
                 }.start()
             }
             fun details() {
-                AlertDialog.Builder(a).setTitle("Encryption and privacy").setMessage(
+                ChatSheet.Builder(a).setTitle("Encryption and privacy").setMessage(
                     "Messages are sent only over an encrypted connection to this device (its identity is verified first). Saved messages are encrypted on this phone.\n\n" +
                     "One-view: the other person can open it once, then it is erased on both devices (an unopened one is erased after 7 days).\n\n" +
                     (if (ips.isEmpty()) "Address: not known yet." else "Address: " + ips.joinToString(", ")))
                     .setPositiveButton("Close", null).show()
             }
             val head = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }
-            head.addView(ChatInbox.avatar(a, name, 40), a.lp(40, 40, end = 8))
-            head.addView(pv, LinearLayout.LayoutParams(0, -2, 1f))
+            head.addView(ChatInbox.avatar(a, name, 40, ChatDevices.get(a, deviceId)?.platform ?: "", peerId = deviceId), a.lp(40, 40, end = 8))
+            val who = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            who.addView(a.label(name, 18f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            who.addView(pv)
+            who.setOnClickListener { contactInfo(deviceId) { leave(); search.show(deviceId) { show(deviceId) } } }
+            head.addView(who, LinearLayout.LayoutParams(0, -2, 1f))
             fun openSearch() { leave(); search.show(deviceId) { show(deviceId) } }
             fun info() = contactInfo(deviceId, ::openSearch)
             pv.setOnClickListener { info() }
             head.getChildAt(0).setOnClickListener { info() }
-            head.addView(round("\uD83D\uDD0D", "Search messages", Theme.field, Theme.ink) { openSearch() }, a.lp(48, 48, end = 4))
-            head.addView(round("\u22EE", "More options", Theme.field, Theme.ink) {
-                ChatMessageKit.menu(a, listOf("Contact info", "Disappearing messages", "Search messages", "Remote access", "Set address", "Default hosting time", "Encryption details"), listOf(
-                    { info() }, { disappearing(deviceId) }, { openSearch() }, { ChatRemoteUi.show(a, deviceId) },
-                    { setAddress(deviceId) }, { ChatFilePanel.hostingTime(a) }, { details() }))
+            head.addView(round("search", "Search messages", Theme.field, Theme.ink) { openSearch() }, a.lp(48, 48, end = 4))
+            head.addView(round("more", "More options", Theme.field, Theme.ink) {
+                val muted = ChatStore.muted(a, deviceId)   // the menu has only what is used every day; the rest is under Advanced in Contact info
+                ChatMessageKit.menu(a, listOf("Contact info", "Search", if (muted) "Unmute notifications" else "Mute notifications", "Disappearing messages", "Clear chat", "Remove device"), listOf(
+                    { info() }, { openSearch() }, { toggleMute(deviceId) }, { disappearing(deviceId) }, { clearChat(deviceId) }, { ChatDevices.get(a, deviceId)?.let { a.chat.removeDevice(it) } }),
+                    icons = listOf("person", "search", if (muted) "bell" else "bellOff", "history", "clear", "trash"), danger = setOf(5))
             }, a.lp(48, 48))
             root.addView(head)
 
             val inner = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-            inner.addView(chip("\uD83D\uDD12 End-to-end encrypted. Tap for details").apply { setOnClickListener { details() } }, centered())
+            inner.addView(chip("End-to-end encrypted. Tap for details", "lock").apply { setOnClickListener { details() } }, centered())
             val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             listView = list
             inner.addView(list)
@@ -137,7 +141,7 @@ class ChatConversationScreen(private val a: MainActivity) {
                     override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
                 })
             }
-            val send = round("\u27A4", "Send. Long press to send as one-view", ACCENT, -1) {
+            val send = round("send", "Send. Long press to send as one-view", ACCENT, -1) {
                 val t = ChatMessageKit.newlines(input.text.toString())
                 if (t.isNotBlank() && t.length <= ChatEngine.MAX_TEXT) {
                     input.setText("")
@@ -148,7 +152,7 @@ class ChatConversationScreen(private val a: MainActivity) {
             sendBtn = send
             ChatMessageKit.ctrlEnter(input, send)
             val bar = LinearLayout(a).apply { gravity = Gravity.BOTTOM; background = a.box(Theme.card, 28); setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4)) }
-            bar.addView(round("\uD83D\uDCCE", "Attach", Theme.field, Theme.ink) { attach { sendOne() } }, a.lp(48, 48))
+            bar.addView(round("attach", "Attach", Theme.field, Theme.ink) { attach { sendOne() } }, a.lp(48, 48))
             bar.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
             bar.addView(send, a.lp(48, 48))
             root.addView(bar, a.lp(top = 4))
@@ -161,37 +165,66 @@ class ChatConversationScreen(private val a: MainActivity) {
         }
     }
 
-    /** full screen on a phone, a panel on the right on a tablet */
+    /** the contact card: avatar, name and details on top, one row with an icon for each action (a sheet on a phone, a centred card on a tablet) */
     private fun contactInfo(deviceId: String, openSearch: () -> Unit) {
         val d = ChatDevices.get(a, deviceId) ?: return
-        val wide = a.resources.configuration.screenWidthDp >= 720
-        val dlg = Dialog(a)
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(16), a.dp(24), a.dp(16), a.dp(24)); setBackgroundColor(Theme.bg) }
-        col.addView(ChatInbox.avatar(a, name, 96), a.lp(96, 96).also { it.gravity = Gravity.CENTER_HORIZONTAL })
-        col.addView(a.label(name, 20f, Theme.ink, true), centered())
+        val head = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(12)) }
+        head.addView(ChatInbox.avatar(a, name, 80, d.platform, peerId = deviceId), a.lp(80, 80).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        head.addView(a.label(name, 20f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp(top = 10))
         val ips = ChatPeers.ips(a, deviceId)
-        col.addView(a.label((if (d.platform == "android") "Android" else "Windows") + "\n" + (if (ips.isEmpty()) "Address not known yet" else ips.joinToString(", ")) + "\n" + ChatSafety.statusText(a, d), 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 8, bottom = 16))
-        fun row(title: String, run: () -> Unit) = col.addView(a.ghostButton(title) { dlg.dismiss(); run() })
-        row("Safety number") { a.chat.showSafety(d) }
-        row("Nickname") { a.chat.nickname(d) { show(deviceId) } }
-        row("Set address") { setAddress(deviceId) }
-        row("Disappearing messages") { disappearing(deviceId) }
-        row("Search in chat", openSearch)
-        row("Remote access") { ChatRemoteUi.show(a, deviceId) }
-        row("Remove device") { a.chat.removeDevice(d) }
-        row("Close") {}
-        dlg.setContentView(ScrollView(a).apply { addView(col); isFillViewport = true; setBackgroundColor(Theme.bg) })
-        dlg.show()
-        dlg.window?.apply { setBackgroundDrawableResource(android.R.color.transparent); decorView.setPadding(0, 0, 0, 0); setGravity(Gravity.END); setLayout(if (wide) a.dp(360) else -1, -1) }
+        head.addView(a.label((if (d.platform == "android") "Android" else "Windows") + "\n" + (if (ips.isEmpty()) "Address not known yet" else ips.joinToString(", ")) + "\n" + ChatSafety.statusText(a, d), 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4))
+        val muted = ChatStore.muted(a, deviceId)
+        ChatSheet.Builder(a).setHeader(head).setRows(listOf(
+            ChatSheet.Row("pencil", "Nickname") { a.chat.nickname(d) { show(deviceId) } }.note("Only you see it."),
+            ChatSheet.Row("search", "Search in chat") { openSearch() },
+            ChatSheet.Row(if (muted) "bell" else "bellOff", if (muted) "Unmute notifications" else "Mute notifications") { toggleMute(deviceId) }
+                .note(if (muted) "Notifications for this device are off." else "No notification for new messages from this device."),
+            ChatSheet.Row("history", "Disappearing messages") { disappearing(deviceId) },
+            ChatSheet.Row("shield", "Verify this device") { a.chat.showSafety(d) }.note("Compare a number with the other device to be sure nobody sat between you."),
+            ChatSheet.Row("clear", "Clear chat") { clearChat(deviceId) }.note("Erases the messages on this phone only.")
+        )).setCollapsed("Advanced", "Address, remote access and hosting time", listOf(
+            ChatSheet.Row("wifi", "Set address") { setAddress(deviceId) }.note("Type the other device's IP address when it is not found by itself."),
+            ChatSheet.Row("globe", "Remote access") { ChatRemoteUi.show(a, deviceId) }.note("Chat with this device over the internet, only while you allow it."),
+            ChatSheet.Row("sliders", "Default hosting time") { ChatFilePanel.hostingTime(a) }.note("How long this phone keeps receiving after you send a file.")
+        )).setFooterRows(listOf(
+            ChatSheet.Row("trash", "Remove device", true) { a.chat.removeDevice(d) }.note("Deletes the pairing and this chat from this phone. It asks first.")
+        )).setNegativeButton("Close", null).show()
     }
 
-    internal fun round(icon: String, desc: String, fill: Int, ink: Int, tap: () -> Unit) = TextView(a).apply {
-        text = icon; textSize = 20f; gravity = Gravity.CENTER; setTextColor(ink); contentDescription = desc
-        background = a.box(fill, 24, 0); setOnClickListener { tap() }
+    private fun toggleMute(deviceId: String) {
+        val on = !ChatStore.muted(a, deviceId)
+        ChatStore.setMuted(a, deviceId, on)
+        toast(if (on) "Notifications for this device are off." else "Notifications for this device are on.")
     }
 
-    internal fun chip(t: String) = a.label(t, 12f, Theme.grey).apply { background = a.box(Theme.field, 16, 0); setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6)) }
+    private fun clearChat(deviceId: String) {
+        ChatSheet.Builder(a).setTitle("Clear this chat?")
+            .setMessage("All messages with \"$name\" are erased from this phone, including messages that were not sent yet.\n\nNot deleted: \"$name\" keeps its own copy, and files you already saved stay.")
+            .setDanger(true).setPositiveButton("Clear chat") { _, _ ->
+                ChatStore.clear(a, deviceId); ChatFilePanel.forget(deviceId)
+                refresh(); a.chat.fillSide()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** a round button with a line icon ([icon] is a GlyphIcon name; no emoji anywhere) */
+    internal fun round(icon: String, desc: String, fill: Int, ink: Int, tap: () -> Unit): View = android.widget.FrameLayout(a).apply {
+        contentDescription = desc; background = a.box(fill, 24, 0); isClickable = true; setOnClickListener { ChatSheet.tapped(this); tap() }
+        addView(GlyphIcon(a, icon).apply { tint = ink; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, android.widget.FrameLayout.LayoutParams(a.dp(22), a.dp(22), Gravity.CENTER))
+    }
+
+    internal fun chip(t: String, icon: String? = null): View = LinearLayout(a).apply {
+        gravity = Gravity.CENTER_VERTICAL; background = a.box(Theme.field, 16, 0); setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
+        if (icon != null) addView(GlyphIcon(a, icon).apply { tint = Theme.grey }, a.lp(14, 14, end = 6))
+        addView(a.label(t, 12f, Theme.grey))
+    }
+
+    /** the line under a message: the time only (the day is on the day line), then the delivery ticks of a sent message ([tick]: sent / delivered / read, or null) */
+    internal fun meta(mine: Boolean, time: String, extra: String, tick: String?): View = LinearLayout(a).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        addView(text(time + extra, mine, 11f))
+        if (tick != null) addView(TickMarks(a, tick), a.lp(16, 11, start = 6))
+    }
     private fun centered() = a.lp(-2, top = 8).also { it.gravity = Gravity.CENTER_HORIZONTAL }
 
     /** the page lives in a scroll view: give the conversation exactly the visible height, again whenever the keyboard or rotation changes it */
@@ -219,32 +252,16 @@ class ChatConversationScreen(private val a: MainActivity) {
         }
     }
 
+    /** the paperclip menu: a popup over the button on a tablet, a sheet on a phone */
     private fun attach(oneViewText: () -> Unit) {
-        val dlg = Dialog(a)
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val grid = GridLayout(a).apply { columnCount = 3; background = a.box(Theme.card, 12); setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8)) }
-        val wide = a.resources.configuration.screenWidthDp >= 720
-        val width = if (wide) a.dp(420) else a.resources.displayMetrics.widthPixels - a.dp(16)
-        fun tile(icon: String, title: String, run: () -> Unit) {
-            val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(12)); setOnClickListener { dlg.dismiss(); run() } }
-            t.addView(round(icon, title, Theme.field, Theme.ink) { dlg.dismiss(); run() }, a.lp(52, 52))
-            t.addView(a.label(title, 12f, Theme.ink).apply { gravity = Gravity.CENTER })
-            grid.addView(t, GridLayout.LayoutParams().apply { this.width = (width - a.dp(16)) / 3 })
-        }
-        tile("\uD83D\uDCC4", "Files") { ChatFilePanel.pickFiles(a) }
-        tile("\uD83D\uDCC1", "Folder") { ChatFilePanel.pickFolder(a) }
-        tile("\uD83D\uDDBC", "Gallery") { ChatFilePanel.pickFiles(a, "image/*") }
-        tile("\u2460", "One-view picture") { ChatFilePanel.pickOneView(a) }
-        tile("\uD83D\uDC41", "One-view message", oneViewText)
-        dlg.setContentView(grid)
-        dlg.window?.apply { setBackgroundDrawableResource(android.R.color.transparent); setGravity(Gravity.BOTTOM); attributes = attributes.apply { y = a.dp(80) } }
-        dlg.show()
-        dlg.window?.setLayout(width, -2)
+        ChatMessageKit.menu(a, listOf("Files", "Folder", "Gallery", "One-view picture", "One-view message"), listOf(
+            { ChatFilePanel.pickFiles(a) }, { ChatFilePanel.pickFolder(a) }, { ChatFilePanel.pickFiles(a, "image/*") }, { ChatFilePanel.pickOneView(a) }, oneViewText),
+            listOf("file", "folder", "image", "oneview", "eye"))
     }
 
     private fun disappearing(deviceId: String) {
                 val secs = longArrayOf(0, 30, 60, 300, 3600, 86400, 604800)
-                android.app.AlertDialog.Builder(a).setTitle("New messages disappear after delivery")
+                ChatSheet.Builder(a).setTitle("New messages disappear after delivery")
                     .setSingleChoiceItems(arrayOf("Never", "30 seconds", "1 minute", "5 minutes", "1 hour", "24 hours", "7 days"), maxOf(0, secs.indexOf(ChatStore.timer(a, deviceId)))) { d, i -> ChatStore.setTimer(a, deviceId, secs[i]); d.dismiss() }
                     .setNegativeButton("Cancel", null).show()
     }
@@ -252,7 +269,7 @@ class ChatConversationScreen(private val a: MainActivity) {
     private fun setAddress(deviceId: String) {
                 val ips = ChatPeers.ips(a, deviceId)
                 val e = EditText(a).apply { setText(ips.firstOrNull() ?: ""); hint = "192.168.1.20"; filters = arrayOf(InputFilter.LengthFilter(40)) }
-                AlertDialog.Builder(a).setTitle("Address of this device").setView(e)
+                ChatSheet.Builder(a).setTitle("Address of this device").setView(e)
                     .setPositiveButton("Save") { _, _ ->
                         try { ChatPeers.set(a, deviceId, e.text.toString()); show(deviceId) } catch (x: Exception) { toast(x.message ?: "Not saved.") }
                     }.setNegativeButton("Cancel", null).show()
@@ -295,10 +312,14 @@ class ChatConversationScreen(private val a: MainActivity) {
             else -> "One-view message: erased, it was never opened"
         }
         return bubble(m.mine) {
-            addView(text("\u2460 $title", m.mine, 16f))
-            var stamp = ChatMessageKit.stamp(m.ts) + (if (m.mine) "  " + ticks(m.status) else "")
-            if (m.view == 1 && m.expires > 0) stamp += "  •  erased unopened on " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(m.expires))
-            addView(text(stamp, m.mine, 11f))
+            addView(LinearLayout(a).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(GlyphIcon(a, "oneview").apply { tint = if (m.mine) -1 else Theme.ink }, a.lp(20, 20, end = 8))
+                addView(text(title, m.mine, 16f))
+            })
+            var extra = statusText(m)
+            if (m.view == 1 && m.expires > 0) extra += "  •  erased unopened on " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(m.expires))
+            addView(meta(m.mine, ChatMessageKit.time(m.ts), extra, tickOf(m)), a.lp(-2).also { it.gravity = Gravity.END })
             val why = failReason[m.id]
             if (m.mine && m.status == "failed" && why != null) addView(text("Not sent: $why", m.mine, 12f))
             if (m.view == 1 && !m.mine) addView(a.primaryButton("Open…") { openOneView(deviceId, m.id) })
@@ -329,7 +350,9 @@ class ChatConversationScreen(private val a: MainActivity) {
 
     private fun side(mine: Boolean, before: ChatMsg?) = a.lp(-2, top = if (before?.mine == mine) 3 else 10).also { it.gravity = if (mine) Gravity.END else Gravity.START }
 
-    private fun ticks(s: String) = when (s) { "sent" -> "\u2713"; "delivered" -> "\u2713\u2713"; else -> ChatMessageKit.status(s) }
+    /** one tick = sent, two = delivered, two in the read colour = read. A message that is still sending, or failed, shows the word instead. */
+    private fun tickOf(m: ChatMsg): String? = if (m.mine && (m.status == "sent" || m.status == "delivered" || m.status == "read")) m.status else null
+    private fun statusText(m: ChatMsg): String = if (m.mine && tickOf(m) == null) ChatMessageKit.status(m.status).let { if (it.isEmpty()) "" else "  •  $it" } else ""
 
     // draws one page of messages into [list] (only this list: what is typed in the box stays). Earlier messages come with "Load earlier messages", 50 at a time.
     private fun fill(list: LinearLayout, deviceId: String) {
@@ -357,13 +380,13 @@ class ChatConversationScreen(private val a: MainActivity) {
             if (m.view != 0) { list.addView(oneViewCard(deviceId, m, canRetry, busy), side(m.mine, all.getOrNull(i - 1))); continue }   // one-view: the text is never drawn in the list
             val card = bubble(m.mine) {
                 addView(text(if (full) m.text else ChatMessageKit.folded(m.text), m.mine, 16f))
-                addView(text(ChatMessageKit.stamp(m.ts) + (if (m.mine) "  " + ticks(m.status) else "") + deletes(m), m.mine, 11f).apply { gravity = Gravity.END }, a.lp(-2).also { it.gravity = Gravity.END })
+                addView(meta(m.mine, ChatMessageKit.time(m.ts), statusText(m) + deletes(m), tickOf(m)), a.lp(-2).also { it.gravity = Gravity.END })
                 val why = failReason[m.id]
                 if (m.mine && m.status == "failed" && why != null) addView(text("Not sent: $why", m.mine, 12f))
                 if (isLong) addView(a.ghostButton(if (full) "Show less" else "Show the whole message") { if (full) opened.remove(m.id) else opened.add(m.id); refresh() })
                 if (canRetry) addView(a.ghostButton("Retry") { retry(deviceId, m.id) }.also { if (busy) { it.isEnabled = false; it.alpha = 0.4f } })
             }
-            card.setOnLongClickListener { messageMenu(deviceId, m, canRetry && !busy); true }   // long-press: copy / retry
+            card.setOnLongClickListener { ChatSheet.tapped(card); messageMenu(deviceId, m, canRetry && !busy); true }   // long-press: copy / retry
             if (m.id == fr && !m.mine) { card.background = a.box(Theme.field, 16, Theme.acc); focusCard = card }
             if (m.id == fr) focusCard = card   // the message opened from a search
             list.addView(card, side(m.mine, all.getOrNull(i - 1)))
@@ -379,7 +402,7 @@ class ChatConversationScreen(private val a: MainActivity) {
 internal object OneViewUi {
     /** asks first; then [consume] runs on a background thread (it erases the stored text BEFORE returning it), [afterOpen] runs on that thread too, and the text is shown once */
     fun open(a: MainActivity, explain: String, consume: () -> String?, afterOpen: () -> Unit, refresh: () -> Unit) {
-        AlertDialog.Builder(a).setTitle("Open this one-view message?").setMessage(explain)
+        ChatSheet.Builder(a).setTitle("Open this one-view message?").setMessage(explain)
             .setPositiveButton("Open") { _, _ ->
                 Thread {
                     val text = consume()
@@ -399,7 +422,7 @@ internal object OneViewUi {
         val body = android.widget.TextView(a).apply { this.text = text; textSize = 16f; setTextIsSelectable(false); setPadding(a.dp(20), a.dp(8), a.dp(20), a.dp(4)) }
         val note = android.widget.TextView(a).apply { this.text = "Screenshots of this screen are blocked where Android allows it. Someone can still photograph the screen."; textSize = 12f; setPadding(a.dp(20), a.dp(4), a.dp(20), a.dp(8)) }
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(body); addView(note) }
-        val dlg = AlertDialog.Builder(a).setTitle("One-view message").setView(box).setPositiveButton("Close", null).create()
+        val dlg = ChatSheet.Builder(a).setTitle("One-view message").setView(box).setPositiveButton("Close", null).create()
         dlg.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dlg.setOnDismissListener { body.text = "" }
         dlg.show()

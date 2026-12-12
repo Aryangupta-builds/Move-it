@@ -600,14 +600,17 @@ public sealed partial class MainWindow
                 try { stage.Start(); stage.SetDevice("Phone"); stage.Connect(); } catch { }
                 bar.Value = 0; bar.Visibility = Visibility.Visible; status.Text = $"Connecting to {phone.Name}...";
                 var watch = System.Diagnostics.Stopwatch.StartNew();
+                var rate = new RateMeter();   // speed of the last few seconds (as on the laptop page), so the time left follows the real speed
                 var progress = new Progress<PhoneProgress>(p =>
                 {
                     if (sending != cts) return;
                     bar.Value = p.Total > 0 ? 1000.0 * p.Done / p.Total : 0;
                     if (!began && p.Done > 0) { began = true; stage.BeginTransfer(); }
                     stage.SetProgress(p.Total > 0 ? 100.0 * p.Done / p.Total : 0);
-                    double speed = p.Done / Math.Max(0.001, watch.Elapsed.TotalSeconds);
-                    status.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)}  -  {Fmt(speed)}/s" + (p.File.Length > 0 ? $"\n{p.Index} of {p.Count}: {p.File}" : "\nFinishing on the phone...");
+                    double speed = rate.Update(p.Done, Environment.TickCount64);
+                    if (speed <= 0) speed = p.Done / Math.Max(0.001, watch.Elapsed.TotalSeconds);   // before the meter has a sample
+                    string timeLeft = p.Total > p.Done && speed > 1 ? "  -  about " + AppInfo.Eta(p.Total - p.Done, speed) + " left" : "";
+                    status.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)}  -  {Fmt(speed)}/s{timeLeft}" + (p.File.Length > 0 ? $"\n{p.Index} of {p.Count}: {p.File}" : "\nFinishing on the phone...");
                 });
                 var queue = DispatcherQueue;
                 var snapshot = toSend.ToList();

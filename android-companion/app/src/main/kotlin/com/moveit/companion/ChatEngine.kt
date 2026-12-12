@@ -35,7 +35,7 @@ object ChatEngine {
     private const val SESSION_MAX_MS = 12 * 3600 * 1000L   // a session lives at most this long: then both sides connect again with NEW keys (session expiry)
     private const val GROUP_MSG_VERSION = 2
     /** what this version understands beyond the basics: ov1 = one-view messages between two devices, gov1 = one-view messages in a group, gtl1 = disappearing messages in a group, fov1 = one-view pictures. Sent inside the encrypted channel (a peer without it is never sent one-view frames). */
-    private val CAPS = listOf("ov1", "gov1", "gtl1", "fov1")
+    private val CAPS = listOf("ov1", "gov1", "gtl1", "fov1", "prof1")
     private const val OLD_TIMER_TEXT = "That device runs an older Move It that cannot make group messages disappear (it would keep them). Update Move It on it, then try again. Nothing was sent to it."
     private const val OLD_VERSION_TEXT = "That device runs an older Move It that cannot receive one-view messages (it would never show them). Update Move It on it, then try again. Nothing was sent."
     private const val MAX_CT = 33000   // 8000 characters of up to 3 bytes each, plus nonce and tag, as base64
@@ -210,7 +210,7 @@ object ChatEngine {
 
     /** null = listening; otherwise a readable reason */
     @Synchronized fun start(c: Context): String? {
-        app = c.applicationContext
+        app = c.applicationContext; ChatProfiles.init(c)
         if (server != null) return null
         return try {
             val ss = ServerSocket(); ss.reuseAddress = true; ss.bind(InetSocketAddress(PORT))
@@ -269,7 +269,7 @@ object ChatEngine {
     private fun remoteChanged() {
         val c = app ?: return
         val list = synchronized(sessions) { sessions.values.filter { it.link == "remote" } }
-        for (s in list) if (!ChatRemote.allows(c, s.peer)) s.close()
+        for (s in list) if (!ChatRemote.allows(c, s.peer) && !(s.relayed && serverRelayFor(c, s.peer) != null)) s.close()
     }
 
     private fun incoming(sock: Socket, remote: Boolean, relayedIn: BufferedInputStream? = null, expect: String? = null) {
@@ -286,7 +286,8 @@ object ChatEngine {
         val ses: Session = s
         if (remote) {
             val open = synchronized(sessions) { sessions.values.count { it.link == "remote" } }
-            if (app?.let { ChatRemote.allows(it, ses.peer) } != true || open >= ChatRemote.MAX_REMOTE_SESSIONS) { ses.close(); return }   // not allowed remotely (or turned off a moment ago), or too many remote chats are open
+            val viaServer = relayedIn != null && app?.let { serverRelayFor(it, ses.peer) } != null
+            if ((!viaServer && app?.let { ChatRemote.allows(it, ses.peer) } != true) || open >= (if (viaServer) 50 else ChatRemote.MAX_REMOTE_SESSIONS)) { ses.close(); return }   // not allowed remotely (or turned off a moment ago), or too many remote chats are open
         }
         if (!register(ses, true)) { ses.close(); return }
         if (!ses.relayed) app?.let { ChatPeers.note(it, ses.peer, sock.inetAddress.hostAddress ?: "") }
@@ -306,7 +307,7 @@ object ChatEngine {
         if (id.isEmpty() || n1.isEmpty() || n1.length > 64 || ec.isEmpty() || ec.length > 200) return null
         val c = app ?: return null
         if (expect != null && id != expect) return null   // through a relay only the device of that room may speak
-        if (remote && !ChatRemote.allows(c, id)) return null   // from outside, only a device allowed for remote access gets any answer: a stranger learns nothing, not even whether a device is paired here
+        if (remote && !ChatRemote.allows(c, id) && !(relayedIn != null && serverRelayFor(c, id) != null)) return null   // from outside, only a device allowed for remote access gets any answer: a stranger learns nothing, not even whether a device is paired here
         val dev = ChatDevices.get(c, id)
         if (dev == null || !dev.approved) return null   // only paired devices
         val me = ChatIdentity.deviceId()
@@ -327,6 +328,27 @@ object ChatEngine {
     }
 
     // ---- relay (Phase 9C), same rules as ChatEngineRelay.cs. A relay is a server the PERSON runs (tools/relay/moveit-relay.js); it only copies encrypted bytes and keeps nothing. ----
+    // ---- Global servers (same as ChatEngineRelay.cs): the admin and each member reach each other through the relay named in the admin's SIGNED server state, only through the relay ----
+    private fun serverLinks(c: Context): Map<String, String> {
+        val links = LinkedHashMap<String, String>()
+        try {
+            val me = ChatIdentity.deviceId()
+            for (g in ChatGroups.all(c)) {
+                val sv = g.server ?: continue
+                if (sv.mode != GroupRules.MODE_GLOBAL || ChatRemote.parseRelay(sv.relay) == null) continue
+                if (g.members.none { it.id == me } || !ChatGroups.intact(c, g)) continue
+                if (g.ownerId == me) { for (m in g.members) if (m.id != me && m.id !in links) links[m.id] = sv.relay }
+                else if (g.ownerId !in links) links[g.ownerId] = sv.relay
+            }
+        } catch (e: Exception) { }
+        return links
+    }
+
+    private fun serverRelayFor(c: Context, peer: String): String? = serverLinks(c)[peer]
+
+    /** a server was changed, joined or deleted: waiting connections follow, and chats that are no longer allowed are closed */
+    fun serverLinksChanged() { Thread { relayRefresh(); remoteChanged() }.start() }
+
     private fun relayRoom(a: String, b: String): String {
         val (x, y) = if (a <= b) Pair(a, b) else Pair(b, a)
         val secret = app?.let { ChatRelaySecret.get(it, if (a == ChatIdentity.deviceId()) b else a) } ?: ""
@@ -369,6 +391,7 @@ object ChatEngine {
                 val addr = ChatRemote.relay(c)
                 if (ChatRemote.parseRelay(addr) != null) ChatRemote.allowedPeers(c).take(8).forEach { want[it] = addr }
             }
+            if (server != null) for ((p, a) in serverLinks(c).entries.take(50)) want[p] = a   // the server's relay wins: both ends must use the same one
             for (k in standby.keys.toList()) {
                 val st = standby[k]!!
                 if (want[k] != st.addr) { st.stop = true; try { st.sock?.close() } catch (e: Exception) { }; standby.remove(k) }
@@ -423,7 +446,8 @@ object ChatEngine {
         check(dev != null && dev.approved) { "This device is not paired." }
         val ips = ChatNet.order(ChatPeers.ips(c, peer))   // addresses inside one of our networks first, wired before wireless
         val remoteTo = if (ChatRemote.allows(c, peer)) ChatRemote.parse(ChatRemote.endpoint(c, peer)) else null   // only when remote access is on AND this device was allowed
-        val relayTo = if (ChatRemote.allows(c, peer)) ChatRemote.parseRelay(ChatRemote.relay(c)) else null   // the relay the person runs (Phase 9C), only when remote access is on AND this device was allowed
+        val serverRelay = serverRelayFor(c, peer)
+        val relayTo = if (serverRelay != null) ChatRemote.parseRelay(serverRelay) else if (ChatRemote.allows(c, peer)) ChatRemote.parseRelay(ChatRemote.relay(c)) else null   // the relay the person runs (Phase 9C), only when remote access is on AND this device was allowed
         check(ips.isNotEmpty() || remoteTo != null || relayTo != null) { "No address is known for this device yet. Use \"Set address\", or open Messages on the other device and send from there first." }
         var found: Socket? = null
         for (ip in ips) {
@@ -519,11 +543,19 @@ object ChatEngine {
         return s.peerCaps?.contains(cap) == true
     }
 
+    /** the own profile changed: every connected device that understands it gets it now (the others get it when they connect) */
+    fun sendProfileToAll() {
+        val c = app ?: return
+        val list = synchronized(sessions) { sessions.values.toList() }
+        for (x in list) Thread({ try { if (peerHas(x, "prof1")) x.write(ChatProfiles.frame(c)) } catch (e: Exception) { } }, "moveit-chat-prof").start()
+    }
+
     private fun loop(s: Session) {
         val c = app
         var count = 0; var window = System.currentTimeMillis()
         Thread({ keepalive(s) }, "moveit-chat-ping").start()
         Thread({ try { if (c != null) ChatRelaySecret.toSend(c, s.peer)?.let { s.write(JSONObject().put("t", "rkey").put("k", it)) } } catch (e: Exception) { } }, "moveit-chat-room").start()
+        Thread({ try { if (c != null && peerHas(s, "prof1")) s.write(ChatProfiles.frame(c)) } catch (e: Exception) { } }, "moveit-chat-prof").start()   // who we are: name, photo and kind (Phase 6b), only to a device that understands it
         try {
             while (c != null) {
                 val raw = readLine(s.inp, MAX_LINE) ?: break
@@ -555,6 +587,9 @@ object ChatEngine {
                     }
                 } else if (t == "rkok") {
                     if (ChatRelaySecret.confirm(c, s.peer, r.optString("h"))) relayRestart()
+                } else if (t == "prof") {
+                    // the other device's name, photo and kind (Phase 6b). It comes over this authenticated connection, so it is that device and nobody else. ChatProfiles checks and limits everything.
+                    if (ChatProfiles.acceptPeer(c!!, s.peer, r.optString("name"), r.optString("kind"), r.optString("photo"), r.optLong("ver", -1))) onChange?.invoke(s.peer)
                 } else if (t == "caps") {
                     if (s.peerCaps == null) s.peerCaps = parseCaps(r.optJSONArray("f"))   // only the first one counts
                 } else if (t == "vmsg") {

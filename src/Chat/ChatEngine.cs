@@ -23,7 +23,7 @@ namespace MoveIt;
 public static partial class ChatEngine
 {
     public const int Port = 50621, MaxText = 8000, MaxLine = 131072, MaxSessions = 20, SessionMaxMs = 12 * 3600 * 1000, GroupMsgVersion = 2, MaxCt = 33000;   // MaxCt: 8000 characters of up to 3 bytes each, plus nonce and tag, as base64
-    public static readonly string[] Caps = { "ov1", "gov1", "gtl1", "fov1" };   // what this version understands beyond the basics: ov1 = one-view messages between two devices, gov1 = one-view messages in a group, gtl1 = disappearing messages in a group, fov1 = one-view images. Sent inside the encrypted channel (a peer without it is never sent one-view frames)
+    public static readonly string[] Caps = { "ov1", "gov1", "gtl1", "fov1", "prof1" };   // what this version understands beyond the basics: ov1 = one-view messages between two devices, gov1 = one-view messages in a group, gtl1 = disappearing messages in a group, fov1 = one-view images. Sent inside the encrypted channel (a peer without it is never sent one-view frames)
     const string OldTimerText = "That device runs an older Move It that cannot make group messages disappear (it would keep them). Update Move It on it, then try again. Nothing was sent to it.";
     const string OldVersionText = "That device runs an older Move It that cannot receive one-view messages (it would never show them). Update Move It on it, then try again. Nothing was sent.";
     static readonly object gate = new();
@@ -259,7 +259,7 @@ public static partial class ChatEngine
     {
         List<Session> list;
         lock (gate) list = sessions.Values.Where(x => x.Link == "remote").ToList();
-        foreach (var s in list) if (!ChatRemote.Allows(s.Peer)) s.Close();
+        foreach (var s in list) if (!ChatRemote.Allows(s.Peer) && !(s.Relayed && ServerRelayFor(s.Peer) != null)) s.Close();
     }
 
     sealed class Hs { public volatile bool Spoke; public bool Relayed; public string? Expect; }   // the other side sent something (so a failed handshake is a real failure, not a connection that was only opened and closed)
@@ -274,7 +274,8 @@ public static partial class ChatEngine
         if (remote)
         {
             int open; lock (gate) open = sessions.Values.Count(x => x.Link == "remote");
-            if (!ChatRemote.Allows(s.Peer) || open >= ChatRemote.MaxRemoteSessions) { s.Close(); return; }   // not allowed remotely (or turned off a moment ago), or too many remote chats are open
+            var viaServer = hs.Relayed && ServerRelayFor(s.Peer) != null;
+            if ((!viaServer && !ChatRemote.Allows(s.Peer)) || open >= (viaServer ? ChatServerRelay.MaxMembersThroughRelay : ChatRemote.MaxRemoteSessions)) { s.Close(); return; }   // not allowed remotely (or turned off a moment ago), or too many remote chats are open
         }
         if (!Register(s, true)) { s.Close(); return; }
         if (!hs.Relayed) ChatPeers.Note(s.Peer, ip);
@@ -296,7 +297,7 @@ public static partial class ChatEngine
         var id = r.GetProperty("id").GetString(); var n1 = r.GetProperty("nonce").GetString(); var ec = r.GetProperty("eph").GetString();
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(n1) || n1.Length > 64 || string.IsNullOrEmpty(ec) || ec.Length > 200) return null;
         if (hs.Expect != null && id != hs.Expect) return null;   // through a relay only the device of that room may speak
-        if (remote && !ChatRemote.Allows(id)) return null;   // from outside, only a device allowed for remote access gets any answer: a stranger learns nothing, not even whether a device is paired here
+        if (remote && !ChatRemote.Allows(id) && !(hs.Relayed && ServerRelayFor(id) != null)) return null;   // from outside, only a device allowed for remote access gets any answer: a stranger learns nothing, not even whether a device is paired here
         var dev = ChatDevices.Get(id);
         if (dev == null || !dev.Approved) return null;   // only paired devices
         var me = ChatId.DeviceId();
@@ -324,7 +325,8 @@ public static partial class ChatEngine
         var ips = ChatNet.Order(ChatPeers.Ips(peer));   // addresses inside one of our networks first, wired before wireless
         var remote = ChatRemote.Allows(peer) ? ChatRemote.Endpoint(peer) : null;   // only when remote access is on AND this device was allowed
         var remoteTo = remote is { Length: > 0 } ? ChatRemote.Parse(remote) : null;
-        var relayTo = ChatRemote.Allows(peer) ? ChatRemote.ParseRelay(ChatRemote.Relay) : null;   // the relay the person runs (Phase 9C), only when remote access is on AND this device was allowed
+        var serverRelay = ServerRelayFor(peer);
+        var relayTo = serverRelay != null ? ChatRemote.ParseRelay(serverRelay) : ChatRemote.Allows(peer) ? ChatRemote.ParseRelay(ChatRemote.Relay) : null;   // the relay the person runs (Phase 9C), only when remote access is on AND this device was allowed
         if (ips.Count == 0 && remoteTo == null && relayTo == null) throw new InvalidOperationException("No address is known for this device yet. Use \"Set address\", or open Messages on the other device and send from there first.");
         TcpClient? found = null; IPAddress? usedIp = null; Stream? relayStream = null; string? relayProblem = null;
         foreach (var s in ips)
@@ -450,11 +452,19 @@ public static partial class ChatEngine
         finally { s.W.Release(); }
     }
 
+    /// the own profile changed: every connected device that understands it gets it now (the others get it when they connect)
+    public static void SendProfileToAll()
+    {
+        List<Session> list; lock (gate) list = sessions.Values.ToList();
+        foreach (var x in list) { var s = x; _ = Task.Run(async () => { try { if (await PeerHas(s, "prof1")) await Send(s, ChatProfiles.Frame()); } catch { } }); }
+    }
+
     static async Task Loop(Session s)
     {
         int count = 0; long window = Environment.TickCount64;
         _ = Task.Run(() => Keepalive(s));
         if (ChatRelaySecret.ToSend(s.Peer) is { } roomKey) _ = Task.Run(async () => { try { await Send(s, new { t = "rkey", k = roomKey }); } catch { } });
+        _ = Task.Run(async () => { try { if (await PeerHas(s, "prof1")) await Send(s, ChatProfiles.Frame()); } catch { } });   // who we are: name, photo and kind (Phase 6b), only to a device that understands it
         try
         {
             while (true)
@@ -481,6 +491,10 @@ public static partial class ChatEngine
                         if (isNew) { Changed?.Invoke(s.Peer); MessageArrived?.Invoke(s.Peer); }
                         break;
                     }
+                    case "prof":
+                        // the other device's name, photo and kind (Phase 6b). It comes over this authenticated connection, so it is that device and nobody else. ChatProfiles checks and limits everything.
+                        if (ChatProfiles.AcceptPeer(s.Peer, S(r, "name"), S(r, "kind"), S(r, "photo"), L(r, "ver"))) Changed?.Invoke(s.Peer);
+                        break;
                     case "caps":
                         if (s.PeerCaps == null) s.PeerCaps = ParseCaps(r, "f");   // only the first one counts
                         break;

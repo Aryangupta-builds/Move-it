@@ -249,8 +249,8 @@ internal object ChatRemoteUi {
         if (on) msg += if (allowed == null) "\n\nThis device is not allowed remotely." else if (allowed.isEmpty()) "\n\nThis device may connect to this phone remotely. No address is saved for it." else "\n\nThis device is allowed remotely. Saved address: $allowed"
         msg += "\n\nMove It uses no server of its own: to be reachable from outside, the other device needs an address you type (a router port-forward to port ${ChatRemote.DEFAULT_PORT}, or a VPN address). A phone on mobile data usually cannot be reached this way. Turning remote access off closes remote chats and forgets all remote addresses."
         if (!on) msg += "\n\nOpening a port on your router makes it visible on the internet. Only paired and allowed devices get any answer, but open it only when you need it. Remote access switches itself off after the time you pick, and files over remote stay off until you allow them."
-        val b = android.app.AlertDialog.Builder(a).setTitle("Remote access").setMessage(msg)
-            .setPositiveButton(if (on) "Turn off (revoke)" else "Turn on...") { _, _ -> if (on) ChatRemote.setEnabled(a, false) else pickDuration(a) }
+        val b = ChatSheet.Builder(a).setTitle("Remote access").setMessage(msg)
+            .setDanger(on).setPositiveButton(if (on) "Turn off (revoke)" else "Turn on...") { _, _ -> if (on) ChatRemote.setEnabled(a, false) else pickDuration(a) }
             .setNegativeButton("Close", null)
         if (on) {
             b.setNeutralButton("This device...") { _, _ -> device(a, deviceId, allowed) }
@@ -303,7 +303,7 @@ internal object ChatRemoteUi {
 
     private fun pickDuration(a: MainActivity) {
         var sel = ChatRemote.DURATIONS.indexOfFirst { it.second == ChatRemote.DEFAULT_MINUTES }.coerceAtLeast(0)
-        android.app.AlertDialog.Builder(a).setTitle("Turn on remote access for how long?")
+        ChatSheet.Builder(a).setTitle("Turn on remote access for how long?")
             .setSingleChoiceItems(ChatRemote.DURATIONS.map { it.first }.toTypedArray(), sel) { _, i -> sel = i }
             .setPositiveButton("Turn on") { _, _ -> ChatRemote.setEnabled(a, true, ChatRemote.DURATIONS[sel].second) }
             .setNegativeButton("Cancel", null).show()
@@ -325,7 +325,7 @@ internal object ChatRemoteUi {
         }
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(4), a.dp(20), 0) }
         box.addView(e); box.addView(test); box.addView(res)
-        val b = android.app.AlertDialog.Builder(a).setTitle("Allow this device remotely")
+        val b = ChatSheet.Builder(a).setTitle("Allow this device remotely")
             .setMessage("Address to reach this device from outside. Leave it empty to only let it connect to this phone.").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 try { ChatRemote.allow(a, deviceId, e.text.toString()) } catch (x: Exception) { android.widget.Toast.makeText(a, x.message ?: "Not saved.", android.widget.Toast.LENGTH_LONG).show() }
