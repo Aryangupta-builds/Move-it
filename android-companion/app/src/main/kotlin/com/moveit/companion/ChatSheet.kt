@@ -77,6 +77,7 @@ internal object ChatSheet {
         internal var popup = false
         internal var danger = false
         internal var negKeepsOpen = false
+        internal var onDismiss: (() -> Unit)? = null
 
         fun setTitle(t: CharSequence?): Builder { title = t; return this }
         fun setMessage(t: CharSequence?): Builder { message = t; return this }
@@ -94,6 +95,7 @@ internal object ChatSheet {
         fun setNeutralButton(t: CharSequence, l: ((DialogInterface, Int) -> Unit)?): Builder { neu = t to l; return this }
         fun setCancelable(c: Boolean): Builder { cancelable = c; return this }
         fun setOnCancelListener(l: (DialogInterface) -> Unit): Builder { onCancel = l; return this }
+        fun setOnDismissListener(l: () -> Unit): Builder { onDismiss = l; return this }
         /** the main button is red (removing or deleting something) */
         fun setDanger(d: Boolean): Builder { danger = d; return this }
         /** the negative button runs its action but the window stays (a progress window whose Stop button must not close it) */
@@ -147,6 +149,7 @@ internal object ChatSheet {
         }
 
         fun show() {
+            b.onDismiss?.let { l -> dialog.setOnDismissListener { l() } }
             val wide = wide(a)
             val dm = a.resources.displayMetrics
             val anchorView = if (b.popup && wide) anchor() else null

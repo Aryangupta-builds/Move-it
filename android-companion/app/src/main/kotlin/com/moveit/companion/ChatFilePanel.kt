@@ -485,6 +485,7 @@ internal object ChatFilePanel {
                 }, LinearLayout.LayoutParams(w, h))
             } else {
                 val title = if (r.oneView) "One-view picture" else r.name
+                val doc = if (!r.oneView) r.preview else null   // a PDF or video: the first page or frame above the name
                 if (doc != null) {
                     val w = minOf(a.dp(260), maxBubble(a) - a.dp(24)); val h = (w * 150f / 260f).toInt()
                     addView(ImageView(a).apply {
@@ -496,7 +497,6 @@ internal object ChatFilePanel {
                     }, LinearLayout.LayoutParams(w, h).also { it.bottomMargin = a.dp(8) })
                 }
                 val line2 = if (r.oneView) size else (if (r.pages > 0) "${r.pages} ${if (r.pages == 1) "page" else "pages"} · " else "") + (if (ext.isEmpty()) "FILE" else ext) + " · " + size
-        val doc = if (!r.oneView) r.preview else null   // a PDF or video: the first page or frame above the name
                 addView(LinearLayout(a).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(tile(a, if (r.oneView) "oneview" else if (isImage(r.name)) "image" else "file", mine), a.lp(44, 44, end = 12))
