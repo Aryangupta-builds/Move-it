@@ -747,11 +747,12 @@ public sealed partial class MainWindow
     static string GroupStatus(ChatGroup g, GMsg m)
     {
         if (m.To.Count == 0) return "";
-        if (g.OwnerId == ChatId.DeviceId()) return "delivered to " + m.Acked.Count(x => m.To.Contains(x)) + " of " + m.To.Count;
-        if (!m.Acked.Contains(g.OwnerId)) return "waiting for the owner";
-        var others = g.Members.Where(x => x.Id != ChatId.DeviceId() && x.Id != g.OwnerId).Select(x => x.Id).ToList();
-        if (others.Count == 0) return "delivered to the owner";
-        return "delivered to the owner and to " + others.Count(x => m.Rcpt?.ContainsKey(x) ?? false) + " of " + others.Count + " other members";
+        var hub = ChatHost.HubOf(g); var who = hub == g.OwnerId ? "owner" : "host";
+        if (hub == ChatId.DeviceId()) return "delivered to " + m.Acked.Count(x => m.To.Contains(x)) + " of " + m.To.Count;
+        if (!m.Acked.Contains(hub)) return "waiting for the " + who;
+        var others = g.Members.Where(x => x.Id != ChatId.DeviceId() && x.Id != hub).Select(x => x.Id).ToList();
+        if (others.Count == 0) return "delivered to the " + who;
+        return "delivered to the " + who + " and to " + others.Count(x => m.Rcpt?.ContainsKey(x) ?? false) + " of " + others.Count + " other members";
     }
 
     /// what the group's timer policy allows, in words

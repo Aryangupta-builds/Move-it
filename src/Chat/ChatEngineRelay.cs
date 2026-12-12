@@ -32,8 +32,10 @@ public static partial class ChatEngine
             {
                 if (g.Server == null || g.Server.Mode != GroupRules.ModeGlobal || ChatRemote.ParseRelay(g.Server.Relay) == null) continue;
                 if (!g.Members.Any(m => m.Id == me) || !ChatGroups.Intact(g)) continue;
-                if (g.OwnerId == me) { foreach (var m in g.Members) if (m.Id != me) links.TryAdd(m.Id, g.Server.Relay); }
-                else links.TryAdd(g.OwnerId, g.Server.Relay);
+                var hub = ChatHost.HubOf(g);
+                if (hub == me || g.OwnerId == me) { foreach (var m in g.Members) if (m.Id != me) links.TryAdd(m.Id, g.Server.Relay); }
+                if (hub != me) links.TryAdd(hub, g.Server.Relay);
+                if (hub != me && g.OwnerId != me) links.TryAdd(g.OwnerId, g.Server.Relay);
             }
         }
         catch { }

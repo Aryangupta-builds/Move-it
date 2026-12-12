@@ -655,16 +655,17 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Chat: two choices. Local Chat = devices on the same network. Web Chat = a browser on the same network. Global Chat is hidden (SHOW_GLOBAL_CHAT = false). */
-    private val SHOW_GLOBAL_CHAT = true   // Global Chat is hidden from the screen; true brings the card back
+    /** Chat: two choices. Local Chat = your paired devices on the same Wi-Fi (Global Chat is reached from its menu). Web Chat = a browser, on this Wi-Fi or over the internet. */
     internal fun chooseChat() {
         if (!ChatMode.enabled(this)) { showHome(); return }
+        // the Normal / Incognito switch is gone: every chat is temporary and encrypted anyway. A phone that was left in Incognito goes back to Normal.
+        if (ChatMode.incognito(this)) ChatMode.set(this, false)
         val who = if (tablet) "tablet" else "phone"
         showPage("Chat", { showHome() }, wide = true) {
             titleV?.visibility = View.GONE
             if (tablet) centreOnTablet()
             addView(label("Which chat?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
-            addView(label("Choose how this $who talks to your paired devices", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
+            addView(label("Choose how this $who chats", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
             // one column of compact rows: icon, name and one line, arrow
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             fun entry(icon: String, colour: Int, name: String, about: String, open: () -> Unit) {
@@ -682,22 +683,11 @@ class MainActivity : Activity() {
                 item.addView(label("\u203A", 22f, Theme.grey))
                 row.addView(item, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(10) })
             }
-            entry("wifi", Theme.TILE_BLUE, "Local Chat", "Same Wi-Fi only. Nothing goes to the internet.") { chat.show() }
-            if (SHOW_GLOBAL_CHAT) entry("globe", Theme.TILE_GREEN, "Global Chat", "Paired devices over the internet, end-to-end encrypted.") { globalChat.show() }
-            entry("globe", Theme.TILE_VIOLET, "Web Chat", "A browser on the same Wi-Fi. Not encrypted.") { webChat.show() }
+            entry("wifi", Theme.TILE_BLUE, "Local Chat", "Pair your devices, then chat on the same Wi-Fi. Messages are erased automatically.") { chat.show() }
+            entry("globe", Theme.TILE_VIOLET, "Web Chat", "A temporary chat in any browser. On this Wi-Fi or over the internet. Encrypted.") { webChat.show() }
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
-
-            val secret = ChatMode.incognito(this@MainActivity)
-            fun pick(on: Boolean) {
-                if (!ChatMode.set(this@MainActivity, on)) android.widget.Toast.makeText(this@MainActivity, "A file is being transferred. Change the mode after it finishes.", android.widget.Toast.LENGTH_LONG).show()
-                chooseChat()
-            }
-            addView(label("Mode", 16f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 24))
-            addView(if (secret) ghostButton("Normal") { pick(false) } else primaryButton("Normal (selected)") {}, lp(top = 12))
-            addView(if (secret) primaryButton("Incognito (selected)") {} else ghostButton("Incognito") { pick(true) }, lp(top = 12))
-            addView(label(if (secret) "Messages are kept in memory only. Messages and chat files are deleted from this $who when you close the app. Files you save yourself stay, and the other device keeps its own copy."
-                else "Chat history is saved on this $who.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 8))
+            addView(label("Every chat is temporary: messages are encrypted while they travel and erased after a short time.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 16))
         }
     }
 

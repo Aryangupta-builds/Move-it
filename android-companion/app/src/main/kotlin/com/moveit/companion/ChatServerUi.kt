@@ -5,7 +5,7 @@ import android.widget.ImageView
 
 /**
  * Local Chat servers, the screens (Phase 8B), same as ChatServerUi.cs on Windows: create a Local server, show / reset its join code, and join one.
- * They only drive ChatGroups, ServerCodes and ChatServerJoin. NOT here yet: Global servers (relay) and automatic hosting by co-admins (failover).
+ * They only drive ChatGroups, ServerCodes and ChatServerJoin. Changing the host is in ChatHost.kt (Groups, then the server, then Server host). Global servers use the relay (ChatServerRelay.kt).
  * [home] draws the chat list again.
  */
 internal class ChatServerScreen(private val a: MainActivity, private val home: () -> Unit) {
@@ -68,6 +68,8 @@ internal class ChatServerScreen(private val a: MainActivity, private val home: (
                     ChatServerJoin.running -> "Joining is on. Type this code on the other device, or scan the QR."
                     else -> "Joining is off. Switch it on to let devices join."
                 }, 14f, Theme.ink))
+            val hub = ChatHost.hubOf(a, g)
+            if (hub != ChatIdentity.deviceId()) addView(a.label("Hosting now: " + ChatHost.nameOf(a, g, hub) + ". You are still the admin: new devices join through you. Groups, then this server, then Server host, lets you take hosting back.", 13f, Theme.grey), a.lp(top = 8))
             addView(a.label(ChatJoinCode.format(ServerCodes.secretOf(code)), 22f, Theme.ink, true).apply {
                 typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true); gravity = android.view.Gravity.CENTER
             }, a.lp(top = 14))

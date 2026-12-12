@@ -225,7 +225,7 @@ export const CHAT = {
   label: "Move It Local Chat",
   title: "Your Devices. Your Conversations. Your Control.",
   lead: "Communicate and share files between your Windows and Android devices using private, device-controlled connections. Chats are temporary by design: they are encrypted while they travel and erased automatically.",
-  status: "Local Chat is part of the download. Choose Local Chat, Global Chat or Web Chat when you start.",
+  status: "Local Chat is part of the download. Choose Local Chat or Web Chat when you start. Global Chat (over the internet) is inside Local Chat.",
   groups: [
     { name: "Available", items: [
       "Messaging between Windows and Android",
@@ -236,7 +236,8 @@ export const CHAT = {
       "Receiving in the background, with a visible notification",
       "Disposable chats: messages are erased automatically after a short time (5 minutes unless you change it), plus one-view messages",
       "Global Chat: paired devices over the internet, only while you allow it",
-      "Web Chat: a temporary chat in any browser on the same Wi-Fi, encrypted with a key inside the link, with file sharing up to 10 MB, started from a laptop or a phone",
+      "Web Chat: a temporary chat in any browser, encrypted with a key inside the link, with file sharing up to 10 MB, started from a laptop or a phone. Run it on this Wi-Fi (locally) or over the internet (globally), for 15 minutes, 1 hour, 3 hours or until you stop it",
+      "Web Chat on Android keeps running in the background, with a notification that has Stop and +15 min. A local chat can be made global later. A global link goes through a free relay, so share it only with people you trust",
       "Web Chat messages and files disappear after 5 minutes and nothing is saved"
     ] },
     { name: "Planned", items: ["Support for more platforms"] }

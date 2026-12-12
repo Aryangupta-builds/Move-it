@@ -203,6 +203,9 @@ public sealed class HostTracker
     /// does this device, by its own clock, hear the current host? (the answer to "did you hear the host in the last minute?")
     public bool Heard(long nowMs) { lock (gate) return nowMs - curAt <= ChatFailover.HeardWindowMs; }
 
+    /// this device was asleep, or just reached the host: start counting its silence again
+    public void Grace(long nowMs) { lock (gate) curAt = nowMs; }
+
     /// the Seq for the next lease this device sends as host: always above the last one, and above the wall clock so that it also grows across a restart
     public long NextSeq(long wallMs) { lock (gate) return Math.Max(lastSeq + 1, wallMs); }
 

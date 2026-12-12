@@ -277,13 +277,51 @@ public sealed partial class MainWindow
             card.Children.Add(new TextBlock { Text = "Disappearing messages in this group: " + GroupTimerText(g) + " Send the group update afterwards so the other devices apply it.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
         }
 
+        if (intact && g.Server != null) AddChatHost(card, g, render);
+
         var del = new Button { Content = "Delete group on this laptop", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
         del.Click += async (_, _) =>
         {
-            if (!await Confirm("Delete this group?", $"\"{g.Name}\" is deleted from this laptop. Messages are not built yet, so nothing else is affected. Paired devices stay paired.", "Delete", "Cancel")) return;
+            if (!await Confirm("Delete this group?", $"\"{g.Name}\" is deleted from this laptop. The other devices keep their own copy of the group. Paired devices stay paired.", "Delete", "Cancel")) return;
             ChatGroups.Delete(g.Id); openChatGroup = null; render();
         };
         card.Children.Add(del);
+    }
+
+    // who hosts this server now, hand hosting over, or take it over (ChatHost.cs)
+    void AddChatHost(StackPanel card, ChatGroup g, Action render)
+    {
+        var me = ChatId.DeviceId();
+        var hub = ChatHost.HubOf(g);
+        string Name(string id) => id == me ? "this laptop" : ChatDeviceLabel(id, GroupRules.Find(g, id)?.Name ?? "another device");
+        void Line(string text) => card.Children.Add(new TextBlock { Text = text, Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+        Line("Server host: " + Name(hub) + (hub == g.OwnerId ? " (the admin)" : ""));
+        if (ChatHost.CannotMove(g) is { } why) { Line(why); return; }
+        async Task Run(Func<string?> change)
+        {
+            var err = change();
+            if (err != null) await Msg("Server host", err);
+            render();
+        }
+        if (hub == me)
+        {
+            foreach (var id in ChatFailover.Order(g).Where(x => x != me))
+            {
+                var b = new Button { Content = "Hand hosting to " + Name(id), Style = ChatRes("MiButton") };
+                b.Click += async (_, _) =>
+                {
+                    if (await Confirm("Hand hosting over?", Name(id) + " becomes the host. Keep Move It open on both devices.", "Hand over", "Cancel")) await Run(() => ChatHost.Handover(g.Id, id));
+                };
+                card.Children.Add(b);
+            }
+        }
+        else if (ChatFailover.Rank(g, me) >= 0)
+        {
+            var b = new Button { Content = "Take over hosting", Style = ChatRes("MiButton") };
+            b.Click += async (_, _) => await Run(() => ChatHost.TakeOver(g.Id));
+            card.Children.Add(b);
+        }
+        Line("All devices of the server need this version of Move It to follow a change of host.");
     }
 
     // the owner shows a code (QR). Any device of the group (or one that was removed) that opens it gets the current signed state. 5 minutes.

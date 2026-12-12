@@ -103,6 +103,7 @@ public sealed partial class MainWindow
                 AddChatDeviceList(root, Render);
                 AddChatBackground(root, Render);
                 AddChatLockSwitch(root, Render);
+                AddChatGlobal(root);
             }
             ChatWorkspaceAfter(root);
         }

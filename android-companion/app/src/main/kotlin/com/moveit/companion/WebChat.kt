@@ -20,7 +20,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Web Chat: this phone serves one small chat page to browsers on the same network. Messages live in memory only, every one disappears
  * after [LIFE_MS], and everything is gone when the chat is stopped. Only who has the link (a random token) gets in.
- * Messages and files are encrypted with a key kept in the link; the page itself comes over plain HTTP. It is separate from the paired, encrypted Local Chat.
+ * Messages and files are encrypted with a key kept in the link. It can work on this Wi-Fi (plain HTTP page) or, when switched on, over the internet through a free relay (https page).
+ * It keeps running in the background ([WebChatService]) until the time the person chose is up or Stop is pressed. It is separate from the paired, encrypted Local Chat.
  */
 object WebChat {
     class Msg(val n: Long, val from: String, val text: String, val at: Long, val cid: String)
@@ -92,29 +93,88 @@ object WebChat {
         return mix(head.copyOf(16), head.copyOfRange(16, head.size))
     }
 
-    /** the link to open, or null when this phone is on no network. The key is after "#", which a browser never sends. */
-    @Synchronized fun start(context: Context): String? {
+    // ---- how long it runs, and the internet side ----
+    @Volatile var stopAt = 0L              // when the chat ends by itself; 0 = until the person stops it
+    @Volatile var globalWanted = false     // the internet link is switched on
+    @Volatile var globalState = 0          // 0 off, 1 connecting, 2 ready, 3 failed
+    @Volatile var globalNote: String? = null
+    @Volatile private var publicUrl: String? = null
+    @Volatile private var retryAt = 0L
+    @Volatile private var failures = 0
+    @Volatile private var tunnel: LinkTunnel? = null
+
+    val running: Boolean get() = server != null
+
+    /** starts the chat server (nothing happens when it already runs). [minutes] 0 = until it is stopped. False when it could not start. */
+    @Synchronized fun begin(context: Context, minutes: Int): Boolean {
+        if (server == null) {
+            try {
+                page = context.assets.open("webchat.html").bufferedReader().use { it.readText() }
+                key = random(32)
+                ServerSocket(0).also { ss ->
+                    server = ss
+                    token = hex(random(12))
+                    Thread({ accept(ss) }, "moveit-webchat").start()
+                }
+            } catch (e: Exception) { server = null; return false }
+        }
+        stopAt = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
+        return true
+    }
+
+    /** the link for this Wi-Fi, or null when this phone is on no network. The key is after "#", which a browser never sends. */
+    fun localLink(): String? {
+        val s = server ?: return null
         val ip = P2p.localIps().firstOrNull() ?: return null
-        val s = server ?: try {
-            page = context.assets.open("webchat.html").bufferedReader().use { it.readText() }
-            key = random(32)
-            ServerSocket(0).also { ss ->
-                server = ss
-                token = hex(random(12))
-                Thread({ accept(ss) }, "moveit-webchat").start()
-            }
-        } catch (e: Exception) { return null }
         return "http://$ip:${s.localPort}/$token#k=" + hex(key)
     }
 
-    @Synchronized fun stop() { try { server?.close() } catch (e: Exception) { }; server = null; token = ""; msgs.clear(); files.clear(); used.clear() }
+    /** the link that works from any network, or null while it is being made */
+    fun globalLink(): String? {
+        if (server == null) return null
+        val u = publicUrl ?: return null
+        return u.trimEnd('/') + "/$token#k=" + hex(key)
+    }
+
+    fun timeLeftMs(): Long = if (stopAt == 0L) Long.MAX_VALUE else maxOf(0L, stopAt - System.currentTimeMillis())
+    fun extend(ms: Long) { if (stopAt != 0L) stopAt += ms }
+
+    /** gives this phone an https address on the internet through a free relay (the same helper "Share with a link" uses) */
+    @Synchronized fun startGlobal() {
+        val s = server ?: return
+        globalWanted = true
+        try { tunnel?.stop() } catch (e: Exception) { }
+        globalState = 1; publicUrl = null; globalNote = null
+        val t = LinkTunnel(s.localPort) { url, err ->
+            publicUrl = url; globalNote = err; globalState = if (url != null) 2 else 3
+            if (url != null) failures = 0
+            else { failures++; retryAt = System.currentTimeMillis() + minOf(60_000L, 5_000L shl minOf(failures - 1, 4)) }   // 5, 10, 20, 40, then 60 s
+        }
+        tunnel = t; t.start()
+    }
+
+    /** called every few seconds by [WebChatService]: ends the chat when its time is up, and makes the internet link again if it dropped */
+    fun tick() {
+        if (server == null) return
+        if (stopAt != 0L && System.currentTimeMillis() >= stopAt) { stop(); return }
+        if (globalWanted && globalState == 3 && System.currentTimeMillis() >= retryAt) startGlobal()
+        live()
+    }
+
+    @Synchronized fun stop() {
+        try { server?.close() } catch (e: Exception) { }
+        try { tunnel?.stop() } catch (e: Exception) { }
+        server = null; token = ""; tunnel = null; publicUrl = null
+        globalWanted = false; globalState = 0; globalNote = null; stopAt = 0L
+        msgs.clear(); files.clear(); used.clear()
+    }
 
     private fun accept(ss: ServerSocket) {
         val pool = ThreadPoolExecutor(8, 8, 10, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(32))
         while (!ss.isClosed) {
             val c = try { ss.accept() } catch (e: Exception) { break }
             val a = c.inetAddress
-            if (!a.isSiteLocalAddress && !a.isLinkLocalAddress) { try { c.close() } catch (e: Exception) { }; continue }
+            if (!a.isSiteLocalAddress && !a.isLinkLocalAddress && !(a.isLoopbackAddress && tunnel != null)) { try { c.close() } catch (e: Exception) { }; continue }
             try { pool.execute { serve(c) } } catch (e: Exception) { try { c.close() } catch (x: Exception) { } }
         }
         pool.shutdownNow()
@@ -289,24 +349,108 @@ internal class WebChatScreen(private val a: MainActivity) {
         }
     }
 
+    private fun notifPermission() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                a.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 31)   // the notification is the visible sign that the chat runs
+        } catch (e: Exception) { }
+    }
+
+    private fun fmt(ms: Long): String {
+        val m = (ms + 59_999L) / 60_000L
+        return if (m < 1) "under 1 min" else if (m < 60) "$m min" else "${m / 60} h ${m % 60} min"
+    }
+
+    private fun copy(link: String) {
+        try { (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Move It link", link)); toast("Link copied") } catch (e: Exception) { }
+    }
+
+    /** hands the link to any other app (WhatsApp, Messages, Mail...). Move It keeps running in the background meanwhile. */
+    private fun share(link: String) {
+        try {
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Join my Move It temporary chat: $link")
+            a.startActivity(android.content.Intent.createChooser(i, "Share the link"))
+        } catch (e: Exception) { toast("No app found to share with.") }
+    }
+
+    private fun sheet(title: String, msg: String, buttons: List<Triple<String, Boolean, () -> Unit>>) { a.showSheet(title, msg, buttons) }
+
+    /** the Web Chat card was tapped: a chat that already runs is shown again, otherwise two questions and then the chat */
     fun show() {
         if (!ChatMode.enabled(a)) { a.showHome(); return }
-        val link = WebChat.start(a)
-        if (link == null) { android.widget.Toast.makeText(a, "Connect to Wi-Fi or start a hotspot first.", android.widget.Toast.LENGTH_LONG).show(); return }
-        a.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // this phone is the server
-        fun end() { WebChat.stop(); a.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-        a.showPage("Web Chat", { end(); a.chooseChat() }) {
+        if (WebChat.running) { page(); return }
+        sheet("Web Chat", "A temporary chat that opens in any browser. Messages and files are encrypted with a key inside the link and erased after 5 minutes.\n\nWhere should it work?", listOf(
+            Triple("On this Wi-Fi (Locally)", true, { askTime(false) }),
+            Triple("Over the internet (Globally)", false, { askTime(true) }),
+            Triple("Cancel", false, { })))
+    }
+
+    private fun askTime(global: Boolean) {
+        if (!global && P2p.localIps().firstOrNull() == null) { toast("Connect to Wi-Fi or start a hotspot first.", true); return }
+        sheet("How long should it stay on?", "It keeps running in the background, even if you close Move It, until the time is up or you press Stop. A notification is shown while it runs.", listOf(
+            Triple("15 minutes", false, { begin(global, 15) }),
+            Triple("1 hour", true, { begin(global, 60) }),
+            Triple("3 hours", false, { begin(global, 180) }),
+            Triple("Until I stop it", false, { begin(global, 0) })))
+    }
+
+    private fun begin(global: Boolean, minutes: Int) {
+        if (!WebChat.begin(a, minutes)) { toast("Could not start Web Chat.", true); return }
+        if (global) WebChat.startGlobal()
+        notifPermission()
+        WebChatService.start(a)
+        page()
+    }
+
+    private fun stopAll() { WebChat.stop(); WebChatService.stopNow(a) }
+
+    /** the chat page: the QR code and link first, then the messages. Leaving it does NOT stop the chat; only Stop sharing or the timer does. */
+    private fun page() {
+        a.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // only while this page is open; the service keeps the chat alive without it
+        fun leave() { a.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        a.showPage("Web Chat", { leave(); a.chooseChat() }) {
             val page = this
-            addView(a.label("Open this link in a browser on the same Wi-Fi, or scan the code.", 14f, Theme.grey), a.lp(top = 8))
-            addView(a.label(link, 15f, Theme.ink, true).apply { setTextIsSelectable(true) }, a.lp(top = 8))
-            try {
-                val px = a.dp(200)
-                val img = android.widget.ImageView(a)
-                img.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px))
-                img.contentDescription = "QR code of the web chat link"
-                addView(img, a.lp(w = 200, h = 200, top = 12).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
-            } catch (e: Exception) { }
-            addView(a.label("Messages and files disappear after 5 minutes and nothing is saved. Anyone with the link can read and write. Encrypted with a key inside the link; use a Wi-Fi you trust.", 12f, Theme.grey), a.lp(top = 8))
+            val status = a.label("", 14f, Theme.acc, true)
+            addView(status, a.lp(top = 8))
+            val linkBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            addView(linkBox, a.lp(top = 4))
+            var shownLinks = ""
+            fun links() {
+                val local = WebChat.localLink(); val global = WebChat.globalLink()
+                val sig = "$local|$global|${WebChat.globalState}|${WebChat.globalWanted}"
+                if (sig == shownLinks) return
+                shownLinks = sig; linkBox.removeAllViews()
+                val main = global ?: if (WebChat.globalWanted) null else local
+                if (main != null) {
+                    linkBox.addView(a.label("Scan the code or share the link. Anyone who opens it joins this chat.", 14f, Theme.grey), a.lp(top = 4))
+                    try {
+                        val px = a.dp(200)
+                        val img = android.widget.ImageView(a)
+                        img.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(main, com.google.zxing.BarcodeFormat.QR_CODE, px, px))
+                        img.contentDescription = "QR code of the web chat link"
+                        linkBox.addView(img, a.lp(w = 200, h = 200, top = 12).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
+                    } catch (e: Exception) { }
+                }
+                fun linkRow(title: String, link: String) {
+                    linkBox.addView(a.label(title, 13f, Theme.grey), a.lp(top = 12))
+                    linkBox.addView(a.label(link, 14f, Theme.ink, true).apply { setTextIsSelectable(true) }, a.lp(top = 2))
+                    val row = android.widget.LinearLayout(a)
+                    row.addView(a.ghostButton("Copy") { copy(link) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
+                    row.addView(a.primaryButton("Share") { share(link) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+                    linkBox.addView(row, a.lp(top = 0))
+                }
+                if (WebChat.globalWanted) {
+                    when {
+                        global != null -> linkRow("Internet link (works from any network)", global)
+                        WebChat.globalState == 3 -> linkBox.addView(a.label("Could not reach the internet relay" + (WebChat.globalNote?.let { " ($it)" } ?: "") + ". Trying again automatically.", 14f, Theme.err), a.lp(top = 12))
+                        else -> linkBox.addView(a.label("Connecting to the internet...", 14f, Theme.grey), a.lp(top = 12))
+                    }
+                }
+                if (local != null) linkRow("Wi-Fi link (same network only)", local)
+                else if (!WebChat.globalWanted) linkBox.addView(a.label("This phone is not on a network right now.", 14f, Theme.err), a.lp(top = 12))
+                if (!WebChat.globalWanted) linkBox.addView(a.ghostButton("Also make it global (internet)") { WebChat.startGlobal(); shownLinks = ""; links() }, a.lp(top = 12))
+            }
+            addView(a.label("Messages and files disappear after 5 minutes and nothing is saved. Anyone with a link can read and write, so treat it like a password. Everything is encrypted with a key inside the link. The internet link goes through a free relay service: use it only with people you trust.", 12f, Theme.grey), a.lp(top = 12))
             val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
             addView(list, a.lp(top = 12))
             val input = android.widget.EditText(a).apply { hint = "Message"; setTextColor(Theme.ink); setHintTextColor(Theme.hint) }
@@ -322,11 +466,19 @@ internal class WebChatScreen(private val a: MainActivity) {
             }
             addView(a.primaryButton("Send") { WebChat.add("Phone", input.text.toString()); input.setText(""); draw() }, a.lp(top = 4))
             addView(a.ghostButton("Attach a file") { pickToAttach { draw() } }, a.lp(top = 4))
-            addView(a.dangerButton("Stop and erase") { end(); a.chooseChat() }, a.lp(top = 8))
+            if (WebChat.stopAt != 0L) addView(a.ghostButton("Keep it on 15 more minutes") { WebChat.extend(15 * 60_000L); WebChatService.refresh(a); toast("15 minutes added") }, a.lp(top = 4))
+            addView(a.dangerButton("Stop sharing and erase") { stopAll(); leave(); a.chooseChat() }, a.lp(top = 8))
+            fun refresh() {
+                val left = WebChat.timeLeftMs()
+                status.text = "Running in the background  \u2022  " + (if (left == Long.MAX_VALUE) "stays on until you stop it" else "stops in " + fmt(left))
+                links(); draw()
+            }
+            refresh()
             val tick = object : Runnable {
                 override fun run() {
-                    if (!page.isAttachedToWindow || !page.isShown) { end(); return }   // the person went somewhere else
-                    draw(); page.postDelayed(this, 1000)
+                    if (!page.isAttachedToWindow) { leave(); return }   // the person went to another screen: the chat itself goes on
+                    if (!WebChat.running) { toast("Web Chat has ended. Everything was erased."); leave(); a.chooseChat(); return }
+                    refresh(); page.postDelayed(this, 1000)
                 }
             }
             page.postDelayed(tick, 1000)

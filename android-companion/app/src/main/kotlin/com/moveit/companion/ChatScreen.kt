@@ -81,10 +81,10 @@ class ChatScreen(private val a: MainActivity) {
         top.addView(a.label(if (bgOn) "  Receiving in the background" else "", 12f, Theme.grey), android.widget.LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(ChatMessageKit.iconButton(a, "more", "More options") {
             run {
-                ChatMessageKit.menu(a, listOf("Groups", if (ChatLock.on(a)) "Turn app lock off" else "Turn app lock on", if (bgOn) "Stop receiving in the background" else "Receive in the background"), listOf(
-                    { open = false; ChatPairNet.stop(); closeDialogs(); groups.show() }, { ChatLock.toggle(a) { show() } },
+                ChatMessageKit.menu(a, listOf("Groups", "Global Chat (internet)", if (ChatLock.on(a)) "Turn app lock off" else "Turn app lock on", if (bgOn) "Stop receiving in the background" else "Receive in the background"), listOf(
+                    { open = false; ChatPairNet.stop(); closeDialogs(); groups.show() }, { open = false; ChatPairNet.stop(); closeDialogs(); a.globalChat.show() }, { ChatLock.toggle(a) { show() } },
                     { if (bgOn) { ChatEngine.stopBackground(a); show() } else ChatSheet.Builder(a).setTitle("Receive in the background").setMessage("Without it, this phone only receives messages while the Chat pages are open. When it is on, a notification stays visible with a Stop button, and it uses battery, so it ends by itself. Android can still stop it (battery saver, force stop). Messages travel encrypted. " + ChatSafety.savedText(a))
-                        .setPositiveButton("Choose time") { _, _ -> chooseBackground() }.setNegativeButton("Cancel", null).show(); Unit }), listOf("people", "lock", "bell"))
+                        .setPositiveButton("Choose time") { _, _ -> chooseBackground() }.setNegativeButton("Cancel", null).show(); Unit }), listOf("people", "globe", "lock", "bell"))
             }
         }, a.lp(48, 48))
         val find = android.widget.EditText(a).apply {
@@ -93,6 +93,21 @@ class ChatScreen(private val a: MainActivity) {
         top.addView(ChatMessageKit.iconButton(a, "search", "Search chats") { if (find.visibility == android.view.View.GONE) { find.visibility = android.view.View.VISIBLE; find.requestFocus() } else { find.setText(""); find.visibility = android.view.View.GONE } }, top.childCount - 1, a.lp(48, 48))
         column.addView(top)
         column.addView(find)
+        // nothing is paired yet: the chat list would be empty, so this page asks for a paired device first
+        if (ChatDevices.all(a).isEmpty() && ChatGroups.all(a).none { ChatGroups.intact(a, it) }) {
+            inbox = null
+            val pair = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL }
+            pair.addView(a.label("Pair a device first", 24f, Theme.ink, true).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 28))
+            pair.addView(a.label("A chat opens only with a paired device. Keep Move It open on both devices, on the same Wi-Fi. You can also create a server for a group of devices, or join one with its code.", 14f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 8))
+            pair.addView(a.primaryButton("Show my QR") { showQr() }, a.lp(top = 20))
+            pair.addView(a.ghostButton("Scan a QR") { a.scanQr("Point at the chat QR on the other device") { join(it) } }, a.lp(top = 8))
+            pair.addView(a.ghostButton("Paste an invitation") { ask("Paste the invitation", "") { join(it) } }, a.lp(top = 8))
+            pair.addView(a.label("Group of devices", 13f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 20))
+            pair.addView(a.ghostButton("Create a server") { ChatPairNet.stop(); closeDialogs(); servers.create() }, a.lp(top = 8))
+            pair.addView(a.ghostButton("Join a server") { servers.join() }, a.lp(top = 8))
+            column.addView(android.widget.ScrollView(a).apply { addView(pair) }, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+            return column
+        }
         val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
         inbox = box
         find.addTextChangedListener(object : android.text.TextWatcher {

@@ -5,10 +5,9 @@ using Microsoft.UI.Xaml.Media;
 
 namespace MoveIt;
 
-// Chat: the same two choices as the Android app (Local Chat, Web Chat; Global Chat is hidden)
+// Chat: the same two choices as the Android app (Local Chat, Web Chat). Global Chat is not a card any more: it is the "Global Chat (internet)" button inside Local Chat (AddChatGlobal).
 public sealed partial class MainWindow
 {
-    const bool ShowGlobalChat = true;   // false hides the Global Chat card
     FrameworkElement BuildChatChooser(string? start = null)
     {
         var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
@@ -20,7 +19,7 @@ public sealed partial class MainWindow
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var glyph = title == "Local Chat" ? "\uE701" : title == "Global Chat" ? "\uE774" : "\uE71B";
+            var glyph = title == "Local Chat" ? "\uE701" : "\uE71B";
             var avatar = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(24), BorderThickness = new Thickness(1), BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Child = new FontIcon { Glyph = glyph, FontSize = 20 }, VerticalAlignment = VerticalAlignment.Center };
             var t = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
             t.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
@@ -35,23 +34,36 @@ public sealed partial class MainWindow
             if (title == start) direct = open;
         }
         Card("Local Chat", "Devices on the same Wi-Fi or network. Nothing goes to the internet.", () => host.Content = BuildChatDevicesPanel());
-        if (ShowGlobalChat) Card("Global Chat", "Paired devices over the internet, only while you allow it.", () =>
-        {
-            var list = new StackPanel { Spacing = 8, MaxWidth = 640, Margin = new Thickness(24) };
-            var paired = ChatDevices.All().Where(d => d.Approved).ToList();
-            if (paired.Count == 0) list.Children.Add(new TextBlock { Text = "No paired devices yet. Pair one in Local Chat first.", TextWrapping = TextWrapping.Wrap });
-            foreach (var d in paired)
-            {
-                var b = new Button { Content = ChatProfiles.NameOf(d) + ": remote access", HorizontalAlignment = HorizontalAlignment.Stretch };
-                b.Click += async (_, _) => await ChatRemoteDialog(d);
-                list.Children.Add(b);
-            }
-            host.Content = new ScrollViewer { Content = list };
-        });
         Card("Web Chat", "A browser on the same Wi-Fi. Messages disappear after 5 minutes and nothing is saved. Encrypted with a key inside the link.", () => host.Content = BuildWebChatPanel());
         host.Content = menu;
         direct?.Invoke();   // the command palette opens one kind of chat straight away
         return host;
+    }
+
+    /// "Global Chat (internet)": paired devices over the internet, only while the person allows it. It used to be a card in the chooser; now it lives inside Local Chat, like on Android.
+    void AddChatGlobal(Panel root)
+    {
+        var b = new Button { Content = "Global Chat (internet)", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
+        AutomationProperties.SetName(b, "Global Chat over the internet");
+        b.Click += async (_, _) =>
+        {
+            ChatDevice? pick = null;
+            ContentDialog? dlg = null;
+            var list = new StackPanel { Spacing = 8 };
+            list.Children.Add(new TextBlock { Text = "Chat with a paired device over the internet, only while you allow it.", TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
+            var paired = ChatDevices.All().Where(d => d.Approved).ToList();
+            if (paired.Count == 0) list.Children.Add(new TextBlock { Text = "No paired devices yet. Pair one first.", TextWrapping = TextWrapping.Wrap });
+            foreach (var d in paired)
+            {
+                var x = new Button { Content = ChatProfiles.NameOf(d) + ": remote access", HorizontalAlignment = HorizontalAlignment.Stretch };
+                x.Click += (_, _) => { pick = d; dlg?.Hide(); };
+                list.Children.Add(x);
+            }
+            dlg = new ContentDialog { Title = "Global Chat (internet)", Content = new ScrollViewer { Content = list, MaxHeight = 360 }, CloseButtonText = "Close", XamlRoot = Content.XamlRoot };
+            try { await dlg.ShowAsync(); } catch { }
+            if (pick != null) await ChatRemoteDialog(pick);
+        };
+        root.Children.Add(b);
     }
 
     // ---------- Web Chat ----------

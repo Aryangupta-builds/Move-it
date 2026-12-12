@@ -63,6 +63,7 @@ class ChatGroupsScreen(private val a: MainActivity) {
             addView(a.label(summary(g), 13f, Theme.grey), a.lp(bottom = 8))
             if (intact && !mine) addView(a.label("Only the owner of this group can change it.", 13f, Theme.grey), a.lp(bottom = 8))
             if (intact) addView(a.primaryButton("Messages") { groupChat.show(g.id) })
+            if (intact && g.server != null) addView(hostCard(g), a.lp(top = 12))
 
             if (intact) {
                 val sorted = g.members.sortedWith(compareBy<GroupMember>({ if (it.role == GroupRole.OWNER) 0 else if (it.role == GroupRole.ADMIN) 1 else 2 }, { it.name.lowercase() }))
@@ -109,11 +110,53 @@ class ChatGroupsScreen(private val a: MainActivity) {
             }
             addView(a.dangerButton("Delete group on this phone") {
                 ChatSheet.Builder(a).setTitle("Delete this group?")
-                    .setMessage("\"" + g.name + "\" is deleted from this phone. Messages are not built yet, so nothing else is affected. Paired devices stay paired.")
+                    .setMessage("\"" + g.name + "\" is deleted from this phone. The other devices keep their own copy of the group. Paired devices stay paired.")
                     .setDanger(true).setPositiveButton("Delete") { _, _ -> ChatGroups.delete(a, g.id); show() }
                     .setNegativeButton("Cancel", null).show()
             }, a.lp(top = 8))
         }
+    }
+
+    // ---- the host of a server (ChatHost.kt): who hosts now, hand hosting over, or take it over ----
+    private fun hostCard(g: ChatGroup): android.widget.LinearLayout {
+        val me = ChatIdentity.deviceId()
+        val hub = ChatHost.hubOf(a, g)
+        val who = if (hub == me) "this phone" else ChatHost.nameOf(a, g, hub)
+        val blocked = ChatHost.cannotMove(g)
+        return a.settingsCard("Server host", "Hosting now: $who" + (if (hub == g.ownerId) " (the admin)" else "")) {
+            if (blocked != null) addView(a.label(blocked, 12f, Theme.grey), a.lp(top = 8))
+            else if (hub == me) addView(a.ghostButton("Hand hosting to another device") { pickHost(g) })
+            else if (ChatFailover.rank(g, me) >= 0) addView(a.ghostButton("Take over hosting") { takeOver(g) })
+            else addView(a.label("Only the admin and the administrators can host this server.", 12f, Theme.grey), a.lp(top = 8))
+            if (blocked == null) addView(a.label("The host receives every group message and passes it on. It must stay on and connected, like the admin did. A device that was away learns about a change when it connects to the old or the new host. If the host is silent for about 90 seconds, an administrator whose Move It is running can take over by itself.", 12f, Theme.grey), a.lp(top = 8))
+        }
+    }
+
+    private fun pickHost(g: ChatGroup) {
+        val me = ChatIdentity.deviceId()
+        val list = ChatFailover.order(g).filter { it != me }
+        if (list.isEmpty()) { toast("No other device may host this server. Make a member an administrator first."); return }
+        val names = list.map { ChatHost.nameOf(a, g, it) + (if (it == g.ownerId) " (admin)" else " (administrator)") }.toTypedArray<CharSequence>()
+        ChatSheet.Builder(a).setTitle("Hand hosting to which device?").setItems(names) { _, i ->
+            val to = list[i]
+            ChatSheet.Builder(a).setTitle("Hand hosting over?")
+                .setMessage("\"" + ChatHost.nameOf(a, g, to) + "\" becomes the host of \"" + g.name + "\". Keep Move It open on both devices. This phone stays a member.")
+                .setPositiveButton("Hand over") { _, _ ->
+                    val err = ChatHost.handover(a, g.id, to)
+                    toast(err ?: "Hosting was handed over. The other devices are being told.")
+                    detail(g.id)
+                }.setNegativeButton("Cancel", null).show()
+        }.show()
+    }
+
+    private fun takeOver(g: ChatGroup) {
+        ChatSheet.Builder(a).setTitle("Take over hosting?")
+            .setMessage("Use this only when the host is gone or off. This phone then receives the group messages and passes them on. If the host is still alive, the other devices keep waiting for it and ignore this for a minute.")
+            .setPositiveButton("Take over") { _, _ ->
+                val err = ChatHost.takeOver(a, g.id)
+                toast(err ?: "This phone is the host now. The other devices are being told.")
+                detail(g.id)
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private val permLabels = listOf(

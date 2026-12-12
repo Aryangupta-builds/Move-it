@@ -104,11 +104,13 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
 
     private fun status(g: ChatGroup, m: GMsg): String {
         if (m.to.isEmpty()) return ""
-        if (g.ownerId == ChatIdentity.deviceId()) return "delivered to " + m.acked.count { m.to.contains(it) } + " of " + m.to.size
-        if (!m.acked.contains(g.ownerId)) return "waiting for the owner"
-        val others = g.members.filter { it.id != ChatIdentity.deviceId() && it.id != g.ownerId }.map { it.id }
-        if (others.isEmpty()) return "delivered to the owner"
-        return "delivered to the owner and to " + others.count { m.rcpt.containsKey(it) } + " of " + others.size + " other members"
+        val hub = ChatHost.hubOf(a, g)
+        val who = if (hub == g.ownerId) "owner" else "host"   // the owner, or the device the server's hosting was handed to
+        if (hub == ChatIdentity.deviceId()) return "delivered to " + m.acked.count { m.to.contains(it) } + " of " + m.to.size
+        if (!m.acked.contains(hub)) return "waiting for the $who"
+        val others = g.members.filter { it.id != ChatIdentity.deviceId() && it.id != hub }.map { it.id }
+        if (others.isEmpty()) return "delivered to the $who"
+        return "delivered to the $who and to " + others.count { m.rcpt.containsKey(it) } + " of " + others.size + " other members"
     }
 
     fun show(gid: String, focus: String? = null) {

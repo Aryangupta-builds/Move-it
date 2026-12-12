@@ -304,6 +304,7 @@ object ChatEngine {
         if (!register(ses, true)) { ses.close(); return }
         if (!ses.relayed) app?.let { ChatPeers.note(it, ses.peer, sock.inetAddress.hostAddress ?: "") }
         onChange?.invoke(ses.peer); onPresence?.invoke(ses.peer)
+        app?.let { c -> Thread({ ChatHost.sendNotes(c, ses.peer) }, "moveit-chat-host").start() }   // who the host is, when it is not the owner
         app?.let { c -> Thread({ flushPeer(c, ses.peer, true) }, "moveit-chat-flush").start() }   // the device is here: send what was waiting for it
         loop(ses)
     }
@@ -321,7 +322,7 @@ object ChatEngine {
         if (expect != null && id != expect) return null   // through a relay only the device of that room may speak
         if (remote && !ChatRemote.allows(c, id) && !(relayedIn != null && serverRelayFor(c, id) != null)) return null   // from outside, only a device allowed for remote access gets any answer: a stranger learns nothing, not even whether a device is paired here
         val dev = ChatDevices.get(c, id)
-        if (dev == null || !dev.approved) return null   // only paired devices
+        val devKey: String = if (dev != null && dev.approved) dev.publicKey else (ChatHost.serverPeerKey(c, id) ?: return null)   // a paired device, or a device of a server that this one is in (it only gets group frames: see SERVER_PEER_FRAMES)
         val me = ChatIdentity.deviceId()
         val n2 = nonce()
         val eph = ChatCrypto.Eph()
@@ -330,7 +331,7 @@ object ChatEngine {
         s.writePlain(JSONObject().put("t", "hello").put("v", ChatCrypto.VERSION).put("id", me).put("nonce", n2).put("eph", es)
             .put("sig", ChatIdentity.b64(ChatIdentity.sign(srvBytes(id, n1, n2, ec, es)))))
         val a = JSONObject(readLine(inp, 1024) ?: return null)
-        if (a.getString("t") != "auth" || !ChatIdentity.verify(ChatIdentity.unb64(dev.publicKey), cliBytes(me, n1, n2, ec, es), ChatIdentity.unb64(a.getString("sig")))) return null
+        if (a.getString("t") != "auth" || !ChatIdentity.verify(ChatIdentity.unb64(devKey), cliBytes(me, n1, n2, ec, es), ChatIdentity.unb64(a.getString("sig")))) return null
         val (c2s, s2c) = ChatCrypto.deriveKeys(eph.agree(ec), id, me, n1, n2, ec, es)
         s.ch = ChatCrypto.Channel(s2c, c2s, client = false)
         try { s.write(JSONObject().put("t", "ready").put("caps", JSONArray(CAPS))) }   // the first encrypted frame: key confirmation (an older version only looks at "t")
@@ -349,8 +350,10 @@ object ChatEngine {
                 val sv = g.server ?: continue
                 if (sv.mode != GroupRules.MODE_GLOBAL || ChatRemote.parseRelay(sv.relay) == null) continue
                 if (g.members.none { it.id == me } || !ChatGroups.intact(c, g)) continue
-                if (g.ownerId == me) { for (m in g.members) if (m.id != me && m.id !in links) links[m.id] = sv.relay }
-                else if (g.ownerId !in links) links[g.ownerId] = sv.relay
+                val hub = ChatHost.hubOf(c, g)
+                if (hub == me || g.ownerId == me) { for (m in g.members) if (m.id != me && m.id !in links) links[m.id] = sv.relay }   // the host reaches every member, and the owner still hands out the group keys
+                if (hub != me && hub !in links) links[hub] = sv.relay   // a member reaches the host
+                if (hub != me && g.ownerId != me && g.ownerId !in links) links[g.ownerId] = sv.relay   // ... and the owner (keys)
             }
         } catch (e: Exception) { }
         return links
@@ -455,7 +458,7 @@ object ChatEngine {
 
     private fun connect(c: Context, peer: String): Session {
         val dev = ChatDevices.get(c, peer)
-        check(dev != null && dev.approved) { "This device is not paired." }
+        val devKey: String = if (dev != null && dev.approved) dev.publicKey else (ChatHost.serverPeerKey(c, peer) ?: throw IllegalStateException("This device is not paired."))
         val ips = ChatNet.order(ChatPeers.ips(c, peer))   // addresses inside one of our networks first, wired before wireless
         val remoteTo = if (ChatRemote.allows(c, peer)) ChatRemote.parse(ChatRemote.endpoint(c, peer)) else null   // only when remote access is on AND this device was allowed
         val serverRelay = serverRelayFor(c, peer)
@@ -496,7 +499,7 @@ object ChatEngine {
             val r = JSONObject(readLine(inp, 1024) ?: throw IOException("closed"))
             val n2 = r.getString("nonce"); val es = r.getString("eph")
             if (r.getString("t") != "hello" || r.getInt("v") != ChatCrypto.VERSION || r.getString("id") != peer || n2.isEmpty() || n2.length > 64 || es.isEmpty() || es.length > 200 ||
-                !ChatIdentity.verify(ChatIdentity.unb64(dev.publicKey), srvBytes(me, n1, n2, ec, es), ChatIdentity.unb64(r.getString("sig"))))
+                !ChatIdentity.verify(ChatIdentity.unb64(devKey), srvBytes(me, n1, n2, ec, es), ChatIdentity.unb64(r.getString("sig"))))
                 throw IllegalStateException("That device could not prove who it is, or it uses an older chat version. Nothing was sent.")
             s.writePlain(JSONObject().put("t", "auth").put("sig", ChatIdentity.b64(ChatIdentity.sign(cliBytes(peer, n1, n2, ec, es)))))
             val (c2s, s2c) = ChatCrypto.deriveKeys(eph.agree(es), me, peer, n1, n2, ec, es)
@@ -540,6 +543,7 @@ object ChatEngine {
         }
         try { n.write(JSONObject().put("t", "caps").put("f", JSONArray(CAPS))) } catch (e: Exception) { }   // tells the device that accepted us what this version understands (the first frame we send)
         Thread({ loop(n) }, "moveit-chat-conn").start()
+        Thread({ ChatHost.sendNotes(c, peer) }, "moveit-chat-host").start()   // who the host is, when it is not the owner
         onChange?.invoke(peer); onPresence?.invoke(peer)
         return n
     }
@@ -564,8 +568,12 @@ object ChatEngine {
         for (x in list) Thread({ try { if (peerHas(x, "prof1")) x.write(ChatProfiles.frame(c)) } catch (e: Exception) { } }, "moveit-chat-prof").start()
     }
 
+    /** the frames a device may send when it is NOT paired here but belongs to the same server (group messages and host notes). Everything else on such a connection is dropped. */
+    private val SERVER_PEER_FRAMES = setOf("caps", "ping", "pong", "gmsg", "gvmsg", "gtmsg", "gack", "grcpt", "hnote", "gstate")
+
     private fun loop(s: Session) {
         val c = app
+        val full = c != null && paired(c, s.peer)   // false: a device of a server that is not paired here
         var count = 0; var clipCount = 0; var window = System.currentTimeMillis()
         Thread({ keepalive(s) }, "moveit-chat-ping").start()
         Thread({ try { if (c != null) ChatRelaySecret.toSend(c, s.peer)?.let { s.write(JSONObject().put("t", "rkey").put("k", it)) } } catch (e: Exception) { } }, "moveit-chat-room").start()
@@ -579,6 +587,7 @@ object ChatEngine {
                 if (now - window > 10_000) { window = now; count = 0; clipCount = 0 }
                 val r = JSONObject(line)
                 val t0 = r.optString("t")
+                if (!full && t0 !in SERVER_PEER_FRAMES) continue
                 if (t0 == "clip" || t0 == "clipok" || t0 == "clipno") { if (++clipCount > 160) break; handleClip(c!!, s, r); continue }   // a picture is up to 107 frames: its own limit, so it never trips the normal flood limit
                 ChatFilePanel.listen()
                 val file = ChatFileTransfer.handle(s.peer, r, ChatMode.filesRoot(c!!), s.link == "remote" && !ChatRemote.filesAllowed(c))
@@ -640,6 +649,10 @@ object ChatEngine {
                     onGroupReceipt(c, s, r)
                 } else if (t == "gack") {
                     onGroupAck(c, s, r)
+                } else if (t == "gstate") {
+                    ChatGroupPush.receive(c!!, r)
+                } else if (t == "hnote") {
+                    ChatHost.receive(c!!, s.peer, r)
                 } else if (t == "ping") {
                     s.write(JSONObject().put("t", "pong"))
                 } else if (t == "ack") {
@@ -726,6 +739,18 @@ object ChatEngine {
 
     private fun paired(c: Context, id: String): Boolean = ChatDevices.get(c, id)?.approved == true
 
+    /** a device group messages can go to: a paired one, or one of the same server that may host together with this device (ChatHost.serverPeerKey) */
+    private fun reachable(c: Context, id: String): Boolean = paired(c, id) || ChatHost.serverPeerKey(c, id) != null
+
+    /** sends one frame to [peer], connecting first when needed. false = it could not be sent. Not for the main thread. */
+    fun sendFrameTo(c: Context, peer: String, o: JSONObject): Boolean = try {
+        app = c.applicationContext
+        session(c, peer).write(o); true
+    } catch (e: Exception) { false }
+
+    /** the devices that have a live, authenticated connection to this one right now */
+    fun connectedPeers(): List<String> = synchronized(sessions) { sessions.keys.toList() }
+
     private fun friendly(e: Exception): String =
         if (e is IllegalStateException) e.message ?: "Could not send." else if (e is java.net.SocketTimeoutException) "The device did not answer in time." else "The connection broke. Try again."
 
@@ -744,12 +769,13 @@ object ChatEngine {
         val g = ChatGroups.get(c, gid); val me = ChatIdentity.deviceId()
         if (g == null || !ChatGroups.intact(c, g) || GroupRules.find(g, me) == null) return OneViewSend(false, "This group is missing or locked.")
         if (!GroupRules.can(g, me, GroupAction.SEND_MESSAGE)) return OneViewSend(false, "You are not allowed to send messages in this group.")
-        val to = if (me == g.ownerId) g.members.filter { it.id != me && paired(c, it.id) }.map { it.id } else if (paired(c, g.ownerId)) listOf(g.ownerId) else emptyList()
-        if (to.isEmpty()) return OneViewSend(false, if (me == g.ownerId) "No other device of this group is paired here yet." else "This phone is not paired with the owner of the group.")
+        val hub = ChatHost.hubOf(c, g)
+        val to = if (me == hub) g.members.filter { it.id != me && reachable(c, it.id) }.map { it.id } else if (reachable(c, hub)) listOf(hub) else emptyList()
+        if (to.isEmpty()) return OneViewSend(false, if (me == hub) "No other device of this group is paired here yet." else "This phone is not paired with the host of the group.")
         val ttl = GroupTtl.effective(g.ttlMask, ChatGroupStore.timer(c, gid))   // a timer the group no longer allows is replaced by the nearest allowed one
-        if (ttl > 0 && me != g.ownerId) {
+        if (ttl > 0 && me != hub) {
             try {
-                if (!peerHas(session(c, g.ownerId), "gtl1")) return OneViewSend(false, OLD_TIMER_TEXT)
+                if (!peerHas(session(c, hub), "gtl1")) return OneViewSend(false, OLD_TIMER_TEXT)
             } catch (e: Exception) {
                 return OneViewSend(false, friendly(e) + " A message that disappears needs a live connection, so nothing was stored or sent.")
             }
@@ -779,11 +805,12 @@ object ChatEngine {
         val g = ChatGroups.get(c, gid); val me = ChatIdentity.deviceId()
         if (g == null || !ChatGroups.intact(c, g) || GroupRules.find(g, me) == null) return OneViewSend(false, "This group is missing or locked.")
         if (!GroupRules.can(g, me, GroupAction.SEND_MESSAGE)) return OneViewSend(false, "You are not allowed to send messages in this group.")
-        val to = if (me == g.ownerId) g.members.filter { it.id != me && paired(c, it.id) }.map { it.id } else if (paired(c, g.ownerId)) listOf(g.ownerId) else emptyList()
-        if (to.isEmpty()) return OneViewSend(false, if (me == g.ownerId) "No other device of this group is paired here yet." else "This phone is not paired with the owner of the group.")
-        if (me != g.ownerId) {
+        val hub = ChatHost.hubOf(c, g)
+        val to = if (me == hub) g.members.filter { it.id != me && reachable(c, it.id) }.map { it.id } else if (reachable(c, hub)) listOf(hub) else emptyList()
+        if (to.isEmpty()) return OneViewSend(false, if (me == hub) "No other device of this group is paired here yet." else "This phone is not paired with the host of the group.")
+        if (me != hub) {
             try {
-                if (!peerHas(session(c, g.ownerId), "gov1")) return OneViewSend(false, OLD_VERSION_TEXT)
+                if (!peerHas(session(c, hub), "gov1")) return OneViewSend(false, OLD_VERSION_TEXT)
             } catch (e: Exception) {
                 return OneViewSend(false, friendly(e) + " A one-view message needs a live connection, so nothing was stored or sent.")
             }
@@ -842,7 +869,8 @@ object ChatEngine {
         if (!ChatGroups.intact(c, g) || from == me || GroupRules.find(g, me) == null) return
         val sm = GroupRules.find(g, from) ?: return
         if (!GroupRules.can(g, from, GroupAction.SEND_MESSAGE)) return
-        if (!(s.peer == from || (g.ownerId != me && s.peer == g.ownerId))) return   // only the sender itself, or the owner forwarding to a member
+        val hub = ChatHost.hubOf(c, g)
+        if (!(s.peer == from || (hub != me && s.peer == hub) || ChatFailover.rank(g, s.peer) >= 0)) return   // only the sender itself, or the host forwarding to a member (or the admin / an administrator passing it on to the host)
         val cid = if (isOv) "ov:$id" else if (isTl) "tl$ttl:$id" else id   // a one-view message is signed and encrypted under its own tag: it can never become a normal message (or the other way round)
         if (!ChatIdentity.verify(ChatIdentity.unb64(sm.publicKey), gBytes(gid, from, cid, ts, seq, ep.toInt(), ct), ChatIdentity.unb64(sig))) return
         if (isOv && System.currentTimeMillis() - ts > 8L * 86_400_000) return   // older than the longest life of a one-view message: never stored again
@@ -855,12 +883,14 @@ object ChatEngine {
             if (res != GroupOpen.OK || t.isBlank() || t.length > MAX_TEXT) return
             text = t
         }
-        val to = if (me == g.ownerId) g.members.filter { it.id != me && it.id != from && paired(c, it.id) }.map { it.id } else emptyList()
+        val to = if (me == hub) g.members.filter { it.id != me && it.id != from && reachable(c, it.id) }.map { it.id }
+            else if (s.peer == from && hub != from && ChatFailover.rank(g, me) >= 0 && reachable(c, hub)) listOf(hub)   // a device that still sends to the old host: it is passed on to the real one
+            else emptyList()
         val arrived = System.currentTimeMillis()
         val eff = if (isOv) 0L else GroupTtl.effective(g.ttlMask, ttl)   // the group's policy is applied HERE: a sender cannot keep a message longer than the group allows
         val isNew = ChatGroupStore.add(c, gid, GMsg(id, from, false, ts, arrived, seq, text, sig, to, emptyList(), ep = ep.toInt(), ct = ct, view = if (isOv) 1 else 0, ttl = ttl, exp = if (eff > 0) arrived + eff * 1000 else 0L))
         s.write(JSONObject().put("t", "gack").put("g", gid).put("from", from).put("id", id))   // sent again for a repeat, so the sender can stop resending
-        if (g.ownerId != me && s.peer == g.ownerId && from != g.ownerId)   // a member got a forwarded message: a signed receipt for its sender, through the owner
+        if (hub != me && s.peer == hub && from != hub)   // a member got a forwarded message: a signed receipt for its sender, through the host
             s.write(JSONObject().put("t", "grcpt").put("g", gid).put("from", from).put("id", id).put("by", me).put("sig", ChatIdentity.b64(ChatIdentity.sign(grBytes(gid, from, id, me)))))
         if (isNew) {
             onChange?.invoke("g:$gid"); ChatService.messageNote(c, "g:$gid")
@@ -933,11 +963,12 @@ object ChatEngine {
         if (!ChatGroups.intact(c, g) || GroupRules.find(g, me) == null) return
         val bm = GroupRules.find(g, by) ?: return
         if (!ChatIdentity.verify(ChatIdentity.unb64(bm.publicKey), grBytes(gid, from, id, by), ChatIdentity.unb64(sig))) return   // only the member itself can make its receipt
-        if (me == g.ownerId) {
-            if (s.peer != by || from == me) return   // the owner hears it from the member itself
+        val hub = ChatHost.hubOf(c, g)
+        if (me == hub) {
+            if (s.peer != by || from == me) return   // the host hears it from the member itself
             if (ChatGroupStore.addReceipt(c, gid, from, id, by, sig)) Thread({ forwardReceipts(c, gid, from, id) }, "moveit-chat-rcpt").start()
         } else if (from == me) {
-            if (s.peer != g.ownerId) return   // the sender hears it from the owner
+            if (s.peer != hub) return   // the sender hears it from the host
             if (ChatGroupStore.addReceipt(c, gid, me, id, by, sig)) onChange?.invoke("g:$gid")
         }
     }
@@ -965,10 +996,12 @@ object ChatEngine {
         while (!ss.isClosed) {
             try { Thread.sleep(5000) } catch (e: InterruptedException) { break }
             val c = app ?: continue
+            ChatHost.tick(c)   // the host says it is alive (a lease), only over connections that are open
+            ChatGroupPush.tick(c)   // a changed member list is passed on by itself
             for (peer in ChatStore.peersWithPending(c) + ChatGroupStore.pendingPeers(c) + ChatGroupKeys.pendingPeers(c)) {   // also devices that still wait for a group key
                 if (ss.isClosed) break
                 val dev = ChatDevices.get(c, peer)
-                if (dev != null && dev.approved) flushPeer(c, peer, false)
+                if ((dev != null && dev.approved) || ChatHost.serverPeerKey(c, peer) != null) flushPeer(c, peer, false)
             }
         }
     }

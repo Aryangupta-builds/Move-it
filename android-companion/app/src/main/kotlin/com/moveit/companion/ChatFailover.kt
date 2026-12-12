@@ -177,6 +177,9 @@ class HostTracker(nowMs: Long) {
     /** does this device, by its own clock, hear the current host? (the answer to "did you hear the host in the last minute?") */
     fun heard(nowMs: Long): Boolean = synchronized(lock) { nowMs - curAt <= ChatFailover.HEARD_WINDOW_MS }
 
+    /** this device was asleep, or just reached the host: start counting its silence again */
+    fun grace(nowMs: Long) { synchronized(lock) { curAt = nowMs } }
+
     /** the seq for the next lease this device sends as host: always above the last one, and above the wall clock so that it also grows across a restart */
     fun nextSeq(wallMs: Long): Long = synchronized(lock) { maxOf(lastSeq + 1, wallMs) }
 

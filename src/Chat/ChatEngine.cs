@@ -282,6 +282,7 @@ public static partial class ChatEngine
         if (!hs.Relayed) ChatPeers.Note(s.Peer, ip);
         Changed?.Invoke(s.Peer); Presence?.Invoke(s.Peer);
         _ = FlushPeer(s.Peer, true);   // the device is here: send what was waiting for it
+        _ = Task.Run(() => ChatHost.OnSession(s.Peer));
         await Loop(s);
     }
 
@@ -300,7 +301,8 @@ public static partial class ChatEngine
         if (hs.Expect != null && id != hs.Expect) return null;   // through a relay only the device of that room may speak
         if (remote && !ChatRemote.Allows(id) && !(hs.Relayed && ServerRelayFor(id) != null)) return null;   // from outside, only a device allowed for remote access gets any answer: a stranger learns nothing, not even whether a device is paired here
         var dev = ChatDevices.Get(id);
-        if (dev == null || !dev.Approved) return null;   // only paired devices
+        var devKey = dev is { Approved: true } ? dev.PublicKey : ChatHost.ServerPeerKey(id);   // a paired device, or a device of a server that may host together with this one
+        if (devKey == null) return null;
         var me = ChatId.DeviceId();
         var n2 = ChatId.B64(RandomNumberGenerator.GetBytes(16));
         using var eph = new ChatCrypto.Eph();
@@ -311,7 +313,7 @@ public static partial class ChatEngine
         using var d2 = JsonDocument.Parse(auth);
         var r2 = d2.RootElement;
         var sig = r2.GetProperty("sig").GetString();
-        if (r2.GetProperty("t").GetString() != "auth" || string.IsNullOrEmpty(sig) || !ChatId.Verify(ChatId.Unb64(dev.PublicKey), CliBytes(me, n1, n2, ec, es), ChatId.Unb64(sig))) return null;
+        if (r2.GetProperty("t").GetString() != "auth" || string.IsNullOrEmpty(sig) || !ChatId.Verify(ChatId.Unb64(devKey), CliBytes(me, n1, n2, ec, es), ChatId.Unb64(sig))) return null;
         var (c2s, s2c) = ChatCrypto.DeriveKeys(eph.Agree(ec), id, me, n1, n2, ec, es);
         var s = new Session { Peer = id, C = c, Ns = ns, Relayed = hs.Relayed, Ch = new ChatCrypto.Channel(s2c, c2s, client: false) };
         try { await ns.WriteAsync(Encoding.UTF8.GetBytes(s.Ch.Seal(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { t = "ready", caps = Caps }))) + "\n"), t.Token); }   // the first encrypted frame: key confirmation (an older version only looks at "t")
@@ -322,7 +324,7 @@ public static partial class ChatEngine
     static async Task<Session> Connect(string peer)
     {
         var dev = ChatDevices.Get(peer);
-        if (dev == null || !dev.Approved) throw new InvalidOperationException("This device is not paired.");
+        var devKey = (dev is { Approved: true } ? dev.PublicKey : ChatHost.ServerPeerKey(peer)) ?? throw new InvalidOperationException("This device is not paired.");
         var ips = ChatNet.Order(ChatPeers.Ips(peer));   // addresses inside one of our networks first, wired before wireless
         var remote = ChatRemote.Allows(peer) ? ChatRemote.Endpoint(peer) : null;   // only when remote access is on AND this device was allowed
         var remoteTo = remote is { Length: > 0 } ? ChatRemote.Parse(remote) : null;
@@ -377,7 +379,7 @@ public static partial class ChatEngine
             var r = d.RootElement;
             var n2 = r.GetProperty("nonce").GetString() ?? ""; var sig = r.GetProperty("sig").GetString() ?? ""; var es = r.GetProperty("eph").GetString() ?? "";
             if (r.GetProperty("t").GetString() != "hello" || r.GetProperty("v").GetInt32() != ChatCrypto.Version || r.GetProperty("id").GetString() != peer || n2.Length is 0 or > 64 || sig.Length == 0 || es.Length is 0 or > 200
-                || !ChatId.Verify(ChatId.Unb64(dev.PublicKey), SrvBytes(me, n1, n2, ec, es), ChatId.Unb64(sig)))
+                || !ChatId.Verify(ChatId.Unb64(devKey), SrvBytes(me, n1, n2, ec, es), ChatId.Unb64(sig)))
                 throw new InvalidOperationException("That device could not prove who it is, or it uses an older chat version. Nothing was sent.");
             await Write(ns, new { t = "auth", sig = ChatId.B64(ChatId.Sign(CliBytes(peer, n1, n2, ec, es))) }, t2.Token);
             var (c2s, s2c) = ChatCrypto.DeriveKeys(eph.Agree(es), me, peer, n1, n2, ec, es);
@@ -424,6 +426,7 @@ public static partial class ChatEngine
         }
         try { await Send(n, new { t = "caps", f = Caps }); } catch { }   // tells the device that accepted us what this version understands (the first frame we send)
         _ = Task.Run(() => Loop(n));
+        _ = Task.Run(() => ChatHost.OnSession(peer));
         Changed?.Invoke(peer); Presence?.Invoke(peer);
         return n;
     }
@@ -477,6 +480,7 @@ public static partial class ChatEngine
                 if (Environment.TickCount64 - window > 10_000) { window = Environment.TickCount64; count = 0; clipCount = 0; }
                 using var d = JsonDocument.Parse(line);
                 var r = d.RootElement;
+                if (!Paired(s.Peer) && !ServerPeerFrames.Contains(S(r, "t") ?? "")) continue;   // not paired here: group frames only
                 var (isFile, free) = await HandleFile(s, r);
                 if (IsClipFrame(r)) { if (++clipCount > 160) break; await HandleClip(s, r); continue; }   // a picture is up to 107 frames: its own limit (one picture per 10 seconds), so it never trips the normal flood limit
                 if (!free && ++count > 40) break;   // flooding closes the session
@@ -526,6 +530,12 @@ public static partial class ChatEngine
                         if (!string.IsNullOrEmpty(id) && id.Length <= 64) ChatStore.SeenConfirmed(s.Peer, id);
                         break;
                     }
+                    case "hnote":
+                        ChatHost.Receive(s.Peer, r);
+                        break;
+                    case "gstate":
+                        ChatHost.ReceiveState(r);
+                        break;
                     case "ping":
                         await Send(s, new { t = "pong" });
                         break;
@@ -556,7 +566,8 @@ public static partial class ChatEngine
                         if (g == null || !ChatGroups.Intact(g) || from == me || GroupRules.Find(g, me) == null) break;
                         var sm = GroupRules.Find(g, from);
                         if (sm == null || !GroupRules.Can(g, from, GroupAction.SendMessage)) break;
-                        if (!(s.Peer == from || (g.OwnerId != me && s.Peer == g.OwnerId))) break;   // only the sender itself, or the owner forwarding to a member
+                        var hub = ChatHost.HubOf(g);
+                if (!(s.Peer == from || (hub != me && s.Peer == hub))) break;   // only the sender itself, or the owner forwarding to a member
                         var cid = isOv ? "ov:" + id : isTl ? "tl" + ttl + ":" + id : id;   // a one-view message is signed and encrypted under its own tag: it can never become a normal message (or the other way round)
                         if (!ChatId.Verify(ChatId.Unb64(sm.PublicKey), GBytes(gid, from, cid, ts, seq, (int)ep, ct), ChatId.Unb64(sig))) break;
                         if (isOv && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - ts > 8L * 86_400_000) break;   // older than the longest life of a one-view message: never stored again
@@ -569,12 +580,12 @@ public static partial class ChatEngine
                             if (ChatGroupKeys.Open(gid, (int)ep, from, cid, ts, seq, ct, out text) != GroupOpen.Ok) break;
                             if (string.IsNullOrWhiteSpace(text) || text.Length > MaxText) break;
                         }
-                        var to = me == g.OwnerId ? g.Members.Where(m => m.Id != me && m.Id != from && Paired(m.Id)).Select(m => m.Id).ToList() : new List<string>();
+                        var to = me == hub ? g.Members.Where(m => m.Id != me && m.Id != from && Reachable(m.Id)).Select(m => m.Id).ToList() : new List<string>();
                         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                         var eff = isOv ? 0 : GroupTtl.Effective(g.TtlMask, ttl);   // the group's policy is applied HERE: a sender cannot keep a message longer than the group allows
                         var isNew = ChatGroupStore.Add(gid, new GMsg(id, from, false, ts, now, seq, text, sig, to, new(), null, null, (int)ep, ct, isOv ? 1 : 0, ttl, eff > 0 ? now + eff * 1000 : 0));
                         await Send(s, new { t = "gack", g = gid, from, id });   // sent again for a repeat, so the sender can stop resending
-                        if (g.OwnerId != me && s.Peer == g.OwnerId && from != g.OwnerId)   // a member got a forwarded message: a signed receipt for its sender, through the owner
+                        if (hub != me && s.Peer == hub && from != hub)   // a member got a forwarded message: a signed receipt for its sender, through the owner
                             await Send(s, new { t = "grcpt", g = gid, from, id, by = me, sig = ChatId.B64(ChatId.Sign(GRBytes(gid, from, id, me))) });
                         if (isNew) { Changed?.Invoke("g:" + gid); MessageArrived?.Invoke("g:" + gid); if (to.Count > 0) _ = RelayGroup(gid, from, id); }
                         break;
@@ -613,14 +624,14 @@ public static partial class ChatEngine
                         if (g == null || !ChatGroups.Intact(g) || GroupRules.Find(g, me) == null) break;
                         var bm = GroupRules.Find(g, by);
                         if (bm == null || !ChatId.Verify(ChatId.Unb64(bm.PublicKey), GRBytes(gid, from, id, by), ChatId.Unb64(sig))) break;   // only the member itself can make its receipt
-                        if (me == g.OwnerId)
+                        if (me == ChatHost.HubOf(g))
                         {
                             if (s.Peer != by || from == me) break;   // the owner hears it from the member itself
                             if (ChatGroupStore.AddReceipt(gid, from, id, by, sig)) _ = ForwardReceipts(gid, from, id);
                         }
                         else if (from == me)
                         {
-                            if (s.Peer != g.OwnerId) break;   // the sender hears it from the owner
+                            if (s.Peer != ChatHost.HubOf(g)) break;   // the sender hears it from the host
                             if (ChatGroupStore.AddReceipt(gid, me, id, by, sig)) Changed?.Invoke("g:" + gid);
                         }
                         break;
@@ -666,6 +677,24 @@ public static partial class ChatEngine
     static long L(JsonElement r, string name) => r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : -1;
 
     static bool Paired(string id) { var d = ChatDevices.Get(id); return d != null && d.Approved; }
+    static bool Reachable(string id) => Paired(id) || ChatHost.ServerPeerKey(id) != null;
+    static readonly HashSet<string> ServerPeerFrames = new() { "caps", "ping", "pong", "gmsg", "gvmsg", "gtmsg", "gack", "grcpt", "hnote", "gstate" };
+
+    internal static async Task<bool> SendFrame(string peer, object o)
+    {
+        try { await Send(await GetSession(peer), o); return true; } catch { return false; }
+    }
+
+    internal static async Task<bool> SendOpen(string peer, object o)
+    {
+        Session? s; lock (gate) sessions.TryGetValue(peer, out s);
+        if (s?.Ch == null) return false;
+        try { await Send(s, o); return true; } catch { return false; }
+    }
+
+    internal static List<string> ConnectedPeers() { lock (gate) return sessions.Keys.ToList(); }
+
+    internal static void GroupChanged(string gid) => Changed?.Invoke("g:" + gid);
     static string Friendly(Exception ex) => ex is InvalidOperationException ? ex.Message : ex is OperationCanceledException ? "The device did not answer in time." : "The connection broke. Try again.";
 
     public static async Task<string?> SendGroupText(string gid, string text) => (await SendGroupMessage(gid, text)).Error;
@@ -680,12 +709,13 @@ public static partial class ChatEngine
         var g = ChatGroups.Get(gid); var me = ChatId.DeviceId();
         if (g == null || !ChatGroups.Intact(g) || GroupRules.Find(g, me) == null) return (false, "This group is missing or locked.");
         if (!GroupRules.Can(g, me, GroupAction.SendMessage)) return (false, "You are not allowed to send messages in this group.");
-        var to = me == g.OwnerId ? g.Members.Where(m => m.Id != me && Paired(m.Id)).Select(m => m.Id).ToList() : (Paired(g.OwnerId) ? new List<string> { g.OwnerId } : new List<string>());
-        if (to.Count == 0) return (false, me == g.OwnerId ? "No other device of this group is paired here yet." : "This laptop is not paired with the owner of the group.");
+        var hub = ChatHost.HubOf(g);
+        var to = me == hub ? g.Members.Where(m => m.Id != me && Reachable(m.Id)).Select(m => m.Id).ToList() : (Reachable(hub) ? new List<string> { hub } : new List<string>());
+        if (to.Count == 0) return (false, me == hub ? "No other device of this group is paired here yet." : "This laptop is not paired with the host of the group.");
         var ttl = GroupTtl.Effective(g.TtlMask, ChatGroupStore.Timer(gid));   // a timer the group no longer allows is replaced by the nearest allowed one
-        if (ttl > 0 && me != g.OwnerId)
+        if (ttl > 0 && me != hub)
         {
-            try { var s = await GetSession(g.OwnerId); if (!await PeerHas(s, "gtl1")) return (false, OldTimerText); }
+            try { var s = await GetSession(hub); if (!await PeerHas(s, "gtl1")) return (false, OldTimerText); }
             catch (Exception ex) { return (false, Friendly(ex) + " A message that disappears needs a live connection, so nothing was stored or sent."); }
         }
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -709,11 +739,12 @@ public static partial class ChatEngine
         var g = ChatGroups.Get(gid); var me = ChatId.DeviceId();
         if (g == null || !ChatGroups.Intact(g) || GroupRules.Find(g, me) == null) return (false, "This group is missing or locked.");
         if (!GroupRules.Can(g, me, GroupAction.SendMessage)) return (false, "You are not allowed to send messages in this group.");
-        var to = me == g.OwnerId ? g.Members.Where(m => m.Id != me && Paired(m.Id)).Select(m => m.Id).ToList() : (Paired(g.OwnerId) ? new List<string> { g.OwnerId } : new List<string>());
-        if (to.Count == 0) return (false, me == g.OwnerId ? "No other device of this group is paired here yet." : "This laptop is not paired with the owner of the group.");
-        if (me != g.OwnerId)
+        var hub = ChatHost.HubOf(g);
+        var to = me == hub ? g.Members.Where(m => m.Id != me && Reachable(m.Id)).Select(m => m.Id).ToList() : (Reachable(hub) ? new List<string> { hub } : new List<string>());
+        if (to.Count == 0) return (false, me == hub ? "No other device of this group is paired here yet." : "This laptop is not paired with the host of the group.");
+        if (me != hub)
         {
-            try { var s = await GetSession(g.OwnerId); if (!await PeerHas(s, "gov1")) return (false, OldVersionText); }
+            try { var s = await GetSession(hub); if (!await PeerHas(s, "gov1")) return (false, OldVersionText); }
             catch (Exception ex) { return (false, Friendly(ex) + " A one-view message needs a live connection, so nothing was stored or sent."); }
         }
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -812,11 +843,12 @@ public static partial class ChatEngine
         {
             try { await Task.Delay(5000, ct); } catch { break; }
             if (++tick % 2 == 0) try { NetworkChanged(); } catch { }   // every 10 seconds: a second check, in case Windows did not report a network change
-            foreach (var peer in ChatStore.PeersWithPending().Union(ChatGroupKeys.PendingPeers()).ToList())   // also devices that still wait for a group key
+            await ChatHost.Tick();
+            foreach (var peer in ChatStore.PeersWithPending().Union(ChatGroupStore.PendingPeers()).Union(ChatGroupKeys.PendingPeers()).ToList())   // also devices that still wait for a group key
             {
                 if (ct.IsCancellationRequested) break;
                 var dev = ChatDevices.Get(peer);
-                if (dev != null && dev.Approved) await FlushPeer(peer, false);
+                if ((dev != null && dev.Approved) || ChatHost.ServerPeerKey(peer) != null) await FlushPeer(peer, false);
             }
         }
     }
