@@ -190,13 +190,13 @@ public static partial class SelfTest
     {
         var wrong = url[..^1] + (url[^1] == 'A' ? "B" : "A");
         using (var r = await http.GetAsync(wrong + "/f/0", ct)) Need((int)r.StatusCode == 404, "wrong token");
-        async Task Case(string range, int status, int length = -1, int first = 0, string? ifRange = null)
+        async Task Case(string range, int status, int length = -1, int first = 0, string? ifRange = null, int alsoOk = -1)
         {
             using var q = new HttpRequestMessage(HttpMethod.Get, url + "/f/0");
             q.Headers.TryAddWithoutValidation("Range", range);
             if (ifRange != null) q.Headers.TryAddWithoutValidation("If-Range", ifRange);
             using var r = await http.SendAsync(q, ct);
-            Need((int)r.StatusCode == status, range + " gave " + (int)r.StatusCode);
+            Need((int)r.StatusCode == status || (int)r.StatusCode == alsoOk, range + " gave " + (int)r.StatusCode);
             if (length < 0) return;
             var b = await r.Content.ReadAsByteArrayAsync(ct);
             Need(b.Length == length && b[0] == first, range + " bytes");
@@ -206,7 +206,10 @@ public static partial class SelfTest
         await Case("bytes=90-", 206, 10, 90);
         await Case("bytes=0-999", 206, 100);
         await Case("bytes=10-19", 200, 100, 0, "\"old\"");
-        foreach (var bad in new[] { "bytes=100-", "bytes=5-2", "bytes=a-b", "bytes=-", "bytes=0-1,3-4", "items=0-1" }) await Case(bad, 416);
+        // a range that is well formed but cannot be served: our own 416
+        foreach (var bad in new[] { "bytes=100-", "bytes=5-2" }) await Case(bad, 416);
+        // a header that is not a valid range at all: refused either by our code (416) or already by the Windows HTTP server (400); never served as a file
+        foreach (var bad in new[] { "bytes=a-b", "bytes=-", "bytes=0-1,3-4", "items=0-1" }) await Case(bad, 416, alsoOk: 400);
     });
 
     static Task LinkLockout(CancellationToken ct) => WithShare("right", async (http, url) =>
