@@ -43,8 +43,8 @@ public sealed partial class MainWindow
     // home page: the big card until the first finished transfer, then a small link; the Settings switch hides both
     void UpdateUtilitiesHome()
     {
-        UtilCard.Visibility = cfg.ShowUtilities && !cfg.HasTransferred ? Visibility.Visible : Visibility.Collapsed;
-        UtilLink.Visibility = cfg.ShowUtilities && cfg.HasTransferred ? Visibility.Visible : Visibility.Collapsed;
+        UtilCard.Visibility = Visibility.Collapsed;   // replaced by the small More button
+        UtilLink.Visibility = cfg.ShowUtilities ? Visibility.Visible : Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UtilCard, "More features: " + (cfg.ChatEnabled ? "Local Chat, " : "") + "updater, organizer, cleaner, sync and more");
     }
 
@@ -64,7 +64,7 @@ public sealed partial class MainWindow
     async void Util_Click(object s, RoutedEventArgs e)
     {
         if (toolBusy) return;
-        await ShowToolPage("Utilities", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = BuildUtilitiesPanel() });
+        await ShowToolPage("More", BuildUtilitiesPanel());
     }
 
     // a tool opened from the Utilities page: close this page first (it returns to the page we came from), then start the tool
@@ -74,48 +74,55 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(() => open(this, null!));
     }
 
+    // More: four tall (9:16) posters; a group opens into its own posters
     FrameworkElement BuildUtilitiesPanel()
     {
-        var root = new StackPanel { Spacing = 14, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Center };
-        root.Children.Add(new TextBlock { Text = "These are extra tools that a normal file-transfer app does not have.", Style = (Style)Application.Current.Resources["MiBody"], Opacity = 0.75, TextWrapping = TextWrapping.Wrap });
-        foreach (var (head, items) in UtilCatalog().OrderBy(c => c.head == "Local Chat" ? 0 : 1))   // Chat first here; it stays last in the list for the first-run step
+        var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var cats = UtilCatalog().OrderBy(c => c.head == "Local Chat" ? 0 : 1).ToList();
+        void Home()
         {
-            root.Children.Add(new TextBlock { Text = head, Style = (Style)Application.Current.Resources["MiSubhead"], Margin = new Thickness(0, 8, 0, 0) });
-            var grid = new Grid { ColumnSpacing = 12, RowSpacing = 12 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int i = 0; i < items.Length; i++)
+            ToolTitle.Text = "More";
+            host.Content = PosterRow(cats.Select(c => Poster(c.items[0], c.head, string.Join("\n", c.items.Select(i => i.Title)), () =>
             {
-                if (i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var it = items[i];
-                var sp = new StackPanel { Spacing = 8 };
-                sp.Children.Add(new Border
-                {
-                    Width = 44, Height = 44, CornerRadius = new CornerRadius(13), HorizontalAlignment = HorizontalAlignment.Left,
-                    Background = (Brush)Application.Current.Resources[it.Tile],
-                    Child = new FontIcon { Glyph = it.Glyph, FontSize = 20, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) }
-                });
-                sp.Children.Add(new TextBlock { Text = it.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-                sp.Children.Add(new TextBlock { Text = it.Line, Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap });
-                var btn = new Button
-                {
-                    Style = (Style)Application.Current.Resources["CardButton"], HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Left, MinHeight = 130, Content = sp
-                };
-                bool beta = it.Title == "Local Chat";   // still under development: a BETA pill sits in the top corner of its button
-                AutomationProperties.SetName(btn, it.Title + (beta ? " (beta)" : "") + ". " + it.Line);
-                btn.Click += (_, _) => OpenUtil(it.Open);
-                Grid.SetRow(btn, i / 2); Grid.SetColumn(btn, i % 2); grid.Children.Add(btn);
-                if (beta)
-                {
-                    var pill = ChatBetaBadge();
-                    pill.HorizontalAlignment = HorizontalAlignment.Right; pill.VerticalAlignment = VerticalAlignment.Top; pill.Margin = new Thickness(0, 10, 10, 0);
-                    pill.IsHitTestVisible = false;   // a click on the pill still opens the tool
-                    AutomationProperties.SetAccessibilityView(pill, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);   // the button's own name already says "beta"
-                    Grid.SetRow(pill, i / 2); Grid.SetColumn(pill, i % 2); grid.Children.Add(pill);
-                }
-            }
-            root.Children.Add(grid);
+                if (c.items.Length == 1) { OpenUtil(c.items[0].Open); return; }
+                ToolTitle.Text = c.head;
+                var page = new StackPanel { Spacing = 16 };
+                var back = new Button { Content = "All options", Style = (Style)Application.Current.Resources["MiButton"], HorizontalAlignment = HorizontalAlignment.Center };
+                back.Click += (_, _) => Home();
+                page.Children.Add(PosterRow(c.items.Select(i => Poster(i, i.Title, i.Line, () => OpenUtil(i.Open)))));
+                page.Children.Add(back);
+                host.Content = page;
+            })));
         }
-        return root;
+        Home();
+        return host;
+    }
+
+    // one row that shrinks to fit a narrow window
+    static FrameworkElement PosterRow(IEnumerable<Button> posters)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+        foreach (var p in posters) row.Children.Add(p);
+        return new Viewbox { Child = row, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Center };
+    }
+
+    static Button Poster(UtilItem it, string title, string line, Action open)
+    {
+        var c = Convert.ToUInt32(it.C1[1..], 16);
+        Windows.UI.Color Shade(double k) => Windows.UI.Color.FromArgb(255, (byte)(((c >> 16) & 255) * k), (byte)(((c >> 8) & 255) * k), (byte)((c & 255) * k));
+        var bg = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(0, 1) };
+        bg.GradientStops.Add(new GradientStop { Color = Shade(0.95), Offset = 0 });
+        bg.GradientStops.Add(new GradientStop { Color = Shade(0.35), Offset = 1 });
+        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+        var grid = new Grid { Padding = new Thickness(20) };
+        grid.Children.Add(new FontIcon { Glyph = it.Glyph, FontSize = 72, Foreground = white, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 48, 0, 0) });
+        var text = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Bottom };
+        text.Children.Add(new TextBlock { Text = title, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = white, TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(new TextBlock { Text = line, FontSize = 13, Foreground = white, Opacity = 0.9, TextWrapping = TextWrapping.Wrap });
+        grid.Children.Add(text);
+        var b = new Button { Padding = new Thickness(0), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(20), Content = new Border { Width = 225, Height = 400, CornerRadius = new CornerRadius(20), Background = bg, Child = grid } };
+        AutomationProperties.SetName(b, title + ". " + line);
+        b.Click += (_, _) => open();
+        return b;
     }
 }

@@ -140,6 +140,12 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(toggle, (open ? "Close info of " : "Group info of ") + g.Name);
             toggle.Click += (_, _) => { openChatGroup = open ? null : g.Id; render(); };
             top.Children.Add(toggle);
+            var bin = ChatIconButton("\uE74D", "Delete group " + g.Name, async () =>
+            {
+                if (!await Confirm("Delete this group?", $"\"{g.Name}\" is deleted from this laptop. Paired devices stay paired.", "Delete", "Cancel")) return;
+                ChatGroups.Delete(g.Id); openChatGroup = null; if (openChatPeer == "g:" + g.Id) openChatPeer = null; render();
+            }, 36);
+            top.Children.Add(bin);
             Grid.SetColumn(avatar, 0); Grid.SetColumn(tx, 1); Grid.SetColumn(top, 2);
             head.Children.Add(avatar); head.Children.Add(tx); head.Children.Add(top);
             card.Children.Add(head);

@@ -374,7 +374,7 @@ class MainActivity : Activity() {
 
         scanBtn = primaryButton("Scan this ${deviceWord} again") { beginScan() }.also { it.visibility = View.GONE }; col.addView(scanBtn, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(20) })
         mainView = ScrollView(this).apply { setBackgroundColor(Color.TRANSPARENT); isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
-        panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(28), dp(36), dp(28), dp(36)) }
+        panel = MaxWidthLinear(this, dp(if (tablet) 560 else 480)).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(28), dp(36), dp(28), dp(36)) }
         overlayScreen = ScrollView(this).apply { isFillViewport = true; isClickable = true; isVerticalScrollBarEnabled = false; setBackgroundColor(Color.TRANSPARENT); visibility = View.GONE; addView(panel, FrameLayout.LayoutParams(-1, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL }) }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1783,7 +1783,7 @@ class MainActivity : Activity() {
     private fun logoMark(sizeDp: Int) = ImageView(this).apply { setImageResource(R.drawable.ic_launcher); scaleType = ImageView.ScaleType.FIT_CENTER; adjustViewBounds = true }
     /** moves the background rings to the middle of [v] and starts them outside it. Uses layout positions, so entry animations do not shift it. */
     private fun anchorRings(v: View) {
-        v.post {
+        val place = Runnable {
             var y = v.height / 2f; var p: View? = v
             while (p != null && p !== overlayScreen) { y += p.top - ((p.parent as? View)?.scrollY ?: 0); p = p.parent as? View }
             if (p != null && immersive.height > 0 && v.isAttachedToWindow) {
@@ -1792,6 +1792,8 @@ class MainActivity : Activity() {
                 immersive.invalidate()
             }
         }
+        v.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> v.post(place) }
+        v.post(place)
     }
     private fun overlayLogo() { panel.addView(logoMark(56), LinearLayout.LayoutParams(dp(56), dp(56)).also { it.bottomMargin = dp(12); it.gravity = Gravity.CENTER_HORIZONTAL }) }
     /** laptops that are on this network right now: one tap connects, the laptop only has to press Allow. Refreshed while the screen is visible. */
@@ -2080,7 +2082,7 @@ class MainActivity : Activity() {
         panel.addView(heading("Scanning this device"))
         sStep = cLabel(sub, 14f, GREY).also { panel.addView(it) }
         panel.addView(ScanView(this), LinearLayout.LayoutParams(-1, dp(if (tablet) 380 else 320)))
-        sPct = cLabel("0%", 34f, ACC).also { panel.addView(it) }
+        sPct = cLabel("0%", 34f, ACC).also { panel.addView(it); anchorRings(it) }
     }
 
     // keeps the laptop connection alive while the user decides
@@ -2138,7 +2140,7 @@ class MainActivity : Activity() {
         panel.addView(heading("Connected to $laptopName", GREEN))
         wSub = cLabel("Scan finished. Choose what to move on the laptop.", 14f, GREY).also { panel.addView(it) }
         tLink = cLabel(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
-        panel.addView(ghostButton("Cancel") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
+        panel.addView(dangerButton("Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
     }
 
     /** Source device, arrow, destination device, drawn as line icons on small tiles. Static on purpose: the real progress is the ring below. */

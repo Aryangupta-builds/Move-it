@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); ChatServerJoin.Stop();
         StartChatEngine();
         if (ChatLockOn() && !await ChatVerify()) return;
-        await ShowToolPage("Local Chat", ChatLockWrap(BuildChatDevicesPanel()), onClose: () => { ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); ChatServerJoin.Stop(); StopChatEngine(); chatLockHost = null; chatLockPage = null; });
+        await ShowToolPage("Chat", ChatLockWrap(BuildChatChooser()), onClose: () => { ChatPairAbort(); ChatPairNet.Stop(); ChatOffer.Stop(); ChatGroupSync.Stop(); ChatServerJoin.Stop(); StopChatEngine(); chatLockHost = null; chatLockPage = null; });
     }
 
     /// the small card at the top: one primary button starts the pairing steps
