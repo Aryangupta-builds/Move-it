@@ -126,8 +126,8 @@ footer nav a:hover{color:var(--accent)}
 .laptop img{display:block;width:100%;height:auto;border-radius:6px}
 .laptop .deck{position:relative;height:14px;border-radius:2px 2px var(--md) var(--md);background:linear-gradient(var(--deck-a),var(--deck-b))}
 .laptop .deck::after{content:"";position:absolute;left:50%;top:0;width:16%;height:6px;transform:translateX(-50%);border-radius:0 0 var(--sm) var(--sm);background:var(--deck-b)}
-.laptop .shot-dark,:root[data-theme=dark] .laptop .shot-light{display:none}
-:root[data-theme=dark] .laptop .shot-dark{display:block}
+figure img.shot-dark,:root[data-theme=dark] figure img.shot-light{display:none}
+:root[data-theme=dark] figure img.shot-dark{display:block}
 
 @media(max-width:860px){
 .hero .wrap,.split .wrap,.three{grid-template-columns:minmax(0,1fr)}

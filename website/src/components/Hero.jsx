@@ -21,10 +21,10 @@ export default function Hero({ os, apk }) {
           <div className="deck" aria-hidden="true" />
         </figure>
         <figure className="tablet">
-          <img src="screens/tablet.webp" width="1200" height="749" alt="Move It home screen on an Android tablet" loading="lazy" />
+          {["light", "dark"].map((t) => <img key={t} className={"shot-" + t} src={`screens/tablet-${t}.webp`} width="1200" height="749" alt="Move It home screen on an Android tablet" />)}
         </figure>
         <figure className="phone">
-          <img src="screens/phone.webp" width="540" height="1085" alt="Move It home screen on an Android phone" loading="lazy" />
+          {["light", "dark"].map((t) => <img key={t} className={"shot-" + t} src={`screens/phone-${t}.webp`} width="540" height="1085" alt="Move It home screen on an Android phone" />)}
         </figure>
       </div>
       <ul className="routes">{HERO.routes.map((r) => <li key={r}>{r}</li>)}</ul>
