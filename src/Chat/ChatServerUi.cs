@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     void ChatServerChoices(ChatPairFlow f, StackPanel list)
     {
         list.Children.Add(ChatPairChoice("\uE710", "Create server", "A place for many devices on the same network. You approve who joins.", () => { f.Mode = "server-create"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Create"));
-        list.Children.Add(ChatPairChoice("\uE716", "Join server", "Type the join code, or paste the server link.", () => { f.Mode = "server-join"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Join"));
+        list.Children.Add(ChatPairChoice("\uE716", "Join server", "Join code, server link, or a QR for one device.", () => { f.Mode = "server-join"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Join"));
         foreach (var g in MyServers())
         {
             var id = g.Id;
@@ -46,10 +46,18 @@ public sealed partial class MainWindow
             card.Children.Add(ChatPairTitle("Join server"));
             card.Children.Add(ChatPairHelp("Ask the admin for the join code. Use the same Wi-Fi as the admin."));
             var box = new TextBox { PlaceholderText = "XXXX-XXXX-XXXX-XXXX", CornerRadius = new CornerRadius(8), MinHeight = 42 };
+            async Task Join()
+            {
+                var text = box.Text.Trim();
+                if (text.StartsWith("moveit://") && !text.StartsWith("moveit://server#")) { f.Mode = "paste"; await ChatPairFromCode(f, text); }   // a device invitation: pair directly
+                else await ChatServerJoinNow(f, text);
+            }
             AutomationProperties.SetName(box, "Join code or server link");
-            box.KeyDown += async (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; await ChatServerJoinNow(f, box.Text); } };
+            box.KeyDown += async (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; await Join(); } };
             card.Children.Add(box);
-            card.Children.Add(ChatPairButtons(ChatPairSecondary("Back", () => ChatPairBack(f)), ChatPairPrimary("Join", async () => await ChatServerJoinNow(f, box.Text))));
+            card.Children.Add(ChatPairButtons(ChatPairSecondary("Back", () => ChatPairBack(f)), ChatPairPrimary("Join", async () => await Join())));
+            card.Children.Add(ChatPairSecondary("Show my QR (phone scans it)", async () => await ChatPairHost(f)));
+            card.Children.Add(ChatPairSecondary("Show my QR (for a server admin)", async () => await ChatPairOffer(f)));
             return;
         }
 

@@ -22,104 +22,19 @@ function Head({ label, title, lead }) {
   );
 }
 
-// 2. THE STORY BEHIND MOVE IT: one section, three stages (The Problem, The Idea, The Journey)
+// 2. THE STORY BEHIND MOVE IT: three short stages
 export function Story() {
-  const { problem: P, idea: D, journey: J } = STORY;
   return (
     <section id="story" className="alt"><div className="wrap">
       <Head label={STORY.label} title={STORY.title} lead={STORY.lead} />
-      <ol className="tl wide-tl">
-        {/* stage 1 */}
-        <Rv as="li" className="tl-i">
-          <span className="tl-n">01</span>
-          <div>
-            <h3>{P.title}</h3>
-            <div className="two">
-              <div className="prose">
-                <p>{P.intro}</p>
-                <ul className="chips" aria-label="What I wanted to move">{P.things.map((t) => <li key={t}>{t}</li>)}</ul>
-                <p>{P.think}</p>
-                <ol className="plan" aria-label="The plan">{P.plan.map((t) => <li key={t}>{t}</li>)}</ol>
-                <p>{P.but}</p>
-              </div>
-              <div className="prose">
-                <ul className="nots">{P.nots.map((t) => <li key={t}><I.Cross className="x" />{t}</li>)}</ul>
-                <p>{P.want}</p>
-                <div className="quote">{P.quote}</div>
-                <p>{P.how}</p>
-                <p className="strong">{P.end}</p>
-              </div>
-            </div>
-          </div>
-        </Rv>
-        {/* stage 2 */}
-        <Rv as="li" className="tl-i">
-          <span className="tl-n">02</span>
-          <div>
-            <h3>{D.title}</h3>
-            <div className="two">
-              <div className="prose">
-                <div className="quote">{D.head}</div>
-                <p>{D.lead}</p>
-                <p>{D.quote[0]}</p>
-                <p>{D.quote[1]}</p>
-              </div>
-              <div className="prose">
-                <p>{D.a}</p>
-                <p>{D.b}</p>
-                <p className="strong">{D.c}</p>
-              </div>
-            </div>
-          </div>
-        </Rv>
-        {/* stage 3 */}
-        <Rv as="li" className="tl-i">
-          <span className="tl-n">03</span>
-          <div>
-            <h3>{J.title}</h3>
-            <div className="two">
-              <div className="prose">
-                <div className="quote">{J.head}</div>
-                <p>{J.yes}</p>
-                <p>{J.me}</p>
-                <ul className="said">{J.said.map((t) => <li key={t}>{t}</li>)}</ul>
-                <p>{J.then}</p>
-                <p className="strong">{J.flex}</p>
-              </div>
-              <div className="ba">
-                <figure><figcaption>The Before</figcaption><blockquote>{J.before}</blockquote></figure>
-                <figure className="after"><figcaption>The After</figcaption><blockquote>{J.after}</blockquote></figure>
-                <p className="strong">{J.end}</p>
-              </div>
-            </div>
-            <details className="jmore">
-              <summary>{J.moreLabel}</summary>
-              <ol className="tl wide-tl">
-                {J.steps.map((s, i) => (
-                  <li key={s.t} className="tl-i">
-                    <span className="tl-n">0{i + 1}</span>
-                    <div>
-                      <h3>{s.t}</h3>
-                      {s.p.map((t) => <p key={t}>{t}</p>)}
-                      {s.logos && (
-                        <div className="logos">
-                          <span><img src="claude-logo.png" alt="Claude logo" width="28" height="28" />Claude</span>
-                          <span><img src="chatgpt-logo.png" alt="ChatGPT logo" width="28" height="28" />ChatGPT</span>
-                        </div>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </details>
-            <div className="prose reality">
-              <div className="quote">{J.reality.title}</div>
-              <p>{J.reality.body}</p>
-              <p>{J.reality.a}</p>
-              <p className="strong">{J.reality.b}</p>
-            </div>
-          </div>
-        </Rv>
+      <ol className="steps story">
+        {STORY.stages.map((s, i) => (
+          <Rv as="li" key={s.title} className={"step" + ac(i)}>
+            <h3>{s.title}</h3>
+            {s.p.map((t) => <p key={t}>{t}</p>)}
+            {s.quote && <p className="strong">{s.quote}</p>}
+          </Rv>
+        ))}
       </ol>
     </div></section>
   );
@@ -161,7 +76,7 @@ export function Features() {
 // 4. HOW IT WORKS
 export function How() {
   return (
-    <section id="how" className="alt"><div className="wrap">
+    <section id="how"><div className="wrap">
       <Head label={HOW.label} title={HOW.title} />
       <ol className="steps">
         {HOW.steps.map(([ic, t, p], i) => {

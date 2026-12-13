@@ -349,7 +349,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             else {
                 val link = "moveit-phone://" + ip + ":" + P2p.TCP_PORT + "?n=" + java.net.URLEncoder.encode(deviceName, "UTF-8")
                 val img = ImageView(a)
-                try { val px = a.dp(180); img.setImageBitmap(BarcodeEncoder().encodeBitmap(link, BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+                try { val px = a.dp(180); img.setImageBitmap(LogoQr(a).encodeBitmap(link, BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
                 val tile = FrameLayout(a).apply { background = a.box(android.graphics.Color.WHITE, 20, 0); setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12)); addView(img, FrameLayout.LayoutParams(a.dp(180), a.dp(180))) }
                 qrBox.addView(tile, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = a.dp(8) })
                 qrBox.addView(text("Let the other phone scan this code. Or scan the code on the other phone.", 13f, Theme.grey).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(8), 0, a.dp(4)) })
@@ -500,7 +500,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             addView(text(line, 15f, Theme.ink, true))
             if (ips.isNotEmpty() && !fromPc) {
                 try {
-                    val bmp = BarcodeEncoder().encodeBitmap("moveitp2p://" + ips[0] + ":" + P2p.TCP_PORT, BarcodeFormat.QR_CODE, a.dp(200), a.dp(200))
+                    val bmp = LogoQr(a).encodeBitmap("moveitp2p://" + ips[0] + ":" + P2p.TCP_PORT, BarcodeFormat.QR_CODE, a.dp(200), a.dp(200))
                     addView(ImageView(a).apply { setImageBitmap(bmp) }, LinearLayout.LayoutParams(a.dp(200), a.dp(200)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(10) })
                 } catch (e: Exception) { }
             }
@@ -521,7 +521,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                         st.text = "Wi-Fi Direct is ready. On the other phone choose Send, then \"Scan its QR code\" and scan this one. Network: $ssid"
                         try {
                             val link = "moveitp2p://" + P2pDirect.GO_IP + ":" + P2p.TCP_PORT + "?ssid=" + Uri.encode(ssid) + "&pass=" + Uri.encode(pass)
-                            val bmp = BarcodeEncoder().encodeBitmap(link, BarcodeFormat.QR_CODE, a.dp(200), a.dp(200))
+                            val bmp = LogoQr(a).encodeBitmap(link, BarcodeFormat.QR_CODE, a.dp(200), a.dp(200))
                             box.addView(ImageView(a).apply { setImageBitmap(bmp) }, LinearLayout.LayoutParams(a.dp(200), a.dp(200)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(10) })
                         } catch (e: Exception) { }
                     }

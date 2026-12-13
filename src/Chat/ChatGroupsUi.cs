@@ -233,7 +233,7 @@ public sealed partial class MainWindow
             inv.Click += async (_, _) => await ShowChatInvite(invPanel, render, g.Id);
             card.Children.Add(inv); card.Children.Add(invPanel);
 
-            // a laptop cannot scan a QR: another laptop (or a phone) shows its code ("Join: show my QR") and it is pasted here
+            // a laptop cannot scan a QR: another laptop (or a phone) shows its code ("Join server > Show my QR") and it is pasted here
             var offerBox = new TextBox { PlaceholderText = "Code of a laptop: moveit://join#…", AcceptsReturn = false };
             var offerStatus = new TextBlock { Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
             var offerAdd = new Button { Content = "Add a device by its code", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
@@ -337,7 +337,7 @@ public sealed partial class MainWindow
         panel.Children.Add(new TextBlock { Text = "On the other devices of this group open Local Chat, choose \"Get a group update\" (or scan on a phone) and use this code. It works for 5 minutes. A device that was removed gets it too, so it learns about the removal.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
         try
         {
-            var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(link, QRCodeGenerator.ECCLevel.M)).GetGraphic(8);
+            var png = LogoQr.Png(link, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
             panel.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), Padding = new Thickness(10), CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Center,

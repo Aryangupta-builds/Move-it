@@ -1452,7 +1452,7 @@ public sealed partial class MainWindow : Window
 
     async void ShowQr(string url, string? shown = null)
     {
-        var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(url, QRCodeGenerator.ECCLevel.Q)).GetGraphic(8);
+        var png = LogoQr.Png(url, 8);
         var ms = new InMemoryRandomAccessStream();
         await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
         var bi = new BitmapImage(); await bi.SetSourceAsync(ms);

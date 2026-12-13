@@ -61,16 +61,16 @@ public sealed partial class MainWindow
     {
         try
         {
-            var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(aUrl, QRCodeGenerator.ECCLevel.Q)).GetGraphic(8);
+            var png = LogoQr.Png(aUrl, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms); aQr = bi;
-            var png2 = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(AppSiteUrl, QRCodeGenerator.ECCLevel.M)).GetGraphic(6);
+            var png2 = LogoQr.Png(AppSiteUrl, 6);
             var ms2 = new InMemoryRandomAccessStream(); await ms2.WriteAsync(png2.AsBuffer()); ms2.Seek(0);
             var bi2 = new BitmapImage(); await bi2.SetSourceAsync(ms2); aQrApp = bi2;
             // the app file is inside this copy of MOVE IT: a second code downloads it straight from this laptop (same Wi-Fi, no internet needed)
             if (WebShare.ApkPath() != null)
             {
-                var png3 = new PngByteQRCode(new QRCodeGenerator().CreateQrCode($"http://{Net.LocalIp()}:{WebShare.Port}/moveit.apk?c={aCode}", QRCodeGenerator.ECCLevel.M)).GetGraphic(6);
+                var png3 = LogoQr.Png($"http://{Net.LocalIp()}:{WebShare.Port}/moveit.apk?c={aCode}", 6);
                 var ms3 = new InMemoryRandomAccessStream(); await ms3.WriteAsync(png3.AsBuffer()); ms3.Seek(0);
                 var bi3 = new BitmapImage(); await bi3.SetSourceAsync(ms3); aQrApk = bi3;
             }

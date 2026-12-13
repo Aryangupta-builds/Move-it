@@ -40,7 +40,7 @@ public sealed partial class MainWindow
         PfApkNote.Text = "Works once, on this Wi-Fi, for 3 minutes. Both devices must be on the same Wi-Fi.";
         try
         {
-            var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(srv.Url, QRCodeGenerator.ECCLevel.M)).GetGraphic(8);
+            var png = LogoQr.Png(srv.Url, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
             if (pfApk != srv) return;

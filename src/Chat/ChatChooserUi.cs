@@ -11,30 +11,23 @@ public sealed partial class MainWindow
     FrameworkElement BuildChatChooser(string? start = null)
     {
         var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-        var menu = new StackPanel { Spacing = 10, MaxWidth = 440, Margin = new Thickness(24) };   // one narrow column, like a phone
+        var menu = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 12, Margin = new Thickness(24) };   // one narrow column, like a phone
         Action? direct = null;
         void Card(string title, string about, Action open)
         {
-            var row = new Grid { ColumnSpacing = 14 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var glyph = title == "Local Chat" ? "\uE701" : "\uE71B";
-            var avatar = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(24), BorderThickness = new Thickness(1), BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Child = new FontIcon { Glyph = glyph, FontSize = 20 }, VerticalAlignment = VerticalAlignment.Center };
-            var t = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            t.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            t.Children.Add(new TextBlock { Text = about, FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
-            var arrow = new FontIcon { Glyph = "\uE76C", FontSize = 12, Opacity = 0.5 };
-            Grid.SetColumn(t, 1); Grid.SetColumn(arrow, 2);
-            row.Children.Add(avatar); row.Children.Add(t); row.Children.Add(arrow);
-            var b = new Button { Content = row, Padding = new Thickness(14), CornerRadius = new CornerRadius(16), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var row = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 32 });
+            row.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = about, FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Opacity = 0.7 });
+            var b = new Button { Content = row, Width = 210, Height = 210, Padding = new Thickness(14), CornerRadius = new CornerRadius(20) };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title);
             b.Click += (_, _) => { ToolTitle.Text = title; open(); };
             menu.Children.Add(b);
             if (title == start) direct = open;
         }
-        Card("Local Chat", "Devices on the same Wi-Fi or network. Nothing goes to the internet.", () => host.Content = BuildChatDevicesPanel());
-        Card("Web Chat", "A browser on the same Wi-Fi. Messages disappear after 5 minutes and nothing is saved. Encrypted with a key inside the link.", () => host.Content = BuildWebChatPanel());
+        Card("Local Chat", "Paired devices on your network.", () => host.Content = BuildChatDevicesPanel());
+        Card("Web Chat", "Any browser. Temporary and encrypted.", () => host.Content = BuildWebChatPanel());
         host.Content = menu;
         direct?.Invoke();   // the command palette opens one kind of chat straight away
         return host;
@@ -117,7 +110,14 @@ public sealed partial class MainWindow
         headText.Children.Add(new TextBlock { Text = "Web Chat", Style = ChatRes("MiSubhead") });
         headText.Children.Add(chatSub);
         var headButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        headButtons.Children.Add(showLinkBtn); headButtons.Children.Add(stopBtn);
+        var globalBtn = new Button { Content = "Go global", Style = ChatRes("MiButton") };
+        globalBtn.Click += async (_, _) =>
+        {
+            if (!WebChat.GlobalWanted) { if (!WebChat.StartGlobal()) await Msg("Global is not available", "The internet helper (cloudflared) could not start."); return; }
+            var ask = new ContentDialog { Title = "Close this chat?", Content = "All messages and files are erased.", PrimaryButtonText = "Close and erase", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot };
+            if (await ask.ShowAsync() == ContentDialogResult.Primary) WebChat.Stop();
+        };
+        headButtons.Children.Add(globalBtn); headButtons.Children.Add(showLinkBtn); headButtons.Children.Add(stopBtn);
         var headGrid = new Grid { ColumnSpacing = 12 };
         headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -253,6 +253,8 @@ public sealed partial class MainWindow
                 if (dark != chatDarkFlag) { dark = chatDarkFlag; Brushes(); force = true; }
 
                 var devText = dev == 0 ? "No device connected right now" : dev == 1 ? "1 device connected" : dev + " devices connected";
+                if (dev > 0) devText += "  (" + WebChat.DeviceNumbers + ")";
+                globalBtn.Content = WebChat.GlobalWanted ? "Close chat" : "Go global";
                 if (ReferenceEquals(want, chat))
                 {
                     if (chatSub.Text != devText) chatSub.Text = devText;
@@ -268,7 +270,7 @@ public sealed partial class MainWindow
                 backToChat.Visibility = run && chatMode ? Visibility.Visible : Visibility.Collapsed;
                 status.Visibility = run ? Visibility.Visible : Visibility.Collapsed;
                 status.Text = run ? (dev == 0 ? "Waiting for another device to open the link..." : devText + ".") : "";
-                var url = run ? WebChat.Url : "";
+                var url = !run ? "" : WebChat.GlobalUrl is { Length: > 0 } pub ? pub : WebChat.Url;
                 if (link.Text != url) link.Text = url;
                 if (qrFor != url) { qrFor = url; qrImg.Source = null; if (url.Length > 0) _ = LoadQr(url); }
             }

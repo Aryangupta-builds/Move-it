@@ -16,58 +16,16 @@ export const IOS = {
   note: "No iPhone app. Apple wants $99 a year and a Mac just to say hello. I have a laptop, a phone and vibes."
 };
 
-// 2. THE STORY BEHIND MOVE IT: three stages (Problem, Idea, Journey). All text is the original story, regrouped.
+// 2. THE STORY BEHIND MOVE IT: the original story, kept short.
 export const STORY = {
   label: "How it all started",
   title: "The Story Behind Move It",
   lead: "I Just Wanted a New Laptop. That's literally it.",
-  problem: {
-    title: "The Problem",
-    intro: "I was getting a new laptop and wanted to move everything from the old one.",
-    things: ["Files", "Folders", "Photos", "Videos", "Documents", "Everything"],
-    think: "I thought it would be simple.",
-    plan: ["Find an app.", "Connect two laptops.", "Click Transfer.", "Done."],
-    but: "Except finding the right solution wasn't as easy as I expected.",
-    nots: ["I didn't want complicated migration tools.", "I didn't want unnecessary cloud uploads.", "I didn't want to spend hours figuring out what goes where."],
-    want: "I just wanted one simple thing:",
-    quote: "Select what I need. Transfer it. Get on with life.",
-    how: "How hard could that be?",
-    end: "Well... that question started everything."
-  },
-  idea: {
-    title: "The Idea",
-    head: "So I Decided to Build It Myself.",
-    lead: "Because apparently, building an application sounded easier than finding one.",
-    quote: ["\u201cI'm going to build a one-click data migration application.\u201d", "Seemed simple enough."],
-    a: "I had the idea. I had the motivation.",
-    b: "There was just one tiny problem.",
-    c: "I wasn't exactly a professional software developer."
-  },
-  journey: {
-    title: "The Journey",
-    head: "I Used to Make Fun of Vibe Coders.",
-    yes: "Yes. Seriously.",
-    me: "I was the person saying:",
-    said: ["\u201cReal developers write code.\u201d", "\u201cYou can't just ask AI to build an application.\u201d", "\u201cVibe coding? Come on!\u201d"],
-    then: "And then I decided to build an entire application.",
-    flex: "Suddenly, my opinions became... flexible.",
-    before: "\u201cAI can't build real software.\u201d",
-    after: "\u201cClaude, ChatGPT... I have a small problem.\u201d",
-    end: "Actually, it wasn't small.",
-    moreLabel: "From a simple idea to a lot of debugging",
-    steps: [
-      { t: "The Learning Curve", p: ["I knew some C, some C++, and a little HTML.", "Apparently, I was about to learn a lot more."] },
-      { t: "Meet My AI Assistants", p: ["Claude and ChatGPT became important parts of my development journey.", "I brought the ideas. They helped me explore solutions, understand code, and work through problems."], logos: true },
-      { t: "The Debugging Era", p: ["It worked.", "Then it didn't.", "Then I changed something.", "Then something else stopped working.", "Classic development experience."] },
-      { t: "Move It Takes Shape", p: ["One feature became another. Another became ten.", "And eventually, my little idea started looking like a real application."] }
-    ],
-    reality: {
-      title: "No, I Didn't Build It With Magic.",
-      body: "Just curiosity, late-night ideas, AI-assisted coding, debugging, learning, and a questionable number of \u201cWhy isn't this working?\u201d moments.",
-      a: "I am still learning. I am still improving.",
-      b: "And Move It is growing with me."
-    }
-  }
+  stages: [
+    { title: "The Problem", p: ["I wanted to move everything from my old laptop to the new one. I thought it would be simple.", "I didn't want complicated migration tools or unnecessary cloud uploads."], quote: "Select what I need. Transfer it. Get on with life." },
+    { title: "The Idea", p: ["So I decided to build it myself. There was just one tiny problem: I wasn't exactly a professional software developer.", "I knew some C, some C++, and a little HTML."] },
+    { title: "The Journey", p: ["I used to make fun of vibe coders. Then: \u201cClaude, ChatGPT... I have a small problem.\u201d", "It worked. Then it didn't. I am still learning, and Move It is growing with me."] }
+  ]
 };
 
 // 3. EVERYTHING MOVE IT CAN DO: four groups. "main" is always visible, "more" sits in an expandable part of the card.
@@ -86,14 +44,9 @@ export const FEATURES = {
       ],
       more: [
         ["Phone to Phone Migration", "Move photos, files, contacts, call history and calendar to a new phone. Even an iPhone can send files by scanning a QR code."],
-        ["Laptop to Phone", "Send files the other way, just as easily."],
         ["Share by Link", "Anyone opens it in a browser and downloads."],
-        ["Local Transfers", "Move data over supported local network connections without relying on cloud storage."],
-        ["Wireless or Wired", "Use supported wireless connections or USB tethering where available."],
-        ["Know What's Happening", "See transfer progress and useful information while your data moves."],
         ["Resume, Don't Restart", "If the connection drops, continue where it stopped. Files already verified are not sent again."],
-        ["Encrypted, Never Overwritten", "Transfers are encrypted and checked with a pairing code. Existing files are kept, or backed up first."],
-        ["Your Data Stays Yours", "Move It is designed around direct device-to-device transfers rather than requiring a cloud account."]
+        ["Encrypted, Never Overwritten", "Transfers are encrypted and checked with a pairing code. Existing files are kept, or backed up first."]
       ],
       chipsTitle: "What it moves",
       chips: ["Files", "Folders", "Photos", "Videos", "Music", "Documents", "Contacts", "Call history", "Calendar", "Text messages", "Apps", "A whole phone"]
@@ -154,7 +107,7 @@ export const FAQ_GROUPS = [
       },
       {
         q: "Does it need the internet, an account or a cable?",
-        a: "<p>Internet only to download the app. Moving files needs no internet: the devices only have to share a Wi-Fi network, or be connected with a USB cable and USB tethering (the app shows the steps). There is no account and no sign-in.</p>"
+        a: "<p>Internet only to download the app. Moving files needs no internet: the devices only have to share a Wi-Fi network, or be connected with a USB cable and USB tethering (the app shows the steps). Share by link and Global Chat are the parts that do use the internet. There is no account and no sign-in.</p>"
       }
     ]
   },
@@ -220,27 +173,18 @@ export const FOOT = {
   last: "Started with a new laptop. Turned into something much bigger."
 };
 
-// MOVE IT LOCAL CHAT. Keep this list to what the app does today; anything not built yet goes under "Planned".
+// MOVE IT LOCAL CHAT. Only what the app does today; keep each line short.
 export const CHAT = {
   label: "Move It Local Chat",
   title: "Your Devices. Your Conversations. Your Control.",
-  lead: "Communicate and share files between your Windows and Android devices using private, device-controlled connections. Chats are temporary by design: they are encrypted while they travel and erased automatically.",
-  status: "Local Chat is part of the download. Choose Local Chat or Web Chat when you start. Global Chat (over the internet) is inside Local Chat.",
-  groups: [
-    { name: "Available", items: [
-      "Messaging between Windows and Android",
-      "Pairing with a QR code or invitation, approved by you",
-      "Private groups where the owner decides who joins",
-      "End-to-end encryption (not independently audited)",
-      "File sharing, with drag and drop on Windows",
-      "Receiving in the background, with a visible notification",
-      "Disposable chats: messages are erased automatically after a short time (5 minutes unless you change it), plus one-view messages",
-      "Global Chat: paired devices over the internet, only while you allow it",
-      "Web Chat: a temporary chat in any browser, encrypted with a key inside the link, with file sharing up to 10 MB, started from a laptop or a phone. Run it on this Wi-Fi (locally) or over the internet (globally), for 15 minutes, 1 hour, 3 hours or until you stop it",
-      "Web Chat on Android keeps running in the background, with a notification that has Stop and +15 min. A local chat can be made global later. A global link goes through a free relay, so share it only with people you trust",
-      "Web Chat messages and files disappear after 5 minutes and nothing is saved"
-    ] },
-    { name: "Planned", items: ["Support for more platforms"] }
+  lead: "Temporary, encrypted chat and file sharing between Windows and Android.",
+  cards: [
+    ["Link", "Pair once", "Connect with a QR code or invitation that you approve, or set up a private group."],
+    ["Lock", "Encrypted", "End-to-end encryption (not independently audited)."],
+    ["Files", "Send files", "Share files in the chat. On Windows you can drag and drop."],
+    ["Refresh", "Disappearing messages", "Erased after 5 minutes unless you change it. One-view messages too."],
+    ["Sync", "Global Chat", "Paired devices can chat over the internet, only while you allow it."],
+    ["Phone", "Web Chat", "A temporary chat in any browser, files up to 10 MB. An Android host can also open it to the internet through a free relay."]
   ],
-  note: "One-view and disappearing messages cannot stop someone from taking a photo or screenshot, or keeping a copy outside the app."
+  note: "Disappearing messages cannot stop a photo, screenshot or copy made outside the app. Share internet links only with people you trust."
 };

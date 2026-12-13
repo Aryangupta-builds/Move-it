@@ -130,7 +130,7 @@ public sealed partial class MainWindow
         host.Children.Add(new TextBlock { Text = (groupName == null ? "Scan this on the other device." : "Scan this on the other device to add it to \"" + groupName + "\".") + " It works once, for 5 minutes.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
         try
         {
-            var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(link, QRCodeGenerator.ECCLevel.M)).GetGraphic(8);
+            var png = LogoQr.Png(link, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
             host.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), Padding = new Thickness(10), CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Center,
@@ -181,12 +181,12 @@ public sealed partial class MainWindow
         return tcs.Task;
     }
 
-    // [groupId] set: the code must be a "Join: show my QR" code, and this laptop (the owner) invites that device into THAT group
+    // [groupId] set: the code must be a "Join server > Show my QR" code, and this laptop (the owner) invites that device into THAT group
     async Task JoinChat(string link, TextBlock status, Action refresh, string? groupId = null)
     {
         status.Visibility = Visibility.Visible; status.Text = "Connecting…";
         if (link.Trim().StartsWith("moveit://sync#")) { status.Text = "This is a group update code. Use \"Get a group update\" in the Groups part."; return; }
-        if (groupId != null && !link.Trim().StartsWith("moveit://join#")) { status.Text = "Paste the code that the other device shows under \"Join: show my QR\"."; return; }
+        if (groupId != null && !link.Trim().StartsWith("moveit://join#")) { status.Text = "Paste the code that the other device shows under \"Join server > Show my QR\"."; return; }
         if (link.Trim().StartsWith("moveit://join#"))   // the other device shows a QR / code: this laptop is the owner and sends its invitation
         {
             string? mine = null;
@@ -220,10 +220,10 @@ public sealed partial class MainWindow
         catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
         if (link == null) { await Msg("No network", "Join Wi-Fi, plug in a cable or turn on USB tethering first."); return; }
 
-        panel.Children.Add(new TextBlock { Text = "Open Local Chat on the phone, choose \"Join: scan a QR\" and scan this. It works once, for 5 minutes.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(new TextBlock { Text = "Open Local Chat on the phone, choose \"Join server > Scan QR\" and scan this. It works once, for 5 minutes.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
         try
         {
-            var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(link, QRCodeGenerator.ECCLevel.M)).GetGraphic(8);
+            var png = LogoQr.Png(link, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
             panel.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), Padding = new Thickness(10), CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Center,

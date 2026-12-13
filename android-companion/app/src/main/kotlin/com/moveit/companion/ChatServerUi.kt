@@ -8,7 +8,7 @@ import android.widget.ImageView
  * They only drive ChatGroups, ServerCodes and ChatServerJoin. Changing the host is in ChatHost.kt (Groups, then the server, then Server host). Global servers use the relay (ChatServerRelay.kt).
  * [home] draws the chat list again.
  */
-internal class ChatServerScreen(private val a: MainActivity, private val home: () -> Unit) {
+internal class ChatServerScreen(private val a: MainActivity, private val showMyQr: () -> Unit, private val scanDevice: (String, String) -> Unit, private val joinDevice: (String) -> Unit, private val home: () -> Unit) {
     private val myName: String
         get() = (a.getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: "")
             .ifBlank { android.os.Build.MODEL }.trim().take(40)
@@ -76,7 +76,7 @@ internal class ChatServerScreen(private val a: MainActivity, private val home: (
             if (why == null) {
                 val px = a.dp(220)
                 val img = ImageView(a)
-                try { img.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+                try { img.setImageBitmap(LogoQr(a).encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
                 img.contentDescription = "QR code to join the server"
                 addView(img, a.lp(w = 220, h = 220, top = 16).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
             }
@@ -89,6 +89,7 @@ internal class ChatServerScreen(private val a: MainActivity, private val home: (
                 else try { listen() } catch (e: Exception) { toast(e.message ?: "Could not switch joining on.") }
                 show(groupId)
             })
+            addView(a.ghostButton("Add a laptop: scan its QR") { a.scanQr("Point at the chat QR on the laptop (Join server > Show my QR)") { scanDevice(groupId, it) } })
             addView(a.ghostButton("Copy link") {
                 val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Move It server link", link)); toast("Copied")
@@ -161,15 +162,22 @@ internal class ChatServerScreen(private val a: MainActivity, private val home: (
 
     fun join() {
         val input = EditText(a).apply { setSingleLine(); hint = "XXXX-XXXX-XXXX-XXXX" }
-        ChatSheet.Builder(a).setTitle("Join server")
-            .setMessage("Type the join code or paste the server link. Use the same Wi-Fi as the admin.")
-            .setView(input)
+        var dlg: ChatSheet.Dlg? = null
+        val box = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(input)
+            addView(a.ghostButton("Show my QR") { dlg?.dismiss(); showMyQr() }, a.lp(top = 8))
+        }
+        dlg = ChatSheet.Builder(a).setTitle("Join server")
+            .setMessage("Type the join code, or paste or scan a server or device invitation. Use the same Wi-Fi.")
+            .setView(box)
             .setPositiveButton("Join") { _, _ -> joinNow(input.text.toString()) }
             .setNeutralButton("Scan QR") { _, _ -> a.scanQr("Point at the server QR on the admin's device") { joinNow(it) } }
             .setNegativeButton("Cancel", null).show()
     }
 
     fun joinNow(text: String) {
+        if (ChatServerJoin.parseInput(text) == null && text.trim().startsWith("moveit://")) { joinDevice(text.trim()); return }   // a device QR or invitation: pair directly
         if (ChatServerJoin.parseInput(text) == null) { toast("This is not a server code. It looks like XXXX-XXXX-XXXX-XXXX."); return }
         val name = myName
         val wait = ChatSheet.Builder(a).setTitle("Joining server…").setMessage("Looking for the server").setCancelable(false).show()

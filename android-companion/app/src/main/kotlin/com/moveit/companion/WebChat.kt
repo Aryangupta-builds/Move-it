@@ -105,11 +105,23 @@ object WebChat {
 
     val running: Boolean get() = server != null
 
+    private val devices = LinkedHashMap<String, Long>()   // browser id -> last seen; the order gives each device its number
+    @Synchronized private fun seen(cid: String) { if (cid in devices || devices.size < 100) devices[cid] = System.currentTimeMillis() }
+    /** the numbers of the browsers that asked for messages in the last 10 seconds */
+    @Synchronized fun connected(): List<Int> {
+        val now = System.currentTimeMillis()
+        return devices.values.mapIndexedNotNull { i, t -> if (now - t < 10_000) i + 1 else null }
+    }
+
+    @Volatile private var endedToken = ""   // the stopped chat's address, answered with the "ended" page for a few seconds
+    @Volatile private var endedPage = ""
+
     /** starts the chat server (nothing happens when it already runs). [minutes] 0 = until it is stopped. False when it could not start. */
     @Synchronized fun begin(context: Context, minutes: Int): Boolean {
         if (server == null) {
             try {
                 page = context.assets.open("webchat.html").bufferedReader().use { it.readText() }
+                endedPage = context.assets.open("chatended.html").bufferedReader().use { it.readText() }
                 key = random(32)
                 ServerSocket(0).also { ss ->
                     server = ss
@@ -162,11 +174,16 @@ object WebChat {
     }
 
     @Synchronized fun stop() {
-        try { server?.close() } catch (e: Exception) { }
-        try { tunnel?.stop() } catch (e: Exception) { }
+        val old = server
+        if (old != null) {
+            endedToken = token
+            Thread({ try { Thread.sleep(6000) } catch (e: InterruptedException) { }; try { old.close() } catch (e: Exception) { } }, "moveit-webchat-end").start()
+        }
+        val oldTunnel = tunnel
+        Thread { try { Thread.sleep(6000) } catch (e: InterruptedException) { }; try { oldTunnel?.stop() } catch (e: Exception) { } }.start()
         server = null; token = ""; tunnel = null; publicUrl = null
         globalWanted = false; globalState = 0; globalNote = null; stopAt = 0L
-        msgs.clear(); files.clear(); used.clear()
+        msgs.clear(); files.clear(); used.clear(); devices.clear()
     }
 
     private fun accept(ss: ServerSocket) {
@@ -174,7 +191,7 @@ object WebChat {
         while (!ss.isClosed) {
             val c = try { ss.accept() } catch (e: Exception) { break }
             val a = c.inetAddress
-            if (!a.isSiteLocalAddress && !a.isLinkLocalAddress && !(a.isLoopbackAddress && tunnel != null)) { try { c.close() } catch (e: Exception) { }; continue }
+            if (!a.isSiteLocalAddress && !a.isLinkLocalAddress && !(a.isLoopbackAddress && (tunnel != null || ss !== server))) { try { c.close() } catch (e: Exception) { }; continue }
             try { pool.execute { serve(c) } } catch (e: Exception) { try { c.close() } catch (x: Exception) { } }
         }
         pool.shutdownNow()
@@ -205,9 +222,12 @@ object WebChat {
                 }
                 val tok = token
                 val path = req.getOrNull(1) ?: return
+                val gone = endedToken
+                if (gone.isNotEmpty() && (path == "/$gone" || path.startsWith("/$gone/"))) return reply(c, "410 Gone", "text/html", endedPage)
                 if (tok.isEmpty() || !(path == "/$tok" || path.startsWith("/$tok/"))) return reply(c, "404 Not Found", "text/plain", "Not found")
                 val rest = path.removePrefix("/$tok")
                 val cid = head["x-cid"].orEmpty().filter { it in '0'..'9' || it in 'a'..'f' }.take(32)
+                if (cid.length == 32) seen(cid)
                 fun body(max: Int): ByteArray? {
                     val len = head["content-length"]?.toIntOrNull() ?: return null
                     if (len !in 1..max) return null
@@ -379,10 +399,9 @@ internal class WebChatScreen(private val a: MainActivity) {
     fun show() {
         if (!ChatMode.enabled(a)) { a.showHome(); return }
         if (WebChat.running) { page(); return }
-        sheet("Web Chat", "A temporary chat that opens in any browser. Messages and files are encrypted with a key inside the link and erased after 5 minutes.\n\nWhere should it work?", listOf(
-            Triple("On this Wi-Fi (Locally)", true, { askTime(false) }),
-            Triple("Over the internet (Globally)", false, { askTime(true) }),
-            Triple("Cancel", false, { })))
+        a.choicePage("Web Chat", { a.chooseChat() }, "Where should it work?", "A temporary chat in any browser. Encrypted, and erased after 5 minutes.", listOf(
+            MainActivity.Choice("wifi", Theme.TILE_BLUE, "Locally", "Only on this Wi-Fi") { askTime(false) },
+            MainActivity.Choice("globe", Theme.TILE_VIOLET, "Globally", "Over the internet") { askTime(true) }))
     }
 
     private fun askTime(global: Boolean) {
@@ -410,6 +429,15 @@ internal class WebChatScreen(private val a: MainActivity) {
         fun leave() { a.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         a.showPage("Web Chat", { leave(); a.chooseChat() }) {
             val page = this
+            val top = android.widget.LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+            val count = a.label("", 15f, Theme.ink, true)
+            top.addView(count, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            val corner = a.label("", 14f, Theme.acc, true).apply {
+                setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10)); background = a.box(Theme.card, 18, Theme.line)
+                isClickable = true; isFocusable = true
+            }
+            top.addView(corner)
+            addView(top, a.lp(top = 8))
             val status = a.label("", 14f, Theme.acc, true)
             addView(status, a.lp(top = 8))
             val linkBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
@@ -426,7 +454,7 @@ internal class WebChatScreen(private val a: MainActivity) {
                     try {
                         val px = a.dp(200)
                         val img = android.widget.ImageView(a)
-                        img.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(main, com.google.zxing.BarcodeFormat.QR_CODE, px, px))
+                        img.setImageBitmap(LogoQr(a).encodeBitmap(main, com.google.zxing.BarcodeFormat.QR_CODE, px, px))
                         img.contentDescription = "QR code of the web chat link"
                         linkBox.addView(img, a.lp(w = 200, h = 200, top = 12).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
                     } catch (e: Exception) { }
@@ -448,7 +476,6 @@ internal class WebChatScreen(private val a: MainActivity) {
                 }
                 if (local != null) linkRow("Wi-Fi link (same network only)", local)
                 else if (!WebChat.globalWanted) linkBox.addView(a.label("This phone is not on a network right now.", 14f, Theme.err), a.lp(top = 12))
-                if (!WebChat.globalWanted) linkBox.addView(a.ghostButton("Also make it global (internet)") { WebChat.startGlobal(); shownLinks = ""; links() }, a.lp(top = 12))
             }
             addView(a.label("Messages and files disappear after 5 minutes and nothing is saved. Anyone with a link can read and write, so treat it like a password. Everything is encrypted with a key inside the link. The internet link goes through a free relay service: use it only with people you trust.", 12f, Theme.grey), a.lp(top = 12))
             val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
@@ -468,16 +495,29 @@ internal class WebChatScreen(private val a: MainActivity) {
             addView(a.ghostButton("Attach a file") { pickToAttach { draw() } }, a.lp(top = 4))
             if (WebChat.stopAt != 0L) addView(a.ghostButton("Keep it on 15 more minutes") { WebChat.extend(15 * 60_000L); WebChatService.refresh(a); toast("15 minutes added") }, a.lp(top = 4))
             addView(a.dangerButton("Stop sharing and erase") { stopAll(); leave(); a.chooseChat() }, a.lp(top = 8))
+            corner.setOnClickListener {
+                if (WebChat.globalWanted) sheet("Close this chat?", "All messages and files are erased.", listOf(
+                    Triple("Close and erase", true, { stopAll(); leave(); a.chooseChat() }), Triple("Cancel", false, { })))
+                else { WebChat.startGlobal(); shownLinks = ""; links(); corner.text = "Close chat" }
+            }
+            val room = WebChatRoom(a, { pickToAttach { draw() } }, { save(it) }, { corner.performClick() })
+            var opened = false
+            addView(a.ghostButton("Open chat screen") { room.show() }, a.lp(top = 8))
             fun refresh() {
+                val ids = WebChat.connected()
+                count.text = if (ids.isEmpty()) "No device connected" else (if (ids.size == 1) "1 device connected" else "${ids.size} devices connected") + "  (" + ids.joinToString(", ") { "#$it" } + ")"
+                corner.text = if (WebChat.globalWanted) "Close chat" else "Go global"
                 val left = WebChat.timeLeftMs()
                 status.text = "Running in the background  \u2022  " + (if (left == Long.MAX_VALUE) "stays on until you stop it" else "stops in " + fmt(left))
                 links(); draw()
+                if (!opened && ids.isNotEmpty()) { opened = true; room.show() }
+                room.update(count.text.toString(), corner.text.toString())
             }
             refresh()
             val tick = object : Runnable {
                 override fun run() {
-                    if (!page.isAttachedToWindow) { leave(); return }   // the person went to another screen: the chat itself goes on
-                    if (!WebChat.running) { toast("Web Chat has ended. Everything was erased."); leave(); a.chooseChat(); return }
+                    if (!page.isAttachedToWindow) { room.close(); leave(); return }   // the person went to another screen: the chat itself goes on
+                    if (!WebChat.running) { room.close(); toast("Web Chat has ended. Everything was erased."); leave(); a.chooseChat(); return }
                     refresh(); page.postDelayed(this, 1000)
                 }
             }

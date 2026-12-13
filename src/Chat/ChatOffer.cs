@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace MoveIt;
 
-// Local Chat, "Join: show my QR". A laptop cannot scan a QR code, so the laptop SHOWS one and the phone (or another laptop) scans or pastes it.
+// Local Chat, "Join server > Show my QR". A laptop cannot scan a QR code, so the laptop SHOWS one and the phone (or another laptop) scans or pastes it.
 // The offer holds this device's ID, a one-time token and where to connect: no key, no secret. The scanning device first checks that the
 // answer really comes from the device named in the offer (signature), then hands over its own one-time invitation. After that the normal
 // pairing runs, with the scanning device as the owner: it must approve, and both screens show the same 6 digits.

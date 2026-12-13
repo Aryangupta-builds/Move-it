@@ -462,7 +462,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(lsUrl, QRCodeGenerator.ECCLevel.M)).GetGraphic(8);
+            var png = LogoQr.Png(lsUrl, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms); lsQr = bi;
         }

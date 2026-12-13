@@ -655,40 +655,44 @@ class MainActivity : Activity() {
         }
     }
 
+    internal class Choice(val icon: String, val colour: Int, val name: String, val about: String, val open: () -> Unit)
+
+    /** a full screen with a question and square cards side by side */
+    internal fun choicePage(title: String, back: () -> Unit, heading: String, sub: String, choices: List<Choice>) {
+        showPage(title, back, wide = true) {
+            titleV?.visibility = View.GONE
+            if (tablet) centreOnTablet()
+            addView(label(heading, 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
+            addView(label(sub, 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
+            val side = minOf((resources.displayMetrics.widthPixels - dp(60)) / 2, dp(220))
+            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_HORIZONTAL }
+            for (c in choices) {
+                val card = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    minimumHeight = side
+                    setPadding(dp(12), dp(14), dp(12), dp(14))
+                    background = GradientDrawable().apply { setColor(Theme.card); cornerRadius = dp(22).toFloat(); setStroke(dp(1), Theme.line) }
+                    isClickable = true; isFocusable = true; setOnClickListener { c.open() }
+                }
+                card.addView(tileIcon(c.icon, c.colour), LinearLayout.LayoutParams(dp(56), dp(56)))
+                card.addView(label(c.name, 17f, Theme.ink, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
+                card.addView(label(c.about, 13f, Theme.grey).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(2) })
+                row.addView(card, LinearLayout.LayoutParams(side, -2).also { it.leftMargin = dp(6); it.rightMargin = dp(6) })
+            }
+            addView(row, lp())
+            popIn(List(row.childCount) { row.getChildAt(it) })
+        }
+    }
+
     /** Chat: two choices. Local Chat = your paired devices on the same Wi-Fi (Global Chat is reached from its menu). Web Chat = a browser, on this Wi-Fi or over the internet. */
     internal fun chooseChat() {
         if (!ChatMode.enabled(this)) { showHome(); return }
         // the Normal / Incognito switch is gone: every chat is temporary and encrypted anyway. A phone that was left in Incognito goes back to Normal.
         if (ChatMode.incognito(this)) ChatMode.set(this, false)
         val who = if (tablet) "tablet" else "phone"
-        showPage("Chat", { showHome() }, wide = true) {
-            titleV?.visibility = View.GONE
-            if (tablet) centreOnTablet()
-            addView(label("Which chat?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
-            addView(label("Choose how this $who chats", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
-            // one column of compact rows: icon, name and one line, arrow
-            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            fun entry(icon: String, colour: Int, name: String, about: String, open: () -> Unit) {
-                val item = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(14), dp(14), dp(14), dp(14))
-                    background = GradientDrawable().apply { setColor(Theme.card); cornerRadius = dp(18).toFloat(); setStroke(dp(1), Theme.line) }
-                    isClickable = true; isFocusable = true; setOnClickListener { open() }
-                }
-                item.addView(tileIcon(icon, colour), LinearLayout.LayoutParams(dp(48), dp(48)))
-                val words = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(8), 0) }
-                words.addView(label(name, 17f, Theme.ink, true))
-                words.addView(label(about, 13f, Theme.grey))
-                item.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-                item.addView(label("\u203A", 22f, Theme.grey))
-                row.addView(item, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(10) })
-            }
-            entry("wifi", Theme.TILE_BLUE, "Local Chat", "Pair your devices, then chat on the same Wi-Fi. Messages are erased automatically.") { chat.show() }
-            entry("globe", Theme.TILE_VIOLET, "Web Chat", "A temporary chat in any browser. On this Wi-Fi or over the internet. Encrypted.") { webChat.show() }
-            addView(row, lp())
-            popIn(List(row.childCount) { row.getChildAt(it) })
-            addView(label("Every chat is temporary: messages are encrypted while they travel and erased after a short time.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 16))
-        }
+        choicePage("Chat", { showHome() }, "Which chat?", "Choose how this $who chats", listOf(
+            Choice("wifi", Theme.TILE_BLUE, "Local Chat", "Paired devices on this Wi-Fi") { chat.show() },
+            Choice("globe", Theme.TILE_VIOLET, "Web Chat", "Any browser, temporary") { webChat.show() }))
     }
 
     internal fun chooseReceive() {
@@ -1634,6 +1638,8 @@ class MainActivity : Activity() {
             val content = findViewById<android.view.ViewGroup>(android.R.id.content)
             val bv = DecoratedBarcodeView(this)
             bv.setStatusText(qrPrompt)
+            val square = (minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) * 0.62f).toInt()
+            bv.barcodeView.framingRectSize = com.journeyapps.barcodescanner.Size(square, square)   // QR codes are square, so is the frame
             bv.barcodeView.decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
             val layer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true }
             layer.addView(bv, FrameLayout.LayoutParams(-1, -1))

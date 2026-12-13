@@ -56,13 +56,23 @@ internal object ChatFilePanel {
     }
 
     private fun changed(p: String, id: String, name: String, done: Long, size: Long, state: String) {
+        val fresh = rows["$p/$id"] == null
         val r = rows["$p/$id"] ?: if (state == "offered" || state == "waiting") Row(p, id, state == "offered").also { it.oneView = ChatFileTransfer.isOneView(p, id); rows["$p/$id"] = it } else return
         val redraw = r.state != state
         if (name.isNotEmpty()) r.name = name
         if (state != "cancelled" && state != "failed") { r.done = done; r.size = size }
         r.state = state
+        // a photo is fetched at once (up to 25 MB); saving it to the phone stays the person's choice
+        if (fresh && state == "offered" && isImage(r.name) && size in 1L..25L * 1024 * 1024) act?.let { fetch(it, r) }
         if (state == "sent" && !(isImage(r.name) && !r.oneView)) r.file?.delete()   // only our copy, never the original; a sent picture keeps it (app cache, removed after a day) for its thumbnail and full view
         if (redraw) draw() else r.bar?.progress = percent(r)
+    }
+
+    private fun fetch(a: MainActivity, r: Row) {
+        Thread {
+            val ok = try { ChatFileTransfer.accept(r.peer, r.id, root(a))?.let { a.runOnUiThread { ChatEngine.holdForFiles(a) }; ChatEngine.sendFileFrame(r.peer, it) } == true } catch (e: Exception) { false }
+            if (!ok) toast(a, "Not received: check the connection and the free space.")
+        }.start()
     }
 
     private fun percent(r: Row) = if (r.size > 0) (100.0 * r.done / r.size).toInt() else 0
@@ -453,7 +463,7 @@ internal object ChatFilePanel {
     }
 
     private fun wordsOf(r: Row, waitingToOpen: Boolean): String = when (r.state) {
-        "offered" -> "waiting for you to accept"
+        "offered" -> "not downloaded yet"
         "waiting" -> "waiting for the other device"
         "sending" -> "sending ${percent(r)}%"
         "receiving" -> "receiving ${percent(r)}%"
@@ -528,13 +538,8 @@ internal object ChatFilePanel {
 
             val actions = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
             fun act(t: String, run: () -> Unit) = actions.addView(chip(a, t, mine, run), a.lp(-2, end = 8))
-            if (r.incoming && (r.state == "offered" || r.state == "receiving" || r.state == "failed")) act(if (r.state == "offered") "Accept" else "Resume") {
-                Thread {
-                    val ok = try { ChatFileTransfer.accept(r.peer, r.id, root(a))?.let { a.runOnUiThread { ChatEngine.holdForFiles(a) }; ChatEngine.sendFileFrame(r.peer, it) } == true } catch (e: Exception) { false }
-                    if (!ok) toast(a, "Not received: check the connection and the free space.")
-                }.start()
-            }
-            if (r.state == "offered" || r.state == "waiting" || moving) act(if (r.state == "offered") "Decline" else "Cancel") {
+            if (r.incoming && (r.state == "offered" || r.state == "receiving" || r.state == "failed")) act(if (r.state == "offered") "Download" else "Resume") { fetch(a, r) }
+            if (r.state == "waiting" || moving) act("Cancel") {
                 Thread { ChatEngine.sendFileFrame(r.peer, ChatFileTransfer.cancel(r.peer, r.id, root(a))) }.start()
             }
             val copy = r.file

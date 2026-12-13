@@ -15,7 +15,7 @@ class ChatScreen(private val a: MainActivity) {
     private var session = 0          // every invitation gets a number: a late "it ended" from an OLD invitation must not close the dialog of a NEW one
     private var open = false         // this page is the one on screen (a pairing that finishes later must not pull the person back here)
     private val groups by lazy { ChatGroupsScreen(a) }
-    private val servers by lazy { ChatServerScreen(a) { show() } }
+    private val servers by lazy { ChatServerScreen(a, { showQr() }, { g, t -> joinOfferForGroup(g, t) }, { join(it) }) { show() } }
     private val conversation by lazy { ChatConversationScreen(a) }
     private val groupChat by lazy { ChatGroupConversationScreen(a) { show() } }   // a group conversation opened from the list: Back returns to this page
     private var inbox: android.widget.LinearLayout? = null      // the list of conversations (Phase 11B)
@@ -97,14 +97,14 @@ class ChatScreen(private val a: MainActivity) {
         if (ChatDevices.all(a).isEmpty() && ChatGroups.all(a).none { ChatGroups.intact(a, it) }) {
             inbox = null
             val pair = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL }
-            pair.addView(a.label("Pair a device first", 24f, Theme.ink, true).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 28))
-            pair.addView(a.label("A chat opens only with a paired device. Keep Move It open on both devices, on the same Wi-Fi. You can also create a server for a group of devices, or join one with its code.", 14f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 8))
-            pair.addView(a.primaryButton("Show my QR") { showQr() }, a.lp(top = 20))
-            pair.addView(a.ghostButton("Scan a QR") { a.scanQr("Point at the chat QR on the other device") { join(it) } }, a.lp(top = 8))
-            pair.addView(a.ghostButton("Paste an invitation") { ask("Paste the invitation", "") { join(it) } }, a.lp(top = 8))
-            pair.addView(a.label("Group of devices", 13f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 20))
-            pair.addView(a.ghostButton("Create a server") { ChatPairNet.stop(); closeDialogs(); servers.create() }, a.lp(top = 8))
-            pair.addView(a.ghostButton("Join a server") { servers.join() }, a.lp(top = 8))
+            pair.addView(a.label("Pair a device", 24f, Theme.ink, true).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 28))
+            pair.addView(a.label("Create a server, or join one. Keep both devices on the same Wi-Fi.", 14f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 6, bottom = 20))
+            val side = minOf((a.resources.displayMetrics.widthPixels - a.dp(60)) / 2, a.dp(180))
+            val cards = android.widget.LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
+            fun card(b: android.view.View) = cards.addView(b, android.widget.LinearLayout.LayoutParams(side, side).also { it.marginStart = a.dp(6); it.marginEnd = a.dp(6) })
+            card(a.primaryButton("Create server") { ChatPairNet.stop(); closeDialogs(); servers.create() })
+            card(a.ghostButton("Join server") { servers.join() })
+            pair.addView(cards)
             column.addView(android.widget.ScrollView(a).apply { addView(pair) }, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
             return column
         }
@@ -122,15 +122,11 @@ class ChatScreen(private val a: MainActivity) {
             addView(GlyphIcon(a, "plus").apply { tint = -1; importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO }, android.widget.FrameLayout.LayoutParams(a.dp(26), a.dp(26), android.view.Gravity.CENTER))
             contentDescription = "New chat"; background = a.box(0xFF2B7FFF.toInt(), 28, 0); elevation = a.dp(4).toFloat()
             setOnClickListener {
-                ChatSheet.Builder(a).setTitle("New chat").setItems(arrayOf("Add a device: show my QR", "Join: scan a QR", "Join: paste an invitation", "Create server", "Join server", "My servers", "How pairing works")) { _, n ->
+                ChatSheet.Builder(a).setTitle("New chat").setItems(arrayOf("Create server", "Join server", "My servers")) { _, n ->
                     when (n) {
-                        0 -> showQr()
-                        1 -> a.scanQr("Point at the chat QR on the other device") { join(it) }
-                        2 -> ask("Paste the invitation", "") { join(it) }
-                        3 -> { ChatPairNet.stop(); closeDialogs(); servers.create() }
-                        4 -> servers.join()
-                        5 -> { closeDialogs(); servers.list() }
-                        else -> ChatSheet.Builder(a).setMessage("Pair a device. Both devices need Move It open on the same Wi-Fi, a cable or USB tethering. To add a Windows laptop: on the laptop choose \"Join: show my QR\", then scan it here. To chat, open \"Messages\" on a paired device: both devices need Chat open.").setPositiveButton("Close", null).show()
+                        0 -> { ChatPairNet.stop(); closeDialogs(); servers.create() }
+                        1 -> servers.join()
+                        else -> { closeDialogs(); servers.list() }
                     }
                 }.show()
             }
@@ -242,7 +238,7 @@ class ChatScreen(private val a: MainActivity) {
             addView(a.label("Scan this on the other device. It works once, for 5 minutes.", 14f, Theme.ink))
             val px = a.dp(240)
             val img = ImageView(a)
-            try { img.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+            try { img.setImageBitmap(LogoQr(a).encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
             img.contentDescription = "QR code to scan with the other device"
             addView(img, a.lp(w = 240, h = 240, top = 16).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
             addView(a.ghostButton("Copy invitation") {
@@ -263,7 +259,7 @@ class ChatScreen(private val a: MainActivity) {
             addView(a.label("Scan this on the other device to add it to \"" + g.name + "\". It works once, for 5 minutes. You approve it here and both screens show the same code.", 14f, Theme.ink))
             val px = a.dp(240)
             val img = ImageView(a)
-            try { img.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+            try { img.setImageBitmap(LogoQr(a).encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
             img.contentDescription = "QR code to scan with the other device"
             addView(img, a.lp(w = 240, h = 240, top = 16).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
             addView(a.ghostButton("Copy invitation") {
@@ -292,9 +288,9 @@ class ChatScreen(private val a: MainActivity) {
         }.start()
     }
 
-    /** Phase 2: the laptop shows its QR ("Join: show my QR"); this phone, the owner, invites it into ONE group */
+    /** Phase 2: the laptop shows its QR ("Join server > Show my QR"); this phone, the owner, invites it into ONE group */
     internal fun joinOfferForGroup(groupId: String, offer: String) {
-        if (!offer.trim().startsWith("moveit://join#")) { toast("Scan the chat QR that the laptop shows under \"Join: show my QR\"."); return }
+        if (!offer.trim().startsWith("moveit://join#")) { toast("Scan the chat QR that the laptop shows under \"Join server > Show my QR\"."); return }
         open = true
         joinOffer(offer, groupId)
     }

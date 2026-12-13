@@ -1372,7 +1372,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         retryBtn?.visibility = if (!ShareRun.local && tunnelState == 3) android.view.View.VISIBLE else android.view.View.GONE
         if (link != null && link != shownLink) {
             shownLink = link
-            try { val px = a.dp(188); qrV?.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+            try { val px = a.dp(188); qrV?.setImageBitmap(LogoQr(a).encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
         }
         metaV?.text = if (srv.msLeft() <= 0L) "Stopped" else a.fmtTime(srv.stopsInMs() / 1000)
         factPw?.text = if (srv.hasPassword) "On" else "Off"

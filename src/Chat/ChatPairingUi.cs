@@ -215,8 +215,7 @@ public sealed partial class MainWindow
         card.Children.Add(ChatPairTitle("Pair a device"));
         card.Children.Add(ChatPairHelp("Open Move It on the other device, on the same Wi-Fi, a cable or USB tethering."));
         var list = new StackPanel { Spacing = 10 };
-        list.Children.Add(ChatPairChoice("\uE8EA", "Phone or tablet", "This laptop shows a QR code. Scan it with Move It on the other device.", async () => await ChatPairHost(f)));
-        list.Children.Add(ChatPairChoice("\uE770", "Add this laptop to another device", "Show a QR for a phone to scan. For another laptop you copy the code instead.", async () => await ChatPairOffer(f)));
+
         ChatServerChoices(f, list);
         card.Children.Add(list);
         card.Children.Add(ChatPairAddress(f));
@@ -243,7 +242,7 @@ public sealed partial class MainWindow
         bool offer = f.Mode == "offer";
         card.Children.Add(ChatPairTitle(offer ? "Scan this on the phone" : "Scan this QR"));
         card.Children.Add(ChatPairHelp(offer
-            ? "Open Local Chat on the phone, choose \"Join: scan a QR\" and scan this. It works once, for 5 minutes."
+            ? "Open Local Chat on the phone, choose \"Join server > Scan QR\" and scan this. It works once, for 5 minutes."
             : "Open Local Chat on the other device and scan this. It works once, for 5 minutes."));
         var tile = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), Padding = new Thickness(12), CornerRadius = new CornerRadius(12), BorderBrush = ChatPLine, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center, Width = 260, Height = 260 };
         if (f.Qr != null) { tile.Child = new Image { Source = f.Qr, Width = 236, Height = 236 }; AutomationProperties.SetName(tile, "QR code for pairing"); }
@@ -324,7 +323,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            var png = new PngByteQRCode(new QRCodeGenerator().CreateQrCode(link, QRCodeGenerator.ECCLevel.M)).GetGraphic(8);
+            var png = LogoQr.Png(link, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
             return bi;

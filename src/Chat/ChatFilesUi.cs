@@ -97,12 +97,14 @@ public sealed partial class MainWindow
         {
             if (state is not ("offered" or "waiting")) return;
             chatFileRows[key] = r = new ChatFileRow { Peer = peer, Id = id, Incoming = state == "offered", Path = ChatEngine.OutPath(id), OneView = ChatEngine.IsOneViewFile(peer, id) };
-            if (r.Incoming) Toasts.ChatInfo(r.OneView ? "A one-view picture is offered to you" : "A file is offered to you", "Open Local Chat to accept or decline it.");
+            if (r.Incoming) Toasts.ChatInfo(r.OneView ? "A one-view picture is offered to you" : "A file is offered to you", "Open Local Chat to see it.");
         }
         var redraw = r.State != state;
         if (name.Length > 0) r.Name = name;
         if (state is not ("cancelled" or "failed")) { r.Done = done; r.Size = size; }
         r.State = state;
+        // a photo is fetched at once (up to 25 MB); saving it stays the person's choice
+        if (redraw && r.Incoming && state == "offered" && ChatIsImage(r.Name) && size is > 0 and <= 25 * 1024 * 1024) _ = ChatEngine.AcceptFile(peer, id);
         if (redraw) DrawChatFiles(peer);
         else if (r.Bar != null) r.Bar.Value = r.Size > 0 ? 100.0 * r.Done / r.Size : 0;
     });
@@ -409,7 +411,7 @@ public sealed partial class MainWindow
         var thumb = !r.OneView && ChatIsImage(r.Name) ? r.Thumb : null;   // a one-view picture never gets a thumbnail
         var words = r.State switch
         {
-            "offered" => "waiting for you to accept",
+            "offered" => "not downloaded yet",
             "waiting" => "waiting for the other device",
             "sending" => "sending " + (r.Size > 0 ? (int)(100.0 * r.Done / r.Size) : 0) + "%",
             "receiving" => "receiving " + (r.Size > 0 ? (int)(100.0 * r.Done / r.Size) : 0) + "%",
@@ -464,9 +466,9 @@ public sealed partial class MainWindow
 
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (r.Incoming && r.State is "offered" or "receiving" or "failed")
-            chips.Children.Add(ChatFileChip(r.State == "offered" ? "Accept" : "Resume", mine, async () => { if (await ChatEngine.AcceptFile(peer, r.Id) is { } err) await Msg("File not received", err); }));
-        if (r.State is "offered" or "waiting" or "receiving" or "sending")
-            chips.Children.Add(ChatFileChip(r.State == "offered" ? "Decline" : "Cancel", mine, () => ChatEngine.CancelFile(peer, r.Id)));
+            chips.Children.Add(ChatFileChip(r.State == "offered" ? "Download" : "Resume", mine, async () => { if (await ChatEngine.AcceptFile(peer, r.Id) is { } err) await Msg("File not received", err); }));
+        if (r.State is "waiting" or "receiving" or "sending")
+            chips.Children.Add(ChatFileChip("Cancel", mine, () => ChatEngine.CancelFile(peer, r.Id)));
         if (!r.Incoming && r.State is "cancelled" or "failed" && r.Path is { } path)
             chips.Children.Add(ChatFileChip("Retry", mine, async () =>
             {

@@ -93,7 +93,7 @@ class ChatGroupsScreen(private val a: MainActivity) {
             if (mine) {
                 addView(a.ghostButton("Add a paired device") { chooseDevice(g) }, a.lp(top = 16))
                 addView(a.ghostButton("Invite a device to this group (QR)") { a.chat.showGroupQr(g.id) })
-                addView(a.ghostButton("Add a laptop: scan its QR") { a.scanQr("Point at the chat QR on the laptop (Join: show my QR)") { a.chat.joinOfferForGroup(g.id, it) } })
+                addView(a.ghostButton("Add a laptop: scan its QR") { a.scanQr("Point at the chat QR on the laptop (Join server > Show my QR)") { a.chat.joinOfferForGroup(g.id, it) } })
                 addView(a.ghostButton("Send the group update (QR)") { syncQr(g.id) })
                 addView(a.ghostButton(if (g.adminsEnabled) "Administrators: on (tap to turn off)" else "Administrators: off (tap to turn on)") {
                     change(g.id) { ChatGroups.setAdminsEnabled(a, g.id, !g.adminsEnabled) }
@@ -231,7 +231,7 @@ class ChatGroupsScreen(private val a: MainActivity) {
             addView(a.label("On the other devices of \"" + g.name + "\" open Chat > Groups > Get a group update and use this code. It works for 5 minutes. A device that was removed gets it too, so it learns about the removal.", 14f, Theme.ink))
             val px = a.dp(240)
             val img = android.widget.ImageView(a)
-            try { img.setImageBitmap(com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
+            try { img.setImageBitmap(LogoQr(a).encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, px, px)) } catch (e: Exception) { }
             img.contentDescription = "QR code to scan with the other device"
             addView(img, a.lp(w = 240, h = 240, top = 16).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
             addView(a.ghostButton("Copy code") {
