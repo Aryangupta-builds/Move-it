@@ -25,7 +25,7 @@ const Logo = ({ app }) => (
     <span className="cmp-logo" data-letter={app.name[0]}>
       <img src={app.logo} alt="" onError={(e) => { e.currentTarget.parentNode.classList.add("missing"); }} />
     </span>
-    {app.name}
+    <span className="cmp-name">{app.name}</span>
   </span>
 );
 
@@ -36,8 +36,7 @@ export default function Compare() {
         <h2>How Move It compares</h2>
         <p className="lead2">More than sending files between Windows and Android.</p>
       </div>
-      <p className="swipe">Swipe the table to see all apps →</p>
-      <div className="cmp" tabIndex="0" role="region" aria-label="Comparison table">
+      <div className="cmp" role="region" aria-label="Comparison table">
         <table>
           <thead><tr><td />{APPS.map((a) => <th scope="col" key={a.name}><Logo app={a} /></th>)}</tr></thead>
           <tbody>

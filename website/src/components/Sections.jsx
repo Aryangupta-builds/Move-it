@@ -1,7 +1,7 @@
 import { useReveal, RELEASES_URL } from "../hooks.js";
 import { FAQ_GROUPS, STORY, FEATURES, HOW, CTA, FOOT, ISSUES, EMAIL, GH, HERO } from "../content.js";
 import * as I from "./Icons.jsx";
-import { WinBtn, AndBtn } from "./Dl.jsx";
+import { BottomButtons } from "./Dl.jsx";
 
 export function Section({ id, title, lead, className = "", children }) {
   const ref = useReveal();
@@ -45,9 +45,9 @@ export function Faq({ apk }) {
     </Section>
   );
 }
-export const FinalCta = ({ apk }) => (
+export const FinalCta = ({ os, apk }) => (
   <Section id="download" title={CTA.title} lead={CTA.body} className="cta">
-    <div className="btns"><WinBtn /><AndBtn apk={apk} cls="outline" /></div>
+    <div className="btns"><BottomButtons os={os} apk={apk} /></div>
     <p className="muted">{HERO.req} · <a href={RELEASES_URL}>All releases</a>{apk.version && " · Android " + apk.version}</p>
   </Section>
 );

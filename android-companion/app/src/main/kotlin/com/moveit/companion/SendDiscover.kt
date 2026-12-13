@@ -73,7 +73,7 @@ class RadarView(c: Context) : View(c) {
 
     private fun drawSweep(g: Canvas, cx: Float, cy: Float, r: Float) {
         val acc = Theme.acc and 0x00FFFFFF
-        p.style = Paint.Style.FILL; p.color = acc or 0x0A000000; g.drawCircle(cx, cy, r, p)
+        // no tinted disc behind the rings: the radar stays the same colour as the screen (black in dark mode)
         p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d; p.color = Theme.line
         for (k in floatArrayOf(0.43f, 0.71f, 1f)) g.drawCircle(cx, cy, r * k, p)
         p.style = Paint.Style.FILL
@@ -284,10 +284,33 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
     private fun androidLoop(g: Int, st: AtomicBoolean) {
         val mine = P2p.localIps()
         while (!st.get()) {
+            idlePhones(g, mine)
             val t0 = SystemClock.elapsedRealtime()
             P2pDiscovery.find(2500, { f -> if (f.ip !in mine) ui.post { if (g == gen) seen(false, f.ip, f.name, f.port, true) } }, st)
             if (!st.get() && SystemClock.elapsedRealtime() - t0 < 1000L) { try { Thread.sleep(1000L) } catch (e: InterruptedException) { return } }   // the network was not usable: do not spin
         }
+    }
+
+    // phones that have MOVE IT open but are not on the Receive page
+    private fun idlePhones(g: Int, mine: Collection<String>) {
+        var s: DatagramSocket? = null
+        try {
+            s = DatagramSocket(); s.broadcast = true; s.soTimeout = 600
+            val q = "MOVEIT-HERE?".toByteArray(Charsets.UTF_8)
+            for (t in P2p.broadcasts()) try { s.send(DatagramPacket(q, q.size, t, P2pPresence.PORT)) } catch (x: Exception) { }
+            val buf = ByteArray(512)
+            val end = SystemClock.elapsedRealtime() + 600
+            while (SystemClock.elapsedRealtime() < end) {
+                val pk = DatagramPacket(buf, buf.size); s.receive(pk)
+                val j = JSONObject(String(pk.data, 0, pk.length, Charsets.UTF_8))
+                val ip = pk.address.hostAddress
+                if (j.optString("app") == "moveit-here" && ip != null && ip !in mine) ui.post {
+                    val old = devs["a$ip"]
+                    val receiving = old != null && old.ready && SystemClock.elapsedRealtime() - old.seen < STALE_MS
+                    if (g == gen && !receiving) seen(false, ip, j.optString("name", "Android phone").take(60), P2p.TCP_PORT, false)
+                }
+            }
+        } catch (e: Exception) { } finally { s?.close() }
     }
 
     private fun seen(windows: Boolean, ip: String, name: String, port: Int, ready: Boolean) {
@@ -359,6 +382,7 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
             st == 1 -> "Checking…" to Theme.grey
             st == 2 -> "No longer answering" to Theme.warn
             d.ready -> "Ready to receive" to Theme.ok
+            !d.windows -> "Open Receive on that phone" to Theme.grey
             else -> "MOVE IT is open. Tap to start receiving." to Theme.grey
         }
         val platform = if (d.windows) "Windows laptop" else "Android phone"
@@ -406,23 +430,67 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
         m.removeAllViews()
         if (!manualOpen) { m.visibility = View.GONE; return }
         m.visibility = View.VISIBLE
-        m.addView(a.label("Windows laptop", 14f, Theme.ink, true), a.lp(top = 16))
-        m.addView(a.label("Use the code or address shown on the laptop's Receive page.", 12f, Theme.grey), a.lp(top = 2))
-        m.addView(a.ghostButton("Enter the laptop code") { endScan(false); a.sendToLaptopManual() })
-        m.addView(a.label("Android phone", 14f, Theme.ink, true), a.lp(top = 16))
-        m.addView(a.label("Type the address shown on the other phone, for example 192.168.43.1.", 12f, Theme.grey), a.lp(top = 2))
-        val e = a.field(m, "Address of the other phone", InputType.TYPE_CLASS_TEXT)
-        m.addView(a.primaryButton("Send to this address") {
-            val ip = e.text.toString().trim()
-            if (ip.isEmpty()) { extra = "Type the address of the other phone first."; updateStatus() }
-            else { endScan(false); a.sendToAndroidAddress(ip) }
+        m.addView(a.label("6-digit code", 14f, Theme.ink, true), a.lp(top = 16))
+        m.addView(a.label("Shown on the Receive page of the phone or laptop.", 12f, Theme.grey), a.lp(top = 2))
+        val e = a.field(m, "000000", InputType.TYPE_CLASS_NUMBER)
+        m.addView(a.primaryButton("Connect") {
+            val code = e.text.toString().filter { it.isDigit() }
+            if (code.length != 6) { extra = "Type all 6 digits."; updateStatus() }
+            else connectByCode(code)
         })
+    }
+
+    private var codeSearch = false
+
+    // one code for both: asks Android phones and Windows laptops at the same time
+    private fun connectByCode(code: String) {
+        if (codeSearch) return
+        codeSearch = true
+        endScan(false)
+        extra = "Looking for code $code…"; updateStatus()
+        val g = gen
+        val done = AtomicBoolean(false)
+        val mine = P2p.localIps()
+        val phones = Thread {
+            P2pDiscovery.find(5000, { f ->
+                if (f.ip !in mine && done.compareAndSet(false, true)) ui.post { if (g == gen) a.sendToAndroidAddress(f.ip) }
+            }, done, code)
+        }
+        val laptops = Thread {
+            var s: DatagramSocket? = null
+            try {
+                s = DatagramSocket(); s.broadcast = true; s.soTimeout = 500
+                val q = "MOVEIT-CODE:$code".toByteArray(Charsets.UTF_8)
+                val targets = P2p.broadcasts()
+                val buf = ByteArray(512)
+                for (round in 0 until 10) {
+                    if (done.get()) break
+                    if (round % 3 == 0) for (t in targets) try { s.send(DatagramPacket(q, q.size, t, 50509)) } catch (x: Exception) { }
+                    try {
+                        val pk = DatagramPacket(buf, buf.size); s.receive(pk)
+                        val j = JSONObject(String(pk.data, 0, pk.length, Charsets.UTF_8))
+                        val ip = pk.address.hostAddress
+                        if (j.optString("app") == "moveit-code" && ip != null && done.compareAndSet(false, true))
+                            ui.post { if (g == gen) a.sendToLaptopCode(ip, j.optInt("port", 50507), code) }
+                    } catch (x: SocketTimeoutException) { } catch (x: JSONException) { }
+                }
+            } catch (x: Exception) { } finally { s?.close() }
+        }
+        phones.start(); laptops.start()
+        Thread {
+            phones.join(); laptops.join()
+            ui.post {
+                codeSearch = false
+                if (g == gen && !done.get()) { extra = "No device found with this code. Check the code and that both are on the same Wi-Fi."; updateStatus() }
+            }
+        }.start()
     }
 
     // ---------------- choosing a device ----------------
     private fun pick(d: Dev, st: Int) {
         if (connectingKey != null) return
         if (st != 0) { extra = "That device is not answering. Retry the scan."; updateStatus(); return }
+        if (!d.windows && !d.ready) { extra = "Open Receive on " + d.name + ", then tap it again."; updateStatus(); return }
         extra = ""
         if (d.windows) {
             val k = keyOf(d)

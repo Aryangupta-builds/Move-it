@@ -242,6 +242,10 @@ class P2pReceiver(
      * Opens the receiving port. Returns at once: everything slow (opening the port, clearing old unfinished files) runs on a background thread.
      * The result arrives through [state] / the onState callback. Calling it again while it is starting or ready does nothing.
      */
+    /** 6-digit code shown on the Receive page; a sender that types it finds this phone. It only locates: the person still has to accept. */
+    val shareCode: String = String.format(java.util.Locale.US, "%06d", java.security.SecureRandom().nextInt(1000000))
+    private val wrongCodes = HashSet<String>()
+
     fun start() {
         var g = 0
         synchronized(lock) {
@@ -333,7 +337,10 @@ class P2pReceiver(
                 val pk = DatagramPacket(buf, buf.size)
                 sock.receive(pk)
                 val msg = String(pk.data, 0, pk.length, Charsets.UTF_8)
-                if (msg == "MOVEIT-P2P?") {
+                val typed = msg.removePrefix("MOVEIT-P2P?")
+                val asked = msg.startsWith("MOVEIT-P2P?") && typed.isNotEmpty()
+                if (asked && typed != shareCode && wrongCodes.size < 10) wrongCodes.add(typed)
+                if (msg == "MOVEIT-P2P?" || (asked && typed == shareCode && wrongCodes.size < 10)) {
                     val reply = JSONObject().put("app", "moveit-p2p").put("name", myName).put("port", P2p.TCP_PORT).toString().toByteArray(Charsets.UTF_8)
                     sock.send(DatagramPacket(reply, reply.size, pk.address, pk.port))
                 }
@@ -1165,14 +1172,40 @@ object P2pSender {
     }
 }
 
+/** While the app is open (any page), answers "who is here?" so the phone is listed as nearby. It accepts no files. */
+object P2pPresence {
+    const val PORT = 50513
+    @Volatile private var sock: DatagramSocket? = null
+
+    @Synchronized fun start(name: String) {
+        if (sock != null) return
+        val s = try {
+            DatagramSocket(null as java.net.SocketAddress?).apply { reuseAddress = true; bind(InetSocketAddress(PORT)) }
+        } catch (e: Exception) { return }
+        sock = s
+        Thread {
+            val buf = ByteArray(64)
+            val reply = JSONObject().put("app", "moveit-here").put("name", name).toString().toByteArray(Charsets.UTF_8)
+            try {
+                while (!s.isClosed) {
+                    val pk = DatagramPacket(buf, buf.size); s.receive(pk)
+                    if (String(pk.data, 0, pk.length, Charsets.UTF_8) == "MOVEIT-HERE?") s.send(DatagramPacket(reply, reply.size, pk.address, pk.port))
+                }
+            } catch (e: Exception) { } finally { s.close() }
+        }.apply { isDaemon = true }.start()
+    }
+
+    @Synchronized fun stop() { sock?.close(); sock = null }
+}
+
 object P2pDiscovery {
     /** Asks every phone on the network to answer, for [ms] milliseconds. [stop] = true ends it early. */
-    fun find(ms: Int, onFound: (P2pFound) -> Unit, stop: AtomicBoolean) {
+    fun find(ms: Int, onFound: (P2pFound) -> Unit, stop: AtomicBoolean, code: String = "") {
         var s: DatagramSocket? = null
         try {
             s = DatagramSocket(null as java.net.SocketAddress?)
             s.reuseAddress = true; s.bind(InetSocketAddress(0)); s.broadcast = true; s.soTimeout = 400
-            val q = "MOVEIT-P2P?".toByteArray(Charsets.UTF_8)
+            val q = "MOVEIT-P2P?$code".toByteArray(Charsets.UTF_8)
             val targets = P2p.broadcasts()
             val end = System.currentTimeMillis() + ms; var lastSend = 0L
             val seen = HashSet<String>(); val buf = ByteArray(512)

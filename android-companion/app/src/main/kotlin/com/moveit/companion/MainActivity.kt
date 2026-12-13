@@ -727,6 +727,18 @@ class MainActivity : Activity() {
         chooseMode(false)
     }
 
+    private fun startPresence() {
+        val own = getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: ""
+        P2pPresence.start((if (own.isNotBlank()) own else android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim().take(40))
+    }
+
+    internal fun sendToLaptopCode(ip: String, port: Int, code: String) {
+        pairName = null
+        selectedForPc = if (SendSelection.items.isEmpty()) null else ArrayList(SendSelection.items)
+        pickMode = true
+        onQrText("http://$ip:$port/?c=$code")
+    }
+
     /** Phase B3: one QR button for both kinds. A Move It phone code (moveitp2p://) goes to the phone-to-phone sender, anything else is handled as a laptop pairing code. */
     internal fun scanSendQr() {
         scanQr("Point at the QR code on the other device") { t ->
@@ -926,7 +938,7 @@ class MainActivity : Activity() {
         val cards = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
         val list = listOf(
             homeCard(0, 1, "Send", "Send photos, videos and files from this ${deviceWord}.", "Send") { chooseSend() },
-            homeCard(1, 0, "Receive", "Receive files on this ${deviceWord}.", "Receive") { chooseReceive() }
+            homeCard(1, 0, "Receive", "Get files from a phone or laptop.", "Receive") { chooseReceive() }
         )
         for (c in list) cards.addView(c, if (wide) LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = dp(7); it.marginEnd = dp(7) } else LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
         t.addView(cards, LinearLayout.LayoutParams(-1, -2))
@@ -1637,8 +1649,8 @@ class MainActivity : Activity() {
 
     override fun onStart() { super.onStart(); ChatLock.back(this, ChatEngine.inPages) }
     override fun onStop() { if (!isChangingConfigurations) ChatLock.left(); super.onStop() }
-    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); SendDiscoverUi.current?.resume(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
-    override fun onPause() { nearOn = false; findOn = false; SendDiscoverUi.current?.pause(); try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
+    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); startPresence(); SendDiscoverUi.current?.resume(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
+    override fun onPause() { nearOn = false; findOn = false; P2pPresence.stop(); SendDiscoverUi.current?.pause(); try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
     // Some phones refuse it (for example when tethering is blocked): then the manual guide below opens.

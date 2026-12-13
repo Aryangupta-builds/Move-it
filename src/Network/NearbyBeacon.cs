@@ -11,6 +11,9 @@ namespace MoveIt;
 public static class Nearby
 {
     public const int BeaconPort = 50509;
+    static volatile string? shareCode;   // pairing code of the running Receive page
+    static HashSet<string> wrongCodes = new();
+    public static void SetCode(string? code) { shareCode = code; wrongCodes = new(); }
     static readonly object gate = new();
     static CancellationTokenSource? cts;
     public static Action<string>? Wake;   // set by the main window: "files" = open the phone file receive page, "all" = open the Android migration page
@@ -35,6 +38,15 @@ public static class Nearby
                     var r = await u.ReceiveAsync(token);
                     var msg = Encoding.ASCII.GetString(r.Buffer);
                     if (msg.StartsWith("MOVEIT-WAKE:")) { try { Wake?.Invoke(msg.Substring(12)); } catch { } continue; }   // a phone tapped this laptop while it was not on the Receive page
+                    if (msg.StartsWith("MOVEIT-CODE:"))
+                    {
+                        var want = shareCode;
+                        if (want == null || wrongCodes.Count >= 10) continue;
+                        if (msg.Substring(12) != want) { wrongCodes.Add(msg.Substring(12)); continue; }
+                        var found = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { app = "moveit-code", port = WebShare.Port }));
+                        await u.SendAsync(found, found.Length, r.RemoteEndPoint);
+                        continue;
+                    }
                     if (msg != "MOVEIT-NEARBY?") continue;
                     string name; try { name = deviceName(); } catch { name = Environment.MachineName; }
                     var json = JsonSerializer.Serialize(new { app = "moveit", name, port = WebShare.Port, ready = Volatile.Read(ref receivers) > 0 });

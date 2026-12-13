@@ -52,18 +52,19 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
                 ln(12f, 7.5f, 12f, 12f); ln(12f, 12f, 15.5f, 14f)
             }
             "settings", "gear" -> {
-                // the gear of the laptop app (Windows E713): 8 teeth around a ring with a round hole. Used for the Settings tab.
+                // a clean gear (like the laptop app's Settings icon): 8 flat teeth with soft corners around a ring, round hole in the middle
                 val gp = Path()
-                for (k in 0 until 8) {
-                    val a = k * 45.0
-                    fun pt(r: Float, d: Double): FloatArray { val t = Math.toRadians(a + d); return floatArrayOf(12f * u + (r * u * Math.cos(t)).toFloat(), 12f * u + (r * u * Math.sin(t)).toFloat()) }
-                    val p1 = pt(7.2f, -15.0); val p2 = pt(9.8f, -10.0); val p3 = pt(9.8f, 10.0); val p4 = pt(7.2f, 15.0)
-                    if (k == 0) gp.moveTo(p1[0], p1[1]) else gp.lineTo(p1[0], p1[1])
-                    gp.lineTo(p2[0], p2[1]); gp.lineTo(p3[0], p3[1]); gp.lineTo(p4[0], p4[1])
+                val steps = 288
+                for (k in 0..steps) {
+                    val t = Math.PI * 2 * k / steps
+                    val wave = Math.max(-1.0, Math.min(1.0, Math.sin(8 * t) * 2.2))   // flat top and flat valley, soft sides
+                    val rr = (8.3 + 1.6 * wave).toFloat()
+                    val x = 12f * u + rr * u * Math.cos(t).toFloat(); val y = 12f * u + rr * u * Math.sin(t).toFloat()
+                    if (k == 0) gp.moveTo(x, y) else gp.lineTo(x, y)
                 }
                 gp.close()
                 g.drawPath(gp, line)
-                g.drawCircle(12f * u, 12f * u, 3.1f * u, line)
+                g.drawCircle(12f * u, 12f * u, 3.2f * u, line)
             }
             "sliders" -> {
                 ln(5f, 7f, 19f, 7f); ln(5f, 12f, 19f, 12f); ln(5f, 17f, 19f, 17f)

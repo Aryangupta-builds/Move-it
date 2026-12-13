@@ -32,6 +32,7 @@ export const Globe = (p) => <svg {...base} {...p}><circle cx="12" cy="12" r="9" 
 
 const solid = { viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true };
 export const WindowsLogo = (p) => <svg {...solid} {...p}><path d="M3 5.6l8.1-1.1v7.2H3zM12.2 4.4L21 3.2v8.5h-8.8zM3 12.6h8.1v7.2L3 18.7zM12.2 12.6H21v8.6l-8.8-1.2z" /></svg>;
+export const Windows11Logo = (p) => <svg {...solid} {...p}><path d="M3 3h8.4v8.4H3zM12.6 3H21v8.4h-8.4zM3 12.6h8.4V21H3zM12.6 12.6H21V21h-8.4z" /></svg>;
 export const AndroidLogo = (p) => (
   <svg {...solid} {...p}>
     <path d="M6.3 8.6a5.7 5.7 0 0 1 11.4 0z" />

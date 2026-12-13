@@ -28,7 +28,39 @@ static class XlsxTemplate
             }
             void Text(string name, string xml) => Put(name, new UTF8Encoding(false).GetBytes(xml));
 
-            Text("xl/worksheets/sheet1.xml", Read("xl/worksheets/sheet1.xml").Replace("Move It  |  Storage Dashboard", branded ? "Move It  |  Storage Dashboard" : "Storage Dashboard").Replace("{{INFO}}", E(info)).Replace("{{FOOT}}", E(footer)));
+            var sheet1 = Read("xl/worksheets/sheet1.xml").Replace("Move It  |  Storage Dashboard", branded ? "Move It  |  Storage Dashboard" : "Storage Dashboard").Replace("{{INFO}}", E(info)).Replace("{{FOOT}}", E(footer));
+            // The dashboard cells are formulas. A file opened from the web / e-mail (Excel Protected View) or on a phone shows them EMPTY until
+            // Excel recalculates, so the answer is written into every formula cell as well (the "cached value"). Excel still recalculates on open.
+            var fileList = files.Select(r => r.ToList()).ToList();
+            var cache = new Dictionary<string, (string? S, double? N)>();
+            (string? S, double? N) Sv(string v) => (v, null); (string? S, double? N) Nv(double v) => (null, v);
+            cache["B6"] = driveGb is { } dg0 ? Nv(dg0) : Sv("-");
+            cache["G6"] = driveGb is { } dg1 ? Nv(Math.Round(dg1 - (freeGb ?? 0), 2)) : Sv("-");
+            cache["L6"] = freeGb is { } fg0 ? Nv(fg0) : Sv("-");
+            cache["Q6"] = driveGb is { } dg2 && dg2 > 0 ? Nv(1 - (freeGb ?? 0) / dg2) : Sv("-");
+            double maxGb = 0.01; foreach (var fr in fileList.Take(6)) if (fr.Count > 1 && fr[1] is double g0 && g0 > maxGb) maxGb = g0;
+            for (int k = 0; k < 6; k++)
+            {
+                int row = 23 + k;
+                if (k < fileList.Count && fileList[k].Count > 2)
+                {
+                    var fr = fileList[k]; double gb = fr[1] is double g1 ? g1 : 0;
+                    cache["B" + row] = Sv(fr[0]?.ToString() ?? ""); cache["M" + row] = Nv(gb);
+                    cache["O" + row] = Sv(new string('\u2588', (int)Math.Round(gb / maxGb * 22))); cache["S" + row] = Sv(fr[2]?.ToString() ?? "");
+                }
+                else { cache["B" + row] = Sv(""); cache["M" + row] = Sv(""); cache["O" + row] = Sv(""); cache["S" + row] = Sv(""); }
+            }
+            sheet1 = Regex.Replace(sheet1, "<c r=\"([A-Z]+\\d+)\" s=\"(\\d+)\"><f>(.*?)</f><v></v></c>", m =>
+            {
+                if (!cache.TryGetValue(m.Groups[1].Value, out var cv)) return m.Value;
+                var at = $"<c r=\"{m.Groups[1].Value}\" s=\"{m.Groups[2].Value}\"";
+                return cv.N is { } nv ? at + $"><f>{m.Groups[3].Value}</f><v>{nv.ToString(CultureInfo.InvariantCulture)}</v></c>"
+                                      : at + $" t=\"str\"><f>{m.Groups[3].Value}</f><v>{E(cv.S ?? "")}</v></c>";
+            }, RegexOptions.Singleline);
+            // nothing over 50 MB: say so in the first line instead of leaving the box empty (a plain text cell, no formula)
+            if (fileList.Count == 0)
+                sheet1 = Regex.Replace(sheet1, "<c r=\"B23\" s=\"(\\d+)\" t=\"str\"><f>.*?</f><v></v></c>", m => $"<c r=\"B23\" s=\"{m.Groups[1].Value}\" t=\"inlineStr\"><is><t>No file bigger than 50 MB was found in this scan.</t></is></c>", RegexOptions.Singleline);
+            Text("xl/worksheets/sheet1.xml", sheet1);
             if (logo != null) Put("xl/media/image1.png", logo);
 
             // data sheets: keep header rows, take the cell styles from template rows 4 (header) and 5 (data)

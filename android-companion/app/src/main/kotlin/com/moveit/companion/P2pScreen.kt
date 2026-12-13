@@ -594,8 +594,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     fun showReceive(fromPc: Boolean) {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
-        screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
-        progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this ${a.deviceWord}" else "From another phone to this ${a.deviceWord}")
+        screen("Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
+        progressCard("devices", "phone", "From a phone or laptop to this ${a.deviceWord}")
         val ips = P2p.localIps()
         if (fromPc || !showDirectOnReceive) showRadar(ips)
         if (!fromPc && showDirectOnReceive) card("No shared Wi-Fi? Use Wi-Fi Direct", "This ${a.deviceWord} makes its own direct link. The other phone scans the new QR code and joins it (Android 10 or newer on the sending phone). Not tested on all phones yet.") {
@@ -657,6 +657,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             onFinish = { r, res -> ui.post { if (g == gen) received(r, res) } },
             onRole = { _, role -> ui.post { if (g == gen) { closeRadar(); roleClash(role) } } },
             onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) { closeRadar(); status?.text = "Could not start receiving.\n" + (why ?: "unknown error"); setState("Failed", 3) } } })
+        status?.text = "Code: ${receiver.shareCode.take(3)} ${receiver.shareCode.drop(3)}\nType it on the sending device. This ${a.deviceWord} is visible as \"$deviceName\"."
         try {
             receiver.start(); rx = receiver
             a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -695,7 +696,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             addView(GlyphIcon(a, "chevron").apply { tint = Theme.ink; rotation = 180f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, FrameLayout.LayoutParams(a.dp(20), a.dp(20), Gravity.CENTER))
         }
         d.setContentView(FrameLayout(a).apply {
-            setBackgroundColor(Theme.field)
+            setBackgroundColor(if (Theme.dark) android.graphics.Color.BLACK else Theme.bg)   // pure black in dark mode: the radar and the screen are the same colour
             addView(android.widget.ScrollView(a).apply { isFillViewport = true; addView(column, FrameLayout.LayoutParams(-1, -2)) }, FrameLayout.LayoutParams(-1, -1))
             addView(back, FrameLayout.LayoutParams(a.dp(48), a.dp(48), Gravity.TOP or Gravity.START).also { it.setMargins(a.dp(16), a.dp(16), 0, 0) })
         })

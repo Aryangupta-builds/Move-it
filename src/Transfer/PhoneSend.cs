@@ -151,13 +151,13 @@ public static class PhoneSender
         return (list, bytes);
     }
 
-    public static async Task FindAsync(Action<PhoneFound> found, CancellationToken stop)
+    public static async Task FindAsync(Action<PhoneFound> found, CancellationToken stop, string code = "")
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
         cts.CancelAfter(6000);
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0)) { EnableBroadcast = true };
         var targets = Broadcasts();
-        var query = Encoding.UTF8.GetBytes("MOVEIT-P2P?");
+        var query = Encoding.UTF8.GetBytes("MOVEIT-P2P?" + code);
         var seen = new HashSet<string>();
         var asking = Task.Run(async () =>
         {
@@ -438,8 +438,8 @@ public sealed partial class MainWindow
             var pick = new Button { Content = "Choose files", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
             var folderBtn = new Button { Content = "Choose a folder", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
             var find = new Button { Content = "Find phones", Style = Sty("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
-            var address = new TextBox { PlaceholderText = "Phone address, e.g. 192.168.1.20" };
-            var direct = new Button { Content = "Send to this address", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            var address = new TextBox { PlaceholderText = "6-digit code shown on the phone" };
+            var direct = new Button { Content = "Connect and send", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
             chosen.Opacity = 0.75; status.Opacity = 0.9;
             Style Sty2(string k) => (Style)Application.Current.Resources[k];
             TextBlock Head(string n, string t) => new() { Text = n + "  " + t, Style = Sty("MiHeading"), FontSize = 18 };
@@ -704,7 +704,7 @@ public sealed partial class MainWindow
                         b.Click += async (_, _) => await Send(phone);
                         list.Children.Add(b);
                     }), token));
-                    if (sending == null) status.Text = list.Children.Count == 0 ? "No phone found. Type the address shown on the phone." : "Choose the phone.";
+                    if (sending == null) status.Text = list.Children.Count == 0 ? "No phone found. Type the 6-digit code shown on the phone." : "Choose the phone.";
                 }
                 catch (Exception ex) { status.Text = "Search failed: " + ex.Message; }
                 try { radar.Stop(); } catch { }
@@ -714,7 +714,19 @@ public sealed partial class MainWindow
             direct.Click += async (_, _) =>
             {
                 var ip = address.Text.Trim();
-                if (ip.Length > 0) await Send(new PhoneFound(ip, ip, PhoneSender.DefaultPort));
+                var code = ip.Replace(" ", "");
+                if (code.Length == 6 && code.All(char.IsDigit))
+                {
+                    if (sending != null) return;
+                    direct.IsEnabled = false; status.Text = "Looking for code " + code + "...";
+                    PhoneFound? match = null;
+                    try { await Task.Run(() => PhoneSender.FindAsync(p => match ??= p, finding.Token, code)); }
+                    catch (Exception ex) { status.Text = "Search failed: " + ex.Message; }
+                    direct.IsEnabled = true;
+                    if (match is PhoneFound m) await Send(m);
+                    else status.Text = "No phone found with this code. Both need the same Wi-Fi.";
+                }
+                else if (ip.Length > 0) await Send(new PhoneFound(ip, ip, PhoneSender.DefaultPort));
             };
             // Close or Back while sending cancels the transfer and leaves the page
             // Ctrl+V: files or folders copied in File Explorer are added the same way as dropped ones

@@ -88,3 +88,33 @@ export function useOs() {
   const [os] = useState(detectOs);
   return os;
 }
+
+// "11", "10" or null (not Windows, or the browser does not say). Only Chromium browsers can tell: platformVersion 13 or higher is Windows 11.
+export function useWinVer() {
+  const [v, setV] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const uad = typeof navigator !== "undefined" && navigator.userAgentData;
+    if (uad && uad.getHighEntropyValues) {
+      uad.getHighEntropyValues(["platformVersion"]).then((r) => {
+        if (!live || !/windows/i.test(uad.platform || "")) return;
+        const major = parseInt(String(r.platformVersion || "0").split(".")[0], 10);
+        setV(major >= 13 ? "11" : "10");
+      }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, []);
+  return v;
+}
+
+// The page always follows the phone / computer theme (no switch): data-theme on <html> is kept in step with the system setting.
+export function useSystemTheme() {
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => { document.documentElement.dataset.theme = mq.matches ? "dark" : "light"; };
+    apply();
+    if (mq.addEventListener) mq.addEventListener("change", apply); else mq.addListener(apply);
+    return () => { if (mq.removeEventListener) mq.removeEventListener("change", apply); else mq.removeListener(apply); };
+  }, []);
+}
