@@ -185,7 +185,8 @@ class P2pRequest(
     val sender: String, val fromPc: Boolean, val migrate: Boolean, val code: String, val count: Int, val bytes: Long,
     val cats: List<Triple<String, Int, Long>>, val preview: List<String>, val session: String, val resumable: Boolean = false
 )
-class P2pProgress(val done: Long, val total: Long, val file: String, val index: Int, val count: Int, val cat: String = "", val ati: AtiStats? = null)
+/** fileSize / fileDone: size and bytes done of the current file, -1 when not known (Phase B6, display only) */
+class P2pProgress(val done: Long, val total: Long, val file: String, val index: Int, val count: Int, val cat: String = "", val ati: AtiStats? = null, val fileSize: Long = -1L, val fileDone: Long = -1L)
 
 /** kind: 1 finished, 2 failed, 3 rejected or cancelled */
 class P2pResult(
@@ -540,7 +541,7 @@ class P2pReceiver(
                         val joined = P2pParallel.receive(ss, out.channel, size, asked, keys.recv, index, ati, { !running.get() }) { n ->
                             done = before + n; wireIn = wireBefore + n
                             val now = System.currentTimeMillis()
-                            if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats)) }
+                            if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats, size.toLong(), n.toLong())) }
                         }
                         val end = din.readInt()
                         if (end == 0) { sum = ByteArray(32); din.readFully(sum); complete = joined != null && MessageDigest.isEqual(sum, joined) }
@@ -583,7 +584,7 @@ class P2pReceiver(
                             }
                         }
                         val now = System.currentTimeMillis()
-                        if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats)) }
+                        if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats, size.toLong(), got.toLong())) }
                     }
                     if (wr != null) { wr.finish(); val we = wr.error; if (we != null) { if (isFull(we)) throw we; broken = we } }
                 } catch (e: Exception) {
@@ -1027,9 +1028,11 @@ object P2pSender {
                     if (a == 1) { sent++; sentBytes += sz } else if (a == 0) skipped++ else failed++
                 }
             }
+            val prefix = LongArray(items.size + 1)   // Phase B6: bytes of the files before file i (done minus this = bytes of the current file)
+            for (k in items.indices) prefix[k + 1] = prefix[k] + items[k].size
             fun tick(f: P2pItem, i: Int) {
                 val now = System.currentTimeMillis()
-                if (now - lastTick > 250) { lastTick = now; ati.observe(wire); progress(P2pProgress(done, total, f.name, i + 1, items.size, f.cat, ati.stats)) }
+                if (now - lastTick > 250) { lastTick = now; ati.observe(wire); progress(P2pProgress(done, total, f.name, i + 1, items.size, f.cat, ati.stats, f.size, (done - prefix[i]).coerceIn(0L, maxOf(0L, f.size)))) }
             }
             for ((i, f) in items.withIndex()) {
                 if (cancel.get()) throw IOException("Cancelled")

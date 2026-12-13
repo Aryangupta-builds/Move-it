@@ -7,12 +7,10 @@ const APPS = [
 ];
 const ROWS = [
   ["Open source", true, true, true, true],
-  ["Works over internet", true, false, true, true],
   ["No account", true, true, true, true],
-  ["Unlimited file size", true, true, true, true],
+  ["Works over the internet", true, false, true, true],
   ["Send folders", true, true, true, true],
   ["Move a whole Windows PC", true, false, false, false],
-  ["Chat with device groups", true, false, false, false],
   ["Cleanup, backup and driver tools", true, false, false, false],
 ];
 
@@ -38,20 +36,20 @@ export default function Compare() {
         <h2>How Move It compares</h2>
         <p className="lead2">More than sending files between Windows and Android.</p>
       </div>
-      <div className="cmp">
+      <p className="swipe">Swipe the table to see all apps →</p>
+      <div className="cmp" tabIndex="0" role="region" aria-label="Comparison table">
         <table>
           <thead><tr><td />{APPS.map((a) => <th scope="col" key={a.name}><Logo app={a} /></th>)}</tr></thead>
           <tbody>
             {ROWS.map(([f, ...v]) => <tr key={f}><th scope="row">{f}</th>{v.map((x, i) => <td key={APPS[i].name}><Mark on={x} /></td>)}</tr>)}
             <tr>
               <th scope="row">Platforms</th>
-              <td>Windows, Android<small>Penguin’s still packing 🐧</small></td>
+              <td>Windows, Android</td>
               <td>Windows, Mac, Linux, iOS, Android</td>
               <td>Windows, Mac, Linux, iOS, Android</td>
               <td>Any browser</td>
             </tr>
           </tbody>
-          <tfoot><tr><td /><td><a className="cmp-btn" href="#download">Try now</a></td><td colSpan="3" /></tr></tfoot>
         </table>
       </div>
       <p className="cmp-note">Compared in December 2026. Features of other apps can change.</p>

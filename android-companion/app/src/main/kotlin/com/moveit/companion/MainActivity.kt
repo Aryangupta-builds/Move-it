@@ -146,6 +146,7 @@ class MainActivity : Activity() {
     private var browsePick = false             // pickMode with the category browser instead of the system picker
     @Volatile private var pickedJobs: List<Job>? = null
     private var sharedForPc: List<Uri>? = null   // files from "Share > Move It" waiting for a laptop to connect
+    private var selectedForPc: List<P2pItem>? = null   // Phase B2: files chosen on the first Send screen, waiting for a laptop to connect (keeps folder paths)
     private var stage = 0                     // 0 = choose Wireless or USB cable, 1 = USB cable guide, 2 = pair with the laptop
     private var pageV: LinearLayout? = null           // generic full page (showPage)
     private var titleV: TextView? = null              // big page title under the header
@@ -450,7 +451,7 @@ class MainActivity : Activity() {
         pillV?.visibility = View.VISIBLE; stepsView.visibility = View.VISIBLE; showScan(connected); updateNav(-1)
         headView?.visibility = View.VISIBLE; backPill?.visibility = View.VISIBLE; headRight?.visibility = View.GONE
         titleV?.text = when (n) { 0 -> "Send files to a Windows laptop"; 1 -> "Connect with a USB cable"; else -> "Pair with the laptop" }; titleV?.visibility = View.VISIBLE
-        backAction = { chooseSend() }
+        backAction = { if (SendSelection.items.isNotEmpty()) showSendDiscovery() else chooseSendTarget() }   // Phase B3: Back returns to the device search when files are chosen
         if (n == 0) { pickMode = false; browsePick = false }
         c1v.visibility = if (n == 0) View.VISIBLE else View.GONE
         c3v.visibility = if (n == 1) View.VISIBLE else View.GONE
@@ -520,6 +521,7 @@ class MainActivity : Activity() {
 
     // ---------------- home, history, settings ----------------
     private fun hideMainViews() {
+        if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED   // Phase B9: screens other than Home may turn on a phone
         for (v in listOf(c1v, c2v, c3v)) v.visibility = View.GONE
         homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
         pillV?.visibility = View.GONE; stepsView.visibility = View.GONE; showScan(false); updateNav(-1)
@@ -533,9 +535,10 @@ class MainActivity : Activity() {
 
     internal fun showHome() {
         chatCard?.visibility = if (ChatMode.enabled(this)) View.VISIBLE else View.GONE
-        stage = 0; pickMode = false; sharedForPc = null
+        stage = 0; pickMode = false; sharedForPc = null; selectedForPc = null; pairName = null; cancelPair(); SendSelection.clear()   // Phase B2: Home = start over, no old choice stays
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
+        if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT   // Home stays upright, as before
         headView?.visibility = View.VISIBLE; backPill?.visibility = View.GONE; headRight?.visibility = View.VISIBLE; titleV?.visibility = View.GONE; aurora.visibility = View.GONE
         setColumn(true)
         cardsPop()
@@ -638,19 +641,70 @@ class MainActivity : Activity() {
         minimumHeight = (resources.displayMetrics.heightPixels - dp(190)).coerceAtLeast(dp(360))
     }
 
-    // the Windows "Send to which device?" page: centred title + subtitle, then big glass cards
+    /** Phase B2: Send starts with the files (Select files / Select folder, summary, remove, Continue, Cancel). Phase B3: Continue opens the device discovery screen (showSendDiscovery). */
     internal fun chooseSend() {
+        selectedForPc = null
+        showPage("Send", { showHome() }, wide = tablet) {
+            SendSelectUi(this@MainActivity, this, onContinue = { showSendDiscovery() }, onCancel = { showHome() },
+                onMigration = { SendSelection.clear(); selectedForPc = null; chooseSendTarget() }).build()
+        }
+    }
+
+    /** Phase B3: after Continue the nearby devices are searched at once (radar, live list, QR and manual fallbacks). Without chosen files (Complete data migration) the old device chooser is used. */
+    internal fun showSendDiscovery() {
+        selectedForPc = null
+        if (SendSelection.items.isEmpty()) { chooseSendTarget(); return }
+        showPage("Send", { chooseSend() }, wide = true) {
+            titleV?.visibility = View.GONE
+            SendDiscoverUi(this@MainActivity, this, onBack = { chooseSend() }, onCancel = { showHome() }, onLink = { shareLink.show() }).build()
+        }
+    }
+
+    /** Phase B3: a Windows laptop was tapped on the discovery screen. The chosen files go along; the existing wake + Allow/Deny + code steps do the rest. False = nothing was started. */
+    internal fun sendToLaptop(ip: String, name: String, port: Int, ready: Boolean): Boolean {
+        if (running) { say("A transfer is running. Wait for it to finish."); return false }
+        if (overlayScreen.visibility == View.VISIBLE || SendSelection.items.isEmpty()) return false
+        selectedForPc = ArrayList(SendSelection.items); pickMode = true
+        showLaptopChoice(ip, Near(name, port, ready, SystemClock.elapsedRealtime()))
+        return true
+    }
+
+    /** Phase B3: "Connect manually > Windows laptop": the existing pairing page (QR / address / code) with the chosen files */
+    internal fun sendToLaptopManual() {
+        pairName = null
+        selectedForPc = if (SendSelection.items.isEmpty()) null else ArrayList(SendSelection.items)
+        chooseMode(false)
+    }
+
+    /** Phase B3: one QR button for both kinds. A Move It phone code (moveitp2p://) goes to the phone-to-phone sender, anything else is handled as a laptop pairing code. */
+    internal fun scanSendQr() {
+        scanQr("Point at the QR code on the other device") { t ->
+            if (!p2p.sendSelectedQr(t)) { pairName = null; selectedForPc = if (SendSelection.items.isEmpty()) null else ArrayList(SendSelection.items); pickMode = true; onQrText(t) }
+        }
+    }
+
+    internal fun sendToAndroid(f: P2pFound) = p2p.sendSelectedTo(f)
+    internal fun sendToAndroidAddress(ip: String) = p2p.sendSelectedAddress(ip)
+    internal fun sendToAndroidDirect() = p2p.sendSelected()      // the existing connect page: Wi-Fi Direct, QR, address
+    internal fun sendToAndroidUsb() = p2p.showLinkType()         // the existing USB cable path
+
+    // the Windows "Send to which device?" page: centred title + subtitle, then big glass cards.
+    // With files chosen on the first Send screen (Phase B2) they go along and are not asked for again; with none (Complete data migration) it works as before.
+    internal fun chooseSendTarget() {
         val who = if (tablet) "tablet" else "phone"
-        showPage("Send", { showHome() }, wide = true) {
+        val n = SendSelection.items.size
+        val files = n > 0
+        showPage("Send", { chooseSend() }, wide = true) {
             titleV?.visibility = View.GONE
             if (tablet) centreOnTablet()
-            addView(label("Send to which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
-            addView(label("Choose the device that receives from this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
+            addView(label(if (files) "Send " + (if (n == 1) "1 file" else "$n files") + " to which device?" else "Send to which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
+            addView(label((if (files) fmtBytes(SendSelection.totalBytes()) + " in total. " else "") + "Choose the device that receives from this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
             val row = AdaptiveRow(this@MainActivity, 1000, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { chooseMode(false) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Wireless, or with a USB cable.") { p2p.showLinkType() })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { pairName = null; selectedForPc = if (files) ArrayList(SendSelection.items) else null; chooseMode(false) })
+            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", if (files) "Wireless or Wi-Fi Direct." else "Wireless, or with a USB cable.") { if (files) p2p.sendSelected() else p2p.showLinkType() })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
             addView(row, lp())
+            if (files) addView(ghostButton("Android with a USB cable") { p2p.showLinkType() }, lp(top = 12))
             popIn(List(row.childCount) { row.getChildAt(it) })
         }
     }
@@ -829,7 +883,7 @@ class MainActivity : Activity() {
         t.removeAllViews()
         t.addView(TextView(this).apply { text = "Transfers"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(4)) })
         t.addView(TextView(this).apply { text = "Choose what you want to move and where."; textSize = ts(14f); setTextColor(GREY); setPadding(dp(2), 0, 0, dp(14)) })
-        val wide = resources.configuration.screenWidthDp >= 840
+        val wide = tablet && resources.configuration.screenWidthDp >= 840
         val cards = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
         val list = listOf(
             homeCard(0, 1, "Send", "Send photos, videos and files from this ${deviceWord}.", "Send") { chooseSend() },
@@ -873,8 +927,9 @@ class MainActivity : Activity() {
     private fun showDevices() {
         val d = devV ?: return
         d.removeAllViews()
-        d.addView(TextView(this).apply { text = "Devices"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(12)) })
         val list = PairedLaptops.list(this)
+        d.addView(TextView(this).apply { text = "Devices"; textSize = ts(22f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, dp(if (list.isEmpty()) 12 else 2)) })
+        if (list.isNotEmpty()) d.addView(TextView(this).apply { text = if (list.size == 1) "1 laptop remembered" else list.size.toString() + " laptops remembered"; textSize = ts(13f); setTextColor(GREY); setPadding(dp(2), 0, 0, dp(12)) })
         val now = SystemClock.elapsedRealtime()
         if (list.isEmpty()) {
             d.addView(section().apply {
@@ -893,9 +948,14 @@ class MainActivity : Activity() {
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
                             addView(TextView(this@MainActivity).apply { text = e.name; textSize = ts(16f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD) })
-                            addView(TextView(this@MainActivity).apply {
-                                text = "Windows laptop  \u2022  " + (if (near != null) "Online now" else "Not seen on this Wi-Fi") + "  \u2022  Pairing code"
-                                textSize = ts(13f); setTextColor(if (near != null) GREEN else GREY); setPadding(0, dp(4), 0, 0)
+                            val stCol = if (near != null) GREEN else GREY
+                            addView(LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, 0)
+                                addView(TextView(this@MainActivity).apply {
+                                    text = if (near != null) "Online now" else "Not seen on this Wi-Fi"; textSize = ts(11f); setTextColor(stCol); setTypeface(null, Typeface.BOLD)
+                                    setPadding(dp(8), dp(3), dp(8), dp(3)); background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor((stCol and 0x00FFFFFF) or 0x22000000) }
+                                })
+                                addView(TextView(this@MainActivity).apply { text = "Windows laptop"; textSize = ts(12f); setTextColor(GREY); setPadding(dp(8), 0, 0, 0) })
                             })
                         }, LinearLayout.LayoutParams(0, -2, 1f))
                     })
@@ -911,10 +971,20 @@ class MainActivity : Activity() {
         hideMainViews(); d.visibility = View.VISIBLE; updateNav(2); mainView.scrollTo(0, 0); fadeIn(d)
     }
 
+    private var histFilter = 0
+
+    private fun dayLabel(t: Long): String {
+        fun key(ms: Long): Int { val c = java.util.Calendar.getInstance(); c.timeInMillis = ms; return c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR) }
+        val now = System.currentTimeMillis()
+        val k = key(t)
+        return if (k == key(now)) "Today" else if (k == key(now - 86400000L)) "Yesterday" else java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(t))
+    }
+
     private fun showHistory() {
         val h = histV ?: return
         h.removeAllViews()
         val items = TransferHistory.list(this)
+        val filtered = items.filter { when (histFilter) { 1 -> it.dir.startsWith("Sent"); 2 -> !it.dir.startsWith("Sent"); else -> true } }   // Phase B8: All / Sent / Received
         // Windows: big title on the left, "Clear" button on the right
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(TextView(this).apply { text = "Transfer history"; textSize = ts(26f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); setPadding(dp(2), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -927,6 +997,22 @@ class MainActivity : Activity() {
             }
         })
         h.addView(head, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(16) })
+        if (items.isNotEmpty()) {   // Phase B8: counts of the saved records, then the filter
+            fun tile(n: Int, name: String, col: Int) = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(12)); background = box(Theme.card, 12)
+                addView(TextView(this@MainActivity).apply { text = n.toString(); textSize = ts(20f); setTextColor(col); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
+                addView(TextView(this@MainActivity).apply { text = name; textSize = ts(12f); setTextColor(GREY); gravity = Gravity.CENTER })
+            }
+            val tiles = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            tiles.addView(tile(items.count { it.status == "Completed" }, "Completed", GREEN), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = dp(5) })
+            tiles.addView(tile(items.count { it.status == "Cancelled" }, "Cancelled", AMBER), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = dp(5); it.marginEnd = dp(5) })
+            tiles.addView(tile(items.count { it.status != "Completed" && it.status != "Cancelled" }, "Failed", RED), LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = dp(5) })
+            h.addView(tiles, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+            h.addView(Segmented(this, listOf("All", "Sent", "Received"), histFilter) { i -> histFilter = i; showHistory() }, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(12) })
+        }
+        if (items.isNotEmpty() && filtered.isEmpty()) h.addView(section().apply {
+            addView(TextView(this@MainActivity).apply { text = if (histFilter == 1) "Nothing sent yet" else "Nothing received yet"; textSize = ts(15f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
+        })
         if (items.isEmpty()) {
             h.addView(section().apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -936,7 +1022,10 @@ class MainActivity : Activity() {
             })
         } else {
             val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
-            for (rec in items) {
+            var lastDay = ""
+            for (rec in filtered) {
+                val day = dayLabel(rec.time)
+                if (day != lastDay) { lastDay = day; h.addView(TextView(this).apply { text = day.uppercase(); textSize = ts(12f); setTextColor(GREY); setTypeface(null, Typeface.BOLD); setPadding(dp(4), dp(4), 0, dp(8)) }) }
                 val col = if (rec.status == "Completed") GREEN else if (rec.status == "Cancelled") AMBER else RED
                 val sent = rec.dir.startsWith("Sent")
                 h.addView(section().apply {
@@ -978,6 +1067,7 @@ class MainActivity : Activity() {
             "General" -> "sliders" to Theme.TILE_BLUE
             "Where files are saved" -> "download" to 0xFF16A34A.toInt()
             "Notifications", "Transfers" -> "bell" to 0xFFF59E0B.toInt()
+            "Transfer speed" -> "transfers" to Theme.TILE_BLUE
             "Background and permissions" -> "shield" to Theme.TILE_TEAL
             "Storage on this ${deviceWord}" -> "devices" to 0xFF0EA5E9.toInt()
             "Tools" -> "upload" to 0xFFEC4899.toInt()
@@ -1035,13 +1125,13 @@ class MainActivity : Activity() {
         val cards = ArrayList<Pair<Int, View>>()
         fun add(cat: Int, c: View) { cards.add(cat to c) }
         // Backup: the only tool section in Settings
-        add(2, settingsGroup("Backup", "Copies that stay with you: on this ${deviceWord}, a USB drive or a folder you choose.") {
+        add(3, settingsGroup("Backup", "Copies that stay with you: on this ${deviceWord}, a USB drive or a folder you choose.") {
             addView(actionRow("usb", "Backup full device", if (Distribution.FULL) "Files, contacts, calls, calendar and texts." else "Needs the full version (not on Google Play).") { backup.fullStart() }, lp(top = 8))
             addView(actionRow("folder", "Backup one file", "Copy a single file to a drive or folder.") { backup.oneStart() }, lp(top = 8))
             addView(actionRow("upload", "Restore from a backup", if (Distribution.FULL) "Put things back from a Move It backup." else "Needs the full version (not on Google Play).") { backup.restoreStart() }, lp(top = 8))
         })
         // Appearance
-        add(0, settingsGroup("Appearance", "System, light or dark.") {
+        add(1, settingsGroup("Appearance", "System, light or dark.") {
             addView(Segmented(this@MainActivity, listOf("System", "Light", "Dark"), Theme.pref(this@MainActivity)) { i ->
                 sp.edit().putInt("theme", i).apply(); recreate()
             }, lp(top = 8))
@@ -1064,12 +1154,12 @@ class MainActivity : Activity() {
             addView(nb, lp(top = 8))
         })
         // Link sharing
-        add(3, settingsGroup("Link sharing", "What goes out with a shared link.") {
+        add(4, settingsGroup("Link sharing", "What goes out with a shared link.") {
             addView(switchRow("MOVE IT card", "Share a picture card with the link: a padlock when it has a password, otherwise a preview of the file.", ShareCard.cardOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_card", v).apply() }, lp(top = 8))
             addView(switchRow("MOVE IT line before the link", "For apps that cannot send a picture: \"Shared with MOVE IT\" is put in front of the link.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).apply() }, lp(top = 8))
         })
         // Local Chat
-        add(4, settingsGroup("Local Chat", "Private messages and files between your paired devices.") {
+        add(5, settingsGroup("Local Chat", "Private messages and files between your paired devices.") {
             val chatOn = ChatMode.enabled(this@MainActivity)
             addView(switchRow("Local Chat", "Off: the Chat card is hidden, this $deviceWord does not listen for chat and no chat port is open.", chatOn) { v ->
                 ChatMode.setEnabled(this@MainActivity, v)
@@ -1082,7 +1172,7 @@ class MainActivity : Activity() {
             }
         })
         // Notifications
-        add(1, settingsGroup("Notifications", "What Move It tells you while it works.") {
+        add(7, settingsGroup("Notifications", "What Move It tells you while it works.") {
             addView(switchRow("Transfer finished notification", "Show a notification when a transfer ends.", TransferService.doneNoteOn(this@MainActivity)) { v -> sp.edit().putBoolean("note_done", v).apply() }, lp(top = 8))
             addView(switchRow("File name in the progress notification", "Off shows the percentage only.", TransferService.showFile(this@MainActivity)) { v -> sp.edit().putBoolean("note_file", v).apply() }, lp(top = 8))
             addView(actionRow("bell", "Notification settings", if (notif) "Progress notification: on" else "Progress notification: off") {
@@ -1093,7 +1183,20 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         // Background, permissions and where files go
-        add(1, settingsGroup("Background and permissions", "Keep transfers running, and where files are saved.") {
+        // Phase B7 fix: the speed profile the transfer engine already reads (Ati.selected); until now no screen could set it
+        add(2, settingsGroup("Transfer speed", "How hard Move It works during a transfer. Applies to the next transfer.") {
+            val profileInfo = listOf(
+                "Adaptive: Move It chooses from this ${deviceWord}'s own measurements (speed, battery, heat, memory).",
+                "Efficient: gentler on battery and heat, usually slower.",
+                "Balanced: a steady middle level.",
+                "Turbo: the fastest level. It is lowered by itself when this ${deviceWord} is hot or short of memory.")
+            val info = label(profileInfo[Ati.selected(this@MainActivity).ordinal], 12f, GREY, false)
+            addView(Segmented(this@MainActivity, listOf("Adaptive", "Efficient", "Balanced", "Turbo"), Ati.selected(this@MainActivity).ordinal) { i ->
+                Ati.setSelected(this@MainActivity, PerfProfile.values()[i.coerceIn(0, 3)]); info.text = profileInfo[i.coerceIn(0, 3)]
+            }, lp(top = 8))
+            addView(info, lp(top = 8))
+        })
+        add(2, settingsGroup("Background and permissions", "Keep transfers running, and where files are saved.") {
             addView(actionRow("sliders", "Background and battery", if (bg) "Background transfers: allowed" else "Background transfers: not allowed") {
                 try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
             }, lp(top = 8))
@@ -1103,18 +1206,21 @@ class MainActivity : Activity() {
                     .setMessage(P2pDiag.text().ifEmpty { "Nothing yet. Open a Receive screen first." } + "\n\nAddresses: " + P2p.localIps().joinToString(", ").ifEmpty { "none (no Wi-Fi, cable or USB tethering)" })
                     .setPositiveButton("Close", null).show()
             }, lp(top = 8))
-            addView(label("Where files are saved", 14f, WHITE, true), lp(top = 16))
-            addView(label("Sent to a laptop: the folder chosen in the Move It laptop app.\nReceived files: Downloads/MOVE IT. If a name is already there, both are kept and the new one gets (1).", 12f, GREY, false), lp(top = 4))
-            val space = try {
-                val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
-                fmtBytes(sf.availableBytes) + " free of " + fmtBytes(sf.totalBytes)
-            } catch (e: Exception) { "Could not read the free space." }
-            addView(label("Free space on this ${deviceWord}", 14f, WHITE, true), lp(top = 16))
-            addView(label(space, 12f, GREY, false), lp(top = 4))
-        
+        })
+        add(2, settingsGroup("Where files are saved", "") {
+            addView(label("Sent to a laptop: the folder chosen in the Move It laptop app.\nReceived files: Downloads/MOVE IT. If a name is already there, both are kept and the new one gets (1).", 13f, GREY, false), lp(top = 8))
+        })
+        add(2, settingsGroup("Storage on this ${deviceWord}", "") {
+            val sf = try { android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path) } catch (e: Exception) { null }
+            if (sf == null) addView(label("Could not read the free space.", 13f, GREY, false), lp(top = 8))
+            else {
+                val total = sf.totalBytes; val free = sf.availableBytes
+                addView(label(fmtBytes(free) + " free of " + fmtBytes(total), 14f, WHITE, true), lp(top = 8))
+                addView(android.widget.ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; progress = if (total > 0) ((total - free) * 1000 / total).toInt().coerceIn(0, 1000) else 0 }, lp(h = 10, top = 8))
+            }
         })
         // Privacy and security
-        add(5, settingsGroup("Privacy and security", "Encryption, texts and history.") {
+        add(6, settingsGroup("Privacy and security", "Encryption, texts and history.") {
             addView(label("Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest Move It (the app tells you when it is not). File names and the pairing code are still visible on the local network.\nShare with a link: the public link goes through localhost.run (a relay run by someone else) and only while you share.", 12f, GREY, false), lp(top = 8))
             addView(actionRow("info", "Privacy Policy", "") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this ${deviceWord}.") } }, lp(top = 8))
             addView(actionRow("trash", "Clear transfer history (" + TransferHistory.list(this@MainActivity).size + ")", "") {
@@ -1123,7 +1229,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         // About
-        add(7, settingsGroup("About", "") {
+        add(9, settingsGroup("About", "") {
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(logoMark(40), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
             val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -1132,18 +1238,23 @@ class MainActivity : Activity() {
             addView(row, lp(top = 8))
             addView(label("Your files go straight between your own devices over your local network. No cloud and no account. Share with a link is the one exception.", 12f, GREY, false), lp(top = 12))
         })
-        add(6, settingsGroup("Updates", "New versions of Move It.") {
+        add(8, settingsGroup("Updates", "New versions of Move It.") {
             addView(switchRow("Auto updater", "Once a week I ask if you want to open the official download page.", sp.getBoolean("auto_update", false)) { v -> sp.edit().putBoolean("auto_update", v).apply() }, lp(top = 8))
             addView(actionRow("up", "Check for a new version", "") { openReleases() }, lp(top = 8))
         })
         showSettingsCategories(s, cards)
-        hideMainViews(); setColumn(resources.configuration.screenWidthDp >= 720); s.visibility = View.VISIBLE; setPageTitle("Settings"); mainView.scrollTo(0, 0)
-        if (settingsSel >= 0 && resources.configuration.screenWidthDp < 720) backAction = { settingsSel = -1; showSettings() }
+        hideMainViews(); setColumn((tablet && resources.configuration.screenWidthDp >= 720)); s.visibility = View.VISIBLE; setPageTitle(if (settingsSel in settingsNames.indices && (!tablet || resources.configuration.screenWidthDp < 720)) settingsNames[settingsSel] else "Settings"); mainView.scrollTo(0, 0)
+        if (settingsSel >= 0 && (!tablet || resources.configuration.screenWidthDp < 720)) backAction = { settingsSel = -1; showSettings() }
         else backAction = { showHome() }
         if (fresh) fadeIn(s)
     }
 
     private var settingsSel = -1
+
+    // Phase B7: the ten Settings categories (General, Appearance, Transfers, Backup, Sharing, Chat, Privacy and security, Notifications, Updates, About)
+    private val settingsNames = listOf("General", "Appearance", "Transfers", "Backup", "Sharing", "Chat", "Privacy and security", "Notifications", "Updates", "About MOVE IT")
+    private val settingsSubs = listOf("The name other devices see", "System, light or dark", "Speed, background, saved files", "Copies to a drive or folder", "What goes out with a link", "Private messages and files", "Encryption, policy and history", "Progress and finished alerts", "Check for a new version", "Version and how Move It works")
+    private val settingsIcons = listOf("sliders", "sun", "transfers", "folder", "globe", "chat", "shield", "bell", "up", "info")
 
     private fun textsIn(v: View): List<TextView> = when (v) {
         is TextView -> if (v is android.widget.EditText || v.text.isNullOrBlank()) emptyList() else listOf(v)
@@ -1153,9 +1264,9 @@ class MainActivity : Activity() {
 
     /** tablet: categories on the left, the chosen one on the right. Phone: the category list, then one category at a time. */
     private fun showSettingsCategories(s: LinearLayout, cards: List<Pair<Int, View>>) {
-        val names = listOf("General and appearance", "Transfers", "Backup", "Sharing link", "Local Chat", "Privacy and security", "Updates", "About")
-        val icons = listOf("sun", "transfers", "folder", "globe", "chat", "shield", "up", "info")
-        val wide = resources.configuration.screenWidthDp >= 720
+        val names = settingsNames
+        val icons = settingsIcons
+        val wide = (tablet && resources.configuration.screenWidthDp >= 720)
         setColumn(wide)
         if (wide && settingsSel < 0) settingsSel = 0
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1194,15 +1305,22 @@ class MainActivity : Activity() {
         s.addView(body, lp(top = 12))
         val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (n in names.indices) {
+            val sel = wide && n == settingsSel
             val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(56); setPadding(dp(16), dp(8), dp(16), dp(8))
-                background = box(if (wide && n == settingsSel) Theme.field else Theme.card, 12, 0)
-                isSelected = wide && n == settingsSel
+                gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(64); setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = box(if (sel) Theme.field else Theme.card, 12, 0)
+                isSelected = sel
                 setOnClickListener { settingsSel = n; showSettings() }
             }
-            row.addView(GlyphIcon(this, icons[n]).apply { tint = if (n == settingsSel) Theme.acc else Theme.grey }, lp(24, 24, end = 16))
-            row.addView(label(names[n], 16f, Theme.ink))
-            menu.addView(row, lp(bottom = 4))
+            val tile = FrameLayout(this).apply { background = box(if (sel) Theme.acc else Theme.field, 10, 0) }
+            tile.addView(GlyphIcon(this, icons[n]).apply { tint = if (sel) Color.WHITE else Theme.acc }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            row.addView(tile, lp(40, 40, end = 14))
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(label(names[n], 16f, Theme.ink, sel))
+            col.addView(label(settingsSubs[n], 12f, Theme.grey))
+            row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            if (!wide) row.addView(label("\u203A", 22f, Theme.grey))
+            menu.addView(row, lp(bottom = 6))
         }
         val detail = MaxWidthLinear(this, dp(720)).apply { orientation = LinearLayout.VERTICAL }
         if (settingsSel >= 0) detail.addView(label(names[settingsSel].uppercase(), 12f, Theme.grey, true).apply { if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true }, lp(bottom = 8))
@@ -1380,6 +1498,7 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(n: Configuration) {
         super.onConfigurationChanged(n); applyWide(); homeV?.requestLayout()
         if (transV?.visibility == View.VISIBLE) showTransfers()   // card row: side by side when wide, stacked otherwise
+        if (setV?.visibility == View.VISIBLE && (tablet && n.screenWidthDp >= 720) != colWide) showSettings()   // Phase B9: a turned tablet switches between the category list and the two panes
         redrawIfThemeChanged()
     }
 
@@ -1479,8 +1598,8 @@ class MainActivity : Activity() {
 
     override fun onStart() { super.onStart(); ChatLock.back(this, ChatEngine.inPages) }
     override fun onStop() { if (!isChangingConfigurations) ChatLock.left(); super.onStop() }
-    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
-    override fun onPause() { nearOn = false; findOn = false; try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
+    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); SendDiscoverUi.current?.resume(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
+    override fun onPause() { nearOn = false; findOn = false; SendDiscoverUi.current?.pause(); try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
     // Some phones refuse it (for example when tethering is blocked): then the manual guide below opens.
@@ -1516,7 +1635,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { if (isFinishing) ChatMode.closed(this); ChatLock.gone(); try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { SendSelectUi.current = null; cancelPair(); SendPairUi.current = null; SendDiscoverUi.current?.pause(); SendDiscoverUi.current = null; if (isFinishing) ChatMode.closed(this); ChatLock.gone(); try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
         ChatSheet.Builder(this).setTitle("Use this phone's hotspot")
@@ -1743,6 +1862,7 @@ class MainActivity : Activity() {
         if (rq == WebChatScreen.REQ_ATTACH || rq == WebChatScreen.REQ_SAVE) { webChat.onResult(rq, rs, data); return }
         if (rq == ChatProfileUi.REQ_PHOTO) { ChatProfileUi.onResult(this, rs, data); return }
         if (rq == ChatLock.REQ) { ChatLock.onResult(rs == RESULT_OK); return }
+        if (rq == SendSelectUi.REQ_FILES || rq == SendSelectUi.REQ_TREE) { SendSelectUi.current?.onResult(rq, rs, data); return }
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }
         if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
         if (rq == 32) { smsAfterRole(); return }
@@ -1954,9 +2074,12 @@ class MainActivity : Activity() {
                 webEnc = try { if (hi.has("k") && hi.optString("sid").isNotEmpty()) WebEnc.finish(kp, hi.getString("k"), hi.getString("sid"), code) else null } catch (e: Exception) { null }
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
                 val lock = if (webEnc != null) "\nFile contents are encrypted." else "\nThis laptop has an older Move It: files are sent WITHOUT encryption. Update Move It on the laptop."
-                connected = true; PairedLaptops.add(applicationContext, name, savedHost, savedPort); say("Connected to $name$via$lock", 0x5522C55E)
-                if (pickMode || sharedForPc != null) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
-            } catch (e: Exception) { connected = false; say("Could not connect: ${connectError(e)}\n${connectHelp(onUsb)}", 0x55EF4444) }
+                connected = true; pairName = null; PairedLaptops.add(applicationContext, name, savedHost, savedPort); say("Connected to $name$via$lock", 0x5522C55E)
+                if (pickMode || sharedForPc != null || selectedForPc != null) { ui.post { pickFiles() } } else ui.post { showScan(true); if (!running) beginScan() }   // scanning starts the moment the laptop answers: the laptop shows its scan animation too
+            } catch (e: Exception) {
+                connected = false; say("Could not connect: ${connectError(e)}\n${connectHelp(onUsb)}", 0x55EF4444)
+                if (pairName != null) { val why = connectError(e).replaceFirstChar { it.uppercase() }; ui.post { showPairProblem(why) } }   // Phase B4
+            }
         }
     }
 
@@ -2644,6 +2767,7 @@ class MainActivity : Activity() {
 
     // ---------------- laptop looks for this phone (Receive > Android on the laptop) ----------------
     @Volatile private var findOn = false
+    @Volatile internal var lastFindAt = 0L   // Phase B5: when a laptop last asked "MOVEIT-FIND?" (the Receive screen shows that a laptop is searching for this phone)
     @Volatile private var findGen = 0
     private var lastCallAt = 0L
 
@@ -2662,6 +2786,7 @@ class MainActivity : Activity() {
                         val fp = java.net.DatagramPacket(fbuf, fbuf.size); fs.receive(fp)
                         val fmsg = String(fp.data, 0, fp.length, Charsets.UTF_8)
                         if (fmsg == "MOVEIT-FIND?") {
+                            lastFindAt = SystemClock.elapsedRealtime()
                             val fr = JSONObject().put("app", "moveit-phone").put("name", Build.MODEL ?: "Android phone").toString().toByteArray(Charsets.UTF_8)
                             fs.send(java.net.DatagramPacket(fr, fr.size, fp.address, fp.port))
                         } else if (fmsg.startsWith("MOVEIT-CALL:")) {
@@ -2724,8 +2849,17 @@ class MainActivity : Activity() {
     }
 
     // 1) if the laptop is not on its Receive page yet, wake it up (it opens the right page by itself)  2) ask it to Allow this phone  3) connect with the code it hands over
-    private fun autoPair(ip: String, n: Near, kind: String) {
-        say(if (n.ready) "Waiting for ${n.name} to allow this ${deviceWord}…" else "Waking up ${n.name}…")
+    // Phase B4: [pui] = the pairing screen (steps + problems). Without it (laptop calls this phone, Home list) the old status line and code page are used.
+    // cancelPair() stops the waiting: the request is closed and a late answer is ignored.
+    @Volatile private var pairGen = 0
+    @Volatile private var pairConn: java.net.HttpURLConnection? = null
+    private var pairIp = ""; private var pairName: String? = null; private var pairPort = 50507; private var pairReady = false
+
+    internal fun cancelPair() { pairGen++; try { pairConn?.disconnect() } catch (e: Exception) { } }
+
+    private fun autoPair(ip: String, n: Near, kind: String, pui: SendPairUi? = null) {
+        val gen = ++pairGen
+        if (pui == null) say(if (n.ready) "Waiting for ${n.name} to allow this ${deviceWord}\u2026" else "Waking up ${n.name}\u2026")
         io.execute {
             // always send the wake: a laptop that is still on the "complete migration" page switches to the files page
             try {
@@ -2734,26 +2868,61 @@ class MainActivity : Activity() {
                 finally { ds.close() }
                 nap(400)
             } catch (ignored: Exception) { }
-            var c: String? = null; var denied = false; var tries = 0; var quickNo = 0
-            while (c == null && !denied && tries < 9) {
+            if (pui != null) ui.post { if (gen == pairGen) pui.step(1) }
+            var c: String? = null; var denied = false; var tries = 0; var quickNo = 0; var why = 0   // why: 1 = the laptop said no, 2 = no answer at all, 3 = answers stopped
+            while (c == null && !denied && tries < 9 && gen == pairGen) {
                 tries++
                 val t0 = SystemClock.elapsedRealtime()
                 try {
                     val u = java.net.URL("http://$ip:${n.port}/pair?n=" + URLEncoder.encode(Build.MODEL ?: "Android phone", "UTF-8").replace("+", "%20"))
                     val h = u.openConnection() as java.net.HttpURLConnection
+                    pairConn = h
                     h.connectTimeout = 3000; h.readTimeout = 45000
                     val rc = h.responseCode
                     if (rc == 200) c = JSONObject(h.inputStream.bufferedReader().readText()).optString("code", "").ifEmpty { null }
                     // a "no" within 1.5 s is not the person tapping Deny (the laptop page was still changing): try a few more times
-                    else if (rc == 403) denied = SystemClock.elapsedRealtime() - t0 > 1500 || ++quickNo >= 3
+                    else if (rc == 403) { denied = SystemClock.elapsedRealtime() - t0 > 1500 || ++quickNo >= 3; if (denied) why = 1 }
                     h.disconnect()
-                } catch (e: Exception) { if (SystemClock.elapsedRealtime() - t0 > 20000) denied = true }
-                if (c == null && !denied) { try { nap(700) } catch (ignored: InterruptedException) { } }
+                } catch (e: Exception) { if (SystemClock.elapsedRealtime() - t0 > 20000) { denied = true; why = 2 } }
+                if (c == null && !denied && gen == pairGen) { try { nap(700) } catch (ignored: InterruptedException) { } }
             }
+            if (gen != pairGen) return@execute   // cancelled: nothing more happens
+            if (c == null && why == 0) why = 3
             ui.post {
-                if (c != null) fill(ip, n.port.toString(), c, true)
-                else askCodeFallback(ip, n, kind)
+                if (gen != pairGen) return@post
+                if (c != null) { pui?.step(2); fill(ip, n.port.toString(), c, true) }
+                else if (pui != null) {
+                    when (why) {
+                        1 -> pui.fail("Not allowed", "${n.name} did not allow this ${deviceWord}. Ask the person at the laptop to press Allow, then try again.", true)
+                        2 -> pui.fail("Can't reach ${n.name}", "No answer. Check that both devices are on the same Wi-Fi and that Move It is open on the laptop.", true)
+                        else -> pui.fail("No answer from ${n.name}", "The laptop did not respond in time. Open Receive on the laptop, then try again.", true)
+                    }
+                } else askCodeFallback(ip, n, kind)
             }
+        }
+    }
+
+    /** Phase B4: the pairing screen for a Windows laptop chosen on the discovery screen */
+    private fun showPairing(ip: String, name: String, port: Int, ready: Boolean) {
+        pairIp = ip; pairName = name; pairPort = port; pairReady = ready
+        showPage("Send", { cancelPair(); showSendDiscovery() }, wide = true) {
+            titleV?.visibility = View.GONE
+            val u = SendPairUi(this@MainActivity, this, name, onDevices = { cancelPair(); pairName = null; showSendDiscovery() },
+                onRetry = { showPairing(ip, name, port, ready) }, onCode = { cancelPair(); sendToLaptopManual() })
+            u.build()
+            autoPair(ip, Near(name, port, ready, SystemClock.elapsedRealtime()), "files", u)
+        }
+    }
+
+    /** Phase B4: the laptop answered the pairing but the connection itself failed: show it on the pairing screen with the way out */
+    private fun showPairProblem(msg: String) {
+        val name = pairName ?: return
+        if (c2v.visibility != View.VISIBLE) return   // the person already left the pairing page
+        showPage("Send", { pairName = null; showSendDiscovery() }, wide = true) {
+            titleV?.visibility = View.GONE
+            val u = SendPairUi(this@MainActivity, this, name, onDevices = { pairName = null; showSendDiscovery() },
+                onRetry = { showPairing(pairIp, name, pairPort, pairReady) }, onCode = { sendToLaptopManual() })
+            u.build(); u.fail("Could not connect", msg, true)
         }
     }
 
@@ -2764,7 +2933,7 @@ class MainActivity : Activity() {
             addView(label("The laptop did not allow it automatically. Tap Try again and press Allow on the laptop, or type the code shown on the laptop's Receive page.", 14f, GREY, false), lp(bottom = 8))
             val e = field(this, "Code shown on the laptop", InputType.TYPE_CLASS_TEXT)
             addView(primaryButton("Connect") { fill(ip, n.port.toString(), e.text.toString().replace(" ", "").trim(), true) }, lp(top = 8))
-            addView(ghostButton("Try again") { val keep = sharedForPc; showHome(); sharedForPc = keep; pickMode = kind == "files"; autoPair(ip, n, kind) }, lp(top = 8))
+            addView(ghostButton("Try again") { val keep = sharedForPc; val keepSel = selectedForPc; showHome(); sharedForPc = keep; selectedForPc = keepSel; pickMode = kind == "files"; autoPair(ip, n, kind) }, lp(top = 8))
             addView(ghostButton("Back") { showHome() })
         }
     }
@@ -2772,6 +2941,7 @@ class MainActivity : Activity() {
     // one page for both "this laptop found your phone" and a tap on a laptop in the list
     private fun showLaptopChoice(ip: String, n: Near) {
         if (overlayScreen.visibility == View.VISIBLE) return
+        if (selectedForPc != null) { pickMode = true; showPairing(ip, n.name, n.port, n.ready); return }   // Phase B2: the files are already chosen, nothing more to ask. Phase B4: the pairing screen shows the steps.
         showPage(n.name, { showHome() }) {
             addView(label("This laptop found your phone. What do you want to do?", 14f, GREY, false), lp(bottom = 14))
             addView(optionCard("upload", Theme.TILE_BLUE, "Share some files", "Pick files and send them to this laptop.") { pickMode = true; autoPair(ip, n, "files") }, lp(bottom = 12))
@@ -2810,6 +2980,14 @@ class MainActivity : Activity() {
     }
 
     private fun pickFiles() {
+        selectedForPc?.let { sel ->   // Phase B2: chosen on the first Send screen: nothing is chosen twice, the list goes straight to the confirm step
+            selectedForPc = null
+            say("Connected to $laptopName. Sending the files you chose.", 0x5522C55E)
+            val chosen = ArrayList<Job>()
+            for (i in sel) if (i.size > 0) chosen.add(Job("", i.name, i.rel, i.size, i.uri, null))
+            confirmPicked(chosen)
+            return
+        }
         say("Connected to $laptopName. Choose the files to send.", 0x5522C55E)
         sharedForPc?.let { sharedForPc = null; addAndConfirm(it); return }
         if (browsePick && Distribution.FULL) {
@@ -2881,6 +3059,7 @@ class MainActivity : Activity() {
     private fun startPicked(list: List<Job>) {
         if (list.isEmpty()) { say("Nothing to send."); pickMode = false; connected = false; showStage(0); return }
         pickedJobs = list
+        SendSelection.clear()   // Phase B2: the files are in the transfer now
         io.execute {
             if (running) return@execute
             running = true; cancelled = false; choosing = false; keepRunning(true)

@@ -258,7 +258,7 @@ class DeviceBackup(private val a: MainActivity) {
             if (dlg?.isShowing() == true || a.isFinishing) return@runOnUiThread
             val b = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; isIndeterminate = true }
             val box = LinearLayout(a).apply { setPadding(a.dp(24), a.dp(8), a.dp(24), 0); addView(b, LinearLayout.LayoutParams(-1, -2)) }
-            val d = ChatSheet.Builder(a).setTitle(BackupRun.title).setMessage(BackupRun.line + "\n\nYou can hide this. It keeps going in the background.").setView(box).setCancelable(false)
+            val d = ChatSheet.Builder(a).setTitle(BackupRun.title).setMessage((if (BackupRun.pct >= 0) BackupRun.pct.toString() + "%  \u2022  " else "") + BackupRun.line + "\n\nYou can hide this. It keeps going in the background.").setView(box).setCancelable(false)
                 .setNegativeButton("Stop") { _, _ -> BackupRun.stop.set(true); dlg?.setMessage("Stopping..."); BackupRun.report("Stopping...", BackupRun.pct, true) }
                 .setNegativeKeepsOpen(true)   // Stop does not close the window: it shows "Stopping..." until the service ends
                 .setNeutralButton("Hide") { _, _ -> hidden = true }.create()
@@ -271,7 +271,7 @@ class DeviceBackup(private val a: MainActivity) {
     private fun render() {
         val d = dlg ?: return
         if (!d.isShowing()) return
-        if (!BackupRun.stop.get()) d.setMessage(BackupRun.line + "\n\nYou can hide this. It keeps going in the background.")
+        if (!BackupRun.stop.get()) d.setMessage((if (BackupRun.pct >= 0) BackupRun.pct.toString() + "%  \u2022  " else "") + BackupRun.line + "\n\nYou can hide this. It keeps going in the background.")
         val p = BackupRun.pct
         bar?.let { if (p < 0) it.isIndeterminate = true else { it.isIndeterminate = false; it.progress = p } }
     }

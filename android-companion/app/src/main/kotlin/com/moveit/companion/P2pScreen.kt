@@ -59,6 +59,22 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var techOpen = false
     private var lastAti: AtiStats? = null
     private var bar: ProgressBar? = null
+    private var recvRadar: RadarView? = null   // Phase B5: the radar of the Receive screen (stops while a transfer runs)
+    private var failBtn: View? = null          // "Back to devices" after a failed send (added once per screen)
+    // Phase B6: state chip, big percent, three stat tiles, current-file row (all filled only from real P2pProgress values)
+    private var stateChip: TextView? = null
+    private var pctBig: TextView? = null
+    private var statBox: LinearLayout? = null
+    private var tSpeed: TextView? = null
+    private var tLeft: TextView? = null
+    private var tFiles: TextView? = null
+    private var fileBox: LinearLayout? = null
+    private var extBadge: TextView? = null
+    private var fileName: TextView? = null
+    private var fileSub: TextView? = null
+    private var fileBar: ProgressBar? = null
+    private var retryBtn: View? = null          // "Try again" after a failed send
+    private var codeLine: TextView? = null     // Phase B4: the 4-digit check code of a sending phone, big, while the other phone decides
     private var permBox: LinearLayout? = null
     private var permNeeds: List<Need> = emptyList()
     private var found: LinearLayout? = null
@@ -70,7 +86,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var lastIdx = 0
 
     // chosen documents (system picker) and the result of the storage scan
-    private val picked = ArrayList<P2pItem>()
+    private val picked: ArrayList<P2pItem> = SendSelection.items   // Phase B2: one shared list for the whole Send flow (kept when the person goes back and forth)
     private var pickedLine: TextView? = null
     private var library: Map<String, List<P2pItem>> = emptyMap()
     private val chosen = HashSet<P2pItem>()
@@ -101,7 +117,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private fun screen(title: String, back: () -> Unit) {
         gen++; stopFind.set(true); scanStop.set(true)
-        status = null; fileLine = null; whyLine = null; techBtn = null; techLine = null; lastAti = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null; roleNote = null
+        status = null; stateChip = null; pctBig = null; statBox = null; tSpeed = null; tLeft = null; tFiles = null; fileBox = null; extBadge = null; fileName = null; fileSub = null; fileBar = null; retryBtn = null; codeLine = null; failBtn = null; recvRadar = null; fileLine = null; whyLine = null; techBtn = null; techLine = null; lastAti = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null; roleNote = null
         backTo = back
         host.removeAllViews()
         host.gravity = Gravity.TOP; host.minimumHeight = 0
@@ -142,6 +158,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private fun setRunning(on: Boolean) {
         busy = on
+        recvRadar?.scanning = !on
         if (on) { catCounts.clear(); lastIdx = 0 }
         a.keepRunning(on); a.boostWifi(on)
         if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -159,9 +176,76 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             tb.setOnClickListener { techOpen = !techOpen; showTech() }
             whyLine = w; techBtn = tb; techLine = tl
             status = s; bar = b; fileLine = l
-            addView(s); addView(b, LinearLayout.LayoutParams(-1, a.dp(12)).also { it.topMargin = a.dp(12) }); addView(l, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
+            val cv = text("", 30f, Theme.acc, true).apply { setPadding(0, a.dp(12), 0, 0); visibility = View.GONE; letterSpacing = 0.2f }
+            codeLine = cv
+            // Phase B6
+            val chip = text("", 12f, Theme.acc, true).apply { setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4)); visibility = View.GONE }
+            stateChip = chip
+            val pb = text("", 30f, Theme.ink, true).apply { setPadding(0, a.dp(10), 0, 0); visibility = View.GONE }
+            pctBig = pb
+            val sb = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
+            fun stat(label: String): TextView {
+                val v = text("\u2014", 15f, Theme.ink, true).apply { gravity = Gravity.CENTER }
+                val col = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(a.dp(4), a.dp(10), a.dp(4), a.dp(10))
+                    background = GradientDrawable().apply { cornerRadius = a.dp(14).toFloat(); setColor(Theme.field) }
+                    addView(v); addView(text(label, 11f, Theme.grey).apply { gravity = Gravity.CENTER })
+                }
+                sb.addView(col, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(3); it.marginEnd = a.dp(3) })
+                return v
+            }
+            tSpeed = stat("Speed"); tLeft = stat("Time left"); tFiles = stat("Files")
+            statBox = sb
+            val ext = text("", 11f, Theme.acc, true).apply { gravity = Gravity.CENTER; background = GradientDrawable().apply { cornerRadius = a.dp(10).toFloat(); setColor((Theme.acc and 0x00FFFFFF) or 0x22000000) } }
+            extBadge = ext
+            val nm = text("", 14f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }
+            val sub = text("", 12f, Theme.grey).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }
+            fileName = nm; fileSub = sub
+            val fb = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
+            fb.addView(ext, LinearLayout.LayoutParams(a.dp(44), a.dp(44)).also { it.marginEnd = a.dp(12) })
+            val fbar = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; visibility = View.GONE }
+            fileBar = fbar
+            fb.addView(LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(nm); addView(sub); addView(fbar, LinearLayout.LayoutParams(-1, a.dp(6)).also { it.topMargin = a.dp(6) }) }, LinearLayout.LayoutParams(0, -2, 1f))
+            fileBox = fb
+            addView(chip); addView(pb); addView(s); addView(cv)
+            addView(b, LinearLayout.LayoutParams(-1, a.dp(12)).also { it.topMargin = a.dp(12) })
+            addView(sb, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(12) })
+            addView(fb, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(12) })
+            addView(l, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
             addView(w, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(4) }); addView(tb); addView(tl)
         }
+    }
+
+    /** Phase B6: the state chip. tone 0 active, 1 waiting or paused, 2 done, 3 problem. */
+    private fun setState(label: String, tone: Int = 0) {
+        val c = stateChip ?: return
+        val col = when (tone) { 1 -> Theme.warn; 2 -> Theme.ok; 3 -> 0xFFDC2626.toInt(); else -> Theme.acc }
+        c.text = label; c.setTextColor(col)
+        c.background = GradientDrawable().apply { cornerRadius = a.dp(12).toFloat(); setColor((col and 0x00FFFFFF) or 0x22000000) }
+        c.visibility = View.VISIBLE
+    }
+
+    /** Phase B6: the chip follows the real status messages of the transfer code (display only) */
+    private fun phase(t: String) {
+        val low = t.lowercase()
+        when {
+            low.contains("trying again") || low.contains("retry") || low.contains("connection lost") -> setState("Reconnecting", 1)
+            Regex("code \\d{4}").containsMatchIn(t) || low.contains("waiting for") || low.contains("to accept") -> setState("Waiting for approval", 1)
+            low.contains("connected again") -> setState("Transferring", 0)
+            low.startsWith("connecting") -> setState("Connecting", 0)
+            low.startsWith("sending") || low.startsWith("receiving") || low.startsWith("transfer") || low.startsWith("finishing") -> setState("Transferring", 0)
+            low.startsWith("preparing") || low.startsWith("looking") || low.startsWith("counting") -> setState("Preparing", 0)
+        }
+    }
+
+    private fun fileKind(ext: String): String = when (ext.lowercase()) {
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp" -> "Photo"
+        "mp4", "mkv", "mov", "avi", "webm", "3gp" -> "Video"
+        "mp3", "m4a", "wav", "flac", "ogg", "aac" -> "Audio"
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv" -> "Document"
+        "zip", "rar", "7z", "tar", "gz" -> "Archive"
+        "apk" -> "App"
+        else -> "File"
     }
 
     // Task 10: only real values. AtiStats comes from the running AtiSession (measured wire speed, real RAM / battery / heat reads). Nothing here is invented.
@@ -203,15 +287,31 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val speed = if (meterNow > 0L) meterNow else avg
         val pct = if (p.total > 0) (p.done * 1000 / p.total).toInt().coerceIn(0, 1000) else 0
         bar?.visibility = View.VISIBLE; bar?.progress = pct
-        val left = if (speed > 0 && p.total > p.done) "  •  about " + a.fmtTime((p.total - p.done) / speed) + " left" else ""
-        status?.text = "${pct / 10}%  •  " + a.fmtBytes(p.done) + " of " + a.fmtBytes(p.total) + "  •  " + a.fmtBytes(speed) + "/s" + left +
-            (if (el >= 2000L && avg > 0L) "\nAverage " + a.fmtBytes(avg) + "/s" else "")
+        setState("Transferring", 0)
+        pctBig?.text = "${pct / 10}%"; pctBig?.visibility = View.VISIBLE
+        tSpeed?.text = a.fmtBytes(speed) + "/s"
+        tLeft?.text = if (speed > 0 && p.total > p.done) a.fmtTime((p.total - p.done) / speed) else "\u2014"
+        tFiles?.text = if (p.count > 0) "${p.index} of ${p.count}" else "\u2014"
+        statBox?.visibility = View.VISIBLE
+        status?.text = a.fmtBytes(p.done) + " of " + a.fmtBytes(p.total) +
+            (if (el >= 2000L && avg > 0L) "  •  average " + a.fmtBytes(avg) + "/s" else "")
         if (p.cat.isNotEmpty()) {   // live count per category (photos, videos, files, contacts, calls, calendar, apps)
             if (p.index < lastIdx) catCounts.clear()
             if (p.index != lastIdx) { lastIdx = p.index; catCounts[p.cat] = (catCounts[p.cat] ?: 0) + 1 }
         }
         val perCat = if (catCounts.isEmpty()) "" else "\n" + catCounts.entries.joinToString("  \u2022  ") { P2pData.title(it.key) + " " + it.value }
-        fileLine?.text = if (p.file.isEmpty()) "" else "File ${p.index} of ${p.count}  •  ${maxOf(0, p.index - 1)} finished, ${maxOf(0, p.count - p.index + 1)} left\n${p.file}" + perCat
+        if (p.file.isEmpty()) fileBox?.visibility = View.GONE else {   // Phase B6: the file name, its type and its folder (the engine reports no size or progress per file, so none is shown)
+            val clean = p.file.replace('\\', '/')
+            val base = clean.substringAfterLast('/')
+            val parent = clean.substringBeforeLast('/', "")
+            val ext = if (base.contains('.')) base.substringAfterLast('.') else ""
+            extBadge?.text = ext.uppercase().take(4).ifEmpty { "FILE" }
+            fileName?.text = base
+            fileSub?.text = (if (p.cat.isNotEmpty()) P2pData.title(p.cat) else fileKind(ext)) + (if (p.fileSize > 0) "  \u2022  " + a.fmtBytes(p.fileSize) else "") + (if (parent.isNotEmpty()) "  \u2022  " + parent else "")
+            if (p.fileSize > 0 && p.fileDone >= 0) { fileBar?.visibility = View.VISIBLE; fileBar?.progress = (p.fileDone.coerceIn(0L, p.fileSize) * 1000 / p.fileSize).toInt() } else fileBar?.visibility = View.GONE
+            fileBox?.visibility = View.VISIBLE
+        }
+        fileLine?.text = if (p.file.isEmpty()) "" else "${maxOf(0, p.index - 1)} finished, ${maxOf(0, p.count - p.index + 1)} left" + perCat
         showAti(p.ati)
         if (SystemClock.elapsedRealtime() - lastNote > 1000) {
             lastNote = SystemClock.elapsedRealtime()
@@ -269,9 +369,9 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var linkRecv = false   // true when the person came from Receive (the same steps follow: connection type, find the phone, then ask)
 
     fun showLinkType(recv: Boolean = false) {
-        linkRecv = recv
+        linkRecv = recv; selectBack = null
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
-        screen(if (recv) "Receive from Android" else "Send to Android") { stopAll(); if (recv) a.chooseReceive() else a.chooseSend() }
+        screen(if (recv) "Receive from Android" else "Send to Android") { stopAll(); if (recv) a.chooseReceive() else a.chooseSendTarget() }
         a.windowsChooserHeader(host, "How will the two phones connect?", (if (recv) "Receiving from an Android phone or tablet. " else "Sending to an Android phone or tablet. ") + "Wireless is the easy way. Choose Wired only if wireless does not work.")
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
         row.addView(a.winBigCard(BigLogoView(a, "wifi"), 76, "Wireless", if (recv) "Both devices on the same Wi-Fi network." else "Both devices on the same Wi-Fi network.") { showMenu() })
@@ -305,7 +405,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         a.setColumn(a.tablet)
         val g = gen
         host.addView(text("Both phones must be on the same Wi-Fi (or one phone joins the other's hotspot, or the cable is connected). Open Move It on the other phone and come to this same screen.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(8)) })
-        val anim = ScanView(a)
+        val anim = RadarView(a).apply { scanning = true }   // Phase B5: the same quiet radar as the Send search
         host.addView(anim, LinearLayout.LayoutParams(-1, a.dp(if (a.tablet) 260 else 200)))
         val wait = text("Looking for the other phone…", 15f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) }
         host.addView(wait)
@@ -323,8 +423,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         pairBtn.visibility = View.GONE
         host.addView(pairBtn)
         // QR way: the phone that is not found by itself can be found by scanning this code (or scan the other phone's code)
-        val qrBox = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; visibility = View.GONE }
-        val qrBtn = a.ghostButton("Use a QR code instead") { qrBox.visibility = if (qrBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        val qrBox = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; visibility = if (linkRecv) View.VISIBLE else View.GONE }   // Phase B5: Receive shows its QR code at once
+        val qrBtn = a.ghostButton("Show or hide the QR code") { qrBox.visibility = if (qrBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
         host.addView(qrBtn)
         // "Connected" means paired: both people accepted the same 4-digit check code (or they were paired before)
         fun connected(name: String) { wait.text = "Connected to $name. Select the transfer direction: which device will send and which will receive?"; row.visibility = View.VISIBLE; anyway.visibility = View.GONE; pairBtn.visibility = View.GONE; anim.visibility = View.GONE; qrBox.visibility = View.GONE; qrBtn.visibility = View.GONE }
@@ -343,7 +443,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             }.start()
         }
         // the QR block is after pairWith on purpose: a local function must be declared before it is used
-        run {
+        fun fillQr() {   // Phase B5 fix: also used by "Refresh the QR code" (the address of this phone may have changed)
+            qrBox.removeAllViews()
             val ip = P2p.localIps().firstOrNull()
             if (ip == null) qrBox.addView(text("No network. Join Wi-Fi (or turn on a hotspot) first.", 13f, Theme.warn))
             else {
@@ -361,7 +462,9 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                     else pairWith(P2pFound(u.getQueryParameter("n") ?: "the other phone", u.host!!, if (u.port > 0) u.port else P2p.TCP_PORT))
                 }
             })
+            qrBox.addView(a.ghostButton("Refresh the QR code") { fillQr() })
         }
+        fillQr()
         host.addView(qrBox)
         if ((P2pData.appsDir(a).listFiles()?.size ?: 0) > 0) host.addView(a.ghostButton("Received apps") { showApps() })
         backButton()
@@ -440,7 +543,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         host.addView(text("What would you like to send?", 20f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, a.dp(4)) })
         host.addView(text("The receiving device is ready.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
-        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Selected files", "Choose individual files or a folder to send.") { fromShare = false; showSendFiles() })
+        row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Selected files", "Choose individual files or a folder to send.") { fromShare = false; selectBack = null; showSendFiles() })
         if (Distribution.FULL) row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Complete migration", "Photos, videos, files, contacts, call history, calendar and apps.") { showOldPhone() })
         host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
         a.popIn(List(row.childCount) { row.getChildAt(it) })
@@ -493,18 +596,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
         progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this ${a.deviceWord}" else "From another phone to this ${a.deviceWord}")
         val ips = P2p.localIps()
-        if (fromPc) card(if (fromPc) "On the laptop" else "On the other phone",
-            if (fromPc) "Open Move It, click \"Send files to a phone\", then choose \"" + deviceName + "\" or type the address below."
-            else "Choose \"" + deviceName + "\" in the list, scan this code, or type the address.") {
-            val line = if (ips.isEmpty()) "This ${a.deviceWord} is not on a network. Join Wi-Fi or turn on a hotspot, then open this screen again." else "Address: " + ips.joinToString("  or  ")
-            addView(text(line, 15f, Theme.ink, true))
-            if (ips.isNotEmpty() && !fromPc) {
-                try {
-                    val bmp = LogoQr(a).encodeBitmap("moveitp2p://" + ips[0] + ":" + P2p.TCP_PORT, BarcodeFormat.QR_CODE, a.dp(200), a.dp(200))
-                    addView(ImageView(a).apply { setImageBitmap(bmp) }, LinearLayout.LayoutParams(a.dp(200), a.dp(200)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(10) })
-                } catch (e: Exception) { }
-            }
-        }
+        if (fromPc) receivePanel(ips)
         if (!fromPc && showDirectOnReceive) card("No shared Wi-Fi? Use Wi-Fi Direct", "This ${a.deviceWord} makes its own direct link. The other phone scans the new QR code and joins it (Android 10 or newer on the sending phone). Not tested on all phones yet.") {
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             val st = text("", 13f, Theme.grey)
@@ -547,6 +639,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             host.addView(stopBtn)
         }
         status?.text = "Waiting…\nThis ${a.deviceWord} is visible as \"$deviceName\"."
+        setState("Waiting for a sender", 1)
         val g = gen
         val receiver = P2pReceiver(a.applicationContext, deviceName,
             onRequest = { r, decide -> ui.post { if (g == gen) incoming(r, decide) else decide(false) } },
@@ -557,11 +650,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 else if (!r.migrate && P2p.freeBytes() in 0 until r.bytes) "Not enough free space on the receiving phone."
                 else null
             },
-            onResume = { r -> ui.post { if (g == gen) { start = SystemClock.elapsedRealtime(); setRunning(true); status?.text = "Connected again to ${r.sender}…" } } },
+            onResume = { r -> ui.post { if (g == gen) { start = SystemClock.elapsedRealtime(); setRunning(true); status?.text = "Connected again to ${r.sender}…"; setState("Transferring", 0) } } },
             onProgress = { p -> ui.post { if (g == gen && busy) progress(p) } },
             onFinish = { r, res -> ui.post { if (g == gen) received(r, res) } },
             onRole = { _, role -> ui.post { if (g == gen) roleClash(role) } },
-            onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) status?.text = "Could not start receiving.\n" + (why ?: "unknown error") } })
+            onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) { status?.text = "Could not start receiving.\n" + (why ?: "unknown error"); setState("Failed", 3) } } })
         try {
             receiver.start(); rx = receiver
             a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -570,7 +663,55 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         }
     }
 
+    /** Phase B5: Receive from a laptop: radar (this phone is visible and waiting), what to do on the laptop, the address for typing. The Allow / Deny sheet of the incoming request is the existing one. */
+    private fun receivePanel(ips: List<String>) {
+        val g = gen
+        val two = AdaptiveRow(a, 840, 24)
+        val rc = a.section()
+        val rd = RadarView(a).apply { scanning = ips.isNotEmpty() }
+        recvRadar = rd
+        rc.addView(rd, a.lp(h = if (a.tablet) 220 else 150))
+        rc.addView(a.label(if (ips.isEmpty()) "Not on a network" else "Ready to receive", 17f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
+        rc.addView(a.label(if (ips.isEmpty()) "Join Wi-Fi or turn on a hotspot, then refresh." else "Visible as \"$deviceName\"", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4))
+        val seen = a.label("A laptop is searching for this ${a.deviceWord}", 13f, Theme.acc, true).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+        rc.addView(seen, a.lp(top = 8))
+        rc.addView(a.ghostButton("Refresh") { showReceive(true) })
+        two.addView(rc)
+        val how = a.section()
+        how.addView(a.label("On the laptop", 15f, Theme.ink, true))
+        how.addView(a.label("1. Open Move It.\n2. Click \"Send files to a phone\".\n3. Choose \"$deviceName\" in the list.\n4. Review the request on this screen and accept it. Nothing is saved before you accept.", 13f, Theme.grey), a.lp(top = 6))
+        if (ips.isNotEmpty()) {
+            how.addView(a.label("Not in the laptop's list? Type this address there:", 13f, Theme.grey), a.lp(top = 12))
+            how.addView(a.label(ips.joinToString("  or  "), 15f, Theme.ink, true), a.lp(top = 2))
+        }
+        two.addView(how)
+        host.addView(two, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
+        // Phase B5 fix: if no laptop has searched for a while, say so and offer the real fallbacks (keep waiting, retry, the address to type)
+        var waitStart = SystemClock.elapsedRealtime()
+        val miss = a.section()
+        miss.visibility = View.GONE
+        miss.addView(a.label("No laptop has searched for this ${a.deviceWord} yet", 15f, Theme.ink, true))
+        miss.addView(a.label("Both devices must be on the same Wi-Fi or hotspot. If the laptop does not list this ${a.deviceWord}, type the address shown above into the laptop.", 13f, Theme.grey), a.lp(top = 6))
+        miss.addView(a.primaryButton("Keep waiting") { waitStart = SystemClock.elapsedRealtime(); miss.visibility = View.GONE })
+        miss.addView(a.ghostButton("Retry") { showReceive(true) })
+        host.addView(miss, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
+        fun tick() {
+            ui.postDelayed({
+                if (g != gen || !rd.isAttachedToWindow) return@postDelayed
+                val now = SystemClock.elapsedRealtime()
+                val recent = a.lastFindAt != 0L && now - a.lastFindAt < 6000L
+                seen.visibility = if (recent && !busy) View.VISIBLE else View.GONE
+                val searchedSince = a.lastFindAt > waitStart
+                miss.visibility = if (ips.isNotEmpty() && !busy && !searchedSince && now - waitStart > 15000L) View.VISIBLE else View.GONE
+                tick()
+            }, 1000L)
+        }
+        tick()
+    }
+
     private fun incoming(r: P2pRequest, decide: (Boolean) -> Unit) {
+        status?.text = "Request from ${r.sender}. Waiting for your answer."
+        setState("Waiting for approval", 1)
         var answered = false
         try { dialog?.dismiss() } catch (e: Exception) { }
         val dlg = android.app.Dialog(a)
@@ -641,7 +782,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 if (!answered) {
                     answered = true; dlg.dismiss()
                     start = SystemClock.elapsedRealtime(); setRunning(true)
-                    status?.text = "Receiving from ${r.sender}\u2026"; bar?.visibility = View.VISIBLE; bar?.progress = 0
+                    status?.text = "Receiving from ${r.sender}\u2026"; setState("Transferring", 0); bar?.visibility = View.VISIBLE; bar?.progress = 0
                     decide(true)
                 }
             }
@@ -681,6 +822,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             bar?.visibility = View.GONE; fileLine?.text = ""
             status?.text = res.message + "\n\nWaiting for the other device to connect again. Keep this screen open."
+            setState("Paused: waiting to reconnect", 1)
             return
         }
         TransferService.finished(a.applicationContext, if (res.kind == 1) "Transfer completed" else "Transfer stopped", "${res.saved} item(s) received")
@@ -720,6 +862,9 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val sub = (if (res.message.isNotEmpty()) res.message + "\n" else "") +
             (if (!sending) (if (full) "Files are in the same folders as on the old phone." else "Saved in Downloads/MOVE IT.") else "")
         if (sub.isNotBlank()) host.addView(text(sub.trim(), 13f, Theme.grey).apply { gravity = Gravity.CENTER })
+        val pillText = if (res.kind == 1) (if (res.failed > 0) "Completed with problems" else "Completed") else if (res.kind == 3) "Cancelled" else "Failed"   // Phase B6
+        host.addView(text(pillText, 12f, badgeCol, true).apply { gravity = Gravity.CENTER; setPadding(a.dp(12), a.dp(4), a.dp(12), a.dp(4)); background = GradientDrawable().apply { cornerRadius = a.dp(12).toFloat(); setColor((badgeCol and 0x00FFFFFF) or 0x22000000) } },
+            LinearLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(8) })
         // every number below is measured on this phone: counted items, bytes, wall-clock time
         fun tile(value: String, label: String): LinearLayout = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(12))
@@ -731,7 +876,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val grid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         fun line(vararg t: LinearLayout) { val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }; for (x in t) r.addView(x, LinearLayout.LayoutParams(0, -2, 1f).also { it.setMargins(a.dp(6), a.dp(6), a.dp(6), a.dp(6)) }); grid.addView(r) }
         line(tile(res.saved.toString(), if (sending) "Files sent" else "Files saved"), tile(a.fmtBytes(res.bytes), "Data"), tile(a.fmtTime(secs), "Duration"))
-        line(tile(avgSpeed, "Average speed"), tile(peakSpeed, "Peak speed"), tile((res.failed + res.skipped).toString(), "Failed or skipped"))
+        line(tile(avgSpeed, "Average speed"), tile(peakSpeed, "Peak speed"), tile(res.failed.toString(), "Failed"))
+        if (res.skipped > 0) line(tile(res.skipped.toString(), "Already there"))
         host.addView(grid, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(16); it.bottomMargin = a.dp(12) })
         if (res.kind != 1 && full) card("To continue", "Start the same transfer again. Files that already arrived are skipped.")
         // the extra facts are behind a small button, so the normal user sees a calm screen
@@ -827,26 +973,58 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     /** files that came in through "Share > Move It": they are already chosen, the person only connects the other phone */
     fun sendShared(uris: List<Uri>) {
-        linkRecv = false; picked.clear(); fromShare = true
+        linkRecv = false; picked.clear(); fromShare = true; selectBack = null
+        val res = SendSelection.readUris(a.contentResolver, uris)
+        SendSelection.merge(res.first)
         showSendFiles()
-        addUris(uris)
+        if (res.second > 0) android.widget.Toast.makeText(a, "${res.second} file(s) skipped: unreadable or still in the cloud (not on this ${a.deviceWord}).", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /** Phase B2: the files were chosen on the first Send screen and "Android" was tapped: straight to finding the other phone, nothing is chosen twice */
+    fun sendSelected() {
+        linkRecv = false; migrate = false; fromShare = true
+        selectBack = { a.showSendDiscovery() }
+        showConnect(ArrayList(picked), { a.showSendDiscovery() })   // Phase B3: Back returns to the device search, the files stay chosen
+    }
+
+    /** Phase B3: an Android device was tapped on the discovery screen: straight to sending, no second search and no second tap. The 4-digit code is still shown on both phones. */
+    fun sendSelectedTo(f: P2pFound) = startSelected { items, code -> send(f, items, code) }
+
+    /** Phase B3: the address of an Android device typed on the discovery screen */
+    fun sendSelectedAddress(ip: String) = startSelected { items, code -> send(P2pFound(ip, ip, P2p.TCP_PORT), items, code) }
+
+    /** Phase B3: a Move It phone QR code (moveitp2p://) scanned on the discovery screen. False = it is not such a code. */
+    fun sendSelectedQr(text: String): Boolean {
+        val u = Uri.parse(text)
+        val ip = u.host
+        if (u.scheme != "moveitp2p" || ip == null) return false
+        val ssid = u.getQueryParameter("ssid"); val pass = u.getQueryParameter("pass")
+        val port = if (u.port > 0) u.port else P2p.TCP_PORT
+        startSelected { items, code ->
+            if (ssid != null && pass != null) {
+                hint?.text = "Joining Wi-Fi Direct. Android may ask you to confirm\u2026"
+                P2pDirect.join(a, ssid, pass) { ok, why -> if (ok) send(P2pFound("the other phone", ip, port), items, code) else hint?.text = why }
+            } else send(P2pFound("the other phone", ip, port), items, code)
+        }
+        return true
+    }
+
+    private fun startSelected(auto: (List<P2pItem>, String) -> Unit) {
+        linkRecv = false; migrate = false; fromShare = true
+        selectBack = { a.showSendDiscovery() }
+        showConnect(ArrayList(picked), { a.showSendDiscovery() }, auto)
     }
 
     private var fromShare = false   // the files came in through "Share > Move It": Back goes to the connection type, not to "What would you like to send?"
+    private var selectBack: (() -> Unit)? = null   // Phase B2: where Back goes from the file screen when the files were chosen on the first Send screen
 
+    /** Phase B2: the file-selection screen (SendSelectUi). Same list as the first Send screen: files are never asked for twice. */
     private fun showSendFiles() {
         stopReceiver(); migrate = false; pcDone = null   // the waiting receiver of the menu is not needed while files are chosen
-        screen("Send Files") { if (fromShare) showLinkType(linkRecv) else showSenderChoice() }
-        host.setOnDragListener { _, ev -> onDrop(ev) }   // drag and drop from another app still works, without any extra text
-        val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
-        row.addView(a.winBigCard(a.tileIcon("file", Theme.TILE_BLUE), 56, "Select files", "Choose one or more files.") { openPicker() })
-        row.addView(a.winBigCard(a.tileIcon("folder", Theme.TILE_AMBER), 56, "Select folder", "Send a whole folder with everything inside it.") { openFolderPicker() })
-        host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
-        val line = text("", 13f, Theme.grey); pickedLine = line; previewBox = null
-        host.addView(line, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(8) })
-        host.addView(a.primaryButton("Continue") { if (picked.isEmpty()) { pickedLine?.setText("Select at least one file or folder first.") } else { showConnect(ArrayList(picked)) } })
+        val sb = selectBack
+        screen("Send Files") { if (sb != null) sb() else if (fromShare) showLinkType(linkRecv) else showSenderChoice() }
+        SendSelectUi(a, host, onContinue = { showConnect(ArrayList(it)) }, onCancel = { SendSelection.clear(); stopAll(); a.showHome() }).build()
         backButton()
-        refreshPicked()
     }
 
     private fun openFolderPicker() {
@@ -1043,13 +1221,14 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen("Scanning this ${a.deviceWord}") { leaveSelect(full) }
         progressCard(); backButton()
         status?.text = "Looking for your data…"
+        setState("Preparing", 0)
         val g = gen
         val stop = AtomicBoolean(false); scanStop = stop
         val app = a.applicationContext
         Thread {
             val out = LinkedHashMap<String, List<P2pItem>>()
             val problems = ArrayList<String>()
-            fun say(t: String) { ui.post { if (g == gen) status?.text = t } }
+            fun say(t: String) { ui.post { if (g == gen) { status?.text = t; phase(t) } } }
             try {
                 if (P2pData.hasFiles(app)) {
                     val files = P2pData.scanFiles(stop) { n -> say("$n files found…") }
@@ -1171,10 +1350,10 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     // ---------------- find the other phone and send ----------------
-    private fun showConnect(items: List<P2pItem>) {
+    private fun showConnect(items: List<P2pItem>, backOverride: (() -> Unit)? = null, auto: ((List<P2pItem>, String) -> Unit)? = null) {
         val full = migrate
         cancel = AtomicBoolean(false)
-        screen("Connect") { if (full || library.isNotEmpty() && picked.isEmpty()) showSelect() else showSendFiles() }
+        screen("Connect") { if (backOverride != null) backOverride() else if (full || library.isNotEmpty() && picked.isEmpty()) showSelect() else showSendFiles() }   // Phase B3: backOverride = back to the device search
         val code = (1000 + java.security.SecureRandom().nextInt(9000)).toString()
         card("Ready to send", "${items.size} item(s), " + a.fmtBytes(items.sumOf { it.size }) + "\nA 4-digit code appears on both phones while connecting. It must be the same.")
         progressCard("phone", "phone", "From this ${a.deviceWord} to another phone")
@@ -1226,7 +1405,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         host.addView(a.dangerButton("Cancel transfer") { if (busy) back() })
         backButton()
         val g0 = gen
-        ui.postDelayed({ if (g0 == gen && !busy) discover(items, code) }, 300)   // no extra tap: the nearby phones are searched at once
+        ui.postDelayed({ if (g0 == gen && !busy) { if (auto != null) auto(items, code) else discover(items, code) } }, 300)   // no extra tap: the nearby phones are searched at once (Phase B3: or the device chosen on the discovery screen is used)
     }
 
     private fun discover(items: List<P2pItem>, code: String) {
@@ -1243,6 +1422,30 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         }.start()
     }
 
+    /** Phase B4 fix: the raw reason of a failed send in plain words (display only, the transfer code is untouched) */
+    private fun friendlyFail(res: P2pResult, who: String): String {
+        val m = res.message
+        val low = m.lowercase()
+        val head = when {
+            res.kind == 3 && low.contains("cancel") -> "Transfer cancelled."
+            res.kind == 3 -> "$who declined the transfer."
+            low.contains("failed to connect") || low.contains("refused") || low.contains("unreachable") || low.contains("no route") -> "Can't reach $who. Check that it is on its Receive screen and on the same Wi-Fi."
+            low.contains("timed out") || low.contains("did not answer") -> "$who did not answer. Check that it shows Ready to Receive."
+            low.contains("reset") || low.contains("broken pipe") || low.contains("interrupted") || low.contains("closed") -> "The connection to $who was lost."
+            m.isEmpty() -> "The transfer stopped."
+            else -> m
+        }
+        return head + (if (res.kind == 3 && low.contains("cancel")) "" else "\nYou can try again.")
+    }
+
+    /** Phase B4: the sender's status line carries the 4-digit check code ("... shows the code 1234"): it is shown big, with what to compare, until the sending starts */
+    private fun showCode(t: String) {
+        val cv = codeLine ?: return
+        val m = Regex("code (\\d{4})").find(t)
+        if (m != null) { cv.text = m.groupValues[1]; cv.visibility = View.VISIBLE }
+        else if (t.startsWith("Sending") || t.startsWith("Transfer") || t.startsWith("Finishing")) cv.visibility = View.GONE
+    }
+
     private fun send(f: P2pFound, items: List<P2pItem>, code: String) {
         if (busy) return
         stopFind.set(true)
@@ -1250,12 +1453,13 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val full = migrate
         start = SystemClock.elapsedRealtime(); setRunning(true)
         bar?.visibility = View.VISIBLE; bar?.progress = 0; fileLine?.text = ""
-        status?.text = "Connecting to ${f.name}…"
+        status?.text = "Connecting to ${f.name}…"; setState("Connecting", 0)
+        retryBtn?.let { host.removeView(it) }; retryBtn = null; failBtn?.let { host.removeView(it) }; failBtn = null
         val g = gen
         val app = a.applicationContext
         Thread {
             val res = P2pSender.sendWithRetry(app, f.ip, f.port, deviceName, full, code, items, stop, { sock = it },
-                { t -> ui.post { if (g == gen) status?.text = t } },
+                { t -> ui.post { if (g == gen) { status?.text = t; showCode(t); phase(t) } } },
                 { p -> ui.post { if (g == gen && busy) progress(p) } })
             ui.post {
                 P2pDirect.leave(app); P2pDirect.disconnect()
@@ -1265,8 +1469,12 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                     TransferService.finished(app, if (res.kind == 1) "Transfer completed" else "Transfer stopped", "${res.saved} item(s) sent")
                     if (res.kind == 1) { if (!full) picked.clear(); showDone(res, true, full, f.name) }
                     else {
-                        bar?.visibility = View.GONE; fileLine?.text = ""
-                        status?.text = (if (res.kind == 3) "" else "Transfer failed.\n") + res.message + "\nYou can try again."
+                        bar?.visibility = View.GONE; fileLine?.text = ""; codeLine?.visibility = View.GONE
+                        status?.text = friendlyFail(res, f.name)
+                        pctBig?.visibility = View.GONE; statBox?.visibility = View.GONE; fileBox?.visibility = View.GONE
+                        if (res.kind == 3) setState(if (res.message.lowercase().contains("cancel")) "Cancelled" else "Declined", 1) else setState("Failed", 3)
+                        if (retryBtn == null) retryBtn = a.primaryButton("Try again") { send(f, items, code) }.also { host.addView(it) }
+                        if (failBtn == null && !full) failBtn = a.ghostButton("Back to devices") { a.showSendDiscovery() }.also { host.addView(it) }   // Phase B4 fix
                     }
                 }
             }

@@ -1043,6 +1043,16 @@ class ShareLinkScreen(private val a: MainActivity) {
         }
     }
 
+    private fun shareKind(ext: String): String = when (ext.lowercase()) {
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp" -> "Photo"
+        "mp4", "mkv", "mov", "avi", "webm", "3gp" -> "Video"
+        "mp3", "m4a", "wav", "flac", "ogg", "aac" -> "Audio"
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv" -> "Document"
+        "zip", "rar", "7z", "tar", "gz" -> "Archive"
+        "apk" -> "App"
+        else -> "File"
+    }
+
     private fun refreshSetup() {
         val n = picked.size
         summary?.text = if (n == 0) "Nothing chosen yet." else "$n " + (if (n == 1) "file" else "files") + "  \u2022  " + a.fmtBytes(picked.sumOf { it.size })
@@ -1054,7 +1064,13 @@ class ShareLinkScreen(private val a: MainActivity) {
             val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(a.dp(12), a.dp(8), a.dp(4), a.dp(8)); background = a.box(Theme.field, Theme.R_BTN, 0) }
             val col = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
             col.addView(a.label(f.name.substringAfterLast('/'), 13.5f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
-            col.addView(a.label(a.fmtBytes(f.size), 11.5f, Theme.grey))
+            val ext = if (f.name.contains('.')) f.name.substringAfterLast('.') else ""
+            col.addView(a.label(shareKind(ext) + "  \u2022  " + a.fmtBytes(f.size), 11.5f, Theme.grey))
+            // Phase B8 fix: the same extension badge as the transfer screens
+            row.addView(a.label(ext.uppercase().take(4).ifEmpty { "FILE" }, 10f, Theme.acc, true).apply {
+                gravity = android.view.Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = a.dp(10).toFloat(); setColor((Theme.acc and 0x00FFFFFF) or 0x22000000) }
+            }, android.widget.LinearLayout.LayoutParams(a.dp(40), a.dp(40)).also { it.marginEnd = a.dp(10) })
             row.addView(col, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(android.widget.FrameLayout(a).apply {
                 contentDescription = "Remove " + f.name; isClickable = true

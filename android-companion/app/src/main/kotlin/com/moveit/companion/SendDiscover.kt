@@ -1,0 +1,431 @@
+package com.moveit.companion
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONException
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Phase B3: the quiet radar of the device search. Still rings, two soft rings that grow while a search is running, this device in the middle.
+ * It draws NO device positions and NO signal strength (the protocols do not give any): found devices are only in the list.
+ * Animation stops when the search ends, when the view is not on screen and with "remove animations".
+ */
+class RadarView(c: Context) : View(c) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val reduced = reducedMotion(c)
+    private val d = resources.displayMetrics.density
+    private val tabletSize = resources.configuration.smallestScreenWidthDp >= 600
+
+    var scanning = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
+    override fun onDraw(g: Canvas) {
+        val cx = width / 2f; val cy = height / 2f
+        val r = minOf(width, height) / 2f - 2f * d
+        if (r <= 8f * d) return
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d
+        for (i in 1..3) { p.color = Theme.line; g.drawCircle(cx, cy, r * i / 3f, p) }
+        if (scanning && !reduced) {
+            val now = SystemClock.uptimeMillis()
+            p.strokeWidth = 2f * d
+            for (i in 0..1) {
+                val k = ((now % 2800L) / 2800f + i * 0.5f) % 1f
+                p.color = Theme.acc; p.alpha = ((1f - k) * 110f).toInt()
+                g.drawCircle(cx, cy, r * (0.18f + 0.82f * k), p)
+            }
+        }
+        // this device in the middle: accent disc with a small white phone / tablet shape
+        p.style = Paint.Style.FILL
+        p.color = Theme.acc; g.drawCircle(cx, cy, 24f * d, p)
+        p.color = Color.WHITE
+        val w = (if (tabletSize) 17f else 11f) * d
+        val h = (if (tabletSize) 13f else 18f) * d
+        g.drawRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, 2.5f * d, 2.5f * d, p)
+        p.color = Theme.acc
+        g.drawRoundRect(cx - w / 2f + 1.6f * d, cy - h / 2f + 2.2f * d, cx + w / 2f - 1.6f * d, cy + h / 2f - 2.2f * d, 1.2f * d, 1.2f * d, p)
+        if (scanning && !reduced && isShown) postInvalidateDelayed(40L)   // about 25 frames a second is enough for slow rings and saves battery
+    }
+}
+
+/**
+ * Phase B3: SEND > device discovery. Opens after "Continue" on the file screen and starts looking at once:
+ *  - Windows laptops: UDP "MOVEIT-NEARBY?" to port 50509 (the same question the first screen asks), the laptop answers with its name, port and whether its Receive page is open ("ready").
+ *  - Android phones: the existing P2pDiscovery.find ("MOVEIT-P2P?"), only phones that are on their Receive page answer.
+ * Only what these answers say is shown. Nothing is invented: no signal, no distance, no fake devices.
+ * The search stops by itself (25 s, or 6 s after the first device) and when the screen is left; "Retry scan" starts it again.
+ * Pairing, Allow / Deny, the 4-digit code and every transfer step are the existing ones (Phase B4 improves them).
+ * Fallbacks: scan a QR code (laptop pairing QR or Move It phone QR), type an address / the laptop code, Wi-Fi Direct, USB cable, share with a link.
+ */
+class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout,
+                     private val onBack: () -> Unit, private val onCancel: () -> Unit, private val onLink: () -> Unit) {
+
+    private class Dev(val ip: String, val windows: Boolean, var name: String, var port: Int, var ready: Boolean, var seen: Long)
+
+    private val ui = Handler(Looper.getMainLooper())
+    private val devs = LinkedHashMap<String, Dev>()   // main thread only; key = "w" / "a" + address
+    private var root: LinearLayout? = null
+    private var listBox: LinearLayout? = null
+    private var moreBox: LinearLayout? = null
+    private var manualBox: LinearLayout? = null
+    private var statusV: TextView? = null
+    private var noteV: TextView? = null
+    private var radar: RadarView? = null
+    private var retryBtn: Button? = null
+    private var moreToggle: Button? = null
+
+    private var gen = 0                       // grows with every search and when one ends: late answers of an old search are dropped
+    private var stop = AtomicBoolean(true)
+    private var scanning = false
+    private var scanned = false               // at least one search has ended
+    private var paused = false
+    private var scanStart = 0L
+    private var stoppedAt = 0L
+    private var deadline = 0L
+    private var foundFirst = false
+    private var connectingKey: String? = null
+    private var extra = ""                    // a line that explains the last problem
+    private var manualOpen = false
+    private var moreForce: Boolean? = null    // null = automatic (open when nothing was found)
+
+    private fun plural(n: Int) = if (n == 1) "1 device found" else "$n devices found"
+    private fun keyOf(d: Dev) = (if (d.windows) "w" else "a") + d.ip
+
+    fun build() {
+        current?.let { if (it !== this) it.endScan(false) }
+        current = this
+        val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        host.addView(r, LinearLayout.LayoutParams(-1, -2))
+        root = r
+
+        val n = SendSelection.items.size
+        r.addView(a.label("Choose a device", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
+        r.addView(a.label((if (n == 1) "1 file" else "$n files") + "  •  " + a.fmtBytes(SendSelection.totalBytes()) + ". Open MOVE IT on the other device, on the same Wi-Fi.", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4, bottom = 20))
+
+        val two = AdaptiveRow(a, 840, 24)
+        two.addView(buildRadarCard())
+        two.addView(buildListColumn())
+        r.addView(two, a.lp(bottom = 4))
+
+        r.addView(a.ghostButton("Change files") { endScan(false); onBack() })
+        r.addView(a.ghostButton("Cancel") {
+            a.showSheet("Discard the chosen files?", "The list of chosen files is cleared and you go back to the start.",
+                listOf(Triple("Discard", true, { endScan(false); SendSelection.clear(); onCancel() }), Triple("Keep them", false, { })), danger = true)
+        })
+        a.popIn(List(two.childCount) { two.getChildAt(it) })
+        start()
+    }
+
+    // left: the radar, what is happening, Retry scan, QR, manual connection
+    private fun buildRadarCard(): View {
+        val card = a.section()
+        val rd = RadarView(a)
+        radar = rd
+        card.addView(rd, a.lp(h = if (a.tablet) 240 else 168))
+        val sv = a.label("", 17f, Theme.ink, true).apply { gravity = Gravity.CENTER }
+        statusV = sv
+        card.addView(sv, a.lp(top = 8))
+        val nv = a.label("", 13f, Theme.grey).apply { gravity = Gravity.CENTER }
+        noteV = nv
+        card.addView(nv, a.lp(top = 4, bottom = 4))
+        val retry = a.primaryButton("Retry scan") { if (!scanning && connectingKey == null) start() }
+        retryBtn = retry
+        card.addView(retry)
+        card.addView(a.ghostButton("Scan QR code") { endScan(true); a.scanSendQr() })
+        card.addView(a.ghostButton("Connect manually") { manualOpen = !manualOpen; drawManual() })
+        val mb = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        manualBox = mb
+        card.addView(mb)
+        return card
+    }
+
+    // right: the devices that answered, then the less common ways to connect
+    private fun buildListColumn(): View {
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        val list = a.section()
+        list.addView(a.label("Nearby devices", 15f, Theme.ink, true))
+        val lb = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        listBox = lb
+        list.addView(lb, a.lp(top = 4))
+        col.addView(list, a.lp(bottom = 4))
+        val toggle = a.ghostButton("More ways to connect") {
+            val shown = moreShown()
+            moreForce = !shown
+            drawMore()
+        }
+        moreToggle = toggle
+        col.addView(toggle)
+        val mb = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        moreBox = mb
+        col.addView(mb)
+        return col
+    }
+
+    // ---------------- search ----------------
+    fun start() {
+        if (connectingKey != null) return
+        stop.set(true)
+        val g = ++gen
+        val st = AtomicBoolean(false); stop = st
+        val now = SystemClock.elapsedRealtime()
+        scanning = true; scanned = false; scanStart = now; deadline = now + SCAN_MS; foundFirst = false; extra = ""; moreForce = null
+        radar?.scanning = true
+        drawList(); updateStatus(); drawMore()
+        Thread { windowsLoop(g, st) }.also { it.isDaemon = true }.start()
+        Thread { androidLoop(g, st) }.also { it.isDaemon = true }.start()
+        tick(g, "")
+    }
+
+    /** the screen is not in front any more (home button, another app): stop looking */
+    fun pause() { if (scanning) { paused = true; endScan(false) } }
+
+    /** the app is back: look again, but only when this screen is still the one in front */
+    fun resume() { if (paused) { paused = false; if (alive() && connectingKey == null) start() } }
+
+    private fun alive(): Boolean {
+        val r = root ?: return false
+        return current === this && r.isAttachedToWindow && r.isShown
+    }
+
+    private fun endScan(redraw: Boolean) {
+        stop.set(true)
+        gen++
+        if (scanning) { scanning = false; stoppedAt = SystemClock.elapsedRealtime(); scanned = true }
+        radar?.scanning = false
+        if (redraw) { drawList(); updateStatus(); drawMore() }
+    }
+
+    private fun tick(g: Int, sig: String) {
+        ui.postDelayed({
+            if (g != gen || !scanning) return@postDelayed
+            if (!alive()) { endScan(false); return@postDelayed }
+            val now = SystemClock.elapsedRealtime()
+            if (now >= deadline) { endScan(true); return@postDelayed }
+            val s2 = devs.values.joinToString(",") { keyOf(it) + state(it, now) }
+            if (s2 != sig) { drawList(); updateStatus() }
+            tick(g, s2)
+        }, 500L)
+    }
+
+    // Windows laptops: same question and port as the first screen
+    private fun windowsLoop(g: Int, st: AtomicBoolean) {
+        var s: DatagramSocket? = null
+        try {
+            s = DatagramSocket(null as java.net.SocketAddress?)
+            s.reuseAddress = true; s.bind(InetSocketAddress(0)); s.broadcast = true; s.soTimeout = 500
+            val q = "MOVEIT-NEARBY?".toByteArray(Charsets.US_ASCII); val buf = ByteArray(1024)
+            val targets = P2p.broadcasts()
+            var lastSend = 0L
+            while (!st.get()) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastSend >= 2000L) {
+                    lastSend = now
+                    for (t in targets) { try { s.send(DatagramPacket(q, q.size, t, 50509)) } catch (e: Exception) { } }
+                }
+                try {
+                    val pk = DatagramPacket(buf, buf.size); s.receive(pk)
+                    val j = JSONObject(String(pk.data, 0, pk.length, Charsets.UTF_8))
+                    val ip = pk.address.hostAddress
+                    if (j.optString("app") == "moveit" && ip != null) {
+                        val name = j.optString("name", "Windows laptop").take(60)
+                        val port = j.optInt("port", 50507); val ready = j.optBoolean("ready")
+                        ui.post { if (g == gen) seen(true, ip, name, port, ready) }
+                    }
+                } catch (e: SocketTimeoutException) { } catch (e: JSONException) { }
+            }
+        } catch (e: Exception) { } finally { try { s?.close() } catch (e: Exception) { } }
+    }
+
+    // Android phones: the existing phone-to-phone search, round after round until the search ends
+    private fun androidLoop(g: Int, st: AtomicBoolean) {
+        val mine = P2p.localIps()
+        while (!st.get()) {
+            val t0 = SystemClock.elapsedRealtime()
+            P2pDiscovery.find(2500, { f -> if (f.ip !in mine) ui.post { if (g == gen) seen(false, f.ip, f.name, f.port, true) } }, st)
+            if (!st.get() && SystemClock.elapsedRealtime() - t0 < 1000L) { try { Thread.sleep(1000L) } catch (e: InterruptedException) { return } }   // the network was not usable: do not spin
+        }
+    }
+
+    private fun seen(windows: Boolean, ip: String, name: String, port: Int, ready: Boolean) {
+        val k = (if (windows) "w" else "a") + ip
+        val now = SystemClock.elapsedRealtime()
+        val d = devs[k]
+        var changed = false
+        if (d == null) {
+            devs[k] = Dev(ip, windows, name, port, ready, now); changed = true
+        } else {
+            if (state(d, now) != 0 || d.name != name || d.ready != ready || d.port != port) changed = true
+            d.name = name; d.port = port; d.ready = ready; d.seen = now
+        }
+        if (!foundFirst) { foundFirst = true; deadline = minOf(deadline, now + SETTLE_MS) }   // one device is enough to stop soon, a few seconds are kept for others
+        if (changed) { drawList(); updateStatus(); drawMore() }
+    }
+
+    /** 0 = answered in this search, 1 = answered in an earlier search and is being checked again, 2 = does not answer any more */
+    private fun state(d: Dev, now: Long): Int {
+        val ref = if (scanning) now else stoppedAt
+        if (d.seen >= scanStart && ref - d.seen < STALE_MS) return 0
+        return if (scanning && d.seen < scanStart) 1 else 2
+    }
+
+    private fun liveCount(): Int { val now = SystemClock.elapsedRealtime(); return devs.values.count { state(it, now) == 0 } }
+
+    // ---------------- drawing ----------------
+    private fun updateStatus() {
+        val sv = statusV ?: return; val nv = noteV ?: return
+        val n = liveCount()
+        val ck = connectingKey?.let { devs[it] }
+        val (s, note) = when {
+            ck != null -> "Connecting to " + ck.name to "Allow it on the other device if it asks."
+            scanning && n == 0 -> "Scanning for nearby devices…" to "Open MOVE IT on the other device. Both need the same Wi-Fi."
+            scanning -> plural(n) to "Looking for more…"
+            n == 0 -> "No nearby MOVE IT device found" to "Retry the scan, scan a QR code, or connect manually."
+            else -> plural(n) to "Tap a device to send."
+        }
+        sv.text = s
+        nv.text = if (extra.isNotEmpty()) extra else note
+        nv.setTextColor(if (extra.isNotEmpty()) Theme.warn else Theme.grey)
+        radar?.contentDescription = s
+        retryBtn?.let { it.text = if (scanning) "Scanning…" else "Retry scan"; it.alpha = if (scanning || connectingKey != null) 0.5f else 1f }
+    }
+
+    private fun drawList() {
+        val lb = listBox ?: return
+        lb.removeAllViews()
+        val now = SystemClock.elapsedRealtime()
+        val rows = devs.values.sortedWith(compareBy<Dev>({ state(it, now) }, { if (it.ready) 0 else 1 }, { it.name.lowercase() }))
+        if (rows.isEmpty()) {
+            if (scanning) lb.addView(a.label("Looking… nothing found yet.", 13f, Theme.grey), a.lp(top = 8))
+            else {
+                lb.addView(a.label("No nearby MOVE IT device found", 15f, Theme.ink, true), a.lp(top = 8))
+                lb.addView(a.label("On the other device open MOVE IT and its Receive screen, and join the same Wi-Fi. Then retry the scan, or use a QR code or an address.", 13f, Theme.grey), a.lp(top = 4))
+            }
+            return
+        }
+        for (d in rows) lb.addView(row(d, state(d, now)), a.lp(top = 10))
+    }
+
+    private fun row(d: Dev, st: Int): View {
+        val connecting = connectingKey == keyOf(d)
+        val colour = if (d.windows) Theme.TILE_BLUE else Theme.TILE_GREEN
+        val tile = FrameLayout(a).apply { background = GradientDrawable().apply { cornerRadius = a.dp(12).toFloat(); setColor(colour) } }
+        tile.addView(GlyphIcon(a, if (d.windows) "windows" else "android").apply { tint = Color.WHITE; eyeColor = colour }, FrameLayout.LayoutParams(a.dp(24), a.dp(24), Gravity.CENTER))
+        val (stateText, stateColour) = when {
+            connecting -> "Waiting for the other device to allow…" to Theme.acc
+            st == 1 -> "Checking…" to Theme.grey
+            st == 2 -> "No longer answering" to Theme.warn
+            d.ready -> "Ready to receive" to Theme.ok
+            else -> "MOVE IT is open. Tap to start receiving." to Theme.grey
+        }
+        val platform = if (d.windows) "Windows laptop" else "Android phone"
+        val r = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(14), a.dp(12), a.dp(12), a.dp(12)); minimumHeight = a.dp(64)
+            background = a.rip(a.box(Theme.field, Theme.R_BTN, if (st == 0 && d.ready) Theme.acc else Theme.line))
+            alpha = if (st == 0) 1f else 0.6f
+            isClickable = true; isFocusable = true
+            contentDescription = d.name + ", " + platform + ", " + stateText
+            setOnClickListener { pick(d, st) }
+        }
+        r.addView(tile, LinearLayout.LayoutParams(a.dp(44), a.dp(44)).also { it.marginEnd = a.dp(14) })
+        val tx = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        tx.addView(a.label(d.name, 15f, Theme.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        tx.addView(a.label(platform, 12f, Theme.grey))
+        tx.addView(a.label(stateText, 12f, stateColour))
+        r.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+        if (st == 0 && !connecting) r.addView(GlyphIcon(a, "chevron").apply { tint = Theme.hint }, LinearLayout.LayoutParams(a.dp(14), a.dp(14)).also { it.marginStart = a.dp(8) })
+        return r
+    }
+
+    private fun moreShown(): Boolean = moreForce ?: (!scanning && scanned && liveCount() == 0)
+
+    // the less common ways; they open by themselves when nothing was found
+    private fun drawMore() {
+        val mb = moreBox ?: return
+        mb.removeAllViews()
+        val show = moreShown()
+        moreToggle?.text = if (show) "Fewer options" else "More ways to connect"
+        if (!show) { mb.visibility = View.GONE; return }
+        mb.visibility = View.VISIBLE
+        val card = a.section()
+        card.addView(a.label("Other ways to connect", 15f, Theme.ink, true))
+        card.addView(a.label("Wi-Fi Direct works without a shared Wi-Fi. A USB cable works between two Android phones.", 12f, Theme.grey), a.lp(top = 4))
+        card.addView(a.ghostButton("Wi-Fi Direct to an Android phone") { endScan(false); a.sendToAndroidDirect() })
+        card.addView(a.ghostButton("USB cable to an Android phone") { endScan(false); a.sendToAndroidUsb() })
+        card.addView(a.ghostButton("Share with a link instead") { endScan(false); onLink() })
+        mb.addView(card, a.lp(top = 12))
+    }
+
+    // typed connection: the laptop's own pairing page, or the address of an Android phone
+    private fun drawManual() {
+        val m = manualBox ?: return
+        m.removeAllViews()
+        if (!manualOpen) { m.visibility = View.GONE; return }
+        m.visibility = View.VISIBLE
+        m.addView(a.label("Windows laptop", 14f, Theme.ink, true), a.lp(top = 16))
+        m.addView(a.label("Use the code or address shown on the laptop's Receive page.", 12f, Theme.grey), a.lp(top = 2))
+        m.addView(a.ghostButton("Enter the laptop code") { endScan(false); a.sendToLaptopManual() })
+        m.addView(a.label("Android phone", 14f, Theme.ink, true), a.lp(top = 16))
+        m.addView(a.label("Type the address shown on the other phone, for example 192.168.43.1.", 12f, Theme.grey), a.lp(top = 2))
+        val e = a.field(m, "Address of the other phone", InputType.TYPE_CLASS_TEXT)
+        m.addView(a.primaryButton("Send to this address") {
+            val ip = e.text.toString().trim()
+            if (ip.isEmpty()) { extra = "Type the address of the other phone first."; updateStatus() }
+            else { endScan(false); a.sendToAndroidAddress(ip) }
+        })
+    }
+
+    // ---------------- choosing a device ----------------
+    private fun pick(d: Dev, st: Int) {
+        if (connectingKey != null) return
+        if (st != 0) { extra = "That device is not answering. Retry the scan."; updateStatus(); return }
+        extra = ""
+        if (d.windows) {
+            val k = keyOf(d)
+            endScan(false)
+            connectingKey = k
+            drawList(); updateStatus(); drawMore()
+            if (!a.sendToLaptop(d.ip, d.name, d.port, d.ready)) {
+                connectingKey = null; extra = "Could not start. Try again."
+                drawList(); updateStatus(); drawMore()
+                return
+            }
+            // the existing steps (wake, Allow / Deny, code) take over the screen by themselves; if nothing happens for a long time this screen becomes usable again
+            ui.postDelayed({
+                if (connectingKey == k && alive()) {
+                    connectingKey = null; extra = "No answer from " + d.name + ". Check the other device, then try again."
+                    drawList(); updateStatus(); drawMore()
+                }
+            }, 50000L)
+        } else {
+            endScan(false)
+            a.sendToAndroid(P2pFound(d.name, d.ip, d.port))
+        }
+    }
+
+    companion object {
+        private const val SCAN_MS = 25000L     // a search ends after this long
+        private const val SETTLE_MS = 6000L    // ... or this long after the first device, to catch others
+        private const val STALE_MS = 9000L     // a device that has not answered for this long is shown as "No longer answering"
+        /** the screen on show right now (null when none). MainActivity pauses / resumes it with the app and clears it in onDestroy. */
+        @Volatile var current: SendDiscoverUi? = null
+    }
+}
