@@ -539,6 +539,7 @@
                   </StackPanel>
                 </Button>
               </Grid>
+              <HyperlinkButton Content="Search for all nearby devices (laptops and phones)" Click="TxNearby_Click" HorizontalAlignment="Center"/>
             </StackPanel>
           </ScrollViewer>
         </Grid>
@@ -551,8 +552,15 @@
                 <TextBlock x:Name="PfTitle" Text="Looking for your phone…" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
                 <TextBlock Text="Open the Move It app on the phone and keep both on the same Wi-Fi." Style="{StaticResource MiBody}" Opacity="0.7" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
               </StackPanel>
-              <ProgressRing x:Name="PfRing" IsActive="True" Width="36" Height="36" HorizontalAlignment="Center"/>
+              <Viewbox Width="200" Height="200" HorizontalAlignment="Center"><local:Radar x:Name="PfRadar"/></Viewbox>
               <StackPanel x:Name="PfList" Spacing="10" HorizontalAlignment="Stretch"/>
+              <!-- empty state: nothing answered for a while -->
+              <StackPanel x:Name="PfEmpty" Visibility="Collapsed" Spacing="8" HorizontalAlignment="Center">
+                <TextBlock Text="No phone found yet. Try one of these:" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                <Button Content="Retry scan" Style="{StaticResource MiButton}" Click="PhoneFindRetry_Click" HorizontalAlignment="Center"/>
+                <Button Content="Receive with a QR code (browser)" Style="{StaticResource MiButton}" Click="RxFromWeb_Click" HorizontalAlignment="Center"/>
+                <Button Content="The sender is a laptop (pairing code)" Style="{StaticResource MiButton}" Click="RxFromLaptop_Click" HorizontalAlignment="Center"/>
+              </StackPanel>
               <!-- "Don't have the app on your phone?": one-time QR that downloads the Android app from this laptop (PhoneFindApk.cs) -->
               <HyperlinkButton x:Name="PfGetBtn" Content="Don't have the app on your phone?" HorizontalAlignment="Center" Click="PfGetApp_Click"/>
               <StackPanel x:Name="PfApkPanel" Visibility="Collapsed" Spacing="12" HorizontalAlignment="Center">

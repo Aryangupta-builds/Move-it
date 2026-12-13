@@ -35,7 +35,7 @@ public sealed partial class MainWindow : Window
         AnchorOrb(SendParticle, SendStageFull, SendStage);   // the orb sits in the middle of the 280 px spacer, the line and the text are right below it
         try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
-        BuildLinkPage(); BuildSharePage();
+        BuildLinkPage(); BuildSharePage(); BuildExplorerPanel(); BuildNearbyPage(); BuildSendReceiveFlow();
         foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, ToolPage }) Fx.Fade(el);
         Fx.Fade(RxBottom, 0.35);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 800));
@@ -118,7 +118,7 @@ public sealed partial class MainWindow : Window
         // Settings / History are side pages: remember the real page we came from, not each other
         if (current != null && current != page && current != SettingsPage && current != HistoryPage && current != SoftwarePage && current != ToolPage) previous = current;
         current = page;
-        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage, SharePage, ToolPage })
+        foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage, SharePage, ExplorerPage, NearbyPage, SendIntentPage, SendPickPage, RxRadarPage, ToolPage })
         {
             if (g == page) { g.Opacity = 0; g.Visibility = Visibility.Visible; DispatcherQueue.TryEnqueue(() => { g.Opacity = 1; Fx.Pop(g); }); }
             else g.Visibility = Visibility.Collapsed;
@@ -127,7 +127,14 @@ public sealed partial class MainWindow : Window
         SettingsBtn.Visibility = page == SettingsPage || page == SetupPage ? Visibility.Collapsed : Visibility.Visible;
         HistoryBtn.Visibility = page == HistoryPage || page == SetupPage ? Visibility.Collapsed : Visibility.Visible;
         UpdateHeaderStage();
-        if (page == HomePage) ResetLink();   // the Wireless / Cable choice is asked again next time
+        if (page == HomePage) { ResetLink(); exReturn = false; sendFlow = migrationIntent = rxFlow = false; RxSessionCancel(); }   // the Wireless / Cable choice is asked again next time
+        if (page == TxChoosePage) { exReturn = false; sendFlow = false; }
+        if (page == RxChoosePage) rxFlow = false;
+        if (page == SendPickPage) RenderSendPick();
+        if (page == SendIntentPage) RefreshSendIntentStatus();
+        if (page == RxRadarPage) StartRxRadar(); else StopRxRadar();
+        if (page == ExplorerPage) RenderExplorerPanel();
+        if (page == NearbyPage) StartNearby(); else StopNearby();
     }
 
     // while the full-screen particle stage is open it also runs under the header (no seam): header + caption buttons turn light
@@ -237,6 +244,13 @@ public sealed partial class MainWindow : Window
     {
         if (current == SetupPage) return;
         if (current == AndroidPage) { await AndroidBack(); return; }
+        if (current == ExplorerPage) { ShowPage(HomePage); return; }
+        if (ExplorerBack()) return;
+        if (current == NearbyPage) { ShowPage(nearbyFromPick ? SendPickPage : TxChoosePage); return; }   // from the file picker: the selection is still there
+        if (current == SendPickPage) { ShowPage(SendIntentPage); return; }
+        if (current == SendIntentPage) { sendFlow = false; ShowPage(HomePage); return; }
+        if (current == RxRadarPage) { ShowPage(HomePage); return; }
+        if (current == ScanPage && sendFlow) { StopAll(); ResetLink(); ShowPage(SendIntentPage); return; }
         if (current == LinkPage) { LinkBack(); return; }
         if (current == SharePage) { await ShareBack(); return; }
         if (current == ToolPage) { CloseToolPage(); return; }
@@ -253,8 +267,8 @@ public sealed partial class MainWindow : Window
             if (!await Confirm("Cancel this transfer?", "A transfer is in progress. If you leave now it will be cancelled.", "Cancel transfer", "Keep sending")) return;
             txCts?.Cancel(); await Task.Delay(450);
         }
-        if (current == RxAndroidPage) { ShowPage(RxChoosePage); return; }
-        if (current == RxPage && cfg.MobileShare) { StopAll(); ShowPage(RxChoosePage); return; }
+        if (current == RxAndroidPage) { ShowPage(rxFlow ? RxRadarPage : RxChoosePage); return; }
+        if (current == RxPage && (rxFlow || cfg.MobileShare)) { StopAll(); RxSessionCancel(); ShowPage(rxFlow ? RxRadarPage : RxChoosePage); return; }
         StopAll(); ShowPage(HomePage);
     }
     async void Back_Accel(KeyboardAccelerator a, KeyboardAcceleratorInvokedEventArgs e)
@@ -483,10 +497,10 @@ public sealed partial class MainWindow : Window
     }
 
     // ---------- home ----------
-    void SendCard_Click(object s, RoutedEventArgs e) => ShowPage(TxChoosePage);   // laptop or Android phone / tablet
+    void SendCard_Click(object s, RoutedEventArgs e) => OpenSendIntent();   // Complete Data Migration or Transfer Some Files (SendReceiveFlow.cs); the old device-type page is one link away
     void TxToLaptop_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.Send, () => { ShowPage(ScanPage); StartScan(); });
     void TxToPhone_Click(object s, RoutedEventArgs e) => PhoneSend_Click(s, e);   // PC to Phone (PhoneSend.cs)
-    void RxCard_Click(object s, RoutedEventArgs e) { if (cfg.MobileShare) ShowPage(RxChoosePage); else ChooseLink(LinkUse.ReceiveLaptop, () => StartReceiving(false)); }
+    void RxCard_Click(object s, RoutedEventArgs e) => OpenReceiveRadar();   // radar of nearby devices with the other ways below it (SendReceiveFlow.cs)
     void RxFromLaptop_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceiveLaptop, () => StartReceiving(false));
     void RxFromPhone_Click(object s, RoutedEventArgs e) => ChooseLink(LinkUse.ReceivePhone, () => OpenPhoneFind());   // "Android phone or tablet": this laptop looks for phones nearby (PhoneFindUi.cs)
 
@@ -569,6 +583,7 @@ public sealed partial class MainWindow : Window
         scanCts?.Cancel(); ScanRadar.Stop();
         SendTitle.Text = $"Send to {name}";
         ResetSendView();
+        ApplySendIntent();   // Complete Data Migration opens in migration mode, Transfer Some Files never does
         ShowPage(SendPage);
     }
 
@@ -948,7 +963,10 @@ public sealed partial class MainWindow : Window
         txCts = new(); var token = txCts.Token; reconCts?.Cancel();
         var snapshot = full || resuming ? new List<(string path, bool folder)>() : items.Select(i => (path: i.FullPath, folder: i.Folder)).ToList();   // same tuple names on both sides: a differing name would be dropped and x.path would not compile
         lastTx = "";
-        var prog = new Progress<Prog>(ShowTx);   // created on the UI thread, so reports arrive on the UI thread (the sender reports every ~200 ms)
+        // the same transfer as a session record (Core), so other screens can show how it ended; it does not control the engine
+        var session = SessionManager.Shared.Open(new DiscoveredDevice(DiscoveryChannel.LaptopReceiver, targetIp, targetName, Net.Port));
+        session.Select();
+        var prog = new Progress<Prog>(p => { ShowTx(p); session.Report(p); });   // created on the UI thread, so reports arrive on the UI thread (the sender reports every ~200 ms)
         string status = "Failed"; string device = targetName; var started = DateTime.Now;
         try
         {
@@ -981,6 +999,7 @@ public sealed partial class MainWindow : Window
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { }   // route choice is optional: the send goes on with the route it already had
             PendingStore.Save(targetName, files, resuming ? resumeDirSnap : plan?.EmptyDirs);
+            session.Connected();
             var rep = await Sender.Send(targetIp, targetCode, DeviceName, files, prog, token, resuming ? resumeDirSnap : plan?.EmptyDirs);
             txFiles = rep.Sent; txEndMs = Environment.TickCount64;
             // Final check (full migration / resume): compare EVERY file with the other laptop by SHA-256 and send again whatever is missing or different
@@ -994,6 +1013,8 @@ public sealed partial class MainWindow : Window
             }
             TxBar.Value = 100; TxPercent.Text = "100%"; SendParticle.Complete();
             bool clean = finalOk >= 0 ? stillMissing.Count == 0 : rep.Clean; status = clean ? "Completed" : "Partial";
+            session.Report(new Prog(txTotal, txTotal, 0));
+            if (clean) session.Complete(); else session.Fail(SessionErrorKind.Other, "Some items were not sent.");
             if (clean) PendingStore.Clear();   // otherwise the manifest stays so the rest can be resumed
             if (clean && !full) MarkScheduledDone(snapshot.Select(x => x.path));
             var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0));
@@ -1015,23 +1036,24 @@ public sealed partial class MainWindow : Window
         }
         catch (RemoteCancelledException)
         {
-            status = "Cancelled"; SendParticle.Error();
+            status = "Cancelled"; SendParticle.Error(); session.Cancel();
             ShowTxResult("\uE711", Res("WarnBrush"), "Cancelled", "Cancelled by receiver", "The receiver stopped the transfer. Files that already finished are kept on the receiving laptop.", true);
         }
         catch (OperationCanceledException)
         {
-            status = "Cancelled"; SendParticle.Error();
+            status = "Cancelled"; SendParticle.Error(); session.Cancel();
             ShowTxResult("\uE711", Res("WarnBrush"), "Cancelled", "You cancelled the transfer", "Files that already finished are kept on the receiving laptop. The file in progress was discarded.", true);
         }
         catch (Exception ex)
         {
-            SendParticle.Error();
+            SendParticle.Error(); session.Fail(ex);
             ShowTxResult("\uE7BA", Res("ErrBrush"), "Transfer failed", ex.Message, ex.Message.Contains("pairing code") ? "Go back and enter the code shown on the receiving laptop." : useCable ? "Check that the cable is still connected and the receiving laptop is still on the Receive screen." : "Check that both laptops are on the same WiFi and the receiving laptop is still on the Receive screen.", true);
             StartReconnectWatch();
         }
         finally
         {
             CancelBtn.IsEnabled = true; txCts?.Dispose(); txCts = null;
+            session.Cancel();   // does nothing when the session already ended above
             if (status is not ("Completed" or "Partial") && lastTx != "") TxResDetails.Text += "\n\nAt stop: " + lastTx;
             if (status is not ("Completed" or "Partial")) SaveSimpleReport("Send", DeviceName, device, started, txFiles, null, null, null, txTotal, status);
             HistoryStore.Add(new HistoryEntry(DateTime.Now, "Sent", device, txFiles, txTotal, status));
@@ -1147,7 +1169,7 @@ public sealed partial class MainWindow : Window
         CodeCard.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         PhoneCard.Visibility = Visibility.Collapsed;
         RxTitle.Text = phone ? "Scan to send files" : "Ready to receive";
-        RxName.Text = $"Visible as {DeviceName}  •  {Net.LocalIp()}" + (linkActive ? useCable ? "  •  Cable" : "  •  Wireless" : "");
+        RxName.Text = $"{(phone ? "Visible as" : "Nearby laptops can find you as")} {DeviceName}  •  {Net.LocalIp()}" + (linkActive ? useCable ? "  •  Cable" : "  •  Wireless" : "");
         ApplyLinkTexts();
         // the phone may ask for the code (when Allow did not go through), so the phone page must show it too
         if (phone && !rxAnywhere) { RxName.Text = $"Code for the Move It phone app: {code}"; RxName.FontSize = 20; }
@@ -1192,6 +1214,7 @@ public sealed partial class MainWindow : Window
     // called from background threads: only store the latest snapshot, the UI timer applies it every ~120 ms
     void OnRxProg(Prog p, int gen)
     {
+        RxSessionProgress(p);   // the Receive radar's record of this transfer (SendReceiveFlow.cs)
         RxLog.Write("OnRxProg", $"gen={gen} rxGen={rxGen} done={p.Done} total={p.Total} receiving={rxReceiving} connected={rxConnected}");
         if (gen != rxGen) { RxLog.Write("OnRxProg", "DROPPED: old generation", true); return; }
         TrayProgress("receiving", p);
@@ -1259,6 +1282,7 @@ public sealed partial class MainWindow : Window
         {
             case RxState.Listening:
                 if (ev.Message != "") { RxNote.Text = ev.Message; RxNote.Visibility = Visibility.Visible; }
+                if (ev.Message.StartsWith("Nearby search is not available")) RxName.Text = $"Not visible to nearby search. Type this address on the other laptop: {Net.LocalIp()}";
                 break;
             case RxState.Connected:
                 peerName = ev.Device; peerType = ev.DeviceType; rxCount = ev.Count; rxTotal = ev.Total;
@@ -1282,6 +1306,7 @@ public sealed partial class MainWindow : Window
     void FinishRx(RxEvent ev)
     {
         bool was = rxReceiving;
+        if (!(ev.State == RxState.Disconnected && !was)) RxSessionFinish(ev);
         if (ev.Device != "") peerName = ev.Device;
         rxReceiving = false; rxConnected = false; rxTimer.Stop(); rxPollTimer.Stop(); terminalAt = Environment.TickCount64;
         Interlocked.Exchange(ref rxLatest, null);

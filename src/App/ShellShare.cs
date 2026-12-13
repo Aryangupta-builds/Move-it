@@ -6,27 +6,36 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace MoveIt;
 
-// "Send to > Move It" in File Explorer. Explorer starts MoveIt.exe with the chosen paths. If Move It already runs,
-// the new process hands the paths to it over a pipe that only this Windows user can open. Nothing is sent by itself.
+// File Explorer starts MoveIt.exe with the chosen paths, in one of two ways:
+//   "Send to > Move It"    all paths in one start -> the question "which device?" (QueueShared)
+//   "Share with MOVE IT"   the right-click entry (installer.iss): --share and ONE path, one start per selected item -> the sharing panel (QueueShare)
+// If Move It already runs, the new process hands the paths to it over a pipe that only this Windows user can open. Nothing is sent by itself.
 static class ShellShare
 {
+    public const string ShareSwitch = "--share";
     static string PipeName => "MoveIt.Share." + Process.GetCurrentProcess().SessionId;
+
+    // what arrived before the window existed (several items right-clicked while Move It was closed)
+    static readonly object gate = new();
+    static readonly List<(string[] Paths, bool Share)> early = new();
+    static MainWindow? window;
 
     public static string[] Paths(string[] args) =>
         args.Skip(1).Where(a => Path.IsPathFullyQualified(a) && !a.StartsWith(@"\\.\") && (File.Exists(a) || Directory.Exists(a))).ToArray();
 
-    public static void Forward(string[] paths)
+    public static void Forward(string[] paths, bool share)
     {
         try
         {
             using var p = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-            p.Connect(3000);
-            JsonSerializer.Serialize(p, paths);
+            p.Connect(20000);   // many selected items queue here one after the other
+            JsonSerializer.Serialize(p, share ? paths.Prepend(ShareSwitch).ToArray() : paths);
         }
         catch { }   // the window is still brought to the front; the person can drag the files in
     }
 
-    public static void Listen(MainWindow w) => _ = Task.Run(async () =>
+    // starts as soon as this process owns the single-instance lock, before the window is built
+    public static void Listen() => _ = Task.Run(async () =>
     {
         while (true)
         {
@@ -35,13 +44,36 @@ static class ShellShare
                 using var p = new NamedPipeServerStream(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await p.WaitForConnectionAsync();
                 using var limit = new CancellationTokenSource(5000);
-                var got = await JsonSerializer.DeserializeAsync<string[]>(p, cancellationToken: limit.Token);
-                var paths = Paths(new[] { "" }.Concat(got ?? Array.Empty<string>()).ToArray());
-                if (paths.Length > 0) w.DispatcherQueue.TryEnqueue(() => w.QueueShared(paths));
+                var got = await JsonSerializer.DeserializeAsync<string[]>(p, cancellationToken: limit.Token) ?? Array.Empty<string>();
+                bool share = got.Contains(ShareSwitch);
+                var paths = Paths(got.Prepend("").ToArray());
+                if (paths.Length > 0 || share) Deliver(paths, share);
             }
             catch { await Task.Delay(500); }
         }
     });
+
+    static void Deliver(string[] paths, bool share)
+    {
+        lock (gate)
+        {
+            if (window == null) early.Add((paths, share));
+            else Post(window, paths, share);
+        }
+    }
+
+    public static void Attach(MainWindow w)
+    {
+        lock (gate)
+        {
+            window = w;
+            foreach (var (paths, share) in early) Post(w, paths, share);
+            early.Clear();
+        }
+    }
+
+    static void Post(MainWindow w, string[] paths, bool share) =>
+        w.DispatcherQueue.TryEnqueue(() => { if (share) w.QueueShare(paths); else w.QueueShared(paths); });
 }
 
 public sealed partial class MainWindow
@@ -56,6 +88,7 @@ public sealed partial class MainWindow
         {
             ShowFromTray();
             if (phoneAdd != null) { phoneAdd(paths); return; }
+            if (current == SendPickPage) { foreach (var p in paths) SpAdd(p); RenderSendPick(); return; }   // "Send to > Move It" while the file list is open: it joins the list
             sharedPaths.AddRange(paths);
             if (askingShared) return;   // the open question covers these files too
             askingShared = true;
@@ -90,5 +123,26 @@ public sealed partial class MainWindow
         }
         catch (Exception) { sharedPaths.Clear(); await Msg("Could not add the files", "Close the open message and try again, or drag the files into Move It."); }
         finally { askingShared = false; }
+    }
+
+    readonly List<string> explorerPaths = new();
+    int explorerRound;
+
+    // "Share with MOVE IT": opens the sharing panel (ExplorerPanel.cs) with the selected items already in the list
+    public async void QueueShare(IReadOnlyList<string> paths)
+    {
+        try
+        {
+            ShowFromTray();
+            explorerPaths.AddRange(paths);
+            int round = ++explorerRound;
+            await Task.Delay(600);   // one start per selected item: wait until they stop arriving, then draw the page once
+            for (int i = 0; i < 100 && RootGrid.XamlRoot == null; i++) await Task.Delay(100);   // first launch: the window is still loading
+            if (round != explorerRound) return;
+            var got = explorerPaths.ToList(); explorerPaths.Clear();
+            if (got.Count == 0) { await Msg("Could not open the selection", "The selected items were moved or deleted, or cannot be shared."); return; }
+            await OpenExplorerPanel(got);
+        }
+        catch (Exception) { explorerPaths.Clear(); await Msg("Could not add the files", "Close the open message and try again, or drag the files into Move It."); }
     }
 }

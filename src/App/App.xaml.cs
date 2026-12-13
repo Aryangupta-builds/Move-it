@@ -36,6 +36,8 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("AppDomain.UnhandledException", e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => Log("UnobservedTaskException", e.Exception);
         UnhandledException += (_, e) => Log("Application.UnhandledException", e.Exception);
+        // "Share with MOVE IT" starts one process per selected item: hand over before the XAML is loaded
+        if (Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch)) ClaimOrHandOff();
         try { InitializeComponent(); }
         catch (Exception ex) { Fail("App.xaml failed to load", ex); throw; }
     }
@@ -64,24 +66,38 @@ public partial class App : Application
         }
     }
 
+    // The first process keeps the lock and listens for the others. A later one passes its paths on, shows the first window and ends here.
+    static void ClaimOrHandOff()
+    {
+        if (single != null) return;   // already claimed by this process
+        single = new Mutex(true, @"Local\MoveIt.SingleInstance", out bool first);
+        if (first) { ShellShare.Listen(); return; }
+        var args = Environment.GetCommandLineArgs();
+        var paths = ShellShare.Paths(args);
+        bool share = args.Contains(ShellShare.ShareSwitch);
+        if (paths.Length > 0 || share) ShellShare.Forward(paths, share);   // the running window takes the files
+        var h = FindWindowW(null, "MoveIt");
+        if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }   // 9 = SW_RESTORE
+        Environment.Exit(0);
+    }
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         // before the single-instance check: the self-check must also run while Move It is already open
         if (Environment.GetCommandLineArgs().Contains("--selftest")) Environment.Exit(RunSelfTest());
 
-        single = new Mutex(true, @"Local\MoveIt.SingleInstance", out bool first);
-        var shared = ShellShare.Paths(Environment.GetCommandLineArgs());   // "Send to > Move It" in File Explorer
-        if (!first)
-        {
-            if (shared.Length > 0) ShellShare.Forward(shared);   // the running window takes the files
-            var h = FindWindowW(null, "MoveIt");
-            if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }   // 9 = SW_RESTORE
-            Environment.Exit(0);
-        }
+        ClaimOrHandOff();
+        var shared = ShellShare.Paths(Environment.GetCommandLineArgs());   // files chosen in File Explorer
+        bool shareLink = Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch);
         Toasts.Init();
         try { w = new MainWindow(); if (!(Environment.GetCommandLineArgs().Contains("--startup") && w.StartHiddenOk)) w.Activate(); }   // Windows startup with the tray on: stay in the tray, no window
         catch (Exception ex) { Fail("Main window failed to open", ex); Environment.Exit(1); }
-        if (w != null) { ShellShare.Listen(w); if (shared.Length > 0) w.QueueShared(shared); }
+        if (w != null)
+        {
+            if (shareLink) w.QueueShare(shared);
+            else if (shared.Length > 0) w.QueueShared(shared);
+            ShellShare.Attach(w);
+        }
         // folders set to "sort in the background" start watching again. Done after the window is up and off the UI thread (a folder on a sleeping disk or a lost network drive must not delay the first screen)
         _ = Task.Run(() => { try { FolderAuto.StartAll(); } catch { } });
     }

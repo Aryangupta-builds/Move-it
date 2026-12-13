@@ -46,6 +46,7 @@ public sealed partial class MainWindow
     Task<bool> AskReceiveAsync(string who, int count, long total)
     {
         var tcs = new TaskCompletionSource<bool>();
+        RxSessionAsk(tcs.Task);   // the Receive radar's record: awaiting approval, then the answer
         DispatcherQueue.TryEnqueue(async () =>
         {
             if (IsTrustedSender(who)) { tcs.TrySetResult(true); return; }   // allowed before with "Don't ask again" (Settings > Transfers can forget it)

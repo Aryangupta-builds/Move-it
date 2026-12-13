@@ -20,7 +20,9 @@ public sealed class LanRelay : IDisposable
     public int Port { get; private set; }
     public Action? AddressLost;   // the network address this relay listens on is gone (Wi-Fi changed, cable pulled)
 
-    const int MaxHead = 16 * 1024, MaxConnections = 64;
+    const int MaxHead = 16 * 1024, MaxConnections = 64, MaxPerAddress = 16;   // MaxPerAddress: one device on the Wi-Fi cannot use up all 64 places
+    const long MaxUpload = 64 * 1024;   // the only thing a visitor sends is a password form (bytes after the request head)
+    readonly Dictionary<IPAddress, int> perAddress = new();
     readonly int target;   // the port of the loopback server in LinkShare
     readonly CancellationTokenSource cts = new();
     readonly object netLock = new();
@@ -75,12 +77,14 @@ public sealed class LanRelay : IDisposable
             TcpClient c;
             try { c = await l!.AcceptTcpClientAsync(); } catch { break; }
             IPAddress? from = (c.Client.RemoteEndPoint as IPEndPoint)?.Address;
-            if (from == null || !IsPrivate(from) || Volatile.Read(ref conns) >= MaxConnections) { try { c.Close(); } catch { } continue; }   // not from a private network, or too many: closed without an answer
+            if (from == null || !IsPrivate(from) || Volatile.Read(ref conns) >= MaxConnections) { try { c.Close(); } catch { } continue; }
+            bool room; lock (perAddress) { perAddress.TryGetValue(from, out var k); room = k < MaxPerAddress; if (room) perAddress[from] = k + 1; }
+            if (!room) { try { c.Close(); } catch { } continue; }   // not from a private network, or too many: closed without an answer
             Interlocked.Increment(ref conns);
             _ = Task.Run(async () =>
             {
                 try { await Pipe(c, from); } catch { }
-                finally { try { c.Close(); } catch { } Interlocked.Decrement(ref conns); }
+                finally { try { c.Close(); } catch { } Interlocked.Decrement(ref conns); lock (perAddress) { if (perAddress.TryGetValue(from, out var k)) { if (k <= 1) perAddress.Remove(from); else perAddress[from] = k - 1; } } }
             });
         }
     }
@@ -136,11 +140,23 @@ public sealed class LanRelay : IDisposable
         if (n > end) await us.WriteAsync(buf.AsMemory(end, n - end), cts.Token);   // the start of a request body that came with the head
 
         using var pc = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
-        var up2 = cs.CopyToAsync(us, 81920, pc.Token);   // visitor -> server (a login form)
+        var up2 = CopyLimited(cs, us, MaxUpload - Math.Max(0, n - end), pc.Token);   // visitor -> server (a login form): never more than MaxUpload bytes in total
         var down = us.CopyToAsync(cs, 81920, pc.Token);   // server -> visitor (page or file)
         try { await down; } catch { }
         pc.Cancel();
         try { await up2; } catch { }
+    }
+
+    static async Task CopyLimited(Stream from, Stream to, long max, CancellationToken ct)
+    {
+        var b = new byte[8192]; long total = 0;
+        while (total < max)
+        {
+            int r = await from.ReadAsync(b.AsMemory(0, (int)Math.Min(b.Length, max - total)), ct);
+            if (r <= 0) return;
+            await to.WriteAsync(b.AsMemory(0, r), ct); total += r;
+        }
+        // limit reached: the rest is not forwarded (the connection is closed when the answer is done)
     }
 
     public void Dispose()

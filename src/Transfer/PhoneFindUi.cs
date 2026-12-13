@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using System.Text.Json;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -20,8 +19,7 @@ namespace MoveIt;
 // Written, NOT compiled, NOT tested on a real phone.
 public sealed partial class MainWindow
 {
-    const int PhoneFindPort = 50511;   // the phone app listens here while it is open
-    readonly Dictionary<string, (string Name, long Seen)> pfPhones = new();   // phone ip -> name + last time it answered
+    long pfStarted;   // for the empty state
     UdpClient? pfUdp;
     CancellationTokenSource? pfCts;
     DispatcherQueueTimer? pfTimer;
@@ -33,7 +31,9 @@ public sealed partial class MainWindow
     void StartPhoneFind()
     {
         StopPhoneFind();
-        lock (pfPhones) pfPhones.Clear();
+        SessionManager.Shared.Devices.Clear();
+        pfStarted = Environment.TickCount64;
+        PfRadar.DeviceLabel = DeviceName; PfRadar.Start();
         pfAsked = "";
         pfCts = new CancellationTokenSource();
         var pfToken = pfCts.Token;
@@ -48,16 +48,8 @@ public sealed partial class MainWindow
                     while (!pfToken.IsCancellationRequested)
                     {
                         var pfRes = await pfSock.ReceiveAsync(pfToken);
-                        try
-                        {
-                            using var pfDoc = JsonDocument.Parse(Encoding.UTF8.GetString(pfRes.Buffer));
-                            var pfRoot = pfDoc.RootElement;
-                            if (!pfRoot.TryGetProperty("app", out var pfApp) || pfApp.GetString() != "moveit-phone") continue;
-                            string pfName = pfRoot.TryGetProperty("name", out var pfNm) ? (pfNm.GetString() ?? "") : "";
-                            if (pfName.Length == 0) pfName = "Android phone";
-                            lock (pfPhones) pfPhones[pfRes.RemoteEndPoint.Address.ToString()] = (pfName, Environment.TickCount64);
-                        }
-                        catch (JsonException) { }
+                        if (PhoneAppProtocol.TryReadReply(pfRes.Buffer, out var pfName))
+                            SessionManager.Shared.Devices.Report(new DiscoveredDevice(DiscoveryChannel.PhoneApp, pfRes.RemoteEndPoint.Address.ToString(), pfName, 0));
                     }
                 }
                 catch { }
@@ -75,6 +67,9 @@ public sealed partial class MainWindow
     {
         if (pfTapIp.Length == 0 || ip != pfTapIp || Environment.TickCount64 - pfTapAt > 60000) return false;
         pfTapIp = "";
+        RxSessionPaired(ip);
+        pfPairedIp = ip; pfPairedAt = Environment.TickCount64;   // the Receive radar shows "Connecting" for it (SendReceiveFlow.cs)
+        DispatcherQueue.TryEnqueue(() => { if (current == RxRadarPage) RenderRxRadar(); });
         return true;
     }
 
@@ -86,7 +81,10 @@ public sealed partial class MainWindow
         pfCts = null;
         try { pfUdp?.Close(); } catch { }
         pfUdp = null;
+        PfRadar?.Stop();
     }
+
+    void PhoneFindRetry_Click(object s, RoutedEventArgs e) => StartPhoneFind();
 
     void PhoneFindTick()
     {
@@ -94,8 +92,7 @@ public sealed partial class MainWindow
         var pfSock = pfUdp;
         if (pfSock != null)
         {
-            var pfQ = Encoding.ASCII.GetBytes("MOVEIT-FIND?");
-            foreach (var pfB in PhoneSender.Broadcasts()) { try { pfSock.Send(pfQ, pfQ.Length, new IPEndPoint(pfB, PhoneFindPort)); } catch { } }
+            foreach (var pfB in PhoneSender.Broadcasts()) { try { pfSock.Send(PhoneAppProtocol.Query, PhoneAppProtocol.Query.Length, new IPEndPoint(pfB, PhoneAppProtocol.Port)); } catch { } }
         }
         RenderPhoneFind();
     }
@@ -103,22 +100,20 @@ public sealed partial class MainWindow
     void RenderPhoneFind()
     {
         if (PfList == null) return;
-        var pfNow = Environment.TickCount64;
-        List<KeyValuePair<string, (string Name, long Seen)>> pfLive;
-        lock (pfPhones) pfLive = pfPhones.Where(p => pfNow - p.Value.Seen < 8000).ToList();
-        PfRing.IsActive = pfLive.Count == 0;
-        PfRing.Visibility = pfLive.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SessionManager.Shared.Devices.Prune();   // a phone that stopped answering for 8 s leaves the list
+        var pfLive = SessionManager.Shared.Devices.Devices.Where(d => d.Channel == DiscoveryChannel.PhoneApp).ToList();
+        PfEmpty.Visibility = pfLive.Count == 0 && Environment.TickCount64 - pfStarted >= 8000 ? Visibility.Visible : Visibility.Collapsed;
         PfTitle.Text = pfLive.Count == 0 ? "Looking for your phone…" : (pfLive.Count == 1 ? "Phone found" : "Phones found");
         PfList.Children.Clear();
         if (pfLive.Count == 0) return;
         foreach (var pfItem in pfLive)
         {
-            string pfIp = pfItem.Key, pfName = pfItem.Value.Name;
+            string pfIp = pfItem.Address, pfName = pfItem.Name;
             var pfRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, HorizontalAlignment = HorizontalAlignment.Left };
             pfRow.Children.Add(ATile("\uE8EA", "TileBlue", 44));
             var pfTxt = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
             pfTxt.Children.Add(ATb(pfName, "MiHeading", 1, false));
-            pfTxt.Children.Add(ATb(pfAsked == pfName ? "Asked. Choose on the phone…" : "Tap to connect", "MiCaption", 0.7, false));
+            pfTxt.Children.Add(ATb(pfAsked == pfName ? "Asked. Choose on the phone…" : "Android  •  Tap to connect", "MiCaption", 0.7, false));
             pfRow.Children.Add(pfTxt);
             var pfBtn = new Button { Style = Sty("CardButton"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Content = pfRow };
             AName(pfBtn, "Connect to " + pfName);
@@ -134,7 +129,7 @@ public sealed partial class MainWindow
         {
             var pfSock = pfUdp; if (pfSock == null) return;
             var pfMsg = Encoding.UTF8.GetBytes("MOVEIT-CALL:" + WebShare.Port + ":" + DeviceName.Replace(":", " "));
-            pfSock.Send(pfMsg, pfMsg.Length, new IPEndPoint(IPAddress.Parse(ip), PhoneFindPort));
+            pfSock.Send(pfMsg, pfMsg.Length, new IPEndPoint(IPAddress.Parse(ip), PhoneAppProtocol.Port));
             pfAsked = name; pfTapIp = ip; pfTapAt = Environment.TickCount64;
             RenderPhoneFind();
         }

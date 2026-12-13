@@ -599,11 +599,14 @@ public sealed partial class MainWindow
                 bool began = false, okEnd = false;
                 try { stage.Start(); stage.SetDevice("Phone"); stage.Connect(); } catch { }
                 bar.Value = 0; bar.Visibility = Visibility.Visible; status.Text = $"Connecting to {phone.Name}...";
+                var session = SessionManager.Shared.Open(new DiscoveredDevice(DiscoveryChannel.PhoneReceiver, phone.Ip, phone.Name, phone.Port));
+                session.Select(); session.Connected();
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var rate = new RateMeter();   // speed of the last few seconds (as on the laptop page), so the time left follows the real speed
                 var progress = new Progress<PhoneProgress>(p =>
                 {
                     if (sending != cts) return;
+                    session.Report(p);
                     bar.Value = p.Total > 0 ? 1000.0 * p.Done / p.Total : 0;
                     if (!began && p.Done > 0) { began = true; stage.BeginTransfer(); }
                     stage.SetProgress(p.Total > 0 ? 100.0 * p.Done / p.Total : 0);
@@ -624,6 +627,9 @@ public sealed partial class MainWindow
                 catch (Exception ex) { result = "Transfer failed: " + ex.Message + "\nCheck that the phone shows Ready to Receive."; }
                 okEnd = result.StartsWith("Transfer completed", StringComparison.Ordinal);
                 if (okEnd) stage.Complete(); else stage.Error();
+                if (okEnd) { session.Report(new PhoneProgress(1, 1, "", 0, 0)); session.Complete(); }
+                else if (cts.IsCancellationRequested) session.Cancel();
+                else session.Fail(SessionErrorKind.Other, result);
                 sending = null; cts.Dispose();
                 status.Text = result; bar.Visibility = Visibility.Collapsed;
                 pick.IsEnabled = folderBtn.IsEnabled = find.IsEnabled = direct.IsEnabled = true; list.Visibility = Visibility.Visible;
@@ -677,6 +683,14 @@ public sealed partial class MainWindow
             }
             phoneAdd = AddShared;
             if (sharedPaths.Count > 0) { AddShared(sharedPaths.ToArray()); sharedPaths.Clear(); }
+            if (phoneTarget is PhoneFound wanted)   // picked on the nearby devices page: nothing is sent until the person taps
+            {
+                phoneTarget = null;
+                var wantedBtn = new Button { Content = $"Send to {wanted.Name}  ({wanted.Ip})", Style = Sty("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+                wantedBtn.Click += async (_, _) => await Send(wanted);
+                list.Children.Add(wantedBtn);
+                status.Text = $"Check the files, then tap Send to {wanted.Name}.";
+            }
             find.Click += async (_, _) =>
             {
                 find.IsEnabled = false; list.Children.Clear(); status.Text = "Searching...";

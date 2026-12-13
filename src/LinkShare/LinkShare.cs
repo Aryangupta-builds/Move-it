@@ -17,18 +17,28 @@ namespace MoveIt;
 public sealed class ShareItem
 {
     public string Path = "", Rel = ""; public long Size;
+    public bool Reparse;    // the file was a link / cloud placeholder when it was shared; if that changes (swapped for a link to another file) it is not sent
+    public long Modified;   // last write time (UTC ticks) when the share was made; 0 = unknown. A file that no longer matches Size + Modified is NOT sent (it would be a mix of old and new bytes)
 }
 
 public sealed class ShareDl
 {
-    public int Id; public string Name = "", Ip = ""; public long Sent, Total; public bool Done, Failed; public DateTime Started = DateTime.UtcNow;
+    public int Id; public string Name = "", Ip = "", Note = ""; public long Sent, Total; public bool Done, Failed, ToEnd; public DateTime Started = DateTime.UtcNow;
 }
+
+// real counts for the owner's screen; Completed = requests that reached the end of a file (or the whole ZIP)
+public sealed record ShareStats(int Active, int Completed, int Failed, long Sent, int Visitors);
 
 public sealed class LinkShare
 {
-    public const int MaxFiles = 20000;
+    // Limits and why they exist (Phase 8). None of them is a limit on the SIZE of a file.
+    public const int MaxFiles = 20000;     // files per link: memory of the owner's list and of the visitor's page; a bigger folder is cut here (the owner is told)
+    public const int MaxParallel = 8;      // downloads at once: open file handles, disk reads, upload bandwidth of this laptop
+    public const int MaxPerClient = 4;     // downloads at once from ONE visitor address, so one visitor cannot use up all places
     const int MaxSeqFiles = 500;
-    public string Token { get; } = Base64Url(RandomNumberGenerator.GetBytes(32));   // 256 bits
+    public string Token { get; private set; } = Base64Url(RandomNumberGenerator.GetBytes(32));   // 256 bits; RenewLink() replaces it
+    CancellationTokenSource linkCts = new();   // cancelled when the link is replaced: downloads started with the old link end (never disposed: late requests may still read it)
+    readonly ConcurrentDictionary<string, long> visitors = new();   // visitor address -> last request (only requests that passed the link and password checks)
     public int Port { get; private set; }
     public DateTime ExpiresUtc { get; }
     public IReadOnlyList<ShareItem> Items { get; }
@@ -61,13 +71,21 @@ public sealed class LinkShare
     readonly byte[] pwSalt = RandomNumberGenerator.GetBytes(16);
     byte[] HashPassword(string pw) => Rfc2898DeriveBytes.Pbkdf2(pw, pwSalt, 100_000, HashAlgorithmName.SHA256, 32);
     readonly Dictionary<string, long> sessions = new();   // session id -> last use (for least-recently-used eviction)
-    long useClock;
+    const long SessionIdleMs = 2L * 60 * 60 * 1000;   // a password session ends after 2 hours without a request
+    readonly ShareGuard guard = new();
+    readonly SemaphoreSlim loginSlots = new(2);        // password checks (PBKDF2) running at once: a flood of logins cannot use up the CPU
+    public (long WrongLinks, long WrongPasswords, long RateLimited) Blocked() => (guard.BadLinks, guard.WrongPasswords, guard.RateLimited);
     readonly ConcurrentDictionary<int, ShareDl> dls = new();
-    readonly SemaphoreSlim slots = new(8);
+    readonly SemaphoreSlim slots = new(MaxParallel);
+    readonly Dictionary<string, int> perClient = new();   // visitor address -> running downloads (lock it)
+    readonly object pruneLock = new();
+    long baseSent; int baseDone, baseFailed;              // totals of old finished downloads that were dropped from the list (see Prune)
+    readonly ConcurrentDictionary<int, (string Etag, string Hex)> hashes = new();
+    readonly SemaphoreSlim hashSlot = new(1);             // one SHA-256 calculation at a time (disk and CPU)
     HttpListener? l;
     Timer? expiry;
     volatile bool stopped;
-    int dlId, fails; long lockedUntil;
+    int dlId;
 
     public LinkShare(IEnumerable<ShareItem> items, string deviceName, string password, TimeSpan life)
     {
@@ -133,6 +151,24 @@ public sealed class LinkShare
 
     static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
+    // ---------- owner: replace the link, numbers for the screen ----------
+    // The old link and QR code stop working at once, its downloads are cut and passwords must be typed again. Files, expiry and password stay.
+    public void RenewLink()
+    {
+        if (stopped || expiredFlag == 1) return;
+        Token = Base64Url(RandomNumberGenerator.GetBytes(32));
+        var old = linkCts; linkCts = new CancellationTokenSource();
+        try { old.Cancel(); } catch (AggregateException) { }
+        lock (sessions) sessions.Clear();
+        visitors.Clear();
+    }
+
+    public ShareStats Stats()
+    {
+        var all = dls.Values.ToList(); long recent = Environment.TickCount64 - 120_000;
+        return new(all.Count(d => !d.Done && !d.Failed), all.Count(d => d.Done && d.ToEnd) + baseDone, all.Count(d => d.Failed) + baseFailed, all.Sum(d => d.Sent) + baseSent, visitors.Count(v => v.Value >= recent));
+    }
+
     // ---------- what is shared ----------
     // files and folders chosen by the person -> flat list with a relative name for each file (folders keep their structure, names stay unique)
     public static List<ShareItem> Collect(IEnumerable<string> paths)
@@ -148,7 +184,7 @@ public sealed class LinkShare
         {
             try
             {
-                if (File.Exists(p)) { var fi = new FileInfo(p); list.Add(new ShareItem { Path = fi.FullName, Rel = Unique(fi.Name), Size = fi.Length }); }
+                if (File.Exists(p)) { var fi = new FileInfo(p); list.Add(new ShareItem { Path = fi.FullName, Rel = Unique(fi.Name), Size = fi.Length, Modified = fi.LastWriteTimeUtc.Ticks, Reparse = (fi.Attributes & FileAttributes.ReparsePoint) != 0 }); }
                 else if (Directory.Exists(p))
                 {
                     var root = new DirectoryInfo(p);
@@ -156,7 +192,7 @@ public sealed class LinkShare
                     foreach (var f in root.EnumerateFiles("*", opt))
                     {
                         if (list.Count >= MaxFiles) break;
-                        list.Add(new ShareItem { Path = f.FullName, Rel = Unique(Path.Combine(root.Name, Path.GetRelativePath(root.FullName, f.FullName))), Size = f.Length });
+                        list.Add(new ShareItem { Path = f.FullName, Rel = Unique(Path.Combine(root.Name, Path.GetRelativePath(root.FullName, f.FullName))), Size = f.Length, Modified = f.LastWriteTimeUtc.Ticks, Reparse = false });
                     }
                 }
             }
@@ -169,8 +205,13 @@ public sealed class LinkShare
     // ---------- start / stop ----------
     public void Start()
     {
-        var probe = new TcpListener(IPAddress.Loopback, 0); probe.Start(); Port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
-        l = new HttpListener(); l.Prefixes.Add($"http://127.0.0.1:{Port}/"); l.Start();   // a loopback prefix needs no administrator rights
+        for (int attempt = 1; ; attempt++)   // another program can take the free port between asking for it and using it: try again
+        {
+            var probe = new TcpListener(IPAddress.Loopback, 0); probe.Start(); Port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+            var h = new HttpListener(); h.Prefixes.Add($"http://127.0.0.1:{Port}/");   // a loopback prefix needs no administrator rights
+            try { h.Start(); l = h; break; }
+            catch (HttpListenerException) when (attempt < 3) { try { h.Close(); } catch { } }
+        }
         _ = Task.Run(Loop);
         if (LanAddress != null)
         {
@@ -203,7 +244,7 @@ public sealed class LinkShare
     {
         pwHash = string.IsNullOrEmpty(password) ? null : HashPassword(password);
         lock (sessions) sessions.Clear();
-        Interlocked.Exchange(ref fails, 0);
+        guard.ResetPasswords();
     }
     public int ActiveCount => dls.Values.Count(d => !d.Done && !d.Failed);
 
@@ -232,6 +273,7 @@ public sealed class LinkShare
     {
         rs.AddHeader("Cache-Control", "no-store"); rs.AddHeader("X-Content-Type-Options", "nosniff");
         rs.AddHeader("Referrer-Policy", "no-referrer"); rs.AddHeader("X-Robots-Tag", "noindex, nofollow");
+        rs.AddHeader("X-Frame-Options", "DENY"); rs.AddHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"); rs.AddHeader("Cross-Origin-Opener-Policy", "same-origin");
         rs.AddHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     }
 
@@ -248,13 +290,16 @@ public sealed class LinkShare
         try
         {
             Harden(rs);
+            var visitor = ClientIp(rq);
+            if (!guard.Allow(visitor, out var pause)) { rs.AddHeader("Retry-After", pause.ToString()); await Text(rs, 429, "Too many requests. Wait a moment and try again."); return; }   // before anything else is looked at
+            var link = linkCts.Token;   // read before the address is checked (see RenewLink)
             // https only: if the tunnel says the visitor came in over plain http, send them to https
             var proto = rq.Headers["X-Forwarded-Proto"];
             if (proto != null && proto.Equals("http", StringComparison.OrdinalIgnoreCase) && rq.Headers["Host"] is string host && rq.RawUrl != null)
             { rs.StatusCode = 308; rs.AddHeader("Location", "https://" + host + rq.RawUrl); rs.Close(); return; }
 
             var segs = (rq.Url?.AbsolutePath ?? "/").Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (segs.Length < 2 || segs[0] != "s" || !TokenOk(segs[1])) { await Text(rs, 404, BrandPages.NotFound(), "text/html"); return; }   // a wrong address says nothing (the page names nothing of this share)
+            if (segs.Length < 2 || segs[0] != "s" || !TokenOk(segs[1])) { if (segs.Length >= 2 && segs[0] == "s") guard.Bad(visitor); await Text(rs, 404, BrandPages.NotFound(), "text/html"); return; }   // a wrong address says nothing (the page names nothing of this share)
             if (stopped || expiredFlag == 1 || DateTime.UtcNow >= ExpiresUtc) { await Text(rs, 410, ExpiredPage(), "text/html"); return; }   // only someone who has the real token sees "stopped"
             string rest = segs.Length > 2 ? segs[2] : "";
             bool get = rq.HttpMethod == "GET" || rq.HttpMethod == "HEAD";
@@ -263,6 +308,9 @@ public sealed class LinkShare
             if (!get) { await Text(rs, 405, "Not allowed"); return; }
             bool https = string.Equals(rq.Headers["X-Forwarded-Proto"], "https", StringComparison.OrdinalIgnoreCase);
             if (pwHash != null && !HasSession(rq)) { await Text(rs, 200, LoginPage(false, "", https), "text/html"); return; }
+
+            if (visitors.Count > 500) visitors.Clear();
+            visitors[ClientIp(rq)] = Environment.TickCount64;
 
             if (rest == "")
             {
@@ -275,9 +323,10 @@ public sealed class LinkShare
                 await Text(rs, 200, Page(nonce), "text/html"); return;
             }
             if (rest == "st" && segs.Length == 3 && int.TryParse(rq.QueryString["i"], out var si) && si >= 0 && si < Items.Count) { await Text(rs, 200, Status(rq, si), "application/json"); return; }
-            if (rest == "f" && segs.Length == 4 && int.TryParse(segs[3], out var idx) && idx >= 0 && idx < Items.Count) { await File1(rq, rs, idx); return; }
+            if (rest == "f" && segs.Length == 4 && int.TryParse(segs[3], out var idx) && idx >= 0 && idx < Items.Count) { await File1(rq, rs, idx, link); return; }
+            if (rest == "h" && segs.Length == 4 && int.TryParse(segs[3], out var hi) && hi >= 0 && hi < Items.Count) { await Hash(rq, rs, hi, link); return; }
             if (rest == "t" && segs.Length == 4 && int.TryParse(segs[3], out var ti) && ti >= 0 && ti < Items.Count) { await Thumb(rq, rs, ti); return; }
-            if (rest == "zip" && segs.Length == 3) { await Zip(rq, rs); return; }
+            if (rest == "zip" && segs.Length == 3) { await Zip(rq, rs, link); return; }
             await Text(rs, 404, BrandPages.NotFound(), "text/html");
         }
         catch { try { rs.Abort(); } catch { } }
@@ -297,37 +346,121 @@ public sealed class LinkShare
         return "{\"id\":" + best.Id + ",\"s\":" + best.Sent + ",\"t\":" + best.Total + ",\"d\":" + (best.Done ? 1 : 0) + ",\"f\":" + (best.Failed ? 1 : 0) + "}";
     }
 
+    // ---------- download places, file checks (Phase 8) ----------
+    // a place for one download: a free one overall AND under the per-visitor limit. false = the answer was already sent
+    async Task<bool> TryEnter(HttpListenerResponse rs, string ip)
+    {
+        bool mine;
+        lock (perClient) { perClient.TryGetValue(ip, out var n); mine = n < MaxPerClient; if (mine) perClient[ip] = n + 1; }
+        if (!mine) { rs.AddHeader("Retry-After", "5"); await Text(rs, 429, "Too many downloads from your connection at once. Wait for one to finish."); return false; }
+        if (!await slots.WaitAsync(0)) { Leave(ip, false); rs.AddHeader("Retry-After", "5"); await Text(rs, 503, "Too many downloads at once. Try again in a moment."); return false; }
+        return true;
+    }
+
+    void Leave(string ip, bool slot = true)
+    {
+        if (slot) { try { slots.Release(); } catch (SemaphoreFullException) { } }
+        lock (perClient) { if (perClient.TryGetValue(ip, out var n)) { if (n <= 1) perClient.Remove(ip); else perClient[ip] = n - 1; } }
+    }
+
+    // the file on disk is still the one that was shared (same size and time). Items without a time (older callers) are not checked.
+    static bool Unchanged(ShareItem it)
+    {
+        if (it.Modified == 0) return true;
+        try { var f = new FileInfo(it.Path); return f.Exists && f.Length == it.Size && f.LastWriteTimeUtc.Ticks == it.Modified && ((f.Attributes & FileAttributes.ReparsePoint) != 0) == it.Reparse; }
+        catch { return false; }
+    }
+
+    // a long-running share must not grow the list of finished downloads without end: the oldest finished ones are dropped, but their numbers stay in the totals
+    void Prune()
+    {
+        if (dls.Count <= 2000) return;
+        lock (pruneLock)
+        {
+            if (dls.Count <= 2000) return;
+            foreach (var d in dls.Values.Where(x => x.Done || x.Failed).OrderBy(x => x.Started).Take(dls.Count - 1500).ToList())
+                if (dls.TryRemove(d.Id, out _)) { baseSent += d.Sent; if (d.Done && d.ToEnd) baseDone++; else if (d.Failed) baseFailed++; }
+        }
+    }
+
+    // SHA-256 of one file, on request (the visitor compares it with the file they saved). One at a time, never loads the file into memory.
+    async Task Hash(HttpListenerRequest rq, HttpListenerResponse rs, int idx, CancellationToken link)
+    {
+        var it = Items[idx];
+        if (!Unchanged(it)) { await Text(rs, 409, "This file was changed or removed on the laptop after sharing started."); return; }
+        var fi = new FileInfo(it.Path); if (!fi.Exists) { await Text(rs, 404, "This file is gone from the laptop."); return; }
+        string etag = $"\"{fi.Length:x}-{fi.LastWriteTimeUtc.Ticks:x}\"";
+        if (!hashes.TryGetValue(idx, out var h) || h.Etag != etag)
+        {
+            var ip = ClientIp(rq);
+            if (!await TryEnter(rs, ip)) return;
+            try
+            {
+                if (!await hashSlot.WaitAsync(0)) { rs.AddHeader("Retry-After", "10"); await Text(rs, 503, "Another checksum is being calculated. Try again in a moment."); return; }
+                try
+                {
+                    using var sha = SHA256.Create();
+                    using var fs = new FileStream(fi.FullName, new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 0, Options = FileOptions.Asynchronous | FileOptions.SequentialScan });
+                    var buf = System.Buffers.ArrayPool<byte>.Shared.Rent(1 << 20);
+                    try
+                    {
+                        int n;
+                        while (!stopped && !link.IsCancellationRequested && (n = await fs.ReadAsync(buf.AsMemory(0, 1 << 20))) > 0) sha.TransformBlock(buf, 0, n, null, 0);
+                        if (stopped || link.IsCancellationRequested) { rs.Abort(); return; }
+                        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                    }
+                    finally { System.Buffers.ArrayPool<byte>.Shared.Return(buf); }
+                    if (!Unchanged(it)) { await Text(rs, 409, "This file was changed on the laptop while the checksum was calculated."); return; }
+                    h = (etag, Convert.ToHexString(sha.Hash!).ToLowerInvariant()); hashes[idx] = h;
+                }
+                finally { hashSlot.Release(); }
+            }
+            finally { Leave(ip); }
+        }
+        await Text(rs, 200, h.Hex + "  " + Path.GetFileName(it.Rel) + "\n");   // the same layout as the sha256sum program
+    }
+
     // ---------- password ----------
     bool HasSession(HttpListenerRequest rq)
     {
         var ck = rq.Cookies["mi_s"]?.Value; if (string.IsNullOrEmpty(ck)) return false;
-        lock (sessions) { if (!sessions.ContainsKey(ck)) return false; sessions[ck] = ++useClock; return true; }
+        lock (sessions) { if (!sessions.TryGetValue(ck, out var last)) return false; long now = Environment.TickCount64; if (now - last > SessionIdleMs) { sessions.Remove(ck); return false; } sessions[ck] = now; return true; }
     }
 
     async Task Login(HttpListenerRequest rq, HttpListenerResponse rs)
     {
-        if (Environment.TickCount64 < Interlocked.Read(ref lockedUntil)) { await Text(rs, 429, LoginPage(true, "Too many tries. Wait a minute.", IsHttps(rq)), "text/html"); return; }
-        string body; using (var r = new StreamReader(rq.InputStream, Encoding.UTF8, false, 1024, true)) { var buf = new char[512]; int n = await r.ReadAsync(buf, 0, buf.Length); body = new string(buf, 0, n); }
-        string pw = "";
-        foreach (var kv in body.Split('&')) { var p = kv.Split('=', 2); if (p.Length == 2 && p[0] == "p") pw = Uri.UnescapeDataString(p[1].Replace('+', ' ')); }
-        if (CryptographicOperations.FixedTimeEquals(HashPassword(pw), pwHash ?? Array.Empty<byte>()))
+        var ip = ClientIp(rq);
+        if (guard.PwLocked(ip, out var wait)) { rs.AddHeader("Retry-After", wait.ToString()); await Text(rs, 429, LoginPage(true, "Too many tries. Wait a minute.", IsHttps(rq)), "text/html"); return; }
+        if (rq.ContentLength64 > 2048) { await Text(rs, 413, "Request too large"); return; }   // a password form is tiny
+        if (!await loginSlots.WaitAsync(0)) { rs.AddHeader("Retry-After", "2"); await Text(rs, 429, LoginPage(true, "Busy. Try again in a moment.", IsHttps(rq)), "text/html"); return; }
+        try
         {
-            Interlocked.Exchange(ref fails, 0);
-            var sid = Base64Url(RandomNumberGenerator.GetBytes(24));
-            lock (sessions) { while (sessions.Count >= 200) sessions.Remove(sessions.MinBy(x => x.Value).Key); sessions[sid] = ++useClock; }
-            rs.AddHeader("Set-Cookie", $"mi_s={sid}; Path=/s/{Token}; HttpOnly; SameSite=Strict" + (LocalMode && !IsHttps(rq) ? "" : "; Secure"));   // a Secure cookie is never kept by a browser on plain http, so the local link (http) sets it without Secure; the global link keeps Secure
-            await Text(rs, 200, UnlockedPage(IsHttps(rq)), "text/html"); return;   // the padlock opens for a moment, then the page goes on to the files (meta refresh, no script)
+            string body; using (var r = new StreamReader(rq.InputStream, Encoding.UTF8, false, 1024, true)) { var buf = new char[1024]; int n = await r.ReadAsync(buf, 0, buf.Length); body = new string(buf, 0, n); }
+            string pw = "";
+            foreach (var kv in body.Split('&')) { var p = kv.Split('=', 2); if (p.Length == 2 && p[0] == "p") pw = Uri.UnescapeDataString(p[1].Replace('+', ' ')); }
+            if (pw.Length > 128) pw = pw[..128];   // the owner's password is at most 64 characters
+            var want = pwHash;
+            if (want != null && CryptographicOperations.FixedTimeEquals(HashPassword(pw), want))
+            {
+                guard.PwOk(ip);
+                var sid = Base64Url(RandomNumberGenerator.GetBytes(24));
+                lock (sessions) { while (sessions.Count >= 200) sessions.Remove(sessions.MinBy(x => x.Value).Key); sessions[sid] = Environment.TickCount64; }
+                rs.AddHeader("Set-Cookie", $"mi_s={sid}; Path=/s/{Token}; HttpOnly; SameSite=Strict" + (LocalMode && !IsHttps(rq) ? "" : "; Secure"));   // a Secure cookie is never kept by a browser on plain http, so the local link (http) sets it without Secure; the global link is https
+                await Text(rs, 200, UnlockedPage(IsHttps(rq)), "text/html"); return;   // the padlock opens for a moment, then the page goes on to the files (meta refresh, no script)
+            }
+            guard.PwFail(ip);
+            await Task.Delay(800);
+            await Text(rs, 401, LoginPage(true, "Wrong password.", IsHttps(rq)), "text/html");
         }
-        if (Interlocked.Increment(ref fails) >= 8) { Interlocked.Exchange(ref fails, 0); Interlocked.Exchange(ref lockedUntil, Environment.TickCount64 + 60000); }
-        await Task.Delay(800);
-        await Text(rs, 401, LoginPage(true, "Wrong password.", IsHttps(rq)), "text/html");
+        finally { loginSlots.Release(); }
     }
 
     // ---------- one file (resumable) ----------
-    async Task File1(HttpListenerRequest rq, HttpListenerResponse rs, int idx)
+    async Task File1(HttpListenerRequest rq, HttpListenerResponse rs, int idx, CancellationToken link)
     {
         var it = Items[idx]; var fi = new FileInfo(it.Path);
         if (!fi.Exists) { await Text(rs, 404, "This file is gone from the laptop."); return; }
+        if (!Unchanged(it)) { await Text(rs, 409, "This file was changed on the laptop after sharing started, so it is not sent. Ask the owner to share it again."); return; }
         long len = fi.Length, start = 0, end = len - 1; bool partial = false;
         string etag = $"\"{len:x}-{fi.LastWriteTimeUtc.Ticks:x}\"";
         var rh = rq.Headers["Range"]; var ifr = rq.Headers["If-Range"];
@@ -343,9 +476,12 @@ public sealed class LinkShare
             if (partial) rs.AddHeader("Content-Range", $"bytes {start}-{end}/{len}");
             rs.ContentLength64 = end - start + 1; rs.Close(); return;
         }
-        if (!await slots.WaitAsync(0)) { await Text(rs, 503, "Too many downloads at once. Try again in a moment."); return; }
-        var d = new ShareDl { Id = Interlocked.Increment(ref dlId), Name = it.Rel, Ip = ClientIp(rq), Total = end - start + 1 };
+        var ip = ClientIp(rq);
+        if (!await TryEnter(rs, ip)) return;
+        bool changed = false;
+        var d = new ShareDl { Id = Interlocked.Increment(ref dlId), Name = it.Rel, Ip = ip, Total = end - start + 1, ToEnd = end >= len - 1 };
         dls[d.Id] = d;
+        using var revoked = link.Register(() => { try { rs.Abort(); } catch { } });
         try
         {
             rs.StatusCode = partial ? 206 : 200; rs.ContentType = "application/octet-stream";
@@ -364,7 +500,7 @@ public sealed class LinkShare
             Task<int> rd = left > 0 ? fs.ReadAsync(cur.AsMemory(0, (int)Math.Min(Blk, left))).AsTask() : Task.FromResult(0);
             try
             {
-                while (left > 0 && !stopped)
+                while (left > 0 && !stopped && !link.IsCancellationRequested)
                 {
                     int n = await rd;
                     if (n <= 0) break;
@@ -380,43 +516,63 @@ public sealed class LinkShare
                 try { await rd; } catch { }   // neither the file nor the blocks are released while a read is still running
                 System.Buffers.ArrayPool<byte>.Shared.Return(cur); System.Buffers.ArrayPool<byte>.Shared.Return(oth);
             }
-            d.Done = left == 0; d.Failed = left != 0;
+            changed = left == 0 && !Unchanged(it);   // the bytes went out, but the file changed while it was read: not counted as a good download
+            d.Done = left == 0 && !changed; d.Failed = !d.Done;
+            if (changed) d.Note = "File changed while it was sent";
             rs.Close();
         }
         catch { d.Failed = !d.Done; try { rs.Abort(); } catch { } }   // the visitor closed the tab or lost the connection: they can resume with Range
-        finally { slots.Release(); if (d.Sent > 0 || len == 0) MarkSent(idx, start, d.Sent, len); }
+        finally { Leave(ip); Prune(); if (!changed && (d.Sent > 0 || len == 0)) MarkSent(idx, start, d.Sent, len); }
     }
 
     // ---------- all files as one streamed ZIP (no temp file; the visitor starts again if it breaks) ----------
-    async Task Zip(HttpListenerRequest rq, HttpListenerResponse rs)
+    async Task Zip(HttpListenerRequest rq, HttpListenerResponse rs, CancellationToken link)
     {
         if (rq.HttpMethod == "HEAD") { await Text(rs, 200, ""); return; }
-        if (!await slots.WaitAsync(0)) { await Text(rs, 503, "Too many downloads at once. Try again in a moment."); return; }
-        var d = new ShareDl { Id = Interlocked.Increment(ref dlId), Name = "All files (ZIP)", Ip = ClientIp(rq), Total = Items.Sum(i => i.Size) };
+        var ip = ClientIp(rq);
+        if (!await TryEnter(rs, ip)) return;
+        var d = new ShareDl { Id = Interlocked.Increment(ref dlId), Name = "All files (ZIP)", Ip = ip, Total = Items.Sum(i => i.Size), ToEnd = true };
         dls[d.Id] = d;
+        using var revoked = link.Register(() => { try { rs.Abort(); } catch { } });
+        // a visitor who stops reading must not keep a download place forever: 2 minutes without progress ends it (the same rule as a single file)
+        using var idle = new CancellationTokenSource(); idle.CancelAfter(TimeSpan.FromMinutes(2));
+        using var idleReg = idle.Token.Register(() => { try { rs.Abort(); } catch { } });
+        var good = new List<int>(); bool problem = false, finished = false;
         try
         {
             rs.StatusCode = 200; rs.ContentType = "application/zip"; rs.SendChunked = true;
             rs.AddHeader("Content-Disposition", "attachment; filename=\"MoveIt-files.zip\"");
             using (var zip = new ZipArchive(rs.OutputStream, ZipArchiveMode.Create, true))
             {
-                var buf = new byte[1 << 18];
-                foreach (var it in Items)
+                var buf = System.Buffers.ArrayPool<byte>.Shared.Rent(1 << 18);
+                try
                 {
-                    if (stopped) break;
-                    if (!File.Exists(it.Path)) continue;
-                    var entry = zip.CreateEntry(SafeEntry(it.Rel), CompressionLevel.NoCompression);   // stored, not compressed: fastest, and most big files are already compressed
-                    using var es = entry.Open();
-                    using var fs = new FileStream(it.Path, new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 0, Options = FileOptions.Asynchronous | FileOptions.SequentialScan });   // we read 256 KB blocks ourselves: no second buffer
-                    int n; while ((n = await fs.ReadAsync(buf)) > 0) { await es.WriteAsync(buf.AsMemory(0, n)); d.Sent += n; }
+                    for (int i = 0; i < Items.Count; i++)
+                    {
+                        var it = Items[i];
+                        if (stopped || link.IsCancellationRequested) break;
+                        if (!Unchanged(it)) { problem = true; continue; }   // missing or changed since sharing started: left out, and the owner sees that the ZIP is not complete
+                        var entry = zip.CreateEntry(SafeEntry(it.Rel), CompressionLevel.NoCompression);   // stored, not compressed: fastest, and most big files are already compressed
+                        try { if (it.Modified > 0) { var w = new DateTime(it.Modified, DateTimeKind.Utc); if (w.Year >= 1980 && w.Year <= 2107) entry.LastWriteTime = new DateTimeOffset(w); } } catch { }
+                        using var es = entry.Open();
+                        using var fs = new FileStream(it.Path, new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 0, Options = FileOptions.Asynchronous | FileOptions.SequentialScan });
+                        long sent = 0; int n;
+                        while (!stopped && !link.IsCancellationRequested && (n = await fs.ReadAsync(buf.AsMemory(0, 1 << 18))) > 0)
+                        { await es.WriteAsync(buf.AsMemory(0, n)); d.Sent += n; sent += n; idle.CancelAfter(TimeSpan.FromMinutes(2)); }
+                        if (stopped || link.IsCancellationRequested) break;
+                        if ((it.Modified == 0 || sent == it.Size) && Unchanged(it)) good.Add(i); else problem = true;
+                    }
+                    finished = !stopped && !link.IsCancellationRequested;
                 }
+                finally { System.Buffers.ArrayPool<byte>.Shared.Return(buf); }
             }
-            d.Done = !stopped; d.Failed = stopped;
+            d.Done = finished && !problem; d.Failed = !d.Done;
+            if (finished && problem) d.Note = "Some files were missing or changed and are not complete in the ZIP";
             rs.Close();
-            if (d.Done) for (int i = 0; i < Items.Count; i++) MarkSent(i, 0, long.MaxValue / 2, 0);   // the whole ZIP was sent: every file counts
+            if (finished) foreach (var i in good) MarkSent(i, 0, Items[i].Size, Items[i].Size);   // only files that were sent completely and unchanged count
         }
         catch { d.Failed = !d.Done; try { rs.Abort(); } catch { } }
-        finally { slots.Release(); }
+        finally { Leave(ip); Prune(); }
     }
 
     static string SafeEntry(string rel)
@@ -442,7 +598,7 @@ public sealed class LinkShare
     {
         var it = Items[idx];
         var sz = rq.QueryString["s"];
-        if (!HasThumb(it.Rel) || (sz != null && sz != "s" && sz != "l")) { await Text(rs, 404, "Not found"); return; }
+        if (!HasThumb(it.Rel) || !Unchanged(it) || (sz != null && sz != "s" && sz != "l")) { await Text(rs, 404, "Not found"); return; }
         bool large = sz == "l"; int key = idx * 2 + (large ? 1 : 0);
         if (!thumbs.TryGetValue(key, out var t) || (t.Data.Length == 0 && Environment.TickCount64 - t.Tick > 30000))   // a failure is remembered for 30 s only
         {
@@ -602,7 +758,7 @@ public sealed class LinkShare
     // ---------- the web pages (same HTML and CSS as ShareLink.kt; light + dark by the visitor's setting, no scripts, logo and icons are inline) ----------
     const string LogoUri = "data:image/png;base64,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";
     const string Css = ":root{color-scheme:light dark;--f:Geist,Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;--bg:#f5f6fa;--card:#fff;--line:#e4e7ee;--ink:#0e1016;--dim:#5d6473;--acc:#2563eb;--accT:#fff;--wa:rgba(37,99,235,.20);--wb:rgba(124,58,237,.15);--err:#dc2626;--sh:0 1px 2px rgba(16,24,40,.04),0 8px 28px rgba(16,24,40,.06)}@media(prefers-color-scheme:dark){:root{--bg:#09090b;--card:#141418;--line:#26262d;--ink:#f4f4f6;--dim:#9a9aa6;--acc:#4f8dff;--accT:#08101f;--wa:rgba(79,141,255,.24);--wb:rgba(139,92,246,.20);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3),0 12px 36px rgba(0,0,0,.35)}}*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;min-height:100vh;display:flex;justify-content:center;padding:26px 16px 40px;color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;background:radial-gradient(60% 50% at 18% 0,var(--wa),transparent 70%),radial-gradient(55% 50% at 85% 0,var(--wb),transparent 70%),var(--bg);background-repeat:no-repeat}main{width:100%;max-width:640px}.top{display:flex;align-items:center;gap:10px;margin-bottom:26px}.top img{width:36px;height:36px;border-radius:10px}.top b{font-size:15px;font-weight:700;letter-spacing:.14em}.top span{margin-left:auto;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px}h1{margin:0 0 8px;font-size:clamp(26px,6vw,34px);line-height:1.15;font-weight:650;letter-spacing:-.03em;overflow-wrap:anywhere}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 22px;color:var(--dim);font-size:14px}.meta b{color:var(--ink);font-weight:600}.card{background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);padding:6px 18px}.row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.ic,.pv{position:relative;display:grid;place-items:center;overflow:hidden;background:var(--cs);color:var(--c);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em}.ic{flex:none;width:56px;height:56px;border-radius:14px}.ic i,.pv i{font-style:normal}.ic u,.pv u{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat;text-decoration:none}.pv{width:100%;aspect-ratio:16/10;max-height:320px;margin:14px 0 0;border-radius:18px;font-size:13px}.fx{border-bottom:1px solid var(--line)}.fx:last-child{border-bottom:0}.fx .row{border-bottom:0;padding:12px 0 14px}.k-img{--c:#3b82f6;--cs:rgba(59,130,246,.15)}.k-vid{--c:#8b5cf6;--cs:rgba(139,92,246,.15)}.k-aud{--c:#f43f5e;--cs:rgba(244,63,94,.14)}.k-doc{--c:#d97706;--cs:rgba(217,119,6,.15)}.k-zip{--c:#16a34a;--cs:rgba(22,163,74,.15)}.k-oth{--c:#64748b;--cs:rgba(100,116,139,.16)}.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}.nm small{color:var(--dim);font-size:12px}a.b,button.b{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 20px;border:0;border-radius:20px;background:var(--acc);color:var(--accT);font:600 14px/1 var(--f);text-decoration:none;cursor:pointer;white-space:nowrap}a.b:hover,button.b:hover{filter:brightness(1.08)}a.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}.all{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}.hint{color:var(--dim);font-size:12px}.pw{padding:26px 22px}.pw svg{display:block;width:44px;height:44px;margin-bottom:12px;color:var(--acc)}.pw h2{margin:0 0 4px;font-size:20px;font-weight:650;letter-spacing:-.02em}.pw p{margin:0 0 16px;color:var(--dim);font-size:14px}label{display:block;color:var(--dim);font-size:13px;font-weight:600}input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font:16px var(--f)}input:focus{outline:2px solid var(--acc);outline-offset:1px}.pw p.e{margin:12px 0 0;color:var(--err);font-size:13px}footer{margin-top:26px;color:var(--dim);font-size:12px;text-align:center}footer a{color:var(--acc);font-weight:600;text-decoration:none}@media(max-width:420px){.row{gap:11px}.ic{width:48px;height:48px}a.b{padding:0 14px;min-height:38px}}";
-    const string Css2 = ".bar{display:none;height:6px;margin-top:7px;border-radius:99px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);border-radius:99px;transition:width .4s}.ps{display:none;margin-top:3px;color:var(--dim);font-size:12px}.seq .bar,.seq .ps{display:block}.ok,.no,.rt{display:none;flex:none}.ok,.no{width:28px;height:28px}.seq .row a.b{display:none}.row.r{box-shadow:inset 3px 0 0 var(--acc);padding-left:10px}.row.d .bar i{background:#16a34a}.row.d .ok{display:block}.row.d .ps{color:#16a34a}.row.x .bar i{background:var(--err)}.row.x .ps{color:var(--err)}.row.x .no{display:block}.row.x .rt{display:inline-flex}.row.d .ok path{stroke-dasharray:1;stroke-dashoffset:1;animation:dr .5s .05s ease forwards}@keyframes dr{to{stroke-dashoffset:0}}button.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}button.b:disabled{opacity:.6;cursor:default}button.b.rt{min-height:34px;padding:0 14px}.pw .lk{display:block;width:72px;height:72px;margin:0 auto;color:var(--acc);overflow:visible}.lkw{position:relative;width:72px;margin:0 auto 14px}.lk .sh{transform-origin:32px 22px}.lk.sk{animation:shk .5s}@keyframes shk{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}100%{transform:none}}.lk.op .sh{transform:translate(0,-5px) rotate(24deg);animation:lift .7s .2s cubic-bezier(.3,1.5,.5,1) backwards}@keyframes lift{from{transform:none}}.lkw .rg{position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--acc);opacity:0;animation:rg 1s .55s ease-out}@keyframes rg{0%{transform:scale(.7);opacity:.7}100%{transform:scale(1.5);opacity:0}}.pw.un{text-align:center}.pw.un h2{animation:fi .4s .5s backwards}@keyframes fi{from{opacity:0}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.row.d .ok path{stroke-dashoffset:0}}";
+    const string Css2 = ".nm small a{color:var(--acc);font-weight:600;text-decoration:none}.bar{display:none;height:6px;margin-top:7px;border-radius:99px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);border-radius:99px;transition:width .4s}.ps{display:none;margin-top:3px;color:var(--dim);font-size:12px}.seq .bar,.seq .ps{display:block}.ok,.no,.rt{display:none;flex:none}.ok,.no{width:28px;height:28px}.seq .row a.b{display:none}.row.r{box-shadow:inset 3px 0 0 var(--acc);padding-left:10px}.row.d .bar i{background:#16a34a}.row.d .ok{display:block}.row.d .ps{color:#16a34a}.row.x .bar i{background:var(--err)}.row.x .ps{color:var(--err)}.row.x .no{display:block}.row.x .rt{display:inline-flex}.row.d .ok path{stroke-dasharray:1;stroke-dashoffset:1;animation:dr .5s .05s ease forwards}@keyframes dr{to{stroke-dashoffset:0}}button.b.o{background:transparent;color:var(--ink);border:1px solid var(--line)}button.b:disabled{opacity:.6;cursor:default}button.b.rt{min-height:34px;padding:0 14px}.pw .lk{display:block;width:72px;height:72px;margin:0 auto;color:var(--acc);overflow:visible}.lkw{position:relative;width:72px;margin:0 auto 14px}.lk .sh{transform-origin:32px 22px}.lk.sk{animation:shk .5s}@keyframes shk{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}100%{transform:none}}.lk.op .sh{transform:translate(0,-5px) rotate(24deg);animation:lift .7s .2s cubic-bezier(.3,1.5,.5,1) backwards}@keyframes lift{from{transform:none}}.lkw .rg{position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--acc);opacity:0;animation:rg 1s .55s ease-out}@keyframes rg{0%{transform:scale(.7);opacity:.7}100%{transform:scale(1.5);opacity:0}}.pw.un{text-align:center}.pw.un h2{animation:fi .4s .5s backwards}@keyframes fi{from{opacity:0}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.row.d .ok path{stroke-dashoffset:0}}";
     const string SeqJs = """
 (function(){
 var b=document.getElementById('seq');if(!b)return;
@@ -692,7 +848,7 @@ var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabl
                 sb.Append("</span>");
             }
             sb.Append("<span class=nm><b title='").Append(Esc(it.Rel)).Append("'>").Append(Esc(it.Rel)).Append("</b><small>").Append(AppInfo.Fmt(it.Size))
-              .Append("</small><span class=bar><i></i></span><span class=ps></span></span><svg class=ok viewBox='0 0 24 24' fill=none stroke='#16a34a' stroke-width=2.2 stroke-linecap=round stroke-linejoin=round aria-hidden=true><circle cx=12 cy=12 r=10 opacity=.3 /><path d='M7 12.5l3.2 3.2L17 9' pathLength=1 /></svg><svg class=no viewBox='0 0 24 24' fill=none stroke='#dc2626' stroke-width=2.2 stroke-linecap=round aria-hidden=true><circle cx=12 cy=12 r=10 opacity=.3 /><path d='M8.5 8.5l7 7M15.5 8.5l-7 7' /></svg><button type=button class='b o rt'>Try again</button><a class=b href='f/").Append(i).Append("'>Download</a></div>");
+              .Append(" · <a href='h/").Append(i).Append("'>SHA-256</a></small><span class=bar><i></i></span><span class=ps></span></span><svg class=ok viewBox='0 0 24 24' fill=none stroke='#16a34a' stroke-width=2.2 stroke-linecap=round stroke-linejoin=round aria-hidden=true><circle cx=12 cy=12 r=10 opacity=.3 /><path d='M7 12.5l3.2 3.2L17 9' pathLength=1 /></svg><svg class=no viewBox='0 0 24 24' fill=none stroke='#dc2626' stroke-width=2.2 stroke-linecap=round aria-hidden=true><circle cx=12 cy=12 r=10 opacity=.3 /><path d='M8.5 8.5l7 7M15.5 8.5l-7 7' /></svg><button type=button class='b o rt'>Try again</button><a class=b href='f/").Append(i).Append("'>Download</a></div>");
             if (big) sb.Append("</div>");
         }
         sb.Append("</div>");

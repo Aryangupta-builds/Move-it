@@ -7,8 +7,16 @@ namespace MoveIt;
 // Traffic is relayed, nothing is stored. DECISION 3.3 = Option 1 (built-in tunnel).
 // cloudflared.exe is NOT in the repo: the Windows build workflow downloads it into Companion\cloudflared.exe (see MOVE_IT_CONTINUATION_PROMPT.md, "Build step").
 // If the file is missing, Start() returns false and the UI says so plainly (no fake link).
+public enum TunnelState { Idle, Starting, Connected, Lost, Failed, Stopped }
+
 public sealed class QuickTunnel : IDisposable
 {
+    // Phase 7: what the tunnel is doing right now, so the screens show the real state (no guessing from the link text)
+    public TunnelState State { get; private set; } = TunnelState.Idle;
+    public bool Confirmed { get; private set; }      // cloudflared itself said "Registered tunnel connection" (otherwise the address was handed out after the 12 s wait)
+    public DateTime? ReadyUtc { get; private set; }  // when the public address was handed out
+    public Action<string>? Lost;                     // the tunnel stopped AFTER it was ready (the public link no longer works). If not set, Failed is called as before
+    volatile bool disposed;
     public string Url { get; private set; } = "";   // https://something.trycloudflare.com (no trailing slash)
     public Action<string>? Ready;                   // the public address is known
     public Action<string>? Failed;                  // could not start, or it stopped by itself (text for the person)
@@ -43,6 +51,7 @@ public sealed class QuickTunnel : IDisposable
     public bool Start(int localPort)
     {
         var exe = ExePath(); if (exe == null) return false;
+        State = TunnelState.Starting;
         KillStale();
         var psi = new ProcessStartInfo(exe, $"tunnel --no-autoupdate --url http://127.0.0.1:{localPort}")
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
@@ -52,7 +61,7 @@ public sealed class QuickTunnel : IDisposable
         // So the address is given out when it says "Registered tunnel connection", or after 12 s at the latest.
         var reg = new Regex("Registered tunnel connection", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         int seen = 0;
-        void RaiseReady() { if (Url != "" && Interlocked.Exchange(ref done, 1) == 0) Ready?.Invoke(Url); }
+        void RaiseReady() { if (Url != "" && !disposed && Interlocked.Exchange(ref done, 1) == 0) { State = TunnelState.Connected; ReadyUtc = DateTime.UtcNow; Ready?.Invoke(Url); } }
         DataReceivedEventHandler onLine = (_, e) =>
         {
             if (e.Data == null) return;
@@ -62,18 +71,30 @@ public sealed class QuickTunnel : IDisposable
                 Url = m.Value.TrimEnd('/');
                 _ = Task.Run(async () => { await Task.Delay(12000); RaiseReady(); });
             }
-            if (Url != "" && reg.IsMatch(e.Data)) RaiseReady();
+            if (Url != "" && reg.IsMatch(e.Data)) { Confirmed = true; RaiseReady(); }
         };
         p.ErrorDataReceived += onLine; p.OutputDataReceived += onLine;
-        p.Exited += (_, _) => { if (Interlocked.Exchange(ref done, 1) == 0) Failed?.Invoke("The tunnel program stopped before it gave a link. Check your internet and try again."); else if (Url != "") Failed?.Invoke("The internet link stopped working."); };
+        p.Exited += (_, _) =>
+        {
+            if (disposed) return;   // closed on purpose (Stop sharing, Cancel): nothing to report
+            if (Interlocked.Exchange(ref done, 1) == 0) { State = TunnelState.Failed; Failed?.Invoke("The tunnel program stopped before it gave a link. Check your internet and try again."); }
+            else if (Url != "")
+            {
+                State = TunnelState.Lost;
+                const string msg = "The internet link stopped working (the tunnel program ended).";
+                if (Lost != null) Lost(msg); else Failed?.Invoke(msg);
+            }
+        };
         try { p.Start(); p.BeginErrorReadLine(); p.BeginOutputReadLine(); }
-        catch (Exception ex) { Interlocked.Exchange(ref done, 1); Failed?.Invoke("Could not start the tunnel: " + ex.Message); return true; }
-        _ = Task.Run(async () => { await Task.Delay(30000); if (Interlocked.Exchange(ref done, 1) == 0) { Failed?.Invoke("No answer from the tunnel after 30 seconds. Check your internet and try again."); Dispose(); } });
+        catch (Exception ex) { Interlocked.Exchange(ref done, 1); State = TunnelState.Failed; Failed?.Invoke("Could not start the tunnel: " + ex.Message); return true; }
+        _ = Task.Run(async () => { await Task.Delay(30000); if (!disposed && Interlocked.Exchange(ref done, 1) == 0) { State = TunnelState.Failed; Failed?.Invoke("No answer from the tunnel after 30 seconds. Check your internet and try again."); Dispose(); } });
         return true;
     }
 
     public void Dispose()
     {
+        disposed = true;
+        if (State == TunnelState.Starting || State == TunnelState.Connected) State = TunnelState.Stopped;
         var x = p; p = null;
         try { if (x != null && !x.HasExited) x.Kill(true); } catch { }
         try { x?.Dispose(); } catch { }

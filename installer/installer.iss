@@ -73,6 +73,15 @@ Name: "{autodesktop}\Move It"; Filename: "{app}\MoveIt.exe"; Tasks: desktopicon
 ; right-click files or folders in File Explorer > Send to > Move It
 Name: "{usersendto}\Move It"; Filename: "{app}\MoveIt.exe"
 
+[Registry]
+; right-click files or folders in File Explorer > "Share with MOVE IT" (Windows 11: under "Show more options").
+; HKA = HKCU for an "only for me" install, HKLM for an all-users install. One fixed key name, so an update cannot add a second entry; uninstall removes it.
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Share with MOVE IT"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\MoveIt.exe,0"
+; Player = also offered for several selected items (Explorer shows it for up to 100)
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --share ""%1"""
+
 [Run]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MoveIt"" dir=in action=allow program=""{app}\MoveIt.exe"" profile=any remoteip=localsubnet enable=yes"; Flags: runhidden; Check: IsAdminInstallMode
