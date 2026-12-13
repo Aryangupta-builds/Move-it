@@ -257,7 +257,7 @@ public sealed partial class MainWindow
                     long? tot = hasDrive ? driveTotal : (long?)null, fr = hasDrive ? driveFree : (long?)null;
                     if (f.Path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
                     {
-                        var t0 = tree!; var bf = big.ToList(); var devName = DeviceName; bool brand = cfg.ReportBrandOn;
+                        var t0 = tree!; var bf = big.ToList(); var devName = DeviceName; bool brand = cfg.BrandingOn;
                         await Task.Run(() => XlsxReport.Write(f.Path, t0, rootPath, bf, tot, fr, DateTime.Now, devName, brand));
                     }
                     else

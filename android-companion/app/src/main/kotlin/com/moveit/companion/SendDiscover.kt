@@ -120,17 +120,10 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
         r.addView(a.label("Choose a device", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
         r.addView(a.label((if (n == 1) "1 file" else "$n files") + "  •  " + a.fmtBytes(SendSelection.totalBytes()) + ". Open MOVE IT on the other device, on the same Wi-Fi.", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4, bottom = 20))
 
-        val two = AdaptiveRow(a, 840, 24)
-        two.addView(buildRadarCard())
-        two.addView(buildListColumn())
-        r.addView(two, a.lp(bottom = 4))
+        r.addView(buildRadarCard(), a.lp(bottom = 8))
+        r.addView(buildListColumn(), a.lp(bottom = 4))
 
-        r.addView(a.ghostButton("Change files") { endScan(false); onBack() })
-        r.addView(a.ghostButton("Cancel") {
-            a.showSheet("Discard the chosen files?", "The list of chosen files is cleared and you go back to the start.",
-                listOf(Triple("Discard", true, { endScan(false); SendSelection.clear(); onCancel() }), Triple("Keep them", false, { })), danger = true)
-        })
-        a.popIn(List(two.childCount) { two.getChildAt(it) })
+        
         start()
     }
 
@@ -304,7 +297,7 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
         nv.text = if (extra.isNotEmpty()) extra else note
         nv.setTextColor(if (extra.isNotEmpty()) Theme.warn else Theme.grey)
         radar?.contentDescription = s
-        retryBtn?.let { it.text = if (scanning) "Scanning…" else "Retry scan"; it.alpha = if (scanning || connectingKey != null) 0.5f else 1f }
+        retryBtn?.let { it.visibility = if (scanning) View.GONE else View.VISIBLE }
     }
 
     private fun drawList() {

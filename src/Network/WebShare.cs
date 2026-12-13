@@ -80,6 +80,23 @@ public partial class WebShare
     long useClock;   // under gate: orders entries for least-recently-used eviction
     static void EvictOldest<T>(Dictionary<string, T> d, int cap, Func<T, long> used) { while (d.Count >= cap) d.Remove(d.MinBy(x => used(x.Value)).Key); }
     bool turboOn;
+    // the port of a server that was just closed can take a moment to free up
+    public void StartWithRetry()
+    {
+        for (int i = 0; ; i++)
+        {
+            try { Start(); return; }
+            catch (SocketException x) when (i < 5 && x.SocketErrorCode == SocketError.AddressAlreadyInUse) { Thread.Sleep(300); }
+        }
+    }
+
+    public static string StartError(Exception ex) => (ex as SocketException)?.SocketErrorCode switch
+    {
+        SocketError.AddressAlreadyInUse => $"Port {Port} is already used by another program or by another Move It window. Close it and try again.",
+        SocketError.AccessDenied => $"Windows has blocked port {Port} (often reserved by Hyper-V or WSL). Restart the laptop, or install Move It again for all users.",
+        _ => "Could not start phone sharing: " + ex.Message,
+    };
+
     public void Start() { if (!turboOn) { turboOn = true; Turbo.On(); Nearby.ReceiverOn(); } try { ThreadPool.GetMinThreads(out var mw, out var mi); if (mw < 64) ThreadPool.SetMinThreads(64, Math.Max(mi, 64)); } catch { } l = new TcpListener(IPAddress.Any, Port); try { l.Server.ReceiveBufferSize = 1 << 20; } catch { } try { l.Start(); } catch { if (turboOn) { turboOn = false; Turbo.Off(); Nearby.ReceiverOff(); } try { l.Stop(); } catch { } l = null; throw; } _ = Task.Run(Loop); _ = Task.Run(Watch); }   // big receive window is chosen when the connection starts, so it is set on the listener
     public void Stop() { if (turboOn) { turboOn = false; Turbo.Off(); Nearby.ReceiverOff(); } cts.Cancel(); CancelUploads(); DropParts(""); try { l?.Stop(); } catch { } }
 

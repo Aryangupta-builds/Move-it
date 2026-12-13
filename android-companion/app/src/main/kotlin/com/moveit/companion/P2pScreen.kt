@@ -666,26 +666,21 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     /** Phase B5: Receive from a laptop: radar (this phone is visible and waiting), what to do on the laptop, the address for typing. The Allow / Deny sheet of the incoming request is the existing one. */
     private fun receivePanel(ips: List<String>) {
         val g = gen
-        val two = AdaptiveRow(a, 840, 24)
+        // ONE card, like the Windows radar: the radar, who this phone is, what to do on the sender, the address as a fallback
         val rc = a.section()
         val rd = RadarView(a).apply { scanning = ips.isNotEmpty() }
         recvRadar = rd
-        rc.addView(rd, a.lp(h = if (a.tablet) 220 else 150))
-        rc.addView(a.label(if (ips.isEmpty()) "Not on a network" else "Ready to receive", 17f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
-        rc.addView(a.label(if (ips.isEmpty()) "Join Wi-Fi or turn on a hotspot, then refresh." else "Visible as \"$deviceName\"", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4))
+        rc.addView(rd, a.lp(h = if (a.tablet) 260 else 200))
+        rc.addView(a.label(if (ips.isEmpty()) "Not on a network" else "Ready to receive", 20f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
+        rc.addView(a.label(if (ips.isEmpty()) "Join Wi-Fi or turn on a hotspot, then refresh." else "Visible as \"$deviceName\"", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4))
         val seen = a.label("A laptop is searching for this ${a.deviceWord}", 13f, Theme.acc, true).apply { gravity = Gravity.CENTER; visibility = View.GONE }
         rc.addView(seen, a.lp(top = 8))
-        rc.addView(a.ghostButton("Refresh") { showReceive(true) })
-        two.addView(rc)
-        val how = a.section()
-        how.addView(a.label("On the laptop", 15f, Theme.ink, true))
-        how.addView(a.label("1. Open Move It.\n2. Click \"Send files to a phone\".\n3. Choose \"$deviceName\" in the list.\n4. Review the request on this screen and accept it. Nothing is saved before you accept.", 13f, Theme.grey), a.lp(top = 6))
         if (ips.isNotEmpty()) {
-            how.addView(a.label("Not in the laptop's list? Type this address there:", 13f, Theme.grey), a.lp(top = 12))
-            how.addView(a.label(ips.joinToString("  or  "), 15f, Theme.ink, true), a.lp(top = 2))
+            rc.addView(a.label("On the laptop: open Move It, choose Send, then pick \"$deviceName\". Accept the request here. Nothing is saved before you accept.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 12))
+            rc.addView(a.label("Not in the list? Type " + ips.joinToString("  or  ") + " on the laptop.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 6))
         }
-        two.addView(how)
-        host.addView(two, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
+        host.addView(rc, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
+        host.addView(a.ghostButton("Receive from another Android phone instead") { stopReceiver(); showLinkType(true) })
         // Phase B5 fix: if no laptop has searched for a while, say so and offer the real fallbacks (keep waiting, retry, the address to type)
         var waitStart = SystemClock.elapsedRealtime()
         val miss = a.section()

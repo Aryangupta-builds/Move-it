@@ -183,33 +183,33 @@ public sealed partial class MainWindow
         add.Children.Add(ABtn("Add files", async () => await ExPick(false)));
         add.Children.Add(ABtn("Add a folder", async () => await ExPick(true)));
         fc.Children.Add(add);
-        exBody.Children.Add(ShareCard(fc));
+        fc.Margin = new Thickness(20);
+        var box = new Grid { MinHeight = 200 };   // the drop box: same look as the Send page
+        box.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Stroke = new SolidColorBrush(Microsoft.UI.Colors.Gray), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 5, 4 }, RadiusX = 20, RadiusY = 20 });
+        box.Children.Add(fc);
+        exBody.Children.Add(box);
 
         bool any = exPaths.Count > 0;
-
-        // 1: nearby device
-        var nc = new StackPanel { Spacing = 10 };
-        nc.Children.Add(ATb("Send to Nearby Device", "MiSubhead", 1, false));
-        nc.Children.Add(ATb("Straight to a laptop or phone near you. The other device confirms with a pairing code.", "MiCaption", 0.85, true));
-        var near = ABtn("Find nearby devices", ExSendNearby, true); near.IsEnabled = any; nc.Children.Add(near);
-        exStatus = ATb("", "MiCaption", 0.85, true); nc.Children.Add(exStatus);
-        exBody.Children.Add(ShareCard(nc));
-
-        // 2 and 3: links
         bool linkOn = lshare != null && !lshare.Stopped;
-        void LinkCard(string title, string text, string button, ShareRoute route, bool enabled)
-        {
-            var c = new StackPanel { Spacing = 10 };
-            c.Children.Add(ATb(title, "MiSubhead", 1, false));
-            c.Children.Add(ATb(text, "MiCaption", 0.85, true));
-            var b = ABtn(button, () => ExShareLink(route)); b.IsEnabled = enabled; c.Children.Add(b);
-            exBody.Children.Add(ShareCard(c));
-        }
-        LinkCard("Create Local Sharing Link", "A link and QR code for people on the same Wi-Fi or network. No internet needed. Not encrypted (plain http).",
-            "Create local link", ShareRoute.LocalLink, any && !linkOn && !lsStarting);
-        LinkCard("Create Global Sharing Link", "An https link and QR code that works from anywhere. This laptop must stay on and online with Move It running; traffic goes through a tunnel provider (Cloudflare) and nothing is stored in a cloud."
-            + (QuickTunnel.Available ? "" : " Not available: the tunnel program is not inside this copy of Move It."),
-            "Create global link", ShareRoute.GlobalLink, any && !linkOn && !lsStarting && QuickTunnel.Available);
+
+        // ONE clear action for a device near you, then the two kinds of link side by side
+        var send = ABtn("Send", ExSendNearby, true); send.IsEnabled = any; send.HorizontalAlignment = HorizontalAlignment.Stretch; send.MinHeight = 48;
+        exBody.Children.Add(send);
+        exStatus = ATb("", "MiCaption", 0.85, true); exBody.Children.Add(exStatus);
+
+        exBody.Children.Add(ATb("Or share with a link and QR code", "MiSubhead", 1, false));
+        var two = new Grid { ColumnSpacing = 12 };
+        two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var localCard = FlowCard("\uE701", "TileBlue", "Local", "Same Wi-Fi. Not encrypted. No internet needed.", () => ExShareLink(ShareRoute.LocalLink), "Create local link");
+        var globalCard = FlowCard("\uE774", "TileViolet", "Global", "Works from anywhere, over https.", () => ExShareLink(ShareRoute.GlobalLink), "Create global link");
+        localCard.IsEnabled = any && !linkOn && !lsStarting;
+        globalCard.IsEnabled = any && !linkOn && !lsStarting && QuickTunnel.Available;
+        Grid.SetColumn(globalCard, 1);
+        two.Children.Add(localCard); two.Children.Add(globalCard);
+        exBody.Children.Add(two);
+        if (!QuickTunnel.Available) exBody.Children.Add(ATb("Global link is not available: the tunnel program is not inside this copy of Move It.", "MiCaption", 0.85, true));
+        else exBody.Children.Add(ATb("A global link runs through a tunnel provider (Cloudflare). This laptop must stay on and online; nothing is stored there.", "MiCaption", 0.7, true));
         if (linkOn)
         {
             exBody.Children.Add(ATb("A link is already running. Stop it before you create another one.", "MiCaption", 0.85, true));

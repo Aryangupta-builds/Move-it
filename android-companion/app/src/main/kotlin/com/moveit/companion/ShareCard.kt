@@ -79,11 +79,11 @@ object ShareCard {
         val blue = pick(0xFF2563EB, 0xFF4F8DFF); val white = 0xFFFFFFFF.toInt()
         val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         fun fill(color: Int, box: RectF, r: Float) { p.color = color; cv.drawRoundRect(box, r, r, p) }
-        fun line(text: String, y: Float, px: Float, color: Int, strong: Boolean = false, max: Float = 856f) {
+        fun line(text: String, y: Float, px: Float, color: Int, strong: Boolean = false, max: Float = 856f, cx: Float = 540f) {
             p.textSize = px; p.color = color; p.typeface = if (strong) bold else Typeface.DEFAULT; p.textAlign = Paint.Align.CENTER
             var s = text
             if (p.measureText(s) > max) { while (s.length > 1 && p.measureText("$s…") > max) s = s.dropLast(1); s = s.trimEnd() + "…" }
-            cv.drawText(s, 540f, y, p)
+            cv.drawText(s, cx, y, p)
         }
 
         p.shader = LinearGradient(0f, 0f, 0f, 1920f,
@@ -103,10 +103,11 @@ object ShareCard {
         line(if (n == 1) "A file for you" else "$n files for you", 290f, 76f, ink, true, 960f)
         p.shader = null
 
-        fill(pick(0x120E1120, 0x1AFFFFFF), RectF(70f, 368f, 1010f, 1502f), 50f)
-        fill(pick(0xFFFFFFFF, 0xFF121215), RectF(72f, 370f, 1008f, 1500f), 48f)
+        // white card: preview (or padlock) + name + size; below it the QR code and the link, so the picture alone is enough to open the files
+        fill(pick(0x120E1120, 0x1AFFFFFF), RectF(70f, 338f, 1010f, 1142f), 50f)
+        fill(pick(0xFFFFFFFF, 0xFF121215), RectF(72f, 340f, 1008f, 1140f), 48f)
         val list = n > 1 && !locked                       // a locked link never lists its file names
-        val box = RectF(112f, 410f, 968f, if (list) 1100f else 1280f)
+        val box = RectF(112f, 380f, 968f, if (list) 780f else 880f)
         fill(pick(0xFFF0F2F7, 0xFF1B1B20), box, 28f)
 
         val pv = if (locked) null else preview(c, files.firstOrNull())
@@ -129,18 +130,29 @@ object ShareCard {
             cv.drawText(ext, cx, cy + 28f, p)
         }
 
-        line(if (n == 1) files[0].name else "$n files", if (list) 1180f else 1368f, 48f, ink, true)
-        line(size(files.sumOf { it.size }), if (list) 1236f else 1428f, 34f, muted)
+        line(if (n == 1) files[0].name else "$n files", if (list) 850f else 950f, 48f, ink, true)
+        line(size(files.sumOf { it.size }), if (list) 896f else 996f, 34f, muted)
         if (list) {
             val rows = if (n > 3) 2 else n
-            for (i in 0 until rows) line(files[i].name + "   " + size(files[i].size), 1308f + i * 60f, 32f, ink2)
-            if (n > 3) line("and ${n - 2} more", 1428f, 32f, muted)
+            for (i in 0 until rows) line(files[i].name + "   " + size(files[i].size), 960f + i * 52f, 30f, ink2)
+            if (n > 3) line("and ${n - 2} more", 1070f, 30f, muted)
         }
 
-        fill(ink, RectF(160f, 1580f, 920f, 1700f), 60f)
-        line(if (locked) "Open the link and enter password" else "Open the link to download", 1654f, 38f, pick(0xFFFFFFFF, 0xFF09090B), true, 720f)
-        line(if (link.startsWith("http://", true)) "Works on the same Wi-Fi only" else "Opens in any web browser", 1770f, 32f, ink2)
-        line(link.substringAfter("://").substringBefore('/'), 1838f, 30f, muted)
+        // QR code on a white tile (scans in light and dark), with the words next to it
+        try {
+            val qr = LogoQr(c).encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, 380, 380)
+            fill(pick(0x1F0E1120, 0x33FFFFFF), RectF(98f, 1188f, 522f, 1612f), 38f)
+            fill(white, RectF(100f, 1190f, 520f, 1610f), 36f)
+            cv.drawBitmap(qr, 120f, 1210f, p)
+        } catch (e: Throwable) { }
+        line("Scan the QR code", 1322f, 42f, ink, true, 440f, 790f)
+        line(if (locked) "then enter the password" else "or open the link below", 1372f, 32f, muted, false, 440f, 790f)
+        line(if (link.startsWith("http://", true)) "Same Wi-Fi only" else "Works in any browser", 1434f, 30f, ink2, false, 440f, 790f)
+
+        // the link itself, attached under the card
+        fill(ink, RectF(112f, 1670f, 968f, 1770f), 50f)
+        line(link.substringAfter("://"), 1722f, 30f, pick(0xFFFFFFFF, 0xFF09090B), true, 800f)
+        line("Shared with MOVE IT", 1852f, 28f, muted)
         return bmp
     }
 

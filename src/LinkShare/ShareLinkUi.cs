@@ -542,7 +542,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                var subj = Uri.EscapeDataString("Files from " + DeviceName); var body = Uri.EscapeDataString(cfg.ShareBrandOn ? "Shared with MOVE IT\n\nDownload link: " + lsUrl : "Download link: " + lsUrl);
+                var subj = Uri.EscapeDataString("Files from " + DeviceName); var body = Uri.EscapeDataString(cfg.BrandingOn ? "Shared with MOVE IT\n\nDownload link: " + lsUrl : "Download link: " + lsUrl);
                 await Windows.System.Launcher.LaunchUriAsync(new Uri($"mailto:?subject={subj}&body={body}"));
             }
             catch { }
@@ -552,6 +552,8 @@ public sealed partial class MainWindow
         {
             var cardBtn = ABtn("Copy card picture", async () => { var ok = await CopyShareCardAsync(lsUrl); await Msg(ok ? "Card copied" : "Could not make the card", ok ? "The MOVE IT card and the link are on the clipboard. Paste (Ctrl+V) in WhatsApp Web, Telegram or an email to send both." : "Try again, or copy the link instead."); });
             btns.Children.Add(cardBtn);
+            var qrCardBtn = ABtn("Copy QR card", async () => { var ok = await CopyShareCardAsync(lsUrl, false); await Msg(ok ? "QR card copied" : "Could not make the card", ok ? "The card with the QR code and the link is on the clipboard as a picture. Paste (Ctrl+V) in WhatsApp Web, Telegram or an email." : "Try again, or copy the link instead."); });
+            btns.Children.Add(qrCardBtn);
         }
         rt.Children.Add(btns);
         // the long tunnel address (trycloudflare), for people who do not want the short link

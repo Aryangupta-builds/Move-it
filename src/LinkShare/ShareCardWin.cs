@@ -13,12 +13,13 @@ namespace MoveIt;
 // Two switches in Settings > Link sharing: the card (cfg.ShareCardOn) and the short "Shared with MOVE IT" line before the link (cfg.ShareBrandOn).
 public sealed partial class MainWindow
 {
-    string ShareText(string url) => cfg.ShareBrandOn ? "Shared with MOVE IT\n" + url : url;
+    // cfg.BrandingOn (Settings > Link sharing > "MOVE IT branding") only controls the extra "Shared with MOVE IT" text line. The card picture is always branded.
+    string ShareText(string url) => cfg.BrandingOn ? "Shared with MOVE IT\n" + url : url;
 
     void ShareCard_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.ShareCardOn = ShareCardSwitch.IsOn; SaveSettings(); }
-    void ShareBrand_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.ShareBrandOn = ShareBrandSwitch.IsOn; SaveSettings(); }
+    void ShareBrand_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.BrandingOn = ShareBrandSwitch.IsOn; LinkShare.Branding = cfg.BrandingOn; SaveSettings(); }
 
-    async Task<bool> CopyShareCardAsync(string url)
+    async Task<bool> CopyShareCardAsync(string url, bool withLink = true)
     {
         var s = lshare; if (s == null) return false;
         Canvas? stage = null;
@@ -56,9 +57,10 @@ public sealed partial class MainWindow
             Put(headBox, 0, 80);
             Line(n == 1 ? "A file for you" : $"{n:N0} files for you", 214, 76, G(1, 0, (blue, 0), (0xFF8B5CF6, 0.55), (0xFFF43F5E, 1)), true, 60, 960);
 
-            Put(new Border { Width = 936, Height = 1130, CornerRadius = new CornerRadius(48), Background = F(Pick(0xFFFFFFFF, 0xFF121215)), BorderBrush = F(Pick(0x120E1120, 0x1AFFFFFF)), BorderThickness = new Thickness(2) }, 72, 370);
+            // white card: preview (or padlock) + name + size; below it the QR code and the link, so the picture alone is enough to open the files
+            Put(new Border { Width = 936, Height = 800, CornerRadius = new CornerRadius(48), Background = F(Pick(0xFFFFFFFF, 0xFF121215)), BorderBrush = F(Pick(0x120E1120, 0x1AFFFFFF)), BorderThickness = new Thickness(2) }, 72, 340);
             bool list = n > 1 && !locked;                              // a locked link never lists its file names
-            double ph = list ? 690 : 870;
+            double ph = list ? 400 : 500;
             var panel = new Border { Width = 856, Height = ph, CornerRadius = new CornerRadius(28), Background = F(Pick(0xFFF0F2F7, 0xFF1B1B20)) };
             bool shown = false;
             if (!locked)
@@ -73,23 +75,37 @@ public sealed partial class MainWindow
                 catch { }
             }
             if (!shown)
-                panel.Child = new FontIcon { Glyph = locked ? "\uE72E" : "\uE8A5", FontSize = 260, Foreground = F(blue), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            Put(panel, 112, 410);
+                panel.Child = new FontIcon { Glyph = locked ? "\uE72E" : "\uE8A5", FontSize = 200, Foreground = F(blue), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            Put(panel, 112, 380);
 
             string title = n == 1 ? first : $"{n:N0} files";
-            Line(title, list ? 1130 : 1318, 48, ink, true);
-            Line(CleanFmt.Bytes(total), list ? 1202 : 1394, 34, muted);
+            Line(title, list ? 800 : 900, 48, ink, true);
+            Line(CleanFmt.Bytes(total), list ? 862 : 962, 34, muted);
             if (list)
             {
                 int rows = n > 3 ? 2 : n;
-                for (int i = 0; i < rows; i++) Line(System.IO.Path.GetFileName(s.Items[i].Path) + "   " + CleanFmt.Bytes(s.Items[i].Size), 1274 + i * 60, 32, ink2);
-                if (n > 3) Line($"and {n - 2:N0} more", 1394, 32, muted);
+                for (int i = 0; i < rows; i++) Line(System.IO.Path.GetFileName(s.Items[i].Path) + "   " + CleanFmt.Bytes(s.Items[i].Size), 930 + i * 52, 30, ink2);
+                if (n > 3) Line($"and {n - 2:N0} more", 1040, 30, muted);
             }
 
-            Put(new Border { Width = 760, Height = 120, CornerRadius = new CornerRadius(60), Background = ink }, 160, 1580);
-            Line(locked ? "Open the link and enter password" : "Open the link to download", 1614, 38, F(Pick(0xFFFFFFFF, 0xFF09090B)), true, 180, 720);
-            Line(local ? "Works on the same Wi-Fi only" : "Opens in any web browser", 1736, 32, ink2);
-            Line(host, 1804, 30, muted);
+            // QR code (white tile: scans in light and dark) with the words next to it
+            try
+            {
+                var qpng = LogoQr.Png(url, 8);
+                var qms = new InMemoryRandomAccessStream(); await qms.WriteAsync(qpng.AsBuffer()); qms.Seek(0);
+                var qbi = new BitmapImage(); await qbi.SetSourceAsync(qms);
+                Put(new Border { Width = 420, Height = 420, CornerRadius = new CornerRadius(36), Background = F(0xFFFFFFFF), BorderBrush = F(Pick(0x1F0E1120, 0x33FFFFFF)), BorderThickness = new Thickness(2),
+                    Child = new Image { Source = qbi, Margin = new Thickness(20), Stretch = Stretch.Uniform } }, 100, 1190);
+            }
+            catch { }
+            Line("Scan the QR code", 1280, 42, ink, true, 560, 440);
+            Line(locked ? "then enter the password" : "or open the link below", 1346, 32, muted, false, 560, 440);
+            Line(local ? "Same Wi-Fi only" : "Works in any browser", 1410, 30, ink2, false, 560, 440);
+
+            // the link itself, attached under the card
+            Put(new Border { Width = 856, Height = 100, CornerRadius = new CornerRadius(50), Background = ink }, 112, 1670);
+            Line(url.Contains("://") ? url[(url.IndexOf("://") + 3)..] : url, 1698, 30, F(Pick(0xFFFFFFFF, 0xFF09090B)), true, 140, 800);
+            Line("Shared with MOVE IT", 1830, 28, muted);
 
             stage = new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };   // a Canvas does not clip a card taller than the window
             Canvas.SetLeft(card, -4000); stage.Children.Add(card);
@@ -105,7 +121,7 @@ public sealed partial class MainWindow
             await enc.FlushAsync();
             var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
             dp.SetBitmap(RandomAccessStreamReference.CreateFromStream(ms));
-            dp.SetText(ShareText(url));
+            if (withLink) dp.SetText(ShareText(url));   // "QR card" form: the picture alone
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
             return true;
         }

@@ -55,6 +55,8 @@ public class AppSettings
     public bool ShareCardOn { get; set; } = true;      // Share with a link: "Copy card picture" is offered (picture card with logo and padlock or file preview)
     public bool ShareBrandOn { get; set; } = true;     // Share with a link: "Shared with MOVE IT" in front of the link when it is copied or e-mailed
     public string UpdateUrl { get; set; } = "https://api.github.com/repos/Aryangupta-builds/Move-it/releases/latest";   // only contacted when the user presses "Check for updates" in Settings > About
+    public bool BrandingOn { get; set; } = true;       // ONE switch (Settings > General > MOVE IT branding): off removes Move It branding from the Excel report, the "Shared with MOVE IT" text line and the web page footer. The share CARD picture is always branded.
+    public int BrandingRev { get; set; } = 0;          // 1 = the two older switches (report, link line) were merged into BrandingOn
     public bool ReportBrandOn { get; set; } = true;    // Storage manager > Export report (Excel): Move It logo, title band and footer on every sheet (off = plain report)
     public string WorkerUrl { get; set; } = LinkShare.DefaultWorker;   // no longer shown in Settings (the short link always uses LinkShare.DefaultWorker); kept only so old settings files still load.   // "Short link address": the Cloudflare Worker that shows https://<worker>/<tunnel>/<token>; empty = the app shows the old Move It link instead
 }

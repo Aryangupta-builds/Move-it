@@ -51,9 +51,9 @@ public sealed partial class MainWindow
         try
         {
             web = new WebShare(aCode, dest, DeviceName, raise, prog) { AskPair = AskPairAsync, Cable = aCable, ScanProgress = (pct, text, tablet, stage) => DispatcherQueue.TryEnqueue(() => OnAndroidScanProg(pct, text, tablet, stage)), ScanReceived = json => DispatcherQueue.TryEnqueue(() => OnAndroidScan(json)), PlanProvider = () => aPlanJson == "" ? "{\"ready\":false}" : aPlanJson };
-            web.Start();
+            web.StartWithRetry();
         }
-        catch (Exception ex) { web = null; aErr = "Could not start the connection: " + ex.Message; }
+        catch (Exception ex) { try { web?.Stop(); } catch { } web = null; aErr = WebShare.StartError(ex); }
         RenderAndroid(); _ = LoadAndroidQr();
     }
 

@@ -75,7 +75,7 @@ public partial class App : Application
         var args = Environment.GetCommandLineArgs();
         var paths = ShellShare.Paths(args);
         bool share = args.Contains(ShellShare.ShareSwitch);
-        if (paths.Length > 0 || share) ShellShare.Forward(paths, share);   // the running window takes the files
+        if (paths.Length > 0 || share) ShellShare.Forward(paths, share, ShellShare.Mode(args));   // the running window takes the files
         var h = FindWindowW(null, "MoveIt");
         if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }   // 9 = SW_RESTORE
         Environment.Exit(0);
@@ -94,7 +94,7 @@ public partial class App : Application
         catch (Exception ex) { Fail("Main window failed to open", ex); Environment.Exit(1); }
         if (w != null)
         {
-            if (shareLink) w.QueueShare(shared);
+            if (shareLink) w.QueueShare(shared, ShellShare.Mode(Environment.GetCommandLineArgs()));
             else if (shared.Length > 0) w.QueueShared(shared);
             ShellShare.Attach(w);
         }

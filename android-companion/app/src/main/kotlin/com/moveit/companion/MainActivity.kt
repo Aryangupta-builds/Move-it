@@ -642,11 +642,28 @@ class MainActivity : Activity() {
     }
 
     /** Phase B2: Send starts with the files (Select files / Select folder, summary, remove, Continue, Cancel). Phase B3: Continue opens the device discovery screen (showSendDiscovery). */
+    /** Send = the Windows "Send from this laptop" page: two big cards. Complete Data Migration (move everything to a new device) or Transfer Some Files (choose files, then the radar). */
     internal fun chooseSend() {
         selectedForPc = null
-        showPage("Send", { showHome() }, wide = tablet) {
-            SendSelectUi(this@MainActivity, this, onContinue = { showSendDiscovery() }, onCancel = { showHome() },
-                onMigration = { SendSelection.clear(); selectedForPc = null; chooseSendTarget() }).build()
+        val who = if (tablet) "tablet" else "phone"
+        showPage("Send", { showHome() }, wide = true) {
+            titleV?.visibility = View.GONE
+            if (tablet) centreOnTablet()
+            addView(label("Send from this $who", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
+            addView(label("What do you want to do?", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
+            val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
+            row.addView(winBigCard(tileIcon("sync", Theme.TILE_VIOLET), 76, "Complete Data Migration", "Set up a new device from this one. You choose what to move and see a summary first. Passwords are not copied.") { SendSelection.clear(); selectedForPc = null; chooseSendTarget() })
+            row.addView(winBigCard(tileIcon("upload", Theme.TILE_BLUE), 76, "Transfer Some Files", "Choose files or folders, then pick a nearby laptop, phone or tablet. No device found? Share a link instead.") { chooseSendFiles() })
+            addView(row, lp())
+            popIn(List(row.childCount) { row.getChildAt(it) })
+        }
+    }
+
+    /** Transfer Some Files, step 1: choose the files once (big box), then Continue searches nearby devices with the radar */
+    internal fun chooseSendFiles() {
+        selectedForPc = null
+        showPage("Send", { chooseSend() }, wide = tablet) {
+            SendSelectUi(this@MainActivity, this, onContinue = { showSendDiscovery() }, onCancel = { chooseSend() }).build()
         }
     }
 
@@ -654,9 +671,9 @@ class MainActivity : Activity() {
     internal fun showSendDiscovery() {
         selectedForPc = null
         if (SendSelection.items.isEmpty()) { chooseSendTarget(); return }
-        showPage("Send", { chooseSend() }, wide = true) {
+        showPage("Send", { chooseSendFiles() }, wide = true) {
             titleV?.visibility = View.GONE
-            SendDiscoverUi(this@MainActivity, this, onBack = { chooseSend() }, onCancel = { showHome() }, onLink = { shareLink.show() }).build()
+            SendDiscoverUi(this@MainActivity, this, onBack = { chooseSendFiles() }, onCancel = { showHome() }, onLink = { shareLink.show() }).build()
         }
     }
 
@@ -702,7 +719,7 @@ class MainActivity : Activity() {
             val row = AdaptiveRow(this@MainActivity, 1000, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
             row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Over Wi-Fi, on the same network.") { pairName = null; selectedForPc = if (files) ArrayList(SendSelection.items) else null; chooseMode(false) })
             row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", if (files) "Wireless or Wi-Fi Direct." else "Wireless, or with a USB cable.") { if (files) p2p.sendSelected() else p2p.showLinkType() })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
+            if (files) row.addView(winBigCard(BigLogoView(this@MainActivity, "link"), 76, "Share with a link", "Your $who itself becomes the server. Anyone can download from any network, nothing is uploaded.") { shareLink.show() })
             addView(row, lp())
             if (files) addView(ghostButton("Android with a USB cable") { p2p.showLinkType() }, lp(top = 12))
             popIn(List(row.childCount) { row.getChildAt(it) })
@@ -718,7 +735,7 @@ class MainActivity : Activity() {
             if (tablet) centreOnTablet()
             addView(label(heading, 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
             addView(label(sub, 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
-            val side = minOf((resources.displayMetrics.widthPixels - dp(60)) / 2, dp(220))
+            val side = minOf((resources.displayMetrics.widthPixels - dp(60)) / 2, dp(340))
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_HORIZONTAL }
             for (c in choices) {
                 val card = LinearLayout(this@MainActivity).apply {
@@ -728,9 +745,9 @@ class MainActivity : Activity() {
                     background = GradientDrawable().apply { setColor(Theme.card); cornerRadius = dp(22).toFloat(); setStroke(dp(1), Theme.line) }
                     isClickable = true; isFocusable = true; setOnClickListener { c.open() }
                 }
-                card.addView(tileIcon(c.icon, c.colour), LinearLayout.LayoutParams(dp(56), dp(56)))
-                card.addView(label(c.name, 17f, Theme.ink, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
-                card.addView(label(c.about, 13f, Theme.grey).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(2) })
+                card.addView(tileIcon(c.icon, c.colour), LinearLayout.LayoutParams(dp(88), dp(88)))
+                card.addView(label(c.name, 24f, Theme.ink, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
+                card.addView(label(c.about, 16f, Theme.grey).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(2) })
                 row.addView(card, LinearLayout.LayoutParams(side, -2).also { it.leftMargin = dp(6); it.rightMargin = dp(6) })
             }
             addView(row, lp())
@@ -749,20 +766,8 @@ class MainActivity : Activity() {
             Choice("globe", Theme.TILE_VIOLET, "Web Chat", "Any browser, temporary") { webChat.show() }))
     }
 
-    internal fun chooseReceive() {
-        val who = if (tablet) "tablet" else "phone"
-        showPage("Receive", { showHome() }, wide = true) {
-            titleV?.visibility = View.GONE
-            if (tablet) centreOnTablet()
-            addView(label("Receive from which device?", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
-            addView(label("Choose the device that sends to this $who", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
-            val row = AdaptiveRow(this@MainActivity, 640, 24, if (tablet) 364 else 260, if (tablet) 240 else 172)
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "windows"), 76, "Windows", "Receive files, folders or a whole setup from a PC that has Move It.") { p2p.showReceive(true) })
-            row.addView(winBigCard(BigLogoView(this@MainActivity, "android"), 76, "Android", "Wireless, or with a USB cable.") { p2p.showLinkType(true) })
-            addView(row, lp())
-            popIn(List(row.childCount) { row.getChildAt(it) })
-        }
-    }
+    /** Receive goes straight to the radar (like the Windows Receive page). Receiving from another Android phone is one small button on that page. */
+    internal fun chooseReceive() { p2p.showReceive(true) }
 
     /** Bottom sheet: slides up over a dimmed screen, title + text + pill buttons (first = filled, the others outlined). */
     internal fun showSheet(title: String, msg: String, buttons: List<Triple<String, Boolean, () -> Unit>>, danger: Boolean = false, cancelable: Boolean = true): android.app.Dialog {
@@ -1152,11 +1157,11 @@ class MainActivity : Activity() {
             }
             nameSaveBtn[0] = nb
             addView(nb, lp(top = 8))
+            addView(switchRow("MOVE IT branding", "Off removes the MOVE IT name from the line before a shared link and from the footer of the download page. The share card picture always keeps its MOVE IT look.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).apply() }, lp(top = 12))
         })
         // Link sharing
         add(4, settingsGroup("Link sharing", "What goes out with a shared link.") {
             addView(switchRow("MOVE IT card", "Share a picture card with the link: a padlock when it has a password, otherwise a preview of the file.", ShareCard.cardOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_card", v).apply() }, lp(top = 8))
-            addView(switchRow("MOVE IT line before the link", "For apps that cannot send a picture: \"Shared with MOVE IT\" is put in front of the link.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).apply() }, lp(top = 8))
         })
         // Local Chat
         add(5, settingsGroup("Local Chat", "Private messages and files between your paired devices.") {

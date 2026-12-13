@@ -78,11 +78,20 @@ Name: "{usersendto}\Move It"; Filename: "{app}\MoveIt.exe"
 ; HKA = HKCU for an "only for me" install, HKLM for an all-users install. One fixed key name, so an update cannot add a second entry; uninstall removes it.
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Share with MOVE IT"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\MoveIt.exe,0"
+; a cascading menu: Share with MOVE IT > Locally / Globally. SubCommands = "" tells Explorer to read the entries under \shell. The old direct command is gone (an update replaces it).
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share"; ValueType: string; ValueName: "SubCommands"; ValueData: ""
 ; Player = also offered for several selected items (Explorer shows it for up to 100)
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
-Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --share ""%1"""
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\1Locally"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Locally (same Wi-Fi)"
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\1Locally"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\1Locally\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --share --local ""%1"""
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Globally (anywhere)"
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --share --global ""%1"""
 
 [Run]
+; keep TCP 50507 for Move It: Windows (Hyper-V / WSL) can otherwise reserve it. Does nothing if it is already taken.
+Filename: "netsh"; Parameters: "int ipv4 add excludedportrange protocol=tcp startport=50507 numberofports=1 store=persistent"; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; Check: IsAdminInstallMode
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""MoveIt"" dir=in action=allow program=""{app}\MoveIt.exe"" profile=any remoteip=localsubnet enable=yes"; Flags: runhidden; Check: IsAdminInstallMode
 ; one fixed value name = no duplicate startup entries; written for the signed-in user
@@ -101,6 +110,7 @@ Type: files; Name: "{autodesktop}\Move It.lnk"
 
 [UninstallRun]
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt"""; Flags: runhidden; RunOnceId: "fw"; Check: IsAdminInstallMode
+Filename: "netsh"; Parameters: "int ipv4 delete excludedportrange protocol=tcp startport=50507 numberofports=1 store=persistent"; Flags: runhidden; RunOnceId: "port"; Check: IsAdminInstallMode
 
 [Code]
 const

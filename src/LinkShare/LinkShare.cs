@@ -706,6 +706,7 @@ public sealed class LinkShare
     // The app shows and shares a MOVE IT address instead: <site>get/#<base64url(host)>.<token>. Everything after # never leaves the browser (the website's server never sees it);
     // website/public/get/index.html checks the host (only *.trycloudflare.com or *.lhr.life) and then opens the real link.
     public const string Site = "https://aryangupta-builds.github.io/Move-it/";
+    public static volatile bool Branding = true;   // Settings > General > MOVE IT branding: off = no "Sent with Move It" footer on the download page
 
     public static string DirectLink(string tunnelUrl, string token) => tunnelUrl.TrimEnd('/') + "/s/" + token + "/";
 
@@ -816,7 +817,7 @@ var i=+btn.closest('.row').getAttribute('data-i');busy=true;single=true;b.disabl
         "</style><body><main><div class=top><img src='" + LogoUri + "' alt='Move It'><b>Move It</b><span>Private link</span></div>";
 
     static string Foot(string note, string extra = "") =>
-        "<footer>" + (note.Length == 0 ? "" : "<p>" + note + "</p>") + "<a href='" + Site + "' rel='noopener noreferrer'>Sent with Move It · get the app</a></footer>" + extra + "</main></body></html>";
+        "<footer>" + (note.Length == 0 ? "" : "<p>" + note + "</p>") + (Branding ? "<a href='" + Site + "' rel='noopener noreferrer'>Sent with Move It · get the app</a>" : "") + "</footer>" + extra + "</main></body></html>";
 
     string Left()
     {

@@ -61,7 +61,8 @@ class ChatScreen(private val a: MainActivity) {
         ChatEngine.onChange = { _ -> a.runOnUiThread { refreshInbox() } }   // a message arrived or was sent: preview and unread number follow
         a.showPage(if (ChatMode.incognito(a)) "Local Chat · Incognito" else "Local Chat", { open = false; ChatPairNet.stop(); ChatServerJoin.stop(); closeDialogs(); ChatEngine.onPresence = null; ChatEngine.onChange = null; inbox = null; ChatEngine.onBackground = null; ChatEngine.leavePage(); a.chooseChat() }, wide(), wide()) {
             val column = listPane()
-            val whole = if (!wide()) column else android.widget.LinearLayout(a).apply {
+            val nothingPaired = ChatDevices.all(a).isEmpty() && ChatGroups.all(a).none { ChatGroups.intact(a, it) }
+            val whole = if (!wide() || nothingPaired) column else android.widget.LinearLayout(a).apply {
                 column.background = a.box(Theme.card, 20); column.setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
                 addView(column, android.widget.LinearLayout.LayoutParams(a.dp(360), -1))
                 addView(a.label("Select a chat to start messaging", 14f, Theme.grey).apply { gravity = android.view.Gravity.CENTER; background = a.box(Theme.field, 20, 0) }, android.widget.LinearLayout.LayoutParams(0, -1, 1f).also { it.marginStart = a.dp(12) })
@@ -99,12 +100,11 @@ class ChatScreen(private val a: MainActivity) {
             val pair = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL }
             pair.addView(a.label("Pair a device", 24f, Theme.ink, true).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 28))
             pair.addView(a.label("Create a server, or join one. Keep both devices on the same Wi-Fi.", 14f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 6, bottom = 20))
-            val side = minOf((a.resources.displayMetrics.widthPixels - a.dp(60)) / 2, a.dp(180))
-            val cards = android.widget.LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
-            fun card(b: android.view.View) = cards.addView(b, android.widget.LinearLayout.LayoutParams(side, side).also { it.marginStart = a.dp(6); it.marginEnd = a.dp(6) })
+                        val cards = android.widget.LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
+            fun card(b: android.view.View) = cards.addView(b, android.widget.LinearLayout.LayoutParams(0, a.dp(280), 1f).also { it.marginStart = a.dp(6); it.marginEnd = a.dp(6) })
             card(a.primaryButton("Create server") { ChatPairNet.stop(); closeDialogs(); servers.create() })
             card(a.ghostButton("Join server") { servers.join() })
-            pair.addView(cards)
+            pair.addView(cards, a.lp())
             column.addView(android.widget.ScrollView(a).apply { addView(pair) }, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
             return column
         }

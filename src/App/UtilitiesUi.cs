@@ -181,7 +181,7 @@ public sealed partial class MainWindow
         bool hover = false, focus = false;
         void Look()
         {
-            ring.BorderBrush = focus ? white : hover ? new SolidColorBrush(Windows.UI.Color.FromArgb(140, 255, 255, 255)) : clear;
+            ring.BorderBrush = focus ? white : clear;
             scale.ScaleX = scale.ScaleY = hover || focus ? 1.02 : 1;
         }
         b.PointerEntered += (_, _) => { hover = true; Look(); };

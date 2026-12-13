@@ -13,23 +13,25 @@ namespace MoveIt;
 static class ShellShare
 {
     public const string ShareSwitch = "--share";
+    public const string LocalSwitch = "--local", GlobalSwitch = "--global";   // "Share with MOVE IT > Locally / Globally": which link to make straight away
+    public static string Mode(string[] args) => args.Contains(GlobalSwitch) ? "global" : args.Contains(LocalSwitch) ? "local" : "";
     static string PipeName => "MoveIt.Share." + Process.GetCurrentProcess().SessionId;
 
     // what arrived before the window existed (several items right-clicked while Move It was closed)
     static readonly object gate = new();
-    static readonly List<(string[] Paths, bool Share)> early = new();
+    static readonly List<(string[] Paths, bool Share, string Mode)> early = new();
     static MainWindow? window;
 
     public static string[] Paths(string[] args) =>
         args.Skip(1).Where(a => Path.IsPathFullyQualified(a) && !a.StartsWith(@"\\.\") && (File.Exists(a) || Directory.Exists(a))).ToArray();
 
-    public static void Forward(string[] paths, bool share)
+    public static void Forward(string[] paths, bool share, string mode = "")
     {
         try
         {
             using var p = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
             p.Connect(20000);   // many selected items queue here one after the other
-            JsonSerializer.Serialize(p, share ? paths.Prepend(ShareSwitch).ToArray() : paths);
+            JsonSerializer.Serialize(p, share ? paths.Prepend(mode == "global" ? GlobalSwitch : mode == "local" ? LocalSwitch : ShareSwitch).Prepend(ShareSwitch).ToArray() : paths);
         }
         catch { }   // the window is still brought to the front; the person can drag the files in
     }
@@ -47,18 +49,18 @@ static class ShellShare
                 var got = await JsonSerializer.DeserializeAsync<string[]>(p, cancellationToken: limit.Token) ?? Array.Empty<string>();
                 bool share = got.Contains(ShareSwitch);
                 var paths = Paths(got.Prepend("").ToArray());
-                if (paths.Length > 0 || share) Deliver(paths, share);
+                if (paths.Length > 0 || share) Deliver(paths, share, Mode(got));
             }
             catch { await Task.Delay(500); }
         }
     });
 
-    static void Deliver(string[] paths, bool share)
+    static void Deliver(string[] paths, bool share, string mode)
     {
         lock (gate)
         {
-            if (window == null) early.Add((paths, share));
-            else Post(window, paths, share);
+            if (window == null) early.Add((paths, share, mode));
+            else Post(window, paths, share, mode);
         }
     }
 
@@ -67,13 +69,13 @@ static class ShellShare
         lock (gate)
         {
             window = w;
-            foreach (var (paths, share) in early) Post(w, paths, share);
+            foreach (var (paths, share, mode) in early) Post(w, paths, share, mode);
             early.Clear();
         }
     }
 
-    static void Post(MainWindow w, string[] paths, bool share) =>
-        w.DispatcherQueue.TryEnqueue(() => { if (share) w.QueueShare(paths); else w.QueueShared(paths); });
+    static void Post(MainWindow w, string[] paths, bool share, string mode) =>
+        w.DispatcherQueue.TryEnqueue(() => { if (share) w.QueueShare(paths, mode); else w.QueueShared(paths); });
 }
 
 public sealed partial class MainWindow
@@ -127,14 +129,16 @@ public sealed partial class MainWindow
 
     readonly List<string> explorerPaths = new();
     int explorerRound;
+    string explorerMode = "";   // "local" / "global": the person chose Locally or Globally in the right-click menu
 
     // "Share with MOVE IT": opens the sharing panel (ExplorerPanel.cs) with the selected items already in the list
-    public async void QueueShare(IReadOnlyList<string> paths)
+    public async void QueueShare(IReadOnlyList<string> paths, string mode = "")
     {
         try
         {
             ShowFromTray();
             explorerPaths.AddRange(paths);
+            if (mode.Length > 0) explorerMode = mode;
             int round = ++explorerRound;
             await Task.Delay(600);   // one start per selected item: wait until they stop arriving, then draw the page once
             for (int i = 0; i < 100 && RootGrid.XamlRoot == null; i++) await Task.Delay(100);   // first launch: the window is still loading
@@ -142,6 +146,8 @@ public sealed partial class MainWindow
             var got = explorerPaths.ToList(); explorerPaths.Clear();
             if (got.Count == 0) { await Msg("Could not open the selection", "The selected items were moved or deleted, or cannot be shared."); return; }
             await OpenExplorerPanel(got);
+            var go = explorerMode; explorerMode = "";
+            if (go.Length > 0 && current == ExplorerPage) ExShareLink(go == "global" ? ShareRoute.GlobalLink : ShareRoute.LocalLink);   // the link is made at once; the panel stays behind it (Back)
         }
         catch (Exception) { explorerPaths.Clear(); await Msg("Could not add the files", "Close the open message and try again, or drag the files into Move It."); }
     }

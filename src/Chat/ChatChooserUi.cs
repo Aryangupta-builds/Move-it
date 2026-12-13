@@ -11,16 +11,18 @@ public sealed partial class MainWindow
     FrameworkElement BuildChatChooser(string? start = null)
     {
         var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-        var menu = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 12, Margin = new Thickness(24) };   // one narrow column, like a phone
+        var menu = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 20, Margin = new Thickness(24) };   // centred in the page, both ways
         Action? direct = null;
         void Card(string title, string about, Action open)
         {
             var glyph = title == "Local Chat" ? "\uE701" : "\uE71B";
             var row = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-            row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 32 });
-            row.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-            row.Children.Add(new TextBlock { Text = about, FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Opacity = 0.7 });
-            var b = new Button { Content = row, Width = 210, Height = 210, Padding = new Thickness(14), CornerRadius = new CornerRadius(20) };
+            var tile = ATile(glyph, title == "Local Chat" ? "TileBlue" : "TileViolet", 72);   // a colour icon each: blue = Local Chat, violet = Web Chat
+            tile.HorizontalAlignment = HorizontalAlignment.Center;
+            row.Children.Add(tile);
+            row.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = about, FontSize = 13, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Opacity = 0.7 });
+            var b = new Button { Content = row, Width = 250, Height = 240, Padding = new Thickness(16), CornerRadius = new CornerRadius(24) };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title);
             b.Click += (_, _) => { ToolTitle.Text = title; open(); };
             menu.Children.Add(b);

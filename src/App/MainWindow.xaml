@@ -898,6 +898,13 @@
           </Grid>
         </Border>
         <Button Content="Reset to defaults" Click="Reset_Click" Style="{StaticResource MiButton}" Margin="0,8,0,0"/>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT branding" TextWrapping="Wrap"/><TextBlock Text="Off removes the MOVE IT logo and name from Excel reports, the &quot;Shared with MOVE IT&quot; line before a link and the footer of the download page. The share card picture always keeps its MOVE IT look." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
+            <ToggleSwitch x:Name="ShareBrandSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT branding" Toggled="ShareBrand_Toggled"/>
+          </Grid>
+        </Border>
       </StackPanel>
       <StackPanel x:Name="SecAppearance" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="Appearance" Style="{StaticResource SettingPageTitle}"/>
@@ -1056,13 +1063,6 @@
         <local:ActionRow Glyph="&#xE74D;" Title="Clean junk files" Caption="Free space from temporary files and caches" Click="JunkClean_Click"/>
         <local:ActionRow Glyph="&#xE8B7;" Title="Storage manager" Caption="See what fills your disk, move big and old files to the Recycle Bin" Click="StorageManager_Click"/>
         <local:ActionRow Glyph="&#xE8B7;" Title="Organize a folder and its icon" Caption="Sort files into folders, give a folder an icon" Click="FolderTools_Click"/>
-        <Border Style="{StaticResource SettingCard}">
-          <Grid ColumnSpacing="16">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="Move It branding in Excel reports" TextWrapping="Wrap"/><TextBlock Text="Puts the Move It logo, title and footer on every sheet of the Storage manager Excel report. Turn it off for a plain report." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
-            <ToggleSwitch x:Name="ReportBrandSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Move It branding in Excel reports" Toggled="ReportBrand_Toggled"/>
-          </Grid>
-        </Border>
         <TextBlock Text="More features" Style="{StaticResource SettingGroupTitle}"/>
         <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Everything Move It can do besides transfers, in one place" Click="Util_Click"/>
       </StackPanel>
@@ -1117,16 +1117,16 @@
             <ToggleSwitch x:Name="ShareCardSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT card picture" Toggled="ShareCard_Toggled"/>
           </Grid>
         </Border>
-        <Border Style="{StaticResource SettingCard}">
-          <Grid ColumnSpacing="16">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT line before the link" TextWrapping="Wrap"/><TextBlock Text="Puts &quot;Shared with MOVE IT&quot; in front of the link when you copy it or send it by email." Style="{StaticResource MiCaption}"/></StackPanel>
-            <ToggleSwitch x:Name="ShareBrandSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT line before the link" Toggled="ShareBrand_Toggled"/>
-          </Grid>
-        </Border>
       </StackPanel>
       <StackPanel x:Name="SecChat" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="Local Chat" Style="{StaticResource SettingPageTitle}"/>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="Local Chat" TextWrapping="Wrap"/><TextBlock Text="On by default. Turn it off to hide Local Chat and stop clipboard sharing with paired devices." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
+            <ToggleSwitch x:Name="ChatEnabledSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Local Chat" Toggled="ChatEnabled_Toggled"/>
+          </Grid>
+        </Border>
       </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="About" Style="{StaticResource SettingPageTitle}"/>

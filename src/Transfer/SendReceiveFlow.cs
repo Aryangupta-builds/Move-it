@@ -125,6 +125,10 @@ public sealed partial class MainWindow
             finally { def.Complete(); }
             if (current == SendPickPage) RenderSendPick();
         };
+        var paste = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.V, Modifiers = Windows.System.VirtualKeyModifiers.Control };
+        paste.Invoked += async (_, ev) => { if (current != SendPickPage) return; ev.Handled = true; await SpPaste(); };
+        SendPickPage.KeyboardAccelerators.Add(paste);
+        SendPickPage.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
         SendPickPage.Children.Add(new ScrollViewer { Content = spBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(SendPickPage); Fx.Fade(SendPickPage);
     }
@@ -135,6 +139,19 @@ public sealed partial class MainWindow
     {
         if (string.IsNullOrEmpty(path) || spPaths.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
         spPaths.Add(path); ShareMeasure(path);
+    }
+
+    async Task SpPaste()
+    {
+        try
+        {
+            var data = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+            if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+                foreach (var si in await data.GetStorageItemsAsync()) SpAdd(si.Path);
+            else spNote = "Copy files or a folder first, then press Ctrl+V.";
+        }
+        catch { spNote = "Could not read the clipboard."; }
+        if (current == SendPickPage) RenderSendPick();
     }
 
     async Task SpPick(bool folder)
@@ -172,7 +189,7 @@ public sealed partial class MainWindow
         var clear = ABtn("Clear all", () => { spPaths.Clear(); RenderSendPick(); });
         clear.IsEnabled = spPaths.Count > 0; Grid.SetColumn(clear, 2); top.Children.Add(clear);
         fc.Children.Add(top);
-        if (spPaths.Count == 0) fc.Children.Add(ATb("Nothing is selected yet. Add files or a folder, or drag them onto this page.", "MiBody", 0.8, true));
+        if (spPaths.Count == 0) fc.Children.Add(ATb("Drop files or folders here, or press Ctrl+V to paste.", "MiSubhead", 0.8, true));
         else
         {
             var list = new StackPanel { Spacing = 6 };
@@ -188,21 +205,13 @@ public sealed partial class MainWindow
         add.Children.Add(ABtn("Add files", async () => await SpPick(false)));
         add.Children.Add(ABtn("Add a folder", async () => await SpPick(true)));
         fc.Children.Add(add);
-        spBody.Children.Add(ShareCard(fc));
+        fc.Margin = new Thickness(20);
+        var box = new Grid { MinHeight = 260 };
+        box.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Stroke = new SolidColorBrush(Microsoft.UI.Colors.Gray), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 5, 4 }, RadiusX = 20, RadiusY = 20 });
+        box.Children.Add(fc);
+        spBody.Children.Add(box);
 
-        var go = new StackPanel { Spacing = 10 };
-        go.Children.Add(ATb("Find a device", "MiSubhead", 1, false));
-        go.Children.Add(ATb("Windows laptops on their Receive screen and Android phones waiting to receive appear in one list. The other device always has to accept.", "MiCaption", 0.85, true));
-        if (spPaths.Count == 0)
-        {
-            // nothing chosen yet: one tap picks and starts the search by itself
-            var both = new WrapRow { HSpacing = 10, VSpacing = 10 };
-            both.Children.Add(ABtn("Choose files and find devices", async () => { await SpPick(false); if (spPaths.Count > 0 && current == SendPickPage) SpFind(); }, true));
-            both.Children.Add(ABtn("Choose a folder and find devices", async () => { await SpPick(true); if (spPaths.Count > 0 && current == SendPickPage) SpFind(); }));
-            go.Children.Add(both);
-        }
-        else { var find = ABtn("Find nearby devices", SpFind, true); go.Children.Add(find); }
-        spBody.Children.Add(ShareCard(go));
+        if (spPaths.Count > 0) spBody.Children.Add(ABtn("Find device", SpFind, true));
         ShareRefreshInfo();
     }
 

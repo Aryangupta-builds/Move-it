@@ -331,6 +331,7 @@ public sealed partial class MainWindow : Window
         try { if (File.Exists(SettingsFile)) cfg = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new(); }
         catch { cfg = new(); }
         // settings saved by an earlier version have the old default (on): switch it off once, a later choice is kept
+        if (cfg.BrandingRev < 1) { cfg.BrandingOn = cfg.ShareBrandOn && cfg.ReportBrandOn; cfg.BrandingRev = 1; SaveSettings(); }   // the two older branding switches became one
         if (cfg.SecurityRev < 1) { cfg.AllowPlain = false; cfg.SecurityRev = 1; SaveSettings(); }
         // the short link address is no longer a setting: every link uses LinkShare.DefaultWorker (an old saved value is ignored)
         cfg.WorkerUrl = LinkShare.DefaultWorker;
@@ -355,7 +356,7 @@ public sealed partial class MainWindow : Window
         ThemeRadio.SelectedIndex = cfg.Theme == "Light" ? 1 : cfg.Theme == "Dark" ? 2 : 0;
         NameBox.Text = cfg.DeviceName; NameBox.PlaceholderText = Environment.MachineName;
         StartupSwitch.IsOn = StartupReg.IsEnabled(); TraySwitch.IsOn = cfg.TrayEnabled;
-        ShareCardSwitch.IsOn = cfg.ShareCardOn; ShareBrandSwitch.IsOn = cfg.ShareBrandOn; ReportBrandSwitch.IsOn = cfg.ReportBrandOn;
+        ShareCardSwitch.IsOn = cfg.ShareCardOn; ShareBrandSwitch.IsOn = cfg.BrandingOn; ChatEnabledSwitch.IsOn = cfg.ChatEnabled; LinkShare.Branding = cfg.BrandingOn;
         FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; AutoResumeSwitch.IsOn = cfg.AutoResume; Net.AllowPlainFallback = cfg.AllowPlain;
         PerfCombo.SelectedIndex = Math.Clamp(cfg.PerfMode, 0, 3); Adaptive.Selected = (PerfProfile)PerfCombo.SelectedIndex;
         CompressCombo.SelectedIndex = Math.Clamp(cfg.CompressMode, 0, 4); CzPolicy.Mode = (CzMode)CompressCombo.SelectedIndex;
@@ -426,7 +427,7 @@ public sealed partial class MainWindow : Window
     void Open_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.OpenWhenDone = OpenSwitch.IsOn; SaveSettings(); }
     // ---------- updates (safe workflow: user starts it, https only, SHA-256 checked, user confirms before the installer runs) ----------
     UpdateInfo? pendingUpdate;
-    void ReportBrand_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.ReportBrandOn = ReportBrandSwitch.IsOn; SaveSettings(); }
+    void ChatEnabled_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.ChatEnabled = ChatEnabledSwitch.IsOn; SaveSettings(); }   // Local Chat: ON by default, the person can turn it off
     // About > "Check for updates": the only update control. It asks GitHub for the latest published release and, when a newer one exists,
     // offers to download it (https only, SHA-256 checked, you confirm before the installer runs). While Move It is a pre-release there is no release yet.
     async void UpdateCheck_Click(object s, RoutedEventArgs e)
@@ -1185,14 +1186,16 @@ public sealed partial class MainWindow : Window
         if (phone)
         {
             web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = rxAnywhere ? null : AskPairAsync, ApproveUpload = rxAnywhere ? AskWebUploadAsync : null };
-            try { web.Start(); StartWebQr(code); }
+            try
+            {
+                web.StartWithRetry();
+                StartWebQr(code);
+            }
             catch (Exception ex)
             {
                 try { web?.Stop(); } catch { }   // otherwise the port stays taken and the next try fails too
                 web = null;
-                RxStatus.Text = ex is System.Net.Sockets.SocketException se && se.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse
-                    ? $"Port {WebShare.Port} is already used by another program or by another Move It window. Close it and try again."
-                    : "Could not start phone sharing: " + ex.Message;
+                RxStatus.Text = WebShare.StartError(ex);
             }
             return;
         }

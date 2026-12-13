@@ -16,8 +16,8 @@ object ChatMode {
     private fun prefs(c: Context) = c.getSharedPreferences("moveit_chat_mode", Context.MODE_PRIVATE)
     fun incognito(c: Context): Boolean = prefs(c).getBoolean("incognito", false)
 
-    /** the Local Chat switch in Settings. OFF until the person turns it on: no Chat card, no listener, no open port. */
-    fun enabled(c: Context): Boolean = prefs(c).getBoolean("enabled", false)
+    /** the Local Chat switch in Settings. ON by default; the person can turn it off (then: no Chat card, no listener, no open port). */
+    fun enabled(c: Context): Boolean = prefs(c).getBoolean("enabled", true)
 
     fun setEnabled(c: Context, on: Boolean) {
         prefs(c).edit().putBoolean("enabled", on).commit()

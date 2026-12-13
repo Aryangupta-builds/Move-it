@@ -596,7 +596,7 @@ class LinkServer(private val ctx: Context, val files: List<LinkFile>, password: 
         "</style><body><main><div class=top><img src='" + LOGO + "' alt='Move It'><b>Move It</b><span>Private link</span></div>"
 
     private fun footHtml(note: String, extra: String = ""): String =
-        "<footer>" + (if (note.isEmpty()) "" else "<p>$note</p>") + "<a href='" + SITE + "' rel='noopener noreferrer'>Sent with Move It · get the app</a></footer>" + extra + "</main></body></html>"
+        "<footer>" + (if (note.isEmpty()) "" else "<p>$note</p>") + (if (ShareCard.brandOn(ctx)) "<a href='" + SITE + "' rel='noopener noreferrer'>Sent with Move It · get the app</a>" else "") + "</footer>" + extra + "</main></body></html>"
 
     private fun left(): String {
         val mins = (msLeft() + 59999L) / 60000L
@@ -1249,19 +1249,19 @@ class ShareLinkScreen(private val a: MainActivity) {
     // ---------------- live page ----------------
     private fun lanLink(srv: LinkServer): String? = P2p.localIps().firstOrNull()?.let { "http://$it:${srv.port}/s/${srv.token}/" }
 
-    /** Share: the MOVE IT card (picture) together with the link text; a short MOVE IT line goes in front of the link. Both can be switched off in Settings. */
-    private fun shareNow() {
+    /** Share as a LINK (the MOVE IT card with the QR code, plus the link as text) or as a QR CARD (the same picture alone). Branding of the card is always on; the text line follows Settings > MOVE IT branding. */
+    private fun shareNow(asQrCard: Boolean = false) {
         val link = currentLink() ?: directLink() ?: return
         val srv = server
         val text = ShareCard.brandedText(a, link)
         var uri: android.net.Uri? = null
-        if (ShareCard.cardOn(a) && srv != null) {
+        if ((ShareCard.cardOn(a) || asQrCard) && srv != null) {
             try { uri = ShareCard.save(a, ShareCard.build(a, srv.files, srv.hasPassword, link)) } catch (e: Throwable) { }
         }
         val it = android.content.Intent(android.content.Intent.ACTION_SEND)
         if (uri != null) { it.setType("image/png").putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } else it.setType("text/plain")
-        it.putExtra(android.content.Intent.EXTRA_TEXT, text)
-        try { a.startActivity(android.content.Intent.createChooser(it, "Share link")) } catch (e: Exception) { }
+        if (uri == null || !asQrCard) it.putExtra(android.content.Intent.EXTRA_TEXT, text)   // QR card form: the picture alone
+        try { a.startActivity(android.content.Intent.createChooser(it, if (asQrCard) "Share QR card" else "Share link")) } catch (e: Exception) { }
     }
 
     private fun showLive() {
@@ -1282,8 +1282,9 @@ class ShareLinkScreen(private val a: MainActivity) {
                 statusV = a.label("", 12f, Theme.grey).also { it.gravity = android.view.Gravity.CENTER; addView(it, a.lp(top = 8)) }
                 val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
                 row.addView(a.primaryButton("Copy link") { (currentLink() ?: directLink())?.let { l -> copyText(l) } }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
-                row.addView(a.ghostButton("Share") { shareNow() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+                row.addView(a.ghostButton("Share link") { shareNow() }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
                 addView(row, a.lp(top = 8))
+                addView(a.ghostButton("Share QR card") { shareNow(true) })
                 retryBtn = null
                 if (!ShareRun.local) {   // a local link has only one address and no tunnel to retry
                     addView(a.ghostButton("Copy direct link") { directLink()?.let { l -> copyText(l) } })

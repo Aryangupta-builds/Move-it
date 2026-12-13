@@ -83,11 +83,9 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
             }
             "windows" -> {
                 // the Windows logo: four panes
-                val gp = 1.2f * u
-                g.drawRect(3.5f * u, 4f * u, 11.5f * u - gp / 2, 11.5f * u - gp / 2, fill)
-                g.drawRect(12.5f * u + gp / 2, 3f * u, 20.5f * u, 11.5f * u - gp / 2, fill)
-                g.drawRect(3.5f * u, 12.5f * u + gp / 2, 11.5f * u - gp / 2, 20f * u, fill)
-                g.drawRect(12.5f * u + gp / 2, 12.5f * u + gp / 2, 20.5f * u, 21f * u, fill)
+                // four equal squares
+                for ((x, y) in listOf(3.5f to 3.5f, 12.5f to 3.5f, 3.5f to 12.5f, 12.5f to 12.5f))
+                    g.drawRect(x * u, y * u, (x + 8f) * u, (y + 8f) * u, fill)
             }
             "android" -> {
                 // the Android robot: dome head, two antennas, body
