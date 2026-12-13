@@ -179,6 +179,7 @@ class MainActivity : Activity() {
     private val ids = listOf("images", "videos", "audio", "contacts", "apps", "accounts")
     private val names = listOf("Photos", "Videos", "Audio", "Contacts", "App list", "Accounts")
     private var wifiLock: WifiManager.WifiLock? = null
+    private var filesOnly = false   // sending chosen files (not a migration): no connection steps, only the transfer
     private var laptopName = "your laptop"
     @Volatile private var webEnc: WebEnc.Session? = null   // set after /hello when the laptop supports encryption (null = old laptop, plain HTTP)
     @Volatile private var uploading = false           // true while files are being sent (the link test must not disturb that)
@@ -2075,7 +2076,7 @@ class MainActivity : Activity() {
             try {
                 val kp = WebEnc.newPair()
                 val hi = JSONObject(get("/hello", "&k=" + URLEncoder.encode(WebEnc.pubB64(kp), "UTF-8")))
-                val name = hi.optString("name", "your laptop"); laptopName = name; linkResult = ""; linkLine = ""
+                val name = hi.optString("name", "your laptop"); laptopName = name; filesOnly = false; linkResult = ""; linkLine = ""
                 webEnc = try { if (hi.has("k") && hi.optString("sid").isNotEmpty()) WebEnc.finish(kp, hi.getString("k"), hi.getString("sid"), code) else null } catch (e: Exception) { null }
                 val via = if (!cable) "" else if (onUsb) " over the USB cable" else ".\nCould not confirm that this goes over the USB cable"
                 val lock = if (webEnc != null) "\nFile contents are encrypted." else "\nThis laptop has an older Move It: files are sent WITHOUT encryption. Update Move It on the laptop."
@@ -2218,7 +2219,7 @@ class MainActivity : Activity() {
         immersive.focusY = 0.42f; immersive.startDp = 56f
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false)
         val step = when (phase) { 1 -> 3; 2 -> 4; 3 -> if (doneKind == K_OK) 5 else 4; else -> 3 }
-        panel.addView(StepsView(this).also { it.step = step }, LinearLayout.LayoutParams(-1, dp(76)).also { it.bottomMargin = dp(14) })
+        if (!filesOnly) panel.addView(StepsView(this).also { it.step = step }, LinearLayout.LayoutParams(-1, dp(76)).also { it.bottomMargin = dp(14) })
     }
     private fun closeOverlay() {
         choosing = false; phase = 0; scanShown = false
@@ -2297,7 +2298,7 @@ class MainActivity : Activity() {
         panel.addView(heading("Connected to $laptopName", GREEN))
         wSub = cLabel("Scan finished. Choose what to move on the laptop.", 14f, GREY).also { panel.addView(it) }
         tLink = cLabel(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
-        panel.addView(dangerButton("Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
+        panel.addView(dangerButton(if (filesOnly) "Cancel transfer" else "Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(28) })
     }
 
     /** Source device, arrow, destination device, drawn as line icons on small tiles. Static on purpose: the real progress is the ring below. */
@@ -2320,7 +2321,7 @@ class MainActivity : Activity() {
     // sending screen (like a phone-switch app): big ring, numbers, link test, one row per category with its own bar
     private fun showTransfer(catTotal: Map<String, Int>) {
         phase = 2; openOverlay(); fx(AuroraView.IDLE, true)
-        panel.addView(heading("Sending to the laptop"))
+        panel.addView(heading(if (filesOnly) "Sending to $laptopName" else "Sending to the laptop"))
         panel.addView(routeRow("phone", "devices", "From this ${deviceWord} to the laptop"), LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(8) })
         // preview of the file that is being sent (like the amount in shot 2): it is part of this screen, so it turns to dust together with it when the transfer ends
         val pc = LinearLayout(this).apply {
@@ -2341,8 +2342,9 @@ class MainActivity : Activity() {
         tCount = cLabel("", 13f, GREY).also { panel.addView(it) }
         tFile = cLabel("Starting…", 12f, GREY).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }.also { panel.addView(it) }
         tLink = cLabel(if (linkLine.isEmpty()) "Testing the link…" else linkLine, 12f, GREY).also { panel.addView(it) }
+        if (filesOnly) { tCount?.visibility = View.GONE; tFile?.visibility = View.GONE; tLink?.visibility = View.GONE }   // the file card above already says it
         catRows.clear()
-        if (catTotal.isNotEmpty()) {
+        if (catTotal.isNotEmpty() && !filesOnly) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4))
                 background = GradientDrawable().apply { setColor(Color.TRANSPARENT) }
@@ -2373,7 +2375,7 @@ class MainActivity : Activity() {
         }
         tNote = cLabel("", 14f, AMBER).also { panel.addView(it) }
         panel.addView(cLabel("The screen stays on while files are being sent.", 12f, GREY).apply { setPadding(0, dp(16), 0, dp(4)) })
-        panel.addView(dangerButton("Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
+        panel.addView(dangerButton(if (filesOnly) "Cancel transfer" else "Cancel migration") { confirmCancel() }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
     }
 
     // finished screen: tick (all good) or cross (problems / cancelled)
@@ -2465,8 +2467,8 @@ class MainActivity : Activity() {
     }
 
     private fun confirmCancel() {
-        showSheet("Cancel the migration?", "Files that already arrived stay on the laptop. Nothing on this ${deviceWord} is changed.",
-            listOf(Triple("Cancel migration", true, { cancelAll() }), Triple("Keep going", false, { })), danger = true)
+        showSheet(if (filesOnly) "Cancel the transfer?" else "Cancel the migration?", "Files that already arrived stay on the laptop. Nothing on this ${deviceWord} is changed.",
+            listOf(Triple(if (filesOnly) "Cancel transfer" else "Cancel migration", true, { cancelAll() }), Triple("Keep going", false, { })), danger = true)
     }
 
     @Deprecated("legacy back handling")
@@ -2985,6 +2987,7 @@ class MainActivity : Activity() {
     }
 
     private fun pickFiles() {
+        filesOnly = true
         selectedForPc?.let { sel ->   // Phase B2: chosen on the first Send screen: nothing is chosen twice, the list goes straight to the confirm step
             selectedForPc = null
             say("Connected to $laptopName. Sending the files you chose.", 0x5522C55E)

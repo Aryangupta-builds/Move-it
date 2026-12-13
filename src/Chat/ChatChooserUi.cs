@@ -15,13 +15,13 @@ public sealed partial class MainWindow
         Action? direct = null;
         void Card(string title, string about, Action open)
         {
-            var glyph = title == "Local Chat" ? "\uE701" : "\uE71B";
+            var glyph = title == "Local Chat" ? "\uE8BD" : "\uE71B";
             var row = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
             var tile = ATile(glyph, title == "Local Chat" ? "TileBlue" : "TileViolet", 72);   // a colour icon each: blue = Local Chat, violet = Web Chat
             tile.HorizontalAlignment = HorizontalAlignment.Center;
             row.Children.Add(tile);
             row.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-            row.Children.Add(new TextBlock { Text = about, FontSize = 13, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Opacity = 0.7 });
+            row.Children.Add(new TextBlock { Text = about, FontSize = 13, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Opacity = 0.7, MinHeight = 36 });   // same height on both cards, so icons and titles line up
             var b = new Button { Content = row, Width = 250, Height = 240, Padding = new Thickness(16), CornerRadius = new CornerRadius(24) };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title);
             b.Click += (_, _) => { ToolTitle.Text = title; open(); };
@@ -30,6 +30,7 @@ public sealed partial class MainWindow
         }
         Card("Local Chat", "Paired devices on your network.", () => host.Content = BuildChatDevicesPanel());
         Card("Web Chat", "Any browser. Temporary and encrypted.", () => host.Content = BuildWebChatPanel());
+        FillToolHeight(menu);
         host.Content = menu;
         direct?.Invoke();   // the command palette opens one kind of chat straight away
         return host;
@@ -71,7 +72,7 @@ public sealed partial class MainWindow
         var dark = chatDarkFlag;
         var root = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
         FrameworkElement? shown = null;
-        bool chatMode = false, showLink = false, compact = false;
+        bool chatMode = false, compact = false;
         string? error = null; string qrFor = "";
         int shownVersion = -1;
 
@@ -91,7 +92,6 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(qrImg, "QR code for the Web Chat link");
         var qrBox = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Left, Child = qrImg, Visibility = Visibility.Collapsed };
         var status = new TextBlock { Style = ChatRes("MiBody"), Visibility = Visibility.Collapsed };
-        var backToChat = new Button { Content = "Back to chat", Style = ChatRes("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
 
         var setup = new StackPanel { Spacing = 14, MaxWidth = 640, Margin = new Thickness(24), HorizontalAlignment = HorizontalAlignment.Center };
         setup.Children.Add(new TextBlock { Text = "Start Web Chat, then open the link or scan the QR code in a browser on another device on the same Wi-Fi. This screen turns into the chat as soon as that device opens it.", Style = ChatRes("MiBody") });
@@ -100,17 +100,26 @@ public sealed partial class MainWindow
         setup.Children.Add(linkRow);
         setup.Children.Add(qrBox);
         setup.Children.Add(status);
-        setup.Children.Add(backToChat);
         setup.Children.Add(new TextBlock { Text = "Opening the link on this laptop does not switch to the chat. Messages disappear after 5 minutes, nothing is saved. Messages are encrypted with a key inside the link; use a network you trust. Only devices on your own network can open the link.", Style = ChatRes("MiCaption") });
 
         // ----- chat screen -----
         var chatSub = new TextBlock { Style = ChatRes("MiCaption") };
-        var showLinkBtn = new Button { Content = "Show link / QR", Style = ChatRes("MiButton") };
-        var stopBtn = new Button { Content = "Stop Web Chat", Style = ChatRes("MiButton") };
+        // "Link / QR" opens a dropdown under the button: QR on top, the live link and Copy below
+        var fQr = new Image { Width = 220, Height = 220 };
+        AutomationProperties.SetName(fQr, "QR code for the Web Chat link");
+        var fLink = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Width = 260 };
+        AutomationProperties.SetName(fLink, "Web Chat link");
+        var fCopy = new Button { Content = "Copy link", Style = ChatRes("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var fly = new StackPanel { Spacing = 10 };
+        fly.Children.Add(new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(14), Padding = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Center, Child = fQr });
+        fly.Children.Add(fLink); fly.Children.Add(fCopy);
+        var showLinkBtn = new Button { Content = "Link / QR", Style = ChatRes("MiButton"), Flyout = new Flyout { Content = fly, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight } };
+        var stopBtn = new Button { Content = "Stop", Style = ChatRes("MiButton") };
         if (ChatBrush("ErrBrush") is { } stopBrush) stopBtn.Foreground = stopBrush;
         var headText = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
         headText.Children.Add(new TextBlock { Text = "Web Chat", Style = ChatRes("MiSubhead") });
         headText.Children.Add(chatSub);
+        headText.Children.Add(new TextBlock { Text = "\U0001F512 End-to-end encrypted", Style = ChatRes("MiCaption"), Foreground = new SolidColorBrush(Microsoft.UI.Colors.MediumSeaGreen) });
         var headButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var globalBtn = new Button { Content = "Go global", Style = ChatRes("MiButton") };
         globalBtn.Click += async (_, _) =>
@@ -123,24 +132,47 @@ public sealed partial class MainWindow
         var headGrid = new Grid { ColumnSpacing = 12 };
         headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(headButtons, 1);
-        headGrid.Children.Add(headText); headGrid.Children.Add(headButtons);
+        headGrid.ColumnDefinitions.Insert(0, new ColumnDefinition { Width = GridLength.Auto });
+        var logo = new Image { Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Center, Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "logo.png"))) };
+        Grid.SetColumn(headText, 1); Grid.SetColumn(headButtons, 2);
+        headGrid.Children.Add(logo); headGrid.Children.Add(headText); headGrid.Children.Add(headButtons);
         var head = new Border { Padding = new Thickness(16, 10, 16, 10), BorderThickness = new Thickness(0, 0, 0, 1), Child = headGrid };
+        // a browser user asked to go global: Allow / Deny, then a ring until the address is ready
+        var askRing = new ProgressRing { Width = 18, Height = 18 };
+        var askText = new TextBlock { Style = ChatRes("MiBody"), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
+        var allow = new Button { Content = "Allow", Style = ChatRes("MiPrimaryButton") };
+        var deny = new Button { Content = "Deny", Style = ChatRes("MiButton") };
+        var askBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
+        askBar.Children.Add(askRing); askBar.Children.Add(askText); askBar.Children.Add(allow); askBar.Children.Add(deny);
+        var headStack = new StackPanel(); head.Child = null; headStack.Children.Add(headGrid); headStack.Children.Add(askBar); head.Child = headStack;
+        allow.Click += (_, _) => WebChat.Answer(true);
+        deny.Click += (_, _) => WebChat.Answer(false);
 
-        var list = new StackPanel { Spacing = 8, Margin = new Thickness(16) };
+        var list = new StackPanel { Spacing = 8, Margin = new Thickness(16), MaxWidth = 820, VerticalAlignment = VerticalAlignment.Bottom };   // new messages sit just above the text box
         var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled };
 
         var input = new TextBox { PlaceholderText = "Type a message", MaxLength = 2000, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(input, "Message");
-        var sendBtn = new Button { Content = "Send", Style = ChatRes("MiPrimaryButton"), MinWidth = 80 };
-        var composer = new Grid { ColumnSpacing = 8 };
+        input.CornerRadius = new CornerRadius(22); input.MinHeight = 44; input.Padding = new Thickness(18, 11, 18, 8);
+        Button Round(string glyph, string name, string style)
+        {
+            var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 18 }, Style = ChatRes(style), Width = 44, Height = 44, MinWidth = 44, Padding = new Thickness(0), CornerRadius = new CornerRadius(22) };
+            AutomationProperties.SetName(b, name); ToolTipService.SetToolTip(b, name);
+            return b;
+        }
+        var attach = Round("\uE723", "Attach a file", "MiButton");
+        var sendBtn = Round("\uE724", "Send", "MiPrimaryButton");
+        var composer = new Grid { ColumnSpacing = 8, MaxWidth = 852 };
+        composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         composer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(sendBtn, 1);
-        composer.Children.Add(input); composer.Children.Add(sendBtn);
-        var attach = new Button { Content = "Attach", Style = ChatRes("MiButton") };
-        composer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(attach, 2); composer.Children.Add(attach);
+        Grid.SetColumn(input, 1); Grid.SetColumn(sendBtn, 2);
+        composer.Children.Add(attach); composer.Children.Add(input); composer.Children.Add(sendBtn);
+        async Task SendFile(Windows.Storage.StorageFile file)
+        {
+            if (new FileInfo(file.Path).Length > WebChat.MaxFile || !WebChat.PostFile(file.Name, await File.ReadAllBytesAsync(file.Path)))
+                await Msg("File not sent", file.Name + ": choose a file up to 10 MB.");
+        }
         attach.Click += async (_, _) =>
         {
             try
@@ -148,11 +180,9 @@ public sealed partial class MainWindow
                 var pick = new Windows.Storage.Pickers.FileOpenPicker();
                 pick.FileTypeFilter.Add("*");
                 WinRT.Interop.InitializeWithWindow.Initialize(pick, WinRT.Interop.WindowNative.GetWindowHandle(this));
-                if (await pick.PickSingleFileAsync() is not { } file) return;
-                if (new FileInfo(file.Path).Length > WebChat.MaxFile || !WebChat.PostFile(file.Name, await File.ReadAllBytesAsync(file.Path))) attach.Content = "Up to 10 MB";
-                else attach.Content = "Attach";
+                if (await pick.PickSingleFileAsync() is { } file) await SendFile(file);
             }
-            catch { attach.Content = "Could not attach"; }
+            catch (Exception ex) { await Msg("File not sent", ex.Message); }
         };
         var foot = new Border { Padding = new Thickness(16, 10, 16, 10), BorderThickness = new Thickness(0, 1, 0, 0), Child = composer };
 
@@ -162,6 +192,25 @@ public sealed partial class MainWindow
         chat.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(scroll, 1); Grid.SetRow(foot, 2);
         chat.Children.Add(head); chat.Children.Add(scroll); chat.Children.Add(foot);
+
+        // drag files anywhere on the chat to send them
+        var dropHint = new Border { BorderThickness = new Thickness(3), BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.DodgerBlue), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(150, 0, 0, 0)), CornerRadius = new CornerRadius(12), Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+            Child = new TextBlock { Text = "Drop to send (up to 10 MB each)", FontSize = 20, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        Grid.SetRowSpan(dropHint, 3); chat.Children.Add(dropHint);
+        chat.AllowDrop = true;
+        chat.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);   // without a background the empty areas get no drag events
+        chat.DragOver += (_, e) =>
+        {
+            if (!e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy; dropHint.Visibility = Visibility.Visible;
+        };
+        chat.DragLeave += (_, _) => dropHint.Visibility = Visibility.Collapsed;
+        chat.Drop += async (_, e) =>
+        {
+            dropHint.Visibility = Visibility.Collapsed;
+            try { foreach (var item in await e.DataView.GetStorageItemsAsync()) if (item is Windows.Storage.StorageFile f) await SendFile(f); }
+            catch (Exception ex) { await Msg("File not sent", ex.Message); }
+        };
 
         void Brushes()
         {
@@ -231,7 +280,7 @@ public sealed partial class MainWindow
         async Task LoadQr(string url)
         {
             var img = await ChatPairQr(url);
-            if (qrFor == url) qrImg.Source = img;
+            if (qrFor == url) qrImg.Source = fQr.Source = img;
         }
 
         // one refresh for everything: decides the screen, updates what changed (never rebuilds the screen the person is typing in)
@@ -241,9 +290,9 @@ public sealed partial class MainWindow
             {
                 bool run = WebChat.Running;
                 int dev = run ? WebChat.RemoteDevices : 0;
-                if (!run) { chatMode = false; showLink = false; }
+                if (!run) { chatMode = false; }
                 else if (dev > 0) chatMode = true;   // latched: once a device has connected the chat stays until Stop
-                FrameworkElement want = run && chatMode && !showLink ? chat : setup;
+                FrameworkElement want = run && chatMode ? chat : setup;
                 if (!ReferenceEquals(shown, want))
                 {
                     root.Children.Clear(); root.Children.Add(want); shown = want; force = true;
@@ -257,9 +306,17 @@ public sealed partial class MainWindow
                 var devText = dev == 0 ? "No device connected right now" : dev == 1 ? "1 device connected" : dev + " devices connected";
                 if (dev > 0) devText += "  (" + WebChat.DeviceNumbers + ")";
                 globalBtn.Content = WebChat.GlobalWanted ? "Close chat" : "Go global";
+                var url = !run ? "" : WebChat.GlobalUrl is { Length: > 0 } pub ? pub : WebChat.Url;
+                if (link.Text != url) link.Text = fLink.Text = url;
+                if (qrFor != url) { qrFor = url; qrImg.Source = fQr.Source = null; if (url.Length > 0) _ = LoadQr(url); }
                 if (ReferenceEquals(want, chat))
                 {
                     if (chatSub.Text != devText) chatSub.Text = devText;
+                    var state = WebChat.GlobalState;
+                    askBar.Visibility = state is "asked" or "starting" or "failed" ? Visibility.Visible : Visibility.Collapsed;
+                    askRing.IsActive = state == "starting"; askRing.Visibility = state == "starting" ? Visibility.Visible : Visibility.Collapsed;
+                    allow.Visibility = deny.Visibility = state == "asked" ? Visibility.Visible : Visibility.Collapsed;
+                    askText.Text = state == "asked" ? WebChat.Asker + " wants to make this chat global (reachable over the internet)." : state == "starting" ? "Going global..." : "Could not go global: " + WebChat.GlobalFail + " The local chat keeps running.";
                     int v = WebChat.Version;
                     if (force || v != shownVersion) { shownVersion = v; DrawMessages(); }
                     return;
@@ -269,12 +326,8 @@ public sealed partial class MainWindow
                 startBtn.Style = ChatRes(run ? "MiButton" : "MiPrimaryButton");
                 errText.Text = error ?? ""; errText.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
                 linkRow.Visibility = qrBox.Visibility = run ? Visibility.Visible : Visibility.Collapsed;
-                backToChat.Visibility = run && chatMode ? Visibility.Visible : Visibility.Collapsed;
                 status.Visibility = run ? Visibility.Visible : Visibility.Collapsed;
                 status.Text = run ? (dev == 0 ? "Waiting for another device to open the link..." : devText + ".") : "";
-                var url = !run ? "" : WebChat.GlobalUrl is { Length: > 0 } pub ? pub : WebChat.Url;
-                if (link.Text != url) link.Text = url;
-                if (qrFor != url) { qrFor = url; qrImg.Source = null; if (url.Length > 0) _ = LoadQr(url); }
             }
             catch { }
         }
@@ -284,7 +337,7 @@ public sealed partial class MainWindow
             error = null;
             if (WebChat.Running) WebChat.Stop();
             else { try { WebChat.Start(); } catch (Exception ex) { error = "Could not start: " + ex.Message; } }
-            chatMode = false; showLink = false; shownVersion = -1;
+            chatMode = false; shownVersion = -1;
             Sync(true);
         }
 
@@ -300,16 +353,16 @@ public sealed partial class MainWindow
 
         startBtn.Click += (_, _) => StartStop();
         stopBtn.Click += (_, _) => StartStop();
-        showLinkBtn.Click += (_, _) => { showLink = true; Sync(true); };
-        backToChat.Click += (_, _) => { showLink = false; Sync(true); };
         sendBtn.Click += (_, _) => SendMessage();
         input.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; SendMessage(); } };
-        copy.Click += async (_, _) =>
+        async Task CopyLink(Button b, string label)
         {
-            try { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(WebChat.Url); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); }
-            catch { error = "Could not copy. Select the link and press Ctrl+C."; Sync(true); return; }
-            copy.Content = "Copied"; await Task.Delay(1500); copy.Content = "Copy";
-        };
+            try { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(link.Text); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); }
+            catch { b.Content = "Select the link, press Ctrl+C"; return; }
+            b.Content = "Copied"; await Task.Delay(1500); b.Content = label;
+        }
+        copy.Click += async (_, _) => await CopyLink(copy, "Copy");
+        fCopy.Click += async (_, _) => await CopyLink(fCopy, "Copy link");
 
         // a timer notices new messages and devices coming and going (the page is built from code, so it owns its timer)
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
@@ -325,7 +378,7 @@ public sealed partial class MainWindow
         {
             try { timer.Stop(); ToolScroll.SizeChanged -= fit; } catch { }
             try { WebChat.Stop(); } catch { }
-            chatMode = false; showLink = false;
+            chatMode = false;
             Compact(false);
         };
 

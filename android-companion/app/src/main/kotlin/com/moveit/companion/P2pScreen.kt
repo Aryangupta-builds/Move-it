@@ -150,6 +150,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     private fun stopReceiver() {
+        closeRadar()
         P2pDirect.stopHost()
         try { rx?.stop() } catch (e: Exception) { }
         rx = null
@@ -596,7 +597,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         screen(if (fromPc) "Receive from Laptop" else "Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
         progressCard(if (fromPc) "devices" else "phone", "phone", if (fromPc) "From the laptop to this ${a.deviceWord}" else "From another phone to this ${a.deviceWord}")
         val ips = P2p.localIps()
-        if (fromPc) receivePanel(ips)
+        if (fromPc || !showDirectOnReceive) showRadar(ips)
         if (!fromPc && showDirectOnReceive) card("No shared Wi-Fi? Use Wi-Fi Direct", "This ${a.deviceWord} makes its own direct link. The other phone scans the new QR code and joins it (Android 10 or newer on the sending phone). Not tested on all phones yet.") {
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             val st = text("", 13f, Theme.grey)
@@ -627,6 +628,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         var permsShown = false
         fun revealMigrationPerms() {
             if (permsShown || fromPc || !Distribution.FULL) return
+            closeRadar()
             permsShown = true
             host.removeView(stopBtn)
             permCard("For a full migration, allow these first", listOf(
@@ -653,55 +655,42 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             onResume = { r -> ui.post { if (g == gen) { start = SystemClock.elapsedRealtime(); setRunning(true); status?.text = "Connected again to ${r.sender}…"; setState("Transferring", 0) } } },
             onProgress = { p -> ui.post { if (g == gen && busy) progress(p) } },
             onFinish = { r, res -> ui.post { if (g == gen) received(r, res) } },
-            onRole = { _, role -> ui.post { if (g == gen) roleClash(role) } },
-            onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) { status?.text = "Could not start receiving.\n" + (why ?: "unknown error"); setState("Failed", 3) } } })
+            onRole = { _, role -> ui.post { if (g == gen) { closeRadar(); roleClash(role) } } },
+            onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) { closeRadar(); status?.text = "Could not start receiving.\n" + (why ?: "unknown error"); setState("Failed", 3) } } })
         try {
             receiver.start(); rx = receiver
             a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } catch (e: Exception) {
+            closeRadar()
             status?.text = "Could not start receiving: " + (e.message ?: "unknown error") + "\nClose the app completely and open it again."
         }
     }
 
-    /** Phase B5: Receive from a laptop: radar (this phone is visible and waiting), what to do on the laptop, the address for typing. The Allow / Deny sheet of the incoming request is the existing one. */
-    private fun receivePanel(ips: List<String>) {
-        val g = gen
-        // ONE card, like the Windows radar: the radar, who this phone is, what to do on the sender, the address as a fallback
-        val rc = a.section()
-        val rd = RadarView(a).apply { scanning = ips.isNotEmpty() }
+    private var waiting: android.app.Dialog? = null
+
+    private fun closeRadar() { try { waiting?.dismiss() } catch (e: Exception) { }; waiting = null }
+
+    /** The waiting screen: a full-screen radar. Back stops receiving. Laptops and Android phones can both send. */
+    private fun showRadar(ips: List<String>) {
+        closeRadar()
+        val d = android.app.Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar)
+        val rd = RadarView(a).apply { full = true; scanning = ips.isNotEmpty() }
         recvRadar = rd
-        rc.addView(rd, a.lp(h = if (a.tablet) 260 else 200))
-        rc.addView(a.label(if (ips.isEmpty()) "Not on a network" else "Ready to receive", 20f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
-        rc.addView(a.label(if (ips.isEmpty()) "Join Wi-Fi or turn on a hotspot, then refresh." else "Visible as \"$deviceName\"", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4))
-        val seen = a.label("A laptop is searching for this ${a.deviceWord}", 13f, Theme.acc, true).apply { gravity = Gravity.CENTER; visibility = View.GONE }
-        rc.addView(seen, a.lp(top = 8))
-        if (ips.isNotEmpty()) {
-            rc.addView(a.label("On the laptop: open Move It, choose Send, then pick \"$deviceName\". Accept the request here. Nothing is saved before you accept.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 12))
-            rc.addView(a.label("Not in the list? Type " + ips.joinToString("  or  ") + " on the laptop.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 6))
-        }
-        host.addView(rc, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
-        host.addView(a.ghostButton("Receive from another Android phone instead") { stopReceiver(); showLinkType(true) })
-        // Phase B5 fix: if no laptop has searched for a while, say so and offer the real fallbacks (keep waiting, retry, the address to type)
-        var waitStart = SystemClock.elapsedRealtime()
-        val miss = a.section()
-        miss.visibility = View.GONE
-        miss.addView(a.label("No laptop has searched for this ${a.deviceWord} yet", 15f, Theme.ink, true))
-        miss.addView(a.label("Both devices must be on the same Wi-Fi or hotspot. If the laptop does not list this ${a.deviceWord}, type the address shown above into the laptop.", 13f, Theme.grey), a.lp(top = 6))
-        miss.addView(a.primaryButton("Keep waiting") { waitStart = SystemClock.elapsedRealtime(); miss.visibility = View.GONE })
-        miss.addView(a.ghostButton("Retry") { showReceive(true) })
-        host.addView(miss, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
-        fun tick() {
-            ui.postDelayed({
-                if (g != gen || !rd.isAttachedToWindow) return@postDelayed
-                val now = SystemClock.elapsedRealtime()
-                val recent = a.lastFindAt != 0L && now - a.lastFindAt < 6000L
-                seen.visibility = if (recent && !busy) View.VISIBLE else View.GONE
-                val searchedSince = a.lastFindAt > waitStart
-                miss.visibility = if (ips.isNotEmpty() && !busy && !searchedSince && now - waitStart > 15000L) View.VISIBLE else View.GONE
-                tick()
-            }, 1000L)
-        }
-        tick()
+        val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(a.dp(24), 0, a.dp(24), 0) }
+        words.addView(a.label(if (ips.isEmpty()) "Not on a network" else "Ready to receive", 24f, Theme.ink, true).apply { gravity = Gravity.CENTER })
+        words.addView(a.label(if (ips.isEmpty()) "Join Wi-Fi or turn on a hotspot, then open this again." else deviceName, 16f, Theme.acc, true).apply { gravity = Gravity.CENTER })
+        if (ips.isNotEmpty()) words.addView(a.label("Same Wi-Fi or hotspot. Not listed? Type " + ips.joinToString(" or "), 12f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
+        val half = a.resources.displayMetrics.heightPixels / 2
+        d.setContentView(FrameLayout(a).apply {
+            setBackgroundColor(Theme.field)
+            addView(rd, FrameLayout.LayoutParams(-1, -1))
+            addView(words, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).also { it.topMargin = half + a.dp(48) })
+            addView(a.label("\u2039", 34f, Theme.ink).apply { setPadding(a.dp(20), a.dp(36), a.dp(20), a.dp(12)); contentDescription = "Back"; setOnClickListener { d.cancel() } }, FrameLayout.LayoutParams(-2, -2))
+        })
+        d.setOnCancelListener { waiting = null; backTo() }
+        d.window?.setLayout(-1, -1)
+        d.show()
+        waiting = d
     }
 
     private fun incoming(r: P2pRequest, decide: (Boolean) -> Unit) {
@@ -714,9 +703,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val rad = a.dp(28).toFloat()
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(10), a.dp(20), a.dp(22))
-            background = GradientDrawable().apply { cornerRadii = floatArrayOf(rad, rad, rad, rad, 0f, 0f, 0f, 0f); setColor(Theme.card); setStroke(a.dp(1), Theme.line) }
+            background = GradientDrawable().apply { cornerRadius = rad; setColor(Theme.card); setStroke(a.dp(1), Theme.line) }
         }
-        box.addView(View(a).apply { background = GradientDrawable().apply { cornerRadius = a.dp(2).toFloat(); setColor(Theme.line) } }, LinearLayout.LayoutParams(a.dp(40), a.dp(4)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.bottomMargin = a.dp(14) })
 
         // who is sending: logo tile (Windows laptop or Android) + name
         val fromWin = r.fromPc
@@ -765,7 +753,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         // two buttons side by side: Reject (red outline) and Accept (filled)
         val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         btns.addView(TextView(a).apply {
-            this.text = "Reject"; textSize = a.ts(15f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(0xFFDC2626.toInt()); setPadding(0, a.dp(14), 0, a.dp(14))
+            this.text = "Decline"; textSize = a.ts(15f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setTextColor(0xFFDC2626.toInt()); setPadding(0, a.dp(14), 0, a.dp(14))
             background = GradientDrawable().apply { cornerRadius = a.dp(28).toFloat(); setStroke(a.dp(2), 0xFFDC2626.toInt()) }
             isClickable = true; setOnClickListener { if (!answered) { answered = true; dlg.dismiss(); decide(false) } }
         }, LinearLayout.LayoutParams(0, a.dp(52), 1f).also { it.marginEnd = a.dp(6) })
@@ -775,7 +763,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             isClickable = true
             setOnClickListener {
                 if (!answered) {
-                    answered = true; dlg.dismiss()
+                    answered = true; dlg.dismiss(); closeRadar()
                     start = SystemClock.elapsedRealtime(); setRunning(true)
                     status?.text = "Receiving from ${r.sender}\u2026"; setState("Transferring", 0); bar?.visibility = View.VISIBLE; bar?.progress = 0
                     decide(true)
@@ -788,10 +776,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         dlg.setContentView(scroll)
         dlg.setCancelable(false)
         dlg.window?.apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)); setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL); setLayout(minOf(a.dp(640), a.resources.displayMetrics.widthPixels), -2); setDimAmount(0.6f)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)); setGravity(Gravity.CENTER); setLayout(minOf(a.dp(640), a.resources.displayMetrics.widthPixels), -2); setDimAmount(0.6f)
             attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
         }
         dlg.show()
+        dlg.window?.setLayout(minOf(a.dp(480), a.resources.displayMetrics.widthPixels - a.dp(32)), -2)
         dialog = dlg
     }
 

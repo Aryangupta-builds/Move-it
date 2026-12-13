@@ -1,9 +1,5 @@
-import { Phone, Laptop } from "./Icons.jsx";
 import { HERO } from "../content.js";
 import { WinBtn, AndBtn } from "./Dl.jsx";
-
-// an illustration of the transfer screen: no speeds or counts, because none are real
-const ROWS = [[Phone, Laptop, "Photos", "Phone to PC"], [Laptop, Laptop, "Work folder", "PC to PC"], [Phone, Phone, "Contacts", "Phone to Phone"]];
 
 export default function Hero({ apk }) {
   return (
@@ -15,13 +11,14 @@ export default function Hero({ apk }) {
         <div className="btns"><WinBtn /><AndBtn apk={apk} cls="outline" label="Get Android App" /></div>
         <p className="muted">{HERO.req}</p>
       </div>
-      <div className="mock" role="img" aria-label="Illustration of the Move It transfer screen">
-        <p>Transfers</p>
-        {ROWS.map(([A, B, name, kind], i) => (
-          <div className="mrow" key={name} style={{ "--n": i }}>
-            <span className="pair"><A /><B /></span><div><strong>{name}</strong><small>{kind}</small><i className="pbar" /></div>
+      {/* one figure per device, so a phone and a tablet can be added beside the laptop later */}
+      <div className="devices">
+        <figure className="laptop">
+          <div className="lid">
+            {["light", "dark"].map((t) => <img key={t} className={"shot-" + t} src={`screens/home-${t}.webp`} width="1366" height="764" alt="Move It home screen on a Windows laptop, with Send and Receive cards" />)}
           </div>
-        ))}
+          <div className="deck" aria-hidden="true" />
+        </figure>
       </div>
       <ul className="routes">{HERO.routes.map((r) => <li key={r}>{r}</li>)}</ul>
     </div></header>

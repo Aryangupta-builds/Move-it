@@ -34,7 +34,7 @@ public sealed partial class MainWindow
             foreach (var chat in new[] { "Local Chat", "Web Chat" }   /* Global Chat is hidden */)
             {
                 var c = chat;
-                list.Add(new(c == "Local Chat" ? "\uE701" : "\uE71B", c == "Local Chat" ? "TileBlue" : "TileViolet", c, c == "Local Chat" ? "Paired devices on this Wi-Fi" : "Any browser, temporary", "chat message talk", () => { _ = OpenChat(c); }));
+                list.Add(new(c == "Local Chat" ? "\uE8BD" : "\uE71B", c == "Local Chat" ? "TileBlue" : "TileViolet", c, c == "Local Chat" ? "Paired devices on this Wi-Fi" : "Any browser, temporary", "chat message talk", () => { _ = OpenChat(c); }));
             }
         Add("\uE74D", "TileGreen", "Clean junk files", "Free space from temporary files and caches", "cleanup cache temp", JunkClean_Click);
         Add("\uE8B7", "TileBlue", "Storage manager", "See what fills your disk", "disk space big old files report", StorageManager_Click);
@@ -121,7 +121,20 @@ public sealed partial class MainWindow
                 sel = (sel + step + shown.Count) % shown.Count; Paint();
                 if (rows.Children[sel] is FrameworkElement fe) fe.StartBringIntoView();
             };
-            dialog.Opened += (_, _) => box.Focus(FocusState.Programmatic);
+            // a left or right click outside the search box closes it (a ContentDialog does not do this by itself)
+            var outside = new Microsoft.UI.Xaml.Input.PointerEventHandler((_, ev) =>
+            {
+                var at = ev.GetCurrentPoint(panel).Position;
+                if (at.X < -24 || at.Y < -24 || at.X > panel.ActualWidth + 24 || at.Y > panel.ActualHeight + 24) dialog.Hide();
+            });
+            var hooked = new List<UIElement>();
+            dialog.Opened += (_, _) =>
+            {
+                box.Focus(FocusState.Programmatic);
+                foreach (var pop in VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot))
+                    if (pop.Child is UIElement el) { el.AddHandler(UIElement.PointerPressedEvent, outside, true); hooked.Add(el); }
+            };
+            dialog.Closed += (_, _) => { foreach (var el in hooked) el.RemoveHandler(UIElement.PointerPressedEvent, outside); };
             Filter();
             await dialog.ShowAsync();
         }

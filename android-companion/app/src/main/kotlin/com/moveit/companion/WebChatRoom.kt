@@ -17,6 +17,7 @@ internal class WebChatRoom(private val a: MainActivity, private val attach: () -
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }
     private val scroll = ScrollView(a).apply { addView(list) }
     private var drawn = ""
+    private val loading = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true; visibility = android.view.View.GONE }
 
     init {
         val head = LinearLayout(a).apply {
@@ -43,7 +44,7 @@ internal class WebChatRoom(private val a: MainActivity, private val attach: () -
         }
         dialog.setContentView(LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; setBackgroundColor(Theme.field)
-            addView(head); addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); addView(bar)
+            addView(head); addView(loading); addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); addView(bar)
         })
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
@@ -51,7 +52,10 @@ internal class WebChatRoom(private val a: MainActivity, private val attach: () -
     fun show() { if (!a.isFinishing) { dialog.show(); draw() } }
     fun close() { try { dialog.dismiss() } catch (e: Exception) { } }
 
-    fun update(devices: String, button: String) { count.text = devices; action.text = button; if (dialog.isShowing) draw() }
+    fun update(devices: String, button: String) { val going = WebChat.globalWanted && WebChat.globalState == 1
+        loading.visibility = if (going) android.view.View.VISIBLE else android.view.View.GONE
+        count.text = if (going) "Going global\u2026" else if (WebChat.globalWanted && WebChat.globalState == 3) "Could not go global. Local chat continues." else devices
+        action.text = button; if (dialog.isShowing) draw() }
 
     private fun draw() {
         val msgs = WebChat.live()

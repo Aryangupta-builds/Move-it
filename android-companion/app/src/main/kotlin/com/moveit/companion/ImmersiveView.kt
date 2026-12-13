@@ -71,18 +71,6 @@ class ImmersiveView(c: Context) : View(c) {
         g.save(); g.translate(cx, cy); g.scale(maxR * 0.9f / 1000f, maxR * 0.9f / 1000f); g.drawCircle(0f, 0f, 1000f, glow); g.restore()
         glow.shader = null; glow.colorFilter = null
 
-        // rings: each one starts small, grows to the screen edge and fades out; five of them, evenly spread in time
-        val start = startDp * d
-        ring.color = cur
-        val n = 5
-        for (i in 0 until n) {
-            val ph = if (reduced) (i + 1f) / (n + 1f) else ((clock * 0.2f + i.toFloat() / n) % 1f)
-            val r = start + ph * (maxR - start)
-            val a = (1f - ph).pow(2f) * (if (reduced) 0.20f else 0.34f)
-            ring.alpha = (a * 255).toInt().coerceIn(0, 255)
-            ring.strokeWidth = (1f + 2.5f * (1f - ph)) * d
-            g.drawCircle(cx, cy, r, ring)
-        }
         if (isShown && !reduced) postInvalidateOnAnimation() else if (isShown && moving) postInvalidateOnAnimation()
     }
 }

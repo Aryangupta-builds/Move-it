@@ -35,15 +35,18 @@ class RadarView(c: Context) : View(c) {
     private val d = resources.displayMetrics.density
     private val tabletSize = resources.configuration.smallestScreenWidthDp >= 600
 
+    var full = false   // Receive screen: rings run past the screen edges, with no box around them
+
     var scanning = false
         set(v) { if (field != v) { field = v; invalidate() } }
 
     override fun onDraw(g: Canvas) {
         val cx = width / 2f; val cy = height / 2f
-        val r = minOf(width, height) / 2f - 2f * d
+        val r = if (full) kotlin.math.hypot(cx, cy) else minOf(width, height) / 2f - 2f * d
         if (r <= 8f * d) return
         p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d
-        for (i in 1..3) { p.color = Theme.line; g.drawCircle(cx, cy, r * i / 3f, p) }
+        val rings = if (full) 7 else 3
+        for (i in 1..rings) { p.color = Theme.line; g.drawCircle(cx, cy, r * i / rings, p) }
         if (scanning && !reduced) {
             val now = SystemClock.uptimeMillis()
             p.strokeWidth = 2f * d

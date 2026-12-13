@@ -152,7 +152,16 @@ object WebChat {
     fun extend(ms: Long) { if (stopAt != 0L) stopAt += ms }
 
     /** gives this phone an https address on the internet through a free relay (the same helper "Share with a link" uses) */
+    @Volatile var asker = ""          // a browser user asking to go global
+    @Volatile var denied = false
+    private fun globalHeaders(): String {
+        val state = if (globalWanted) when (globalState) { 2 -> "ready"; 3 -> "failed"; else -> "starting" } else if (asker.isNotEmpty()) "asked" else if (denied) "denied" else ""
+        val info = if (state == "ready") publicUrl?.let { "$it/$token" } else if (state == "failed") globalNote else null
+        return "X-Global: $state\r\n" + (info?.let { "X-Global-Info: " + Base64.encodeToString(seal("g>", it.toByteArray()), Base64.NO_WRAP) + "\r\n" } ?: "")
+    }
+
     @Synchronized fun startGlobal() {
+        asker = ""; denied = false
         val s = server ?: return
         globalWanted = true
         try { tunnel?.stop() } catch (e: Exception) { }
@@ -182,7 +191,7 @@ object WebChat {
         val oldTunnel = tunnel
         Thread { try { Thread.sleep(6000) } catch (e: InterruptedException) { }; try { oldTunnel?.stop() } catch (e: Exception) { } }.start()
         server = null; token = ""; tunnel = null; publicUrl = null
-        globalWanted = false; globalState = 0; globalNote = null; stopAt = 0L
+        globalWanted = false; globalState = 0; globalNote = null; stopAt = 0L; asker = ""; denied = false
         msgs.clear(); files.clear(); used.clear(); devices.clear()
     }
 
@@ -241,6 +250,12 @@ object WebChat {
                     reply(c, "200 OK", "text/plain", Base64.encodeToString(seal("s>", arr.toString().toByteArray()), Base64.NO_WRAP))
                 }
                 if (req[0] == "GET" && rest == "") reply(c, "200 OK", "text/html", page)
+                else if (req[0] == "GET" && rest.startsWith("/p")) reply(c, "200 OK", "text/javascript", ";")
+                else if (req[0] == "POST" && rest == "/g") {
+                    val who = body(16_000)?.let { open("g>", it) } ?: return reply(c, "400 Bad Request", "text/plain", "Bad request")
+                    if (!globalWanted) { asker = String(who).take(30); denied = false }
+                    reply(c, "200 OK", "text/plain", "ok")
+                }
                 else if (req[0] == "GET" && rest == "/m") list()
                 else if (req[0] == "POST" && rest == "/m") {
                     val p = body(16_000)?.let { open("m>", it) }?.let { String(it).split('\n', limit = 2) }
@@ -266,7 +281,7 @@ object WebChat {
 
     private fun send(c: Socket, status: String, type: String, b: ByteArray) {
         val o = c.getOutputStream()
-        o.write(("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${b.size}\r\nCache-Control: no-store\r\nX-Now: ${System.currentTimeMillis()}\r\n" +
+        o.write(("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${b.size}\r\nCache-Control: no-store\r\nX-Now: ${System.currentTimeMillis()}\r\n" + globalHeaders() +
             "Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").toByteArray(Charsets.UTF_8))
         o.write(b); o.flush()
     }
@@ -502,6 +517,7 @@ internal class WebChatScreen(private val a: MainActivity) {
             }
             val room = WebChatRoom(a, { pickToAttach { draw() } }, { save(it) }, { corner.performClick() })
             var opened = false
+            var prompted = false
             addView(a.ghostButton("Open chat screen") { room.show() }, a.lp(top = 8))
             fun refresh() {
                 val ids = WebChat.connected()
@@ -510,6 +526,12 @@ internal class WebChatScreen(private val a: MainActivity) {
                 val left = WebChat.timeLeftMs()
                 status.text = "Running in the background  \u2022  " + (if (left == Long.MAX_VALUE) "stays on until you stop it" else "stops in " + fmt(left))
                 links(); draw()
+                if (WebChat.asker.isEmpty()) prompted = false
+                else if (!prompted) {
+                    prompted = true
+                    sheet("Make this chat global?", WebChat.asker + " is asking. Anyone with the link and key can then join over the internet.", listOf(
+                        Triple("Allow", false, { WebChat.startGlobal() }), Triple("Deny", false, { WebChat.asker = ""; WebChat.denied = true })))
+                }
                 if (!opened && ids.isNotEmpty()) { opened = true; room.show() }
                 room.update(count.text.toString(), corner.text.toString())
             }

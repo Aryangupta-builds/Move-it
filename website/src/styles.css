@@ -39,7 +39,7 @@ nav a:hover{color:var(--ink)}
 .btn.primary,.bar nav .cta{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .btn:hover{transform:translateY(-1px);border-color:var(--accent)}
 
-.hero .wrap{display:grid;grid-template-columns:1.15fr 1fr;gap:32px 48px;align-items:center;padding-top:clamp(32px,7vw,88px)}
+.hero .wrap{display:grid;grid-template-columns:1fr 1.2fr;gap:32px 48px;align-items:center;padding-top:clamp(32px,7vw,88px)}
 .mock{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px}
 .mock p{font-weight:600}
 .mrow{display:flex;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
@@ -104,3 +104,14 @@ footer nav a{padding-block:8px;overflow-wrap:anywhere}
 }
 @media(max-width:600px){.two{grid-template-columns:1fr}.routes{grid-template-columns:1fr 1fr}.btns .btn{flex:1 1 100%}.card{padding:16px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
+
+/* hero device mockups; the screenshot follows the site theme */
+.devices{display:flex;align-items:flex-end;justify-content:center;gap:16px;min-width:0}
+.laptop{margin:0;width:100%;max-width:720px}
+.laptop .lid{margin:0 6%;padding:10px 10px 12px;background:#111317;border:1px solid #3a3e47;border-bottom:0;border-radius:16px 16px 0 0;box-shadow:0 24px 60px rgba(0,0,0,.22)}
+.laptop img{display:block;width:100%;height:auto;border-radius:6px}
+.laptop .deck{position:relative;height:14px;border-radius:2px 2px 14px 14px;background:linear-gradient(#d6d9df,#9ca1ab)}
+.laptop .deck::after{content:"";position:absolute;left:50%;top:0;width:16%;height:6px;transform:translateX(-50%);border-radius:0 0 8px 8px;background:#8b909b}
+.laptop .shot-dark,:root[data-theme=dark] .laptop .shot-light{display:none}
+:root[data-theme=dark] .laptop .shot-dark{display:block}
+:root[data-theme=dark] .laptop .deck{background:linear-gradient(#4a4f5a,#2b2f37)}

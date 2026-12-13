@@ -133,9 +133,10 @@ public sealed partial class MainWindow
             var big = new List<SpaceFile>(); var old = new List<SpaceFile>();
             var ticked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int viewIx = 0; bool sure = false, busy = false, stale = false;
+            StackPanel list = null!;   // result rows: the only part of the result page that scrolls
 
             var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            void Show(UIElement c) { stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
+            void Show(UIElement c) { ToolBody.MaxWidth = c is Grid { Tag: "wide" } ? 1400 : 1000; stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
             StackPanel Page(double max = 680)
             {
                 var sp = new StackPanel { Spacing = 14, MaxWidth = max, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 24) };
@@ -228,7 +229,9 @@ public sealed partial class MainWindow
                 p.Children.Add(Title("Measuring folders")); p.Children.Add(sv);
                 var pc = Caption(path); pc.TextAlignment = TextAlignment.Center; p.Children.Add(pc);
                 var cancel = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(cancel); cancel.Click += (_, _) => mine.Cancel(); p.Children.Add(cancel);
-                Show(p);
+                p.VerticalAlignment = VerticalAlignment.Center;
+                var middle = new Grid(); middle.Children.Add(p); FillToolHeight(middle);
+                Show(middle);
                 var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
                 t.Tick += (_, _) => { sv.Totals.Text = CleanFmt.Bytes(sc.Bytes); sv.Now.Text = $"{sc.Files:N0} files looked at"; };
                 timer = t; t.Start();
@@ -270,6 +273,41 @@ public sealed partial class MainWindow
                 catch (Exception ex) { await ClnNote("Report problem", ex.Message); }
             }
 
+            // the detailed report walks the disk again, so it shows a small busy box with Cancel
+            async Task ExportDetailed()
+            {
+                if (busy) return;
+                try
+                {
+                    var pk = Init(new FileSavePicker()); pk.SuggestedFileName = $"MoveIt detailed report {DateTime.Now:yyyy-MM-dd}";
+                    pk.FileTypeChoices.Add("AI-ready report (Markdown)", new List<string> { ".md" });
+                    pk.FileTypeChoices.Add("Text file", new List<string> { ".txt" });
+                    var f = await pk.PickSaveFileAsync();
+                    if (f == null || string.IsNullOrEmpty(f.Path)) return;
+                    long? tot = hasDrive ? driveTotal : (long?)null, fr = hasDrive ? driveFree : (long?)null;
+                    busy = true;
+                    using var stop = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                    var count = new TextBlock { Text = "Reading folders...", HorizontalAlignment = HorizontalAlignment.Center };
+                    var body = new StackPanel { Spacing = 12, MinWidth = 320 };
+                    body.Children.Add(new ProgressRing { IsActive = true, HorizontalAlignment = HorizontalAlignment.Center }); body.Children.Add(count);
+                    var box = new ContentDialog { XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.ActualTheme, Title = "Making the detailed report", Content = body, CloseButtonText = "Cancel" };
+                    var path = rootPath; var tok = stop.Token;
+                    var work = Task.Run(async () =>
+                    {
+                        var text = DetailedReport.Build(path, tot, fr, DateTime.Now, n => DispatcherQueue.TryEnqueue(() => count.Text = $"{n:N0} folders read"), tok);
+                        await File.WriteAllTextAsync(f.Path, text, tok);
+                    });
+                    bool done = false;
+                    box.Closed += (_, _) => { if (!done) stop.Cancel(); };
+                    var shown = box.ShowAsync().AsTask();
+                    try { await work; }
+                    finally { done = true; box.Hide(); await shown; busy = false; }
+                    await ClnNote("Report saved", f.Path + "\n\nIt contains your file and folder names. Share it only with an AI or person you trust.");
+                }
+                catch (OperationCanceledException) { busy = false; }
+                catch (Exception ex) { busy = false; await ClnNote("Report problem", ex.Message); }
+            }
+
             // ---------- 3: result ----------
             // Same layout as Clean junk files (JunkUi.cs): LEFT = the drive, the numbers and the buttons that matter (always together), RIGHT = tabs and the list.
             // One column below 860 px. Everything wraps or trims, nothing scrolls sideways.
@@ -277,7 +315,8 @@ public sealed partial class MainWindow
             {
                 var t = tree!; var sc = scanner!;
                 var left = new StackPanel { Spacing = 14 };
-                var p = new StackPanel { Spacing = 10 };
+                var p = new StackPanel { Spacing = 10 };   // fixed head of the right side: tabs, path, usage bar
+                list = new StackPanel { Spacing = 10, Padding = new Thickness(0, 0, 14, 12) };
 
                 // summary: the drive as a ring (or the folder total) next to its numbers
                 {
@@ -338,20 +377,33 @@ public sealed partial class MainWindow
                     b.Content = cc; b.Click += async (_, _) => await go();
                     return b;
                 }
-                left.Children.Add(Act("Export report", "\uE74E", Export));
+                var export = Act("Export report", "\uE74E", () => Task.CompletedTask);
+                var choose = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom };
+                var brief = new MenuFlyoutItem { Text = "Summary report (Excel or text)" }; brief.Click += async (_, _) => await Export();
+                var full = new MenuFlyoutItem { Text = "Detailed report (for AI)" }; full.Click += async (_, _) => await ExportDetailed();
+                choose.Items.Add(brief); choose.Items.Add(full); export.Flyout = choose;
+                left.Children.Add(export);
                 var two = new Grid { ColumnSpacing = 8 };
                 two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar }); two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
                 var rs = Act("Rescan", "\uE72C", () => Scan(rootPath)); var ad = Act("Another drive", "\uEDA2", () => { Start(); return Task.CompletedTask; });
                 Grid.SetColumn(ad, 1); two.Children.Add(rs); two.Children.Add(ad);
                 left.Children.Add(two);
 
-                var wrap = new Grid { ColumnSpacing = 28, RowSpacing = 18, MaxWidth = 1080, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 24) };
+                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                var right = new Grid { RowSpacing = 10 };
+                right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                var listScroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+                Grid.SetRow(listScroll, 1); right.Children.Add(p); right.Children.Add(listScroll);
+                var wrap = new Grid { Tag = "wide", ColumnSpacing = 28, RowSpacing = 18, Padding = new Thickness(0, 6, 0, 0) };
                 wrap.ChildrenTransitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 18 } };   // the page eases in
-                wrap.Children.Add(left); wrap.Children.Add(p);
+                wrap.Children.Add(leftScroll); wrap.Children.Add(right);
                 bool? narrowS = null;
-                void Arrange(double w)
+                void Arrange()
                 {
-                    bool nw = w < 860;
+                    double w = Math.Max(320, ToolScroll.ActualWidth - 48), h = ToolScroll.ActualHeight;
+                    bool nw = w < 860 || h < 560;   // small window: one column, the whole page scrolls so nothing is cut off
+                    wrap.Width = Math.Min(w, 1400);
+                    wrap.Height = nw ? double.NaN : h - 96;   // 96 = page title and margins
                     if (narrowS == nw) return;
                     narrowS = nw;
                     wrap.ColumnDefinitions.Clear(); wrap.RowDefinitions.Clear();
@@ -359,17 +411,19 @@ public sealed partial class MainWindow
                     {
                         wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
                         wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                        Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(p, 1); Grid.SetColumn(p, 0);
+                        Grid.SetRow(leftScroll, 0); Grid.SetRow(right, 1); Grid.SetColumn(right, 0);
                     }
                     else
                     {
                         wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4, GridUnitType.Star) });
                         wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6, GridUnitType.Star) });
-                        Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(p, 0); Grid.SetColumn(p, 1);
+                        Grid.SetRow(leftScroll, 0); Grid.SetRow(right, 0); Grid.SetColumn(right, 1);
                     }
                 }
-                Arrange(2000);
-                wrap.SizeChanged += (_, ev) => Arrange(ev.NewSize.Width);
+                SizeChangedEventHandler resized = (_, _) => Arrange();
+                wrap.Loaded += (_, _) => { ToolScroll.SizeChanged -= resized; ToolScroll.SizeChanged += resized; Arrange(); };
+                wrap.Unloaded += (_, _) => ToolScroll.SizeChanged -= resized;
+                Arrange();
                 Show(wrap);
             }
 
@@ -453,21 +507,21 @@ public sealed partial class MainWindow
                 {
                     var c = kids[i]; var col = i < SpacePalette.Length ? SpacePalette[i] : ClnGrey;
                     string sub = c.Children.Count > 0 ? $"{c.Children.Count:N0} folders inside" : "of this folder";
-                    p.Children.Add(Row("\uE8B7", col, c.Name, sub, c.Size, c.FullPath, c.Children.Count > 0 ? c : null, Pct(c.Size)));
+                    list.Children.Add(Row("\uE8B7", col, c.Name, sub, c.Size, c.FullPath, c.Children.Count > 0 ? c : null, Pct(c.Size)));
                 }
-                if (kids.Count > MaxRows) p.Children.Add(Caption($"{kids.Count - MaxRows:N0} smaller folders are not shown."));
+                if (kids.Count > MaxRows) list.Children.Add(Caption($"{kids.Count - MaxRows:N0} smaller folders are not shown."));
                 if (node.FileCount > 0)
-                    p.Children.Add(Row("\uE8A5", ClnGrey, $"Files in this folder ({node.FileCount:N0})", "Files sitting directly here", node.FileBytes, node.FullPath, null, Pct(node.FileBytes)));
+                    list.Children.Add(Row("\uE8A5", ClnGrey, $"Files in this folder ({node.FileCount:N0})", "Files sitting directly here", node.FileBytes, node.FullPath, null, Pct(node.FileBytes)));
                 if (node == tree && hasDrive && IsDriveRoot(rootPath))
                 {
                     long locked = (driveTotal - driveFree) - tree!.Size;
                     if (locked > 1024L * 1024 * 1024)
                     {
-                        p.Children.Add(Row("\uE72E", ClnGrey, "Locked system files", "Windows keeps these closed: paging file, hibernation file, restore points, System Volume Information. Move It cannot read them.", locked, null, null, null, true));
-                        p.Children.Add(Caption("To get back the hibernation file, use Clean junk files. The rest is managed by Windows (Settings > System > Storage)."));
+                        list.Children.Add(Row("\uE72E", ClnGrey, "Locked system files", "Windows keeps these closed: paging file, hibernation file, restore points, System Volume Information. Move It cannot read them.", locked, null, null, null, true));
+                        list.Children.Add(Caption("To get back the hibernation file, use Clean junk files. The rest is managed by Windows (Settings > System > Storage)."));
                     }
                 }
-                if (kids.Count == 0 && node.FileCount == 0) p.Children.Add(Caption("This folder is empty."));
+                if (kids.Count == 0 && node.FileCount == 0) list.Children.Add(Caption("This folder is empty."));
             }
 
             // ---------- 3b: big files / old files ----------
@@ -509,9 +563,9 @@ public sealed partial class MainWindow
                     Grid.SetColumn(more, 4); g.Children.Add(more);
                     var card = SmPanel(g, col);
                     if (!CanRecycle(f.FullPath)) card.Opacity = 0.6;
-                    p.Children.Add(card);
+                    list.Children.Add(card);
                 }
-                if (src.Count == 0) p.Children.Add(Caption("Nothing to show here."));
+                if (src.Count == 0) list.Children.Add(Caption("Nothing to show here."));
 
                 recycle.Click += async (_, _) =>
                 {

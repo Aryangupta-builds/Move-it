@@ -15,10 +15,19 @@ public sealed partial class MainWindow
     {
         toolTcs = new TaskCompletionSource(); toolOnClose = onClose;
         if (current != ToolPage) toolReturn = current;
-        ToolTitle.Text = title; ToolHost.Content = content;
+        ToolBody.MaxWidth = 1000; ToolTitle.Text = title; ToolHost.Content = content;
         ShowPage(ToolPage);
         try { opened?.Invoke(); } catch { }
         await toolTcs.Task;
+    }
+
+    // makes a tool page block as tall as the visible area, so its content can sit in the middle (follows window resizing)
+    void FillToolHeight(FrameworkElement e)
+    {
+        void Fit() => e.MinHeight = Math.Max(0, ToolScroll.ActualHeight - 110);   // 110 = page title and margins
+        SizeChangedEventHandler resized = (_, _) => Fit();
+        e.Loaded += (_, _) => { Fit(); ToolScroll.SizeChanged -= resized; ToolScroll.SizeChanged += resized; };
+        e.Unloaded += (_, _) => ToolScroll.SizeChanged -= resized;
     }
 
     void CloseToolPage()
