@@ -35,18 +35,19 @@ class RadarView(c: Context) : View(c) {
     private val d = resources.displayMetrics.density
     private val tabletSize = resources.configuration.smallestScreenWidthDp >= 600
 
-    var full = false   // Receive screen: rings run past the screen edges, with no box around them
+    var sweep = false   // Receive screen: the small radar of the Windows app (3 light rings and one slow sweep)
+    private var sweepShader: android.graphics.SweepGradient? = null
 
     var scanning = false
         set(v) { if (field != v) { field = v; invalidate() } }
 
     override fun onDraw(g: Canvas) {
         val cx = width / 2f; val cy = height / 2f
-        val r = if (full) kotlin.math.hypot(cx, cy) else minOf(width, height) / 2f - 2f * d
+        val r = minOf(width, height) / 2f - 2f * d
         if (r <= 8f * d) return
+        if (sweep) { drawSweep(g, cx, cy, r); return }
         p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d
-        val rings = if (full) 7 else 3
-        for (i in 1..rings) { p.color = Theme.line; g.drawCircle(cx, cy, r * i / rings, p) }
+        for (i in 1..3) { p.color = Theme.line; g.drawCircle(cx, cy, r * i / 3, p) }
         if (scanning && !reduced) {
             val now = SystemClock.uptimeMillis()
             p.strokeWidth = 2f * d
@@ -66,6 +67,35 @@ class RadarView(c: Context) : View(c) {
         p.color = Theme.acc
         g.drawRoundRect(cx - w / 2f + 1.6f * d, cy - h / 2f + 2.2f * d, cx + w / 2f - 1.6f * d, cy + h / 2f - 2.2f * d, 1.2f * d, 1.2f * d, p)
         if (scanning && !reduced && isShown) postInvalidateDelayed(40L)   // about 25 frames a second is enough for slow rings and saves battery
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { sweepShader = null }
+
+    private fun drawSweep(g: Canvas, cx: Float, cy: Float, r: Float) {
+        val acc = Theme.acc and 0x00FFFFFF
+        p.style = Paint.Style.FILL; p.color = acc or 0x0A000000; g.drawCircle(cx, cy, r, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d; p.color = Theme.line
+        for (k in floatArrayOf(0.43f, 0.71f, 1f)) g.drawCircle(cx, cy, r * k, p)
+        p.style = Paint.Style.FILL
+        if (scanning && !reduced) {
+            // a 60 degree wedge, faint at its tail and clear at its front; one turn in 4 seconds
+            val shader = sweepShader ?: android.graphics.SweepGradient(cx, cy, intArrayOf(acc, acc or 0x66000000, acc), floatArrayOf(0f, 1f / 6f, 1f)).also { sweepShader = it }
+            g.save()
+            g.rotate((SystemClock.uptimeMillis() % 4000L) * 360f / 4000f - 90f, cx, cy)
+            p.color = Color.BLACK; p.shader = shader
+            g.drawArc(cx - r, cy - r, cx + r, cy + r, 0f, 60f, true, p)
+            p.shader = null
+            g.restore()
+        }
+        // this device in the middle
+        val disc = minOf(38f * d, r * 0.28f)
+        p.color = Theme.acc; g.drawCircle(cx, cy, disc, p)
+        val s = disc / (24f * d)
+        val w = (if (tabletSize) 19f else 12f) * d * s
+        val h = (if (tabletSize) 14f else 20f) * d * s
+        p.color = Color.WHITE; g.drawRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, 3f * d, 3f * d, p)
+        p.color = Theme.acc; g.drawRoundRect(cx - w / 2f + 2f * d, cy - h / 2f + 2.6f * d, cx + w / 2f - 2f * d, cy + h / 2f - 2.6f * d, 1.5f * d, 1.5f * d, p)
+        if (scanning && !reduced && isShown) postInvalidateDelayed(33L)
     }
 }
 

@@ -167,14 +167,26 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
                     "\n\nNew messages: " + (if (cur == 0L) "do not disappear" else "disappear " + GroupTtl.LABELS[GroupTtl.OPTIONS.indexOf(cur)].lowercase()) + ". " + timerPolicyText(g) +
                     "\n\nOne-view: each member can open it once; an unopened one is erased after 7 days.").setPositiveButton("Close", null).show()
             }
+            fun deleteGroup() {   // the same removal as "Delete group on this phone" on the group page
+                ChatSheet.Builder(a).setTitle("Delete this group?")
+                    .setMessage("\"" + g.name + "\" is removed from this device only. The other devices keep their own copy of the group. Paired devices stay paired.")
+                    .setDanger(true).setPositiveButton("Delete") { _, _ ->
+                        ChatGroups.delete(a, gid); ChatMessageKit.drafts.remove(gid)
+                        leave(); stateFor = null; focusRef = null; tooLong = false; back(gid)
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }
             val head = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
             head.addView(ChatInbox.avatar(a, g.name, 40, group = true), a.lp(40, 40, end = 8))
             val cap = a.label("", 13f, Theme.grey)
             caption = cap
-            head.addView(cap, LinearLayout.LayoutParams(0, -2, 1f))
+            val names = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            names.addView(a.label(g.name, 18f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            names.addView(cap)
+            head.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
             head.addView(kit.round("search", "Search messages", Theme.field, Theme.ink) { openSearch() }, a.lp(48, 48, end = 4))
             head.addView(kit.round("more", "More options", Theme.field, Theme.ink) {
-                ChatMessageKit.menu(a, listOf("Group info", "Disappearing messages", "Send as one-view"), listOf({ info() }, { timer() }, { sendOne() }))
+                ChatMessageKit.menu(a, listOf("Group info", "Disappearing messages", "Send as one-view", "Delete group"), listOf({ info() }, { timer() }, { sendOne() }, { deleteGroup() }), danger = setOf(3))
             }, a.lp(48, 48))
             root.addView(head)
             val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -218,7 +230,7 @@ class ChatGroupConversationScreen(private val a: MainActivity, private val back:
     private fun fill(list: LinearLayout, gid: String) {
         list.removeAllViews()
         val g = ChatGroups.get(a, gid) ?: return
-        caption?.text = if (ChatGroupKeys.status(a, g).ready) "${g.members.size} members" else captionText(g)   // the key may have arrived since the page was opened
+        caption?.text = if (ChatGroupKeys.status(a, g).ready) "${g.members.size} " + (if (g.members.size == 1) "member" else "members") else captionText(g)   // the key may have arrived since the page was opened
         sendBtn?.isEnabled = ChatGroupKeys.status(a, g).ready && !tooLong
         val me = ChatIdentity.deviceId()
         val all = ChatGroupStore.history(a, gid)

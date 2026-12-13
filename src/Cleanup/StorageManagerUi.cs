@@ -135,8 +135,19 @@ public sealed partial class MainWindow
             int viewIx = 0; bool sure = false, busy = false, stale = false;
             StackPanel list = null!;   // result rows: the only part of the result page that scrolls
 
+            // detailed report card (kept across redraws of the result page)
+            CancellationTokenSource? repCts = null; bool repPicking = false, repShown = false;
+            var repTitle = new TextBlock { FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            var repBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 6, CornerRadius = new CornerRadius(3) };
+            var repText = Caption("");
+            var repBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var repBody = new StackPanel { Spacing = 10 };
+            repBody.Children.Add(repTitle); repBody.Children.Add(repBar); repBody.Children.Add(repText); repBody.Children.Add(repBtns);
+            var repCard = SmPanel(repBody, StepAnim.Blue);
+            StackPanel? repHost = null; Button? exportBtn = null;
+
             var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            void Show(UIElement c) { ToolBody.MaxWidth = c is Grid { Tag: "wide" } ? 1400 : 1000; stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
+            void Show(UIElement c) { ToolBody.MaxWidth = c is Grid { Tag: "wide" } ? 1400 : 1000; FitBody(ToolScroll, ToolBody); stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
             StackPanel Page(double max = 680)
             {
                 var sp = new StackPanel { Spacing = 14, MaxWidth = max, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 24) };
@@ -273,39 +284,84 @@ public sealed partial class MainWindow
                 catch (Exception ex) { await ClnNote("Report problem", ex.Message); }
             }
 
-            // the detailed report walks the disk again, so it shows a small busy box with Cancel
+            // the detailed report walks the disk again. It runs inside a card in the left column (no pop-up), so the page stays usable.
+            void RepSync()
+            {
+                repCard.Visibility = repShown ? Visibility.Visible : Visibility.Collapsed;
+                if (exportBtn != null) exportBtn.Visibility = repShown ? Visibility.Collapsed : Visibility.Visible;
+            }
+            Button RepButton(string text, Action go, bool accent = false)
+            {
+                var b = new Button { Content = text }; ToolStyle(b, accent); b.MinHeight = 36; b.Click += (_, _) => go(); return b;
+            }
+            void RepClose() { repShown = false; RepSync(); }
+            void RepEnd(string title, string text, string? file)
+            {
+                repTitle.Text = title; repText.Text = text; repBar.Visibility = Visibility.Collapsed; repBar.IsIndeterminate = false;
+                repBtns.Children.Clear();
+                if (file != null) repBtns.Children.Add(RepButton("Open folder", () => CleanShell.Reveal(file), true));
+                repBtns.Children.Add(RepButton("Done", RepClose));
+            }
+
             async Task ExportDetailed()
             {
-                if (busy) return;
+                if (busy || repCts != null || repPicking) return;
+                string? file = null;
                 try
                 {
+                    repPicking = true;
                     var pk = Init(new FileSavePicker()); pk.SuggestedFileName = $"MoveIt detailed report {DateTime.Now:yyyy-MM-dd}";
                     pk.FileTypeChoices.Add("AI-ready report (Markdown)", new List<string> { ".md" });
                     pk.FileTypeChoices.Add("Text file", new List<string> { ".txt" });
                     var f = await pk.PickSaveFileAsync();
-                    if (f == null || string.IsNullOrEmpty(f.Path)) return;
+                    repPicking = false;
+                    if (f == null || string.IsNullOrEmpty(f.Path) || cts.IsCancellationRequested) return;
+                    file = f.Path;
                     long? tot = hasDrive ? driveTotal : (long?)null, fr = hasDrive ? driveFree : (long?)null;
-                    busy = true;
+                    var path = rootPath;
+
+                    // folders found by the scan = the expected total for the percent
+                    int total = 0; var todo = new Stack<SpaceNode>(); if (tree != null) todo.Push(tree);
+                    while (todo.Count > 0) { var n = todo.Pop(); total++; foreach (var c in n.Children) todo.Push(c); }
+
                     using var stop = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
-                    var count = new TextBlock { Text = "Reading folders...", HorizontalAlignment = HorizontalAlignment.Center };
-                    var body = new StackPanel { Spacing = 12, MinWidth = 320 };
-                    body.Children.Add(new ProgressRing { IsActive = true, HorizontalAlignment = HorizontalAlignment.Center }); body.Children.Add(count);
-                    var box = new ContentDialog { XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.ActualTheme, Title = "Making the detailed report", Content = body, CloseButtonText = "Cancel" };
-                    var path = rootPath; var tok = stop.Token;
-                    var work = Task.Run(async () =>
+                    repCts = stop; var tok = stop.Token;
+                    repTitle.Text = $"Making the detailed report ({path})";
+                    repText.Text = "Reading folders...";
+                    repBar.Visibility = Visibility.Visible; repBar.IsIndeterminate = true; repBar.Value = 0;
+                    repBtns.Children.Clear(); repBtns.Children.Add(RepButton("Cancel", () => { try { stop.Cancel(); } catch { } }));
+                    repShown = true; RepSync();
+
+                    void Progress(int n) => DispatcherQueue.TryEnqueue(() =>
                     {
-                        var text = DetailedReport.Build(path, tot, fr, DateTime.Now, n => DispatcherQueue.TryEnqueue(() => count.Text = $"{n:N0} folders read"), tok);
-                        await File.WriteAllTextAsync(f.Path, text, tok);
+                        if (repCts != stop) return;
+                        bool known = total >= 200 && n <= total;   // otherwise the percent would be a bad guess
+                        repBar.IsIndeterminate = !known;
+                        double pct = known ? Math.Min(99, n * 100.0 / total) : 0;
+                        repBar.Value = pct;
+                        repText.Text = known ? $"{pct:0}%  \u2022  {n:N0} folders read" : $"{n:N0} folders read";
                     });
-                    bool done = false;
-                    box.Closed += (_, _) => { if (!done) stop.Cancel(); };
-                    var shown = box.ShowAsync().AsTask();
-                    try { await work; }
-                    finally { done = true; box.Hide(); await shown; busy = false; }
-                    await ClnNote("Report saved", f.Path + "\n\nIt contains your file and folder names. Share it only with an AI or person you trust.");
+                    await Task.Run(async () =>
+                    {
+                        var text = DetailedReport.Build(path, tot, fr, DateTime.Now, Progress, tok);
+                        await File.WriteAllTextAsync(file, text, tok);
+                    });
+                    repCts = null;
+                    if (cts.IsCancellationRequested) return;
+                    RepEnd("Report ready", Path.GetFileName(file) + "\nIt contains your file and folder names. Share it only with an AI or person you trust.", file);
                 }
-                catch (OperationCanceledException) { busy = false; }
-                catch (Exception ex) { busy = false; await ClnNote("Report problem", ex.Message); }
+                catch (OperationCanceledException)
+                {
+                    repCts = null;
+                    try { if (file != null && new FileInfo(file) is { Exists: true, Length: 0 }) File.Delete(file); } catch { }
+                    RepClose();
+                }
+                catch (Exception ex)
+                {
+                    repCts = null; repPicking = false;
+                    if (cts.IsCancellationRequested) return;
+                    repShown = true; RepEnd("Report failed", ex.Message, null); RepSync();
+                }
             }
 
             // ---------- 3: result ----------
@@ -383,6 +439,8 @@ public sealed partial class MainWindow
                 var full = new MenuFlyoutItem { Text = "Detailed report (for AI)" }; full.Click += async (_, _) => await ExportDetailed();
                 choose.Items.Add(brief); choose.Items.Add(full); export.Flyout = choose;
                 left.Children.Add(export);
+                repHost?.Children.Remove(repCard); left.Children.Add(repCard); repHost = left;
+                exportBtn = export; RepSync();
                 var two = new Grid { ColumnSpacing = 8 };
                 two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar }); two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
                 var rs = Act("Rescan", "\uE72C", () => Scan(rootPath)); var ad = Act("Another drive", "\uEDA2", () => { Start(); return Task.CompletedTask; });
@@ -402,7 +460,6 @@ public sealed partial class MainWindow
                 {
                     double w = Math.Max(320, ToolScroll.ActualWidth - 48), h = ToolScroll.ActualHeight;
                     bool nw = w < 860 || h < 560;   // small window: one column, the whole page scrolls so nothing is cut off
-                    wrap.Width = Math.Min(w, 1400);
                     wrap.Height = nw ? double.NaN : h - 96;   // 96 = page title and margins
                     if (narrowS == nw) return;
                     narrowS = nw;
@@ -446,8 +503,8 @@ public sealed partial class MainWindow
                 {
                     var c = chain[i];
                     if (i > first || first > 0) crumbs.Children.Add(new FontIcon { Glyph = "\uE76C", FontSize = 10, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center });
-                    if (i == chain.Count - 1) crumbs.Children.Add(new TextBlock { Text = c.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0), MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis });
-                    else { var hb = new HyperlinkButton { Content = new TextBlock { Text = c.Name, MaxWidth = 140, TextTrimming = TextTrimming.CharacterEllipsis }, Padding = new Thickness(6, 2, 6, 2) }; hb.Click += (_, _) => { cur = c; Results(); }; crumbs.Children.Add(hb); }
+                    if (i == chain.Count - 1) crumbs.Children.Add(new TextBlock { Text = c.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0), MaxWidth = 150, TextTrimming = TextTrimming.CharacterEllipsis });
+                    else { var hb = new HyperlinkButton { Content = new TextBlock { Text = c.Name, MaxWidth = 90, TextTrimming = TextTrimming.CharacterEllipsis }, Padding = new Thickness(6, 2, 6, 2) }; hb.Click += (_, _) => { cur = c; Results(); }; crumbs.Children.Add(hb); }
                 }
                 Grid.SetColumn(crumbs, 1); nav.Children.Add(crumbs);
                 p.Children.Add(nav);

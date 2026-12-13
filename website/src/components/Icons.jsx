@@ -38,7 +38,7 @@ export const AndroidLogo = (p) => (
     <path d="M6.3 9.6h11.4V17a1 1 0 0 1-1 1H15v3.1a1.15 1.15 0 0 1-2.3 0V18h-1.4v3.1a1.15 1.15 0 0 1-2.3 0V18H7.3a1 1 0 0 1-1-1z" />
     <rect x="2.7" y="9.6" width="2.2" height="6.6" rx="1.1" /><rect x="19.1" y="9.6" width="2.2" height="6.6" rx="1.1" />
     <path d="M8.4 3.2l1.2 1.7M15.6 3.2l-1.2 1.7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" fill="none" />
-    <circle cx="9.5" cy="6.3" r=".75" fill="var(--eye,#fff)" /><circle cx="14.5" cy="6.3" r=".75" fill="var(--eye,#fff)" />
+    <circle cx="9.5" cy="6.3" r=".75" fill="var(--eye,var(--bg))" /><circle cx="14.5" cy="6.3" r=".75" fill="var(--eye,var(--bg))" />
   </svg>
 );
 export const Cpu = (p) => <svg {...base} {...p}><rect x="6" y="6" width="12" height="12" rx="2" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" /><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5" /></svg>;

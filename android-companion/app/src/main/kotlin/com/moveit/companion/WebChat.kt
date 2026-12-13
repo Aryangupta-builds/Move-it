@@ -438,108 +438,124 @@ internal class WebChatScreen(private val a: MainActivity) {
 
     private fun stopAll() { WebChat.stop(); WebChatService.stopNow(a) }
 
-    /** the chat page: the QR code and link first, then the messages. Leaving it does NOT stop the chat; only Stop sharing or the timer does. */
+    /** one pill button for the top right corner */
+    private fun pill(t: String, colour: Int) = a.label(t, 13.5f, colour, true).apply {
+        setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9)); background = a.rip(a.box(Theme.card, 18, Theme.line))
+        maxLines = 1; isClickable = true; isFocusable = true
+    }
+
+    /** the small dropdown under "Stop server". A tap outside closes it. Its shadow has the same round shape as the card. */
+    private fun stopMenu(anchor: android.view.View, stop: () -> Unit): android.widget.PopupWindow {
+        val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(6)) }
+        val width = a.dp(260)
+        val pop = android.widget.PopupWindow(box, width, -2, true)
+        fun row(t: String, colour: Int, act: () -> Unit) = box.addView(a.label(t, 15f, colour).apply {
+            setPadding(a.dp(14), a.dp(13), a.dp(14), a.dp(13)); background = a.rip(a.box(Theme.card, 12, 0))
+            isClickable = true; isFocusable = true; setOnClickListener { pop.dismiss(); act() }
+        }, android.widget.LinearLayout.LayoutParams(-1, -2))
+        if (WebChat.stopAt != 0L) row("Keep it on 15 more minutes", Theme.ink) { WebChat.extend(15 * 60_000L); WebChatService.refresh(a); toast("15 minutes added") }
+        row("Stop and erase", Theme.err) {
+            a.showSheet("Stop and erase?", "The server stops and all messages and files of this chat are erased.",
+                listOf(Triple("Stop and erase", true, stop), Triple("Cancel", false, { })), danger = true)
+        }
+        pop.setBackgroundDrawable(a.box(Theme.card, 16, Theme.line))
+        pop.isOutsideTouchable = true
+        pop.elevation = a.dp(8).toFloat()
+        pop.showAsDropDown(anchor, anchor.width - width, a.dp(6))
+        return pop
+    }
+
+    /**
+     * The chat page: only the QR code, the link, Copy and Share; "Go global" and "Stop server" in the top corner.
+     * Messages and files live on the chat screen (WebChatRoom). Leaving the page does NOT stop the chat; only Stop and erase or the timer does.
+     */
     private fun page() {
         a.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // only while this page is open; the service keeps the chat alive without it
         fun leave() { a.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         a.showPage("Web Chat", { leave(); a.chooseChat() }) {
             val page = this
-            val top = android.widget.LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-            val count = a.label("", 15f, Theme.ink, true)
-            top.addView(count, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-            val corner = a.label("", 14f, Theme.acc, true).apply {
-                setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10)); background = a.box(Theme.card, 18, Theme.line)
-                isClickable = true; isFocusable = true
-            }
-            top.addView(corner)
-            addView(top, a.lp(top = 8))
-            val status = a.label("", 14f, Theme.acc, true)
-            addView(status, a.lp(top = 8))
-            val linkBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            addView(linkBox, a.lp(top = 4))
+            var menu: android.widget.PopupWindow? = null
+            fun end() { stopAll(); leave(); a.chooseChat() }
+            // connected devices and time left; a tap opens the chat screen again
+            val line = a.label("", 14f, Theme.grey).apply { setPadding(a.dp(2), a.dp(4), a.dp(2), a.dp(8)) }
+            addView(line, a.lp())
+
+            val goGlobal = pill("Go global", Theme.acc)
+            val stopServer = pill("Stop server", Theme.err)
+            stopServer.setOnClickListener { menu = stopMenu(stopServer) { end() } }
+            a.setHeaderActions(goGlobal, stopServer)
+
+            val linkBox = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL }
+            val dm = a.resources.displayMetrics
+            val side = minOf(a.dp(280), dm.widthPixels - a.dp(72), maxOf(a.dp(160), dm.heightPixels - a.dp(330)))
+            addView(linkBox, android.widget.LinearLayout.LayoutParams(minOf(a.dp(440), dm.widthPixels - a.dp(40)), -2).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(8) })
             var shownLinks = ""
             fun links() {
                 val local = WebChat.localLink(); val global = WebChat.globalLink()
                 val sig = "$local|$global|${WebChat.globalState}|${WebChat.globalWanted}"
                 if (sig == shownLinks) return
                 shownLinks = sig; linkBox.removeAllViews()
-                val main = global ?: if (WebChat.globalWanted) null else local
+                fun note(t: String, colour: Int) = linkBox.addView(a.label(t, 13f, colour).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 12))
+                val main = global ?: local
                 if (main != null) {
-                    linkBox.addView(a.label("Scan the code or share the link. Anyone who opens it joins this chat.", 14f, Theme.grey), a.lp(top = 4))
                     try {
-                        val px = a.dp(200)
                         val img = android.widget.ImageView(a)
-                        img.setImageBitmap(LogoQr(a).encodeBitmap(main, com.google.zxing.BarcodeFormat.QR_CODE, px, px))
+                        img.setImageBitmap(LogoQr(a).encodeBitmap(main, com.google.zxing.BarcodeFormat.QR_CODE, side, side))
                         img.contentDescription = "QR code of the web chat link"
-                        linkBox.addView(img, a.lp(w = 200, h = 200, top = 12).also { it.gravity = android.view.Gravity.CENTER_HORIZONTAL })
+                        val card = android.widget.FrameLayout(a).apply {
+                            background = a.box(-1, 24, 0); setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))   // white in both themes, so any camera reads it
+                            addView(img, android.widget.FrameLayout.LayoutParams(side, side))
+                        }
+                        linkBox.addView(card, android.widget.LinearLayout.LayoutParams(-2, -2))
                     } catch (e: Exception) { }
                 }
-                fun linkRow(title: String, link: String) {
-                    linkBox.addView(a.label(title, 13f, Theme.grey), a.lp(top = 12))
-                    linkBox.addView(a.label(link, 14f, Theme.ink, true).apply { setTextIsSelectable(true) }, a.lp(top = 2))
+                if (WebChat.globalWanted && global == null) {
+                    if (WebChat.globalState == 3) note("Could not reach the internet relay" + (WebChat.globalNote?.let { " ($it)" } ?: "") + ". Trying again." + (if (local != null) " This code works on this Wi-Fi." else ""), Theme.err)
+                    else note("Going global\u2026" + (if (local != null) " For now this code works on this Wi-Fi only." else ""), Theme.grey)
+                }
+                if (main != null) {
+                    linkBox.addView(a.label(main, 12f, Theme.grey).apply { gravity = android.view.Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, a.lp(top = 12))
                     val row = android.widget.LinearLayout(a)
-                    row.addView(a.ghostButton("Copy") { copy(link) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
-                    row.addView(a.primaryButton("Share") { share(link) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
-                    linkBox.addView(row, a.lp(top = 0))
-                }
-                if (WebChat.globalWanted) {
-                    when {
-                        global != null -> linkRow("Internet link (works from any network)", global)
-                        WebChat.globalState == 3 -> linkBox.addView(a.label("Could not reach the internet relay" + (WebChat.globalNote?.let { " ($it)" } ?: "") + ". Trying again automatically.", 14f, Theme.err), a.lp(top = 12))
-                        else -> linkBox.addView(a.label("Connecting to the internet...", 14f, Theme.grey), a.lp(top = 12))
-                    }
-                }
-                if (local != null) linkRow("Wi-Fi link (same network only)", local)
-                else if (!WebChat.globalWanted) linkBox.addView(a.label("This phone is not on a network right now.", 14f, Theme.err), a.lp(top = 12))
+                    row.addView(a.ghostButton("Copy link") { copy(main) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
+                    row.addView(a.primaryButton("Share") { share(main) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+                    linkBox.addView(row, a.lp(top = 8))
+                } else if (!WebChat.globalWanted) note("This phone is not on a network right now.", Theme.err)
             }
-            addView(a.label("Messages and files disappear after 5 minutes and nothing is saved. Anyone with a link can read and write, so treat it like a password. Everything is encrypted with a key inside the link. The internet link goes through a free relay service: use it only with people you trust.", 12f, Theme.grey), a.lp(top = 12))
-            val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            addView(list, a.lp(top = 12))
-            val input = android.widget.EditText(a).apply { hint = "Message"; setTextColor(Theme.ink); setHintTextColor(Theme.hint) }
-            addView(input, a.lp(top = 8))
-            var drawn = ""
-            fun draw() {
-                val msgs = WebChat.live()
-                val key = msgs.joinToString { it.n.toString() }
-                if (key == drawn) return
-                drawn = key; list.removeAllViews()
-                for (m in msgs) list.addView(a.label(m.from + ": " + (if (m.text.startsWith(WebChat.FILE_MARK)) "\uD83D\uDCCE " + m.text.substringAfter(':') + " (tap to save)" else m.text), 15f, Theme.ink).apply { background = a.box(Theme.card, 12); setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }, a.lp(top = 6))
-                for ((n, m) in msgs.withIndex()) if (m.text.startsWith(WebChat.FILE_MARK)) list.getChildAt(n).setOnClickListener { save(m.text) }
-            }
-            addView(a.primaryButton("Send") { WebChat.add("Phone", input.text.toString()); input.setText(""); draw() }, a.lp(top = 4))
-            addView(a.ghostButton("Attach a file") { pickToAttach { draw() } }, a.lp(top = 4))
-            if (WebChat.stopAt != 0L) addView(a.ghostButton("Keep it on 15 more minutes") { WebChat.extend(15 * 60_000L); WebChatService.refresh(a); toast("15 minutes added") }, a.lp(top = 4))
-            addView(a.dangerButton("Stop sharing and erase") { stopAll(); leave(); a.chooseChat() }, a.lp(top = 8))
-            corner.setOnClickListener {
+
+            // "Close chat" / "Go global" on the chat screen
+            fun roomCorner() {
                 if (WebChat.globalWanted) sheet("Close this chat?", "All messages and files are erased.", listOf(
-                    Triple("Close and erase", true, { stopAll(); leave(); a.chooseChat() }), Triple("Cancel", false, { })))
-                else { WebChat.startGlobal(); shownLinks = ""; links(); corner.text = "Close chat" }
+                    Triple("Close and erase", true, { end() }), Triple("Cancel", false, { })))
+                else WebChat.startGlobal()
             }
-            val room = WebChatRoom(a, { pickToAttach { draw() } }, { save(it) }, { corner.performClick() })
-            var opened = false
+            val room = WebChatRoom(a, { pickToAttach { } }, { save(it) }, { roomCorner() })
+            goGlobal.setOnClickListener { if (!WebChat.globalWanted) { WebChat.startGlobal(); links() } }
+            line.setOnClickListener { if (WebChat.connected().isNotEmpty() || WebChat.live().isNotEmpty()) room.show() }
+            val seenDevices = HashSet<Int>()
             var prompted = false
-            addView(a.ghostButton("Open chat screen") { room.show() }, a.lp(top = 8))
             fun refresh() {
                 val ids = WebChat.connected()
-                count.text = if (ids.isEmpty()) "No device connected" else (if (ids.size == 1) "1 device connected" else "${ids.size} devices connected") + "  (" + ids.joinToString(", ") { "#$it" } + ")"
-                corner.text = if (WebChat.globalWanted) "Close chat" else "Go global"
+                val devices = if (ids.isEmpty()) "No device connected" else if (ids.size == 1) "1 device connected" else "${ids.size} devices connected"
                 val left = WebChat.timeLeftMs()
-                status.text = "Running in the background  \u2022  " + (if (left == Long.MAX_VALUE) "stays on until you stop it" else "stops in " + fmt(left))
-                links(); draw()
+                val canOpen = ids.isNotEmpty() || WebChat.live().isNotEmpty()
+                line.text = devices + "  \u2022  " + (if (left == Long.MAX_VALUE) "on until you stop it" else fmt(left) + " left") + (if (canOpen) "  \u2022  Open chat \u203A" else "")
+                goGlobal.text = if (!WebChat.globalWanted) "Go global" else when (WebChat.globalState) { 2 -> "Global \u2713"; 3 -> "Retrying\u2026"; else -> "Going global\u2026" }
+                links()
                 if (WebChat.asker.isEmpty()) prompted = false
                 else if (!prompted) {
                     prompted = true
                     sheet("Make this chat global?", WebChat.asker + " is asking. Anyone with the link and key can then join over the internet.", listOf(
                         Triple("Allow", false, { WebChat.startGlobal() }), Triple("Deny", false, { WebChat.asker = ""; WebChat.denied = true })))
                 }
-                if (!opened && ids.isNotEmpty()) { opened = true; room.show() }
-                room.update(count.text.toString(), corner.text.toString())
+                if (seenDevices.addAll(ids)) room.show()   // a device that was not here before: the chat screen opens
+                room.update(devices, if (WebChat.globalWanted) "Close chat" else "Go global")
             }
             refresh()
             val tick = object : Runnable {
                 override fun run() {
-                    if (!page.isAttachedToWindow) { room.close(); leave(); return }   // the person went to another screen: the chat itself goes on
-                    if (!WebChat.running) { room.close(); toast("Web Chat has ended. Everything was erased."); leave(); a.chooseChat(); return }
+                    // the person went to another screen: this page's updates end, the chat itself goes on
+                    if (!line.isAttachedToWindow || page.visibility != android.view.View.VISIBLE) { menu?.dismiss(); room.close(); leave(); return }
+                    if (!WebChat.running) { menu?.dismiss(); room.close(); toast("Web Chat has ended. Everything was erased."); leave(); a.chooseChat(); return }
                     refresh(); page.postDelayed(this, 1000)
                 }
             }

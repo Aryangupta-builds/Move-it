@@ -66,6 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: MoveIt-Companion-store-debug.apk, path: android-companion/app/build/outputs/apk/store/debug/app-store-debug.apk }
       - name: Commit the APK back to the repo
+        if: github.ref == 'refs/heads/main'   # a test branch must never put its APK on main
         run: |
           git config user.name "github-actions"
           git config user.email "actions@users.noreply.github.com"

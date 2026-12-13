@@ -152,6 +152,7 @@ class MainActivity : Activity() {
     private var titleV: TextView? = null              // big page title under the header
     private var backPill: View? = null
     private var headRight: LinearLayout? = null
+    private var headExtra: LinearLayout? = null   // buttons that one page puts in the top right corner
     internal var backAction: () -> Unit = { }         // what the header Back pill does
     private lateinit var immersive: ImmersiveView
     internal val shareLink by lazy { ShareLinkScreen(this) }
@@ -260,6 +261,7 @@ class MainActivity : Activity() {
         backPill = back
         bar.addView(back, LinearLayout.LayoutParams(-2, -2).also { it.marginEnd = dp(12) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        headExtra = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }.also { bar.addView(it) }
         val right = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         right.addView(headerIconButton("more", "More") { showSettings() }, LinearLayout.LayoutParams(dp(40), dp(36)).also { it.marginStart = dp(8) })
         headRight = right; bar.addView(right)
@@ -382,6 +384,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(mainView, LinearLayout.LayoutParams(-1, 0, 1f))
         }
+        mainView.viewTreeObserver.addOnGlobalLayoutListener { fitHome() }
         setContentView(FrameLayout(this).apply { setBackgroundColor(BG); addView(aurora, FrameLayout.LayoutParams(-1, -1)); addView(immersive, FrameLayout.LayoutParams(-1, -1)); addView(body, FrameLayout.LayoutParams(-1, -1)); addView(overlayScreen) })
         setMode(false)
         applyWide()
@@ -446,6 +449,7 @@ class MainActivity : Activity() {
     // the connect steps, one after the other: choose Wireless or USB cable -> (USB cable guide) -> pair with the laptop
     private fun showStage(n: Int) {
         stage = n
+        headExtra?.removeAllViews()
         setColumn(tablet && n == 2)
         if (n == 0) { try { P2pDirect.leave(this) } catch (e: Exception) { } }   // gives the Wi-Fi Direct network back (no-op when none was joined)
         homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE; pageV?.visibility = View.GONE
@@ -474,6 +478,13 @@ class MainActivity : Activity() {
         if (tablet) host.centreOnTablet()
         host.addView(label(title, 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, lp(top = 8))
         host.addView(label(sub, 14f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = 4, bottom = 24))
+    }
+
+    /** call while the page is built; the buttons go away when any other screen opens */
+    internal fun setHeaderActions(vararg views: View) {
+        val h = headExtra ?: return
+        h.removeAllViews()
+        for (v in views) h.addView(v, LinearLayout.LayoutParams(-2, -2).also { it.marginStart = dp(8) })
     }
 
     internal fun setPageTitle(t: String) { titleV?.text = t; titleV?.visibility = View.VISIBLE }
@@ -522,6 +533,7 @@ class MainActivity : Activity() {
 
     // ---------------- home, history, settings ----------------
     private fun hideMainViews() {
+        headExtra?.removeAllViews()
         if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED   // Phase B9: screens other than Home may turn on a phone
         for (v in listOf(c1v, c2v, c3v)) v.visibility = View.GONE
         homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
@@ -630,10 +642,31 @@ class MainActivity : Activity() {
         }
         if (tablet) {   // hero + cards stand in the middle of the free area, the hero is centred against the two cards
             v.gravity = Gravity.CENTER
-            v.minimumHeight = (resources.displayMetrics.heightPixels - dp(190)).coerceAtLeast(dp(420))
-        }
-        v.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(if (tablet) 0 else 24) })
+            v.setPadding(0, dp(48), 0, dp(48))   // equal room above and below: clear of the three-dot button, and still centred
+            // two columns no wider than on Windows, in the middle of the page (fitHome gives the height)
+            v.addView(MaxWidthLinear(this, dp(1040)).apply { orientation = LinearLayout.VERTICAL; addView(row, LinearLayout.LayoutParams(-1, -2)) }, LinearLayout.LayoutParams(-1, -2))
+        } else v.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(24) })
         return v
+    }
+
+    /**
+     * Tablet Home: the block is centred on the whole visible screen, like on Windows. The header (only the three-dot button here) lies over the
+     * top of it and takes no height, so it cannot push the content off centre. Runs after every layout pass (turning the tablet, split screen),
+     * and puts the normal spacing back on every other page. It only writes when a value is different.
+     */
+    private fun fitHome() {
+        if (!tablet) return
+        val home = homeV ?: return
+        val head = headView ?: return
+        val on = home.visibility == View.VISIBLE
+        if (on && (mainView.height <= 0 || head.height <= 0)) return
+        val lp = cardsHost.layoutParams as? LinearLayout.LayoutParams ?: return
+        val top = if (on) -head.height else dp(28)
+        if (lp.topMargin != top) { lp.topMargin = top; cardsHost.layoutParams = lp }
+        val bottom = dp(if (on) 24 else if (chatFull) 10 else 28)
+        if (colView.paddingBottom != bottom) colView.setPadding(colView.paddingLeft, colView.paddingTop, colView.paddingRight, bottom)
+        val min = if (on) (mainView.height - colView.paddingTop - bottom).coerceAtLeast(0) else 0
+        if (home.minimumHeight != min) home.minimumHeight = min
     }
 
     // tablets: the block of a chooser page sits in the middle of the free area under the header (vertically and, because the column is centred, horizontally)

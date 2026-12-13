@@ -17,6 +17,7 @@ public sealed partial class MainWindow
         if (current != ToolPage) toolReturn = current;
         ToolBody.MaxWidth = 1000; ToolTitle.Text = title; ToolHost.Content = content;
         ShowPage(ToolPage);
+        FitBody(ToolScroll, ToolBody);   // the last page may have left a different width
         try { opened?.Invoke(); } catch { }
         await toolTcs.Task;
     }

@@ -11,6 +11,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -156,10 +157,11 @@ internal object ChatSheet {
             val shape = GradientDrawable().apply {
                 setColor(Theme.card)
                 val r = a.dp(24).toFloat()
-                cornerRadii = if (wide) floatArrayOf(r, r, r, r, r, r, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                // one radius for all four corners on a tablet, so the shadow takes exactly the same round shape
+                if (wide) cornerRadius = r else cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
                 if (wide) setStroke(a.dp(1), Theme.line)
             }
-            val card = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = shape; setPadding(a.dp(10), a.dp(if (wide) 10 else 8), a.dp(10), a.dp(10)); elevation = a.dp(8).toFloat() }
+            val card = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = shape; setPadding(a.dp(10), a.dp(if (wide) 10 else 8), a.dp(10), a.dp(10)); elevation = if (wide) a.dp(8).toFloat() else 0f; isClickable = true }
             if (!wide) card.addView(View(a).apply { background = a.box(Theme.stepOff, 3, 0) }, a.lp(36, 4).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.bottomMargin = a.dp(6) })
             b.title?.let { card.addView(a.label(it.toString(), 18f, Theme.ink, true), a.lp(top = 6, bottom = 6).also { p -> p.marginStart = a.dp(8); p.marginEnd = a.dp(8) }) }
 
@@ -215,9 +217,19 @@ internal object ChatSheet {
 
             dialog.setCancelable(b.cancelable)
             dialog.setOnCancelListener { b.onCancel?.invoke(this) }
-            dialog.setContentView(card)
+            // tablet: clear room around the card inside the window, else the window edge cuts the shadow into a square behind the round corners
+            val pad = if (wide) a.dp(16) else 0
+            val holder = FrameLayout(a).apply {
+                setPadding(pad, pad, pad, pad); clipToPadding = false; clipChildren = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                setOnClickListener { if (b.cancelable) cancel() }   // a tap in the clear room is a tap outside the card
+                addView(card, FrameLayout.LayoutParams(-1, -2))
+            }
+            holder.isFocusable = false
+            dialog.setContentView(holder, ViewGroup.LayoutParams(-1, -2))
             val win = dialog.window ?: return dialog.show()
             win.setBackgroundDrawableResource(android.R.color.transparent)
+            win.setElevation(0f)   // the square shadow of the system dialog window is off: only the round card has one
             win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             win.setDimAmount(if (anchorView != null) 0.10f else 0.40f)
             if (!wide) { win.setGravity(Gravity.BOTTOM); win.setWindowAnimations(android.R.style.Animation_InputMethod) }
@@ -231,10 +243,10 @@ internal object ChatSheet {
                 var py = loc[1] + anchorView.height + a.dp(4)
                 if (py + h > dm.heightPixels - a.dp(8)) py = (loc[1] - h - a.dp(4)).coerceAtLeast(a.dp(8))
                 win.setGravity(Gravity.TOP or Gravity.START)
-                win.attributes = win.attributes.apply { x = px; y = py }
+                win.attributes = win.attributes.apply { x = maxOf(0, px - pad); y = maxOf(0, py - pad) }
             } else if (wide) win.setGravity(Gravity.CENTER)
             dialog.show()
-            win.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+            win.setLayout(if (width < 0) width else minOf(width + 2 * pad, dm.widthPixels), WindowManager.LayoutParams.WRAP_CONTENT)
         }
     }
 }

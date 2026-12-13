@@ -670,22 +670,34 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     private fun closeRadar() { try { waiting?.dismiss() } catch (e: Exception) { }; waiting = null }
 
-    /** The waiting screen: a full-screen radar. Back stops receiving. Laptops and Android phones can both send. */
+    /** The waiting screen: a small radar in the middle. Back stops receiving. Laptops and Android phones can both send. */
     private fun showRadar(ips: List<String>) {
         closeRadar()
         val d = android.app.Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar)
-        val rd = RadarView(a).apply { full = true; scanning = ips.isNotEmpty() }
+        val rd = RadarView(a).apply { sweep = true; scanning = ips.isNotEmpty() }
         recvRadar = rd
         val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(a.dp(24), 0, a.dp(24), 0) }
         words.addView(a.label(if (ips.isEmpty()) "Not on a network" else "Ready to receive", 24f, Theme.ink, true).apply { gravity = Gravity.CENTER })
         words.addView(a.label(if (ips.isEmpty()) "Join Wi-Fi or turn on a hotspot, then open this again." else deviceName, 16f, Theme.acc, true).apply { gravity = Gravity.CENTER })
         if (ips.isNotEmpty()) words.addView(a.label("Same Wi-Fi or hotspot. Not listed? Type " + ips.joinToString(" or "), 12f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
-        val half = a.resources.displayMetrics.heightPixels / 2
+        // a small radar with the words under it, in the middle of a plain screen
+        val dm = a.resources.displayMetrics
+        val size = minOf(a.dp(if (a.tablet) 340 else 300), dm.widthPixels - a.dp(48), (dm.heightPixels * 0.55f).toInt())
+        val column = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(0, a.dp(80), 0, a.dp(80))   // the same above and below: centred, and never under the Back button
+            addView(rd, LinearLayout.LayoutParams(size, size))
+            addView(words, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(24) })
+        }
+        val back = FrameLayout(a).apply {
+            background = a.rip(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Theme.card); setStroke(a.dp(1), Theme.line) })
+            isClickable = true; contentDescription = "Back"; setOnClickListener { d.cancel() }
+            addView(GlyphIcon(a, "chevron").apply { tint = Theme.ink; rotation = 180f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, FrameLayout.LayoutParams(a.dp(20), a.dp(20), Gravity.CENTER))
+        }
         d.setContentView(FrameLayout(a).apply {
             setBackgroundColor(Theme.field)
-            addView(rd, FrameLayout.LayoutParams(-1, -1))
-            addView(words, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).also { it.topMargin = half + a.dp(48) })
-            addView(a.label("\u2039", 34f, Theme.ink).apply { setPadding(a.dp(20), a.dp(36), a.dp(20), a.dp(12)); contentDescription = "Back"; setOnClickListener { d.cancel() } }, FrameLayout.LayoutParams(-2, -2))
+            addView(android.widget.ScrollView(a).apply { isFillViewport = true; addView(column, FrameLayout.LayoutParams(-1, -2)) }, FrameLayout.LayoutParams(-1, -1))
+            addView(back, FrameLayout.LayoutParams(a.dp(48), a.dp(48), Gravity.TOP or Gravity.START).also { it.setMargins(a.dp(16), a.dp(16), 0, 0) })
         })
         d.setOnCancelListener { waiting = null; backTo() }
         d.window?.setLayout(-1, -1)
