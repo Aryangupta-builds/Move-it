@@ -221,8 +221,8 @@ public static partial class SelfTest
         }
         using (var r = await http.GetAsync(url + "/f/0", ct)) Need((await r.Content.ReadAsByteArrayAsync(ct)).Length != 100, "file without password");
         var ok = await Login("right"); Need(ok.code == 200 && ok.cookie, "right password");
-        for (int i = 0; i < 8; i++) { var no = await Login("no" + i); Need(no.code == 401 && !no.cookie, "wrong password " + i); }
-        var locked = await Login("right"); Need(locked.code == 429 && !locked.cookie, "locked after 8 wrong tries");
+        for (int i = 0; i < ShareGuard.PasswordTries; i++) { var no = await Login("no" + i); Need(no.code == 401 && !no.cookie, "wrong password " + i); }
+        var locked = await Login("right"); Need(locked.code == 429 && !locked.cookie, "locked after too many wrong tries");
     });
 
     static async Task WebChatCheck(CancellationToken ct)
