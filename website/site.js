@@ -44,8 +44,18 @@ window.moveitPage=function(){
   // Downloads. Android: always the newest APK the build workflow commits to the repo.
   // Windows: the installer of the newest GitHub release, as soon as one exists.
   var APK='https://github.com/'+REPO+'/raw/main/Companion/MoveIt-Companion.apk';
-  // Android tablets often ask for the desktop site and call themselves "Linux", so a Linux touch screen counts as Android too.
-  var ua=navigator.userAgent,android=/Android/i.test(ua)||(/Linux/i.test(ua)&&!/CrOS/.test(ua)&&navigator.maxTouchPoints>1);
+  // Android tablets often ask for the desktop site and then call themselves "Linux" (not "Android"),
+  // so any touch screen that is not Windows, Apple or ChromeOS counts as Android too.
+  var ua=navigator.userAgent,uad=navigator.userAgentData;
+  var touch=navigator.maxTouchPoints>0||'ontouchstart' in window||matchMedia('(any-pointer:coarse)').matches;
+  var android=/Android/i.test(ua)||!!(uad&&uad.platform==='Android')||(touch&&!/Windows|Macintosh|iPhone|iPad|CrOS/.test(ua));
+  // open the site with ?device at the end of the address to see what the browser reports
+  if(/[?&]device\b/.test(location.search)&&!document.getElementById('devinfo')){
+    var info=document.createElement('pre');info.id='devinfo';
+    info.textContent='site v4\nandroid: '+android+'\ntouch: '+touch+' ('+navigator.maxTouchPoints+')\nplatform: '+navigator.platform+' / '+(uad?uad.platform:'-')+'\n'+ua;
+    info.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:99;padding:12px;background:#000;color:#fff;font:13px/1.5 monospace;white-space:pre-wrap';
+    document.body.appendChild(info);
+  }
   function each(q,f){document.querySelectorAll(q).forEach(f);}
   if(android){
     each('.st-hero .btn.p,.nav .dl',function(a){a.textContent='Download for Android';a.href=APK;a.removeAttribute('data-win');});
