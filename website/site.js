@@ -44,7 +44,8 @@ window.moveitPage=function(){
   // Downloads. Android: always the newest APK the build workflow commits to the repo.
   // Windows: the installer of the newest GitHub release, as soon as one exists.
   var APK='https://github.com/'+REPO+'/raw/main/Companion/MoveIt-Companion.apk';
-  var android=/Android/i.test(navigator.userAgent);
+  // Android tablets often ask for the desktop site and call themselves "Linux", so a Linux touch screen counts as Android too.
+  var ua=navigator.userAgent,android=/Android/i.test(ua)||(/Linux/i.test(ua)&&!/CrOS/.test(ua)&&navigator.maxTouchPoints>1);
   function each(q,f){document.querySelectorAll(q).forEach(f);}
   if(android){
     each('.st-hero .btn.p,.nav .dl',function(a){a.textContent='Download for Android';a.href=APK;a.removeAttribute('data-win');});
