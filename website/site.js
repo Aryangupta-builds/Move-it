@@ -53,7 +53,7 @@ window.moveitPage=function(){
   }
   function noWindows(){
     each('[data-ver]',function(e){e.textContent='not released yet';});
-    each('[data-win]',function(a){a.textContent='Windows app coming soon';});
+    each('#release [data-win]',function(a){a.textContent='Windows app coming soon';});   // home page button stays "Download for Windows"
   }
   if(document.querySelector('[data-win],[data-ver]')){
     fetch('https://api.github.com/repos/'+REPO+'/releases/latest').then(function(r){if(r.status===404)return null;if(!r.ok)throw 0;return r.json();}).then(function(j){
