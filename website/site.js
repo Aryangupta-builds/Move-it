@@ -1,4 +1,4 @@
-(function(){
+window.moveitPage=function(){
   var REPO='Aryangupta-builds/Move-it',reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
   var nav=document.querySelector('.nav'),bg=document.querySelector('.burger');
   if(bg)bg.addEventListener('click',function(){var o=nav.classList.toggle('open');bg.setAttribute('aria-expanded',o);});
@@ -28,6 +28,7 @@
     ['touchend','touchcancel'].forEach(function(e){cr.addEventListener(e,function(){held=false;idle=performance.now()+300;},{passive:true});});
     cr.addEventListener('mousedown',function(e){if(e.button===1)e.preventDefault();});   // wheel press would start the browser's own autoscroll
     var roll=function(now){
+      if(!cr.isConnected)return;   // left the credits page
       var dt=last?Math.min(now-last,100)/1000:0;last=now;
       if(Math.abs(cr.scrollTop-set)>1.5){pos=set=cr.scrollTop;idle=now+150;}   // the visitor scrolled
       else if(!held&&now>idle){pos=Math.min(pos+SPEED*dt,cr.scrollHeight-cr.clientHeight);cr.scrollTop=pos;set=cr.scrollTop;}
@@ -64,4 +65,5 @@
       each('[data-win]',function(a){a.textContent='Download for Windows';a.href=win.browser_download_url;});
     }).catch(function(){each('[data-ver]',function(e){e.textContent='see GitHub releases';});});
   }
-})();
+};
+window.moveitPage();
