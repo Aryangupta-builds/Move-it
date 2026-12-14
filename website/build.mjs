@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, rmSync } from "node:fs";
 
 const FILES = [
   "index.html", "features.html", "download.html", "credits.html", "privacy.html", "terms.html",
-  "style.css", "page.css", "site.js", "shots.js",
+  "style.css", "page.css", "site.js", "sound.js", "shots.js",
   "logo.png", "claude-logo.png", "chatgpt-logo.png",
   "screens", "fonts", "get",
 ];

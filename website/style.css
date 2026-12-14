@@ -167,3 +167,7 @@ html:has(body.has-seq),body.has-seq{height:auto;overflow-x:hidden;overflow-y:aut
 .nav a.l,.nav a.dl{padding-block:11px}
 footer nav a{padding:8px 0}
 }
+
+/* sound button in the top bar */
+.snd{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer}
+@media(max-width:760px){.nav .snd{margin-left:auto}}
