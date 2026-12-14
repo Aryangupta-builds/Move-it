@@ -1,0 +1,35 @@
+/* privacy.html and terms.html: tokens from DESIGN.md. Inter (SIL Open Font License) is served from this site. */
+@font-face{font-family:"Inter";font-weight:400;font-display:swap;src:url(fonts/inter-400.woff) format("woff")}
+@font-face{font-family:"Inter";font-weight:500;font-display:swap;src:url(fonts/inter-500.woff) format("woff")}
+@font-face{font-family:"Inter";font-weight:700;font-display:swap;src:url(fonts/inter-700.woff) format("woff")}
+:root{color-scheme:light;--bg:#FFFFFF;--surface:#FFFFFF;--low:#FAFAFA;--strong:#15161A;--variant:#43474F;--body:#6C707B;--line:#E8EAEF;--accent:#204DAA;--ok:#16A34A;--overlay:#204DAA17;--sh:0 2px 2px -1px rgba(15,17,30,.06),0 4px 4px -2px rgba(15,17,30,.06),inset 0 1px 0 rgba(255,255,255,.6)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0E0F12;--surface:#16171B;--low:#1C1D22;--strong:#F4F5F7;--variant:#C9CCD3;--body:#A2A6B0;--line:#2A2C33;--accent:#7FA2F0;--ok:#3CC46C;--overlay:#7FA2F01F;--sh:0 2px 2px -1px rgba(0,0,0,.3),0 4px 4px -2px rgba(0,0,0,.3)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth;scroll-padding-top:72px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--body);font:400 14px/1.55 Inter,"Inter Fallback",ui-sans-serif,system-ui;-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
+a{color:var(--accent);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:14px;height:60px;max-width:1116px;margin:0 auto;padding:0 18px}
+.brand{display:flex;align-items:center;gap:6px;font-size:16px;font-weight:700;color:var(--accent);text-decoration:none}
+.brand img{width:28px;height:28px}
+.back{padding:6px 10px;border-radius:999px;font-weight:500;color:var(--variant);text-decoration:none;transition:background .15s,color .15s}
+.back:hover{background:var(--overlay);color:var(--strong)}
+.w{max-width:760px;margin:0 auto;padding-inline:18px}
+h1,h2,b{color:var(--strong)}
+h1{font-size:53px;font-weight:700;line-height:1.2;letter-spacing:-.024em;margin:clamp(40px,7vw,80px) 0 14px}
+h2{font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-.02em;margin:40px 0 14px}
+p{margin:0 0 14px}
+ul{padding-left:18px;margin:0 0 14px}
+li{margin:0 0 6px}
+.upd{margin:0 0 40px}
+.sum{background:var(--low);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh);padding:18px;font-size:16px;color:var(--variant)}
+.sum b{color:var(--ok)}
+code{font:inherit;font-weight:500;color:var(--strong);background:var(--overlay);border-radius:10px;padding:1px 6px}
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh);margin:14px 0 18px}
+td{padding:14px;border-top:1px solid var(--line);vertical-align:top}
+tr:first-child td{border-top:0}
+td:first-child{width:34%;font-weight:500;color:var(--strong)}
+footer{margin-top:80px;padding:40px 0 calc(40px + env(safe-area-inset-bottom));background:var(--low);border-top:1px solid var(--line)}
+@media(max-width:600px){h1{font-size:38px}td{padding:10px 12px}td:first-child{width:42%}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
