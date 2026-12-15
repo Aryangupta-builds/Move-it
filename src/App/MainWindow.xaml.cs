@@ -337,6 +337,7 @@ public sealed partial class MainWindow : Window
         cfg.WorkerUrl = LinkShare.DefaultWorker;
         if (cfg.SaveFolder != "") dest = cfg.SaveFolder;
         ApplyTheme(cfg.Theme);
+        ApplyOled();
         RefreshSettingsUi();
     }
 
@@ -369,6 +370,30 @@ public sealed partial class MainWindow : Window
         UtilSwitch.IsOn = cfg.ShowUtilities; UpdateUtilitiesHome();
         RefreshAutoSummary();
         loadingSettings = false;
+    }
+
+    // "Optimize for OLED": pure black surfaces in the dark theme, remembered in a small flag file
+    static string OledFlag => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt.oled");
+    bool oledBoxAdded;
+
+    void ApplyOled()
+    {
+        bool on = System.IO.File.Exists(OledFlag);
+        var dark = (ResourceDictionary)Application.Current.Resources.ThemeDictionaries["Default"];
+        void Set(string key, uint rgb) => ((Microsoft.UI.Xaml.Media.SolidColorBrush)dark[key]).Color =
+            Windows.UI.Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        Set("BgBrush", on ? 0x000000u : 0x101114u);
+        Set("GlassBrush", on ? 0x000000u : 0x1C1E23u);
+        if (oledBoxAdded) return;
+        oledBoxAdded = true;
+        var box = new Microsoft.UI.Xaml.Controls.CheckBox { Content = "Optimize for OLED (pure black in dark mode)", IsChecked = on };
+        box.Click += (_, _) =>
+        {
+            try { if (box.IsChecked == true) System.IO.File.WriteAllText(OledFlag, "1"); else System.IO.File.Delete(OledFlag); }
+            catch (Exception) { }
+            ApplyOled();
+        };
+        SecAppearance.Children.Add(box);
     }
 
     void ApplyTheme(string t)

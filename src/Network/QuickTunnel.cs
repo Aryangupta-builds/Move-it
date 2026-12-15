@@ -61,7 +61,7 @@ public sealed class QuickTunnel : IDisposable
         // So the address is given out when it says "Registered tunnel connection", or after 12 s at the latest.
         var reg = new Regex("Registered tunnel connection", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         int seen = 0;
-        void RaiseReady() { if (Url != "" && !disposed && Interlocked.Exchange(ref done, 1) == 0) { State = TunnelState.Connected; ReadyUtc = DateTime.UtcNow; Ready?.Invoke(Url); } }
+        void RaiseReady() { if (Url != "" && !disposed && Interlocked.Exchange(ref done, 1) == 0) _ = System.Threading.Tasks.Task.Delay(8000).ContinueWith(_ => { if (disposed) return; State = TunnelState.Connected; ReadyUtc = DateTime.UtcNow; Ready?.Invoke(Url); }); /* give the new address time to reach DNS */ }
         DataReceivedEventHandler onLine = (_, e) =>
         {
             if (e.Data == null) return;

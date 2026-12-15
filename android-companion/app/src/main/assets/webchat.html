@@ -84,18 +84,18 @@ if(!/^[0-9a-f]{32}$/.test(cid)){const a=new Uint8Array(16);(window.crypto||{getR
 // arriving from the Wi-Fi page: keep the same name, device number and unsent text
 const hp=new URLSearchParams(location.hash.slice(1));
 if(/^[0-9a-f]{32}$/.test(hp.get('c')||'')){cid=hp.get('c');name=(hp.get('n')||name).slice(0,30);try{localStorage.setItem('mi_cid',cid);localStorage.setItem('mi_name',name)}catch{}$('t').value=hp.get('d')||'';history.replaceState(null,'',location.pathname+'#k='+hp.get('k'))}
-let gTry=0,gGo=false;
+let gTry=0,gGo=false,gU=null,gAt=0,gbT=null;
 function glob(r){const s=r.headers.get('X-Global')||'',i=r.headers.get('X-Global-Info'),https=location.protocol==='https:';let t='';try{if(i)t=new TextDecoder().decode(unseal('g>',unb64(i)))}catch{}
-if(s!=='ready')gTry=0;
-let m={asked:'Waiting for the admin to allow\u2026',starting:'Going global\u2026',ready:'Going global\u2026',denied:'The admin said no. Chat stays on this Wi-Fi.',failed:'Could not go global. '+t+' Chat stays on this Wi-Fi.'}[s]||'';
-if(s==='ready'&&gTry>15)m='This device cannot reach the global link. Staying on Wi-Fi.';
-if(https)m='';else if(s==='ready'&&t&&gTry<=15)probe(t);
-$('gb').hidden=https||!['','denied','failed'].includes(s);$('gs').hidden=!m;$('gt').textContent=m;$('gs').classList.toggle('spin',s==='asked'||s==='starting'||(s==='ready'&&gTry<=15))}
+if(gbT===null)gbT=$('gb').textContent;if(s!=='ready'){gTry=0;gU=null;gAt=0}else if(!gAt)gAt=Date.now()+20000;
+let m={asked:'Waiting for the admin to allow\u2026',starting:'Going global\u2026',ready:'Preparing the global link\u2026 Wi-Fi chat keeps working.',denied:'The admin said no. Chat stays on this Wi-Fi.',failed:'Could not go global. '+t+' Chat stays on this Wi-Fi.'}[s]||'';
+
+if(https)m='';else if(s==='ready'&&t&&!gU&&Date.now()>=gAt)probe(t);
+$('gb').hidden=https||!['','denied','failed'].includes(s);$('gs').hidden=!m;$('gt').textContent=m;$('gs').classList.toggle('spin',s==='asked'||s==='starting'||s==='ready');$('gb').textContent=gU?'Change to global link':gbT;if(gU){$('gb').hidden=false;$('gs').hidden=true}}
 // move only once the global address really answers, and never in the middle of sending
-function probe(t){if(gGo||$('s').disabled||pend.some(p=>p.s==='send'))return;gGo=true;const x=document.createElement('script');x.src=t+'/p?'+Date.now();
-x.onload=()=>location.replace(t+'#k='+[...KEY].map(b=>b.toString(16).padStart(2,'0')).join('')+'&c='+cid+'&n='+encodeURIComponent(name)+'&d='+encodeURIComponent($('t').value));
-x.onerror=()=>{gTry++;gGo=false;x.remove()};document.head.append(x)}
-$('gb').onclick=async()=>{try{await fetch(location.pathname+'/g',{method:'POST',headers:{'X-Cid':cid},body:seal('g>',te(name||'Guest'))});load()}catch{}};
+function probe(t){if(gGo)return;gGo=true;const x=document.createElement('script');x.src=t+'/p?'+Date.now();
+x.onload=()=>{gU=t;gGo=false;x.remove()};
+x.onerror=()=>{gAt=Date.now()+15000;gGo=false;x.remove()};document.head.append(x)}
+$('gb').onclick=async()=>{if(gU){location.replace(gU+'#k='+[...KEY].map(b=>b.toString(16).padStart(2,'0')).join('')+'&c='+cid+'&n='+encodeURIComponent(name)+'&d='+encodeURIComponent($('t').value));return}try{await fetch(location.pathname+'/g',{method:'POST',headers:{'X-Cid':cid},body:seal('g>',te(name||'Guest'))});load()}catch{}};
 const fmt=ms=>new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 function conn(v){if(v===ok)return;ok=v;const s=$('st');s.className=v?'ok':'bad';$('stt').textContent=v?'Connected':'Connection lost';$('lost').hidden=v}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}

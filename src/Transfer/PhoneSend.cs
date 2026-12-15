@@ -688,6 +688,7 @@ public sealed partial class MainWindow
                 phoneTarget = null;
                 var wantedBtn = new Button { Content = $"Send to {wanted.Name}  ({wanted.Ip})", Style = Sty("MiPrimaryButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
                 wantedBtn.Click += async (_, _) => await Send(wanted);
+                if (toSend.Count > 0) DispatcherQueue.TryEnqueue(async () => await Send(wanted));   // files already chosen: ask the phone right away
                 list.Children.Add(wantedBtn);
                 status.Text = $"Check the files, then tap Send to {wanted.Name}.";
             }

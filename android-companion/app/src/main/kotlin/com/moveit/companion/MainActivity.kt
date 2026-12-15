@@ -1186,6 +1186,11 @@ class MainActivity : Activity() {
             addView(Segmented(this@MainActivity, listOf("System", "Light", "Dark"), Theme.pref(this@MainActivity)) { i ->
                 sp.edit().putInt("theme", i).apply(); recreate()
             }, lp(top = 8))
+            addView(android.widget.Switch(this@MainActivity).apply {
+                text = "Optimize for OLED (pure black in dark mode)"; setTextColor(Theme.ink)
+                isChecked = sp.getBoolean("oled", false)
+                setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("oled", on).apply(); Theme.init(this@MainActivity); recreate() }
+            })
         })
         // General
         add(0, settingsGroup("General", "The name other devices see.") {

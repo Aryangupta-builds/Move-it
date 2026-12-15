@@ -19,6 +19,19 @@ internal class WebChatRoom(private val a: MainActivity, private val attach: () -
     private var drawn = ""
     private val loading = android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true; visibility = android.view.View.GONE }
 
+    private fun showQr() {
+        val link = WebChat.globalLink() ?: WebChat.localLink() ?: return
+        val img = ImageView(a).apply {
+            setImageBitmap(LogoQr(a).encodeBitmap(link, com.google.zxing.BarcodeFormat.QR_CODE, a.dp(260), a.dp(260)))
+            setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(16)); setBackgroundColor(android.graphics.Color.WHITE); adjustViewBounds = true
+        }
+        android.app.AlertDialog.Builder(a).setTitle(if (WebChat.globalLink() != null) "Global link" else "Wi-Fi link").setView(img)
+            .setPositiveButton("Share link") { _, _ ->
+                val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link)
+                a.startActivity(android.content.Intent.createChooser(i, "Share link"))
+            }.setNegativeButton("Close", null).show()
+    }
+
     init {
         val head = LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Theme.card); setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8))
@@ -27,6 +40,12 @@ internal class WebChatRoom(private val a: MainActivity, private val attach: () -
             val names = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(10), 0, 0, 0) }
             names.addView(a.label("Web Chat", 17f, Theme.ink, true)); names.addView(count)
             addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+            fun top(t: String, run: () -> Unit) = a.label(t, 14f, Theme.acc, true).apply { setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10)); setOnClickListener { run() } }
+            addView(top("Go global") {
+                WebChat.startGlobal()
+                android.widget.Toast.makeText(a, "Preparing the global link. Wi-Fi chat keeps working.", android.widget.Toast.LENGTH_LONG).show()
+            })
+            addView(top("QR") { showQr() })
             addView(action.apply { setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10)); setOnClickListener { corner() } })
         }
         val input = EditText(a).apply { hint = "Message"; maxLines = 4; setTextColor(Theme.ink); setHintTextColor(Theme.hint); background = a.box(Theme.card, 24, Theme.line); setPadding(a.dp(18), a.dp(10), a.dp(18), a.dp(10)) }

@@ -696,7 +696,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             addView(GlyphIcon(a, "chevron").apply { tint = Theme.ink; rotation = 180f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, FrameLayout.LayoutParams(a.dp(20), a.dp(20), Gravity.CENTER))
         }
         d.setContentView(FrameLayout(a).apply {
-            setBackgroundColor(if (Theme.dark) android.graphics.Color.BLACK else Theme.bg)   // pure black in dark mode: the radar and the screen are the same colour
+            setBackgroundColor(Theme.bg)   // same grey as the home screen
             addView(android.widget.ScrollView(a).apply { isFillViewport = true; addView(column, FrameLayout.LayoutParams(-1, -2)) }, FrameLayout.LayoutParams(-1, -1))
             addView(back, FrameLayout.LayoutParams(a.dp(48), a.dp(48), Gravity.TOP or Gravity.START).also { it.setMargins(a.dp(16), a.dp(16), 0, 0) })
         })

@@ -322,11 +322,19 @@ internal class WebChatScreen(private val a: MainActivity) {
     }
 
     /** the phone's own files go into the chat through the system file picker (no storage permission needed) */
-    private fun pickToAttach(done: () -> Unit) {
+    private fun attachSheet() {
+        val names = arrayOf("\uD83D\uDCC4  Document", "\uD83D\uDDBC  Photos", "\uD83C\uDFAC  Videos", "\uD83C\uDFB5  Audio")
+        val types = arrayOf("*/*", "image/*", "video/*", "audio/*")
+        val d = android.app.AlertDialog.Builder(a).setItems(names) { _, i -> pickToAttach({ }, types[i]) }.create()
+        d.window?.setGravity(android.view.Gravity.BOTTOM)
+        d.show()
+    }
+
+    private fun pickToAttach(done: () -> Unit, mime: String = "*/*") {
         onAttached = done
         try {
             @Suppress("DEPRECATION")
-            a.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true), REQ_ATTACH)
+            a.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(mime).putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true), REQ_ATTACH)
         } catch (e: Exception) { toast("No file picker found on this phone.", true) }
     }
 
@@ -528,7 +536,7 @@ internal class WebChatScreen(private val a: MainActivity) {
                     Triple("Close and erase", true, { end() }), Triple("Cancel", false, { })))
                 else WebChat.startGlobal()
             }
-            val room = WebChatRoom(a, { pickToAttach { } }, { save(it) }, { roomCorner() })
+            val room = WebChatRoom(a, { attachSheet() }, { save(it) }, { roomCorner() })
             goGlobal.setOnClickListener { if (!WebChat.globalWanted) { WebChat.startGlobal(); links() } }
             line.setOnClickListener { if (WebChat.connected().isNotEmpty() || WebChat.live().isNotEmpty()) room.show() }
             val seenDevices = HashSet<Int>()

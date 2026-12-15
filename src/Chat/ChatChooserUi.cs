@@ -102,6 +102,18 @@ public sealed partial class MainWindow
         setup.Children.Add(status);
         setup.Children.Add(new TextBlock { Text = "Opening the link on this laptop does not switch to the chat. Messages disappear after 5 minutes, nothing is saved. Messages are encrypted with a key inside the link; use a network you trust. Only devices on your own network can open the link.", Style = ChatRes("MiCaption") });
 
+        setup.VerticalAlignment = VerticalAlignment.Center;
+        setup.MaxWidth = 560; setup.Padding = new Thickness(32); setup.CornerRadius = new CornerRadius(24);
+        setup.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["GlassBrush"];
+        setup.Children.Insert(0, new TextBlock { Text = "Web Chat", Style = ChatRes("MiSubhead") });
+        setup.Children.Insert(1, new TextBlock { Text = "No app or account needed on the other device. Messages disappear after 5 minutes and nothing is saved.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
+        setup.Children.Insert(setup.Children.IndexOf(startBtn) + 1, new TextBlock { Text = "Starting Web Chat turns on a small server on this laptop. It stays on while Move It is open, until you stop it.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+        foreach (var child in setup.Children)
+        {
+            if (child is TextBlock text) { text.TextAlignment = TextAlignment.Center; text.HorizontalAlignment = HorizontalAlignment.Center; }
+        }
+        startBtn.HorizontalAlignment = HorizontalAlignment.Center;
+
         // ----- chat screen -----
         var chatSub = new TextBlock { Style = ChatRes("MiCaption") };
         // "Link / QR" opens a dropdown under the button: QR on top, the live link and Copy below
