@@ -18,9 +18,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: '20' }
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: '24' }
       - name: Build the site
         working-directory: website
         run: |
@@ -34,8 +34,8 @@ jobs:
             SIZE=$(stat -c%s "$APK"); SHA=$(sha256sum "$APK" | cut -d' ' -f1)
             printf '{"version":"%s","size":%s,"built":"%s","sha256":"%s","url":"https://github.com/Aryangupta-builds/Move-it/raw/main/Companion/MoveIt-Companion.apk"}\n' "$VER" "$SIZE" "$(date -u +%Y-%m-%d)" "$SHA" > website/dist/apk.json
           fi
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with: { path: website/dist }
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
