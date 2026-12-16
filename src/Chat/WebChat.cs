@@ -415,7 +415,7 @@ footer #a{background:var(--card);border:1px solid var(--line)}
 .ov form{border-radius:24px;padding:24px;text-align:center}
 .ov input{text-align:center}
 .ov button{border-radius:99px;min-height:48px}
-#gs{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 12px;background:var(--card);font-size:13px}#gs[hidden]{display:none}
+#gs{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 12px;background:var(--card);font-size:13px}#gs[hidden]{display:none}#gs.go{cursor:pointer;background:var(--acc);color:var(--onacc);font-weight:600}
 #gs.spin i{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:#2b7fff;animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}
 /* Task 5: Web Chat polish */
 header{padding-top:max(14px,env(safe-area-inset-top))}
@@ -451,17 +451,18 @@ if(!/^[0-9a-f]{32}$/.test(cid)){const a=new Uint8Array(16);(window.crypto||{getR
 // arriving from the Wi-Fi page: keep the same name, device number and unsent text
 const hp=new URLSearchParams(location.hash.slice(1));
 if(/^[0-9a-f]{32}$/.test(hp.get('c')||'')){cid=hp.get('c');name=(hp.get('n')||name).slice(0,30);try{localStorage.setItem('mi_cid',cid);localStorage.setItem('mi_name',name)}catch{}$('t').value=hp.get('d')||'';history.replaceState(null,'',location.pathname+'#k='+hp.get('k'))}
-let gTry=0,gGo=false,gU=null,gAt=0,gbT=null;let gFast=0;
+let gBad=0,gTry=0,gGo=false,gU=null,gAt=0,gbT=null;let gFast=0;
 function glob(r){const s=r.headers.get('X-Global')||'',i=r.headers.get('X-Global-Info'),https=location.protocol==='https:';let t='';try{if(i)t=new TextDecoder().decode(unseal('g>',unb64(i)))}catch{}
 if(gbT===null)gbT=$('gb').textContent;if(['asked','starting','ready'].includes(s)&&!gU&&!gFast)gFast=setTimeout(()=>{gFast=0;load()},700);if(s!=='ready'){gTry=0;gU=null;gAt=0}else if(!gAt)gAt=Date.now()+1500;
 let m={asked:'Waiting for the admin to allow\u2026',starting:'Going global\u2026',ready:'Preparing the global link\u2026 Wi-Fi chat keeps working.',denied:'The admin said no. Chat stays on this Wi-Fi.',failed:'Could not go global. '+t+' Chat stays on this Wi-Fi.'}[s]||'';
 
-if(https)m='';else if(s==='ready'&&t&&!gU&&Date.now()>=gAt)probe(t);
-$('gb').hidden=https||!['','denied','failed'].includes(s);$('gs').hidden=!m;$('gt').textContent=m;$('gs').classList.toggle('spin',s==='asked'||s==='starting'||s==='ready');$('gb').textContent=gU?'Change to global link':gbT;if(gU){$('gb').hidden=false;$('gs').hidden=true}}
+if(s==='ready'&&gBad>=8)m='Still trying to reach the global link. Your network may be blocking it. Wi-Fi chat keeps working.';if(https)m='';else if(s==='ready'&&t&&!gU&&Date.now()>=gAt)probe(t);
+$('gb').hidden=https||!['','denied','failed'].includes(s);$('gs').hidden=!m;$('gt').textContent=m;$('gs').classList.toggle('spin',s==='asked'||s==='starting'||s==='ready');$('gb').textContent=gU?'Switch to global link':gbT;if(gU){$('gb').hidden=false;$('gs').hidden=false;$('gs').classList.remove('spin');$('gs').classList.add('go');$('gt').textContent='This chat is now global. Tap here to switch to the new link.'}else $('gs').classList.remove('go')}
+$('gs').onclick=()=>{if(gU)$('gb').click()};
 // move only once the global address really answers, and never in the middle of sending
 function probe(t){if(gGo)return;gGo=true;const x=document.createElement('script');x.src=t+'/p?'+Date.now();
-x.onload=()=>{gU=t;gGo=false;x.remove()};
-x.onerror=()=>{gAt=Date.now()+3000;gGo=false;x.remove()};document.head.append(x)}
+x.onload=()=>{gU=t;gGo=false;gBad=0;x.remove();load()};
+x.onerror=()=>{gBad++;gAt=Date.now()+3000;gGo=false;x.remove()};document.head.append(x)}
 $('gb').onclick=async()=>{if(gU){location.replace(gU+'#k='+[...KEY].map(b=>b.toString(16).padStart(2,'0')).join('')+'&c='+cid+'&n='+encodeURIComponent(name)+'&d='+encodeURIComponent($('t').value));return}try{await fetch(location.pathname+'/g',{method:'POST',headers:{'X-Cid':cid},body:seal('g>',te(name||'Guest'))});load()}catch{}};
 const fmt=ms=>new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 function conn(v){if(v===ok)return;ok=v;const s=$('st');s.className=v?'ok':'bad';$('stt').textContent=v?'Connected':'Connection lost';$('lost').hidden=v}

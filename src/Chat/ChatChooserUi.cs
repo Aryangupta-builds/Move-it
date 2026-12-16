@@ -136,13 +136,16 @@ public sealed partial class MainWindow
         var headText = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
         headText.Children.Add(new TextBlock { Text = "Web Chat", Style = ChatRes("MiSubhead") });
         headText.Children.Add(chatSub);
-        headText.Children.Add(new TextBlock { Text = "\U0001F512 End-to-end encrypted", Style = ChatRes("MiCaption"), Foreground = new SolidColorBrush(Microsoft.UI.Colors.MediumSeaGreen) });
+        var e2e = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        e2e.Children.Add(new FontIcon { Glyph = "\uE72E", FontSize = 11, Foreground = new SolidColorBrush(Microsoft.UI.Colors.MediumSeaGreen), VerticalAlignment = VerticalAlignment.Center });
+        e2e.Children.Add(new TextBlock { Text = "End-to-end encrypted", Style = ChatRes("MiCaption"), Foreground = new SolidColorBrush(Microsoft.UI.Colors.MediumSeaGreen) });
+        headText.Children.Add(e2e);
         var headButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var globalBtn = new Button { Content = "Go global", Style = ChatRes("MiButton") };
         globalBtn.Click += async (_, _) =>
         {
             if (!WebChat.GlobalWanted) { if (!WebChat.StartGlobal()) await Msg("Global is not available", "The internet helper (cloudflared) could not start."); return; }
-            var ask = new ContentDialog { Title = "Close this chat?", Content = "All messages and files are erased.", PrimaryButtonText = "Close and erase", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot };
+            var ask = new ContentDialog { Title = "Close this chat?", Content = "All messages and files are erased.", PrimaryButtonText = "Close and erase", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CloseButtonStyle = ChatRes("MiButton"), CornerRadius = new CornerRadius(14), XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
             if (await ask.ShowAsync() == ContentDialogResult.Primary) WebChat.Stop();
         };
         headButtons.Children.Add(globalBtn); headButtons.Children.Add(showLinkBtn); headButtons.Children.Add(stopBtn);
@@ -165,8 +168,9 @@ public sealed partial class MainWindow
         allow.Click += (_, _) => WebChat.Answer(true);
         deny.Click += (_, _) => WebChat.Answer(false);
 
-        var list = new StackPanel { Spacing = 8, Margin = new Thickness(16), MaxWidth = 820, VerticalAlignment = VerticalAlignment.Bottom };   // new messages sit just above the text box
+        var list = new StackPanel { Spacing = 8, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };   // new messages sit just above the text box
         var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled };
+        scroll.SizeChanged += (_, e) => list.Width = Math.Max(120, e.NewSize.Width - 32 - 14);   // sent bubbles hug the right edge, received the left, nothing leaves the window
 
         var input = new TextBox { PlaceholderText = "Type a message", MaxLength = 2000, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(input, "Message");
@@ -190,17 +194,30 @@ public sealed partial class MainWindow
             if (new FileInfo(file.Path).Length > WebChat.MaxFile || !WebChat.PostFile(file.Name, await File.ReadAllBytesAsync(file.Path)))
                 await Msg("File not sent", file.Name + ": choose a file up to 10 MB.");
         }
-        attach.Click += async (_, _) =>
+        async Task PickAndSend(params string[] types)
         {
             try
             {
                 var pick = new Windows.Storage.Pickers.FileOpenPicker();
-                pick.FileTypeFilter.Add("*");
+                foreach (var t in types) pick.FileTypeFilter.Add(t);
                 WinRT.Interop.InitializeWithWindow.Initialize(pick, WinRT.Interop.WindowNative.GetWindowHandle(this));
                 if (await pick.PickSingleFileAsync() is { } file) await SendFile(file);
             }
             catch (Exception ex) { await Msg("File not sent", ex.Message); }
-        };
+        }
+        // WhatsApp-style attach menu: Document, Photos, Videos, Audio, each with its own Fluent icon
+        var attachMenu = new MenuFlyout();
+        MenuFlyoutItem AttachItem(string glyph, string text, params string[] types)
+        {
+            var it = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, MinHeight = 44, Padding = new Thickness(14, 8, 24, 8) };
+            it.Click += async (_, _) => await PickAndSend(types);
+            return it;
+        }
+        attachMenu.Items.Add(AttachItem("\uE8A5", "Document", "*"));
+        attachMenu.Items.Add(AttachItem("\uEB9F", "Photos", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic"));
+        attachMenu.Items.Add(AttachItem("\uE714", "Videos", ".mp4", ".mkv", ".mov", ".avi", ".webm", ".3gp"));
+        attachMenu.Items.Add(AttachItem("\uE8D6", "Audio", ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac", ".opus"));
+        attach.Flyout = attachMenu;
         var foot = new Border { Padding = new Thickness(16, 10, 16, 10), BorderThickness = new Thickness(0, 1, 0, 0), Child = composer };
 
         var chat = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };

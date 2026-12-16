@@ -1210,7 +1210,7 @@ public sealed partial class MainWindow : Window
         Action<Prog> prog = p => OnRxProg(p, gen);
         if (phone)
         {
-            web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = rxAnywhere ? null : AskPairAsync, ApproveUpload = rxAnywhere ? AskWebUploadAsync : null };
+            web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = rxAnywhere ? null : AskPairAsync, ApproveUpload = AskWebUploadAsync };   // every incoming batch (Wi-Fi or internet) shows Accept / Decline on this laptop, like on Android
             try
             {
                 web.StartWithRetry();

@@ -67,8 +67,9 @@ public sealed partial class MainWindow
                 {
                     XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Receive files?",
                     Content = body,
-                    PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close
+                    PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close, PrimaryButtonStyle = (Style)Application.Current.Resources["MiPrimaryButton"], CloseButtonStyle = (Style)Application.Current.Resources["MiButton"], CornerRadius = new CornerRadius(14)
                 };
+                d.Opened += (_, _) => d.Focus(FocusState.Programmatic);   // focus leaves the text box behind, so no on-screen keyboard pops up
                 var r = await d.ShowAsync();
                 if (r == ContentDialogResult.Primary && remember.IsChecked == true) TrustSender(who);
                 tcs.TrySetResult(r == ContentDialogResult.Primary);
@@ -93,8 +94,9 @@ public sealed partial class MainWindow
                 {
                     XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Connect a phone?",
                     Content = new TextBlock { Text = who + " wants to connect to this laptop. Only allow it if it is your phone or tablet.", TextWrapping = TextWrapping.Wrap },
-                    PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close
+                    PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close, PrimaryButtonStyle = (Style)Application.Current.Resources["MiPrimaryButton"], CloseButtonStyle = (Style)Application.Current.Resources["MiButton"], CornerRadius = new CornerRadius(14)
                 };
+                d.Opened += (_, _) => d.Focus(FocusState.Programmatic);   // focus leaves the text box behind, so no on-screen keyboard pops up
                 var r = await d.ShowAsync();
                 tcs.TrySetResult(r == ContentDialogResult.Primary);
             }

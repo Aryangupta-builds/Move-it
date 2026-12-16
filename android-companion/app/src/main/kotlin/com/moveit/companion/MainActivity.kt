@@ -1208,14 +1208,10 @@ class MainActivity : Activity() {
             }
             nameSaveBtn[0] = nb
             addView(nb, lp(top = 8))
-            addView(switchRow("MOVE IT branding", "Off removes the MOVE IT name from the line before a shared link and from the footer of the download page. The share card picture always keeps its MOVE IT look.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).apply() }, lp(top = 12))
-        })
-        // Link sharing
-        add(4, settingsGroup("Link sharing", "What goes out with a shared link.") {
-            addView(switchRow("MOVE IT card", "Share a picture card with the link: a padlock when it has a password, otherwise a preview of the file.", ShareCard.cardOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_card", v).apply() }, lp(top = 8))
+            addView(switchRow("MOVE IT branding", "Off removes the MOVE IT name and the picture card from shared links, and the name from the footer of the download page.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).putBoolean("share_card", v).apply() }, lp(top = 12))
         })
         // Local Chat
-        add(5, settingsGroup("Local Chat", "Private messages and files between your paired devices.") {
+        add(4, settingsGroup("Local Chat", "Private messages and files between your paired devices.") {
             val chatOn = ChatMode.enabled(this@MainActivity)
             addView(switchRow("Local Chat", "Off: the Chat card is hidden, this $deviceWord does not listen for chat and no chat port is open.", chatOn) { v ->
                 ChatMode.setEnabled(this@MainActivity, v)
@@ -1228,7 +1224,7 @@ class MainActivity : Activity() {
             }
         })
         // Notifications
-        add(7, settingsGroup("Notifications", "What Move It tells you while it works.") {
+        add(6, settingsGroup("Notifications", "What Move It tells you while it works.") {
             addView(switchRow("Transfer finished notification", "Show a notification when a transfer ends.", TransferService.doneNoteOn(this@MainActivity)) { v -> sp.edit().putBoolean("note_done", v).apply() }, lp(top = 8))
             addView(switchRow("File name in the progress notification", "Off shows the percentage only.", TransferService.showFile(this@MainActivity)) { v -> sp.edit().putBoolean("note_file", v).apply() }, lp(top = 8))
             addView(actionRow("bell", "Notification settings", if (notif) "Progress notification: on" else "Progress notification: off") {
@@ -1276,7 +1272,7 @@ class MainActivity : Activity() {
             }
         })
         // Privacy and security
-        add(6, settingsGroup("Privacy and security", "Encryption, texts and history.") {
+        add(5, settingsGroup("Privacy and security", "Encryption, texts and history.") {
             addView(label("Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest Move It (the app tells you when it is not). File names and the pairing code are still visible on the local network.\nShare with a link: the public link goes through localhost.run (a relay run by someone else) and only while you share.", 12f, GREY, false), lp(top = 8))
             addView(actionRow("info", "Privacy Policy", "") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this ${deviceWord}.") } }, lp(top = 8))
             addView(actionRow("trash", "Clear transfer history (" + TransferHistory.list(this@MainActivity).size + ")", "") {
@@ -1285,7 +1281,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         // About
-        add(9, settingsGroup("About", "") {
+        add(8, settingsGroup("About", "") {
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(logoMark(40), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
             val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -1294,7 +1290,7 @@ class MainActivity : Activity() {
             addView(row, lp(top = 8))
             addView(label("Your files go straight between your own devices over your local network. No cloud and no account. Share with a link is the one exception.", 12f, GREY, false), lp(top = 12))
         })
-        add(8, settingsGroup("Updates", "New versions of Move It.") {
+        add(7, settingsGroup("Updates", "New versions of Move It.") {
             addView(switchRow("Auto updater", "Once a week I ask if you want to open the official download page.", sp.getBoolean("auto_update", false)) { v -> sp.edit().putBoolean("auto_update", v).apply() }, lp(top = 8))
             addView(actionRow("up", "Check for a new version", "") { openReleases() }, lp(top = 8))
         })
@@ -1308,9 +1304,9 @@ class MainActivity : Activity() {
     private var settingsSel = -1
 
     // Phase B7: the ten Settings categories (General, Appearance, Transfers, Backup, Sharing, Chat, Privacy and security, Notifications, Updates, About)
-    private val settingsNames = listOf("General", "Appearance", "Transfers", "Backup", "Sharing", "Chat", "Privacy and security", "Notifications", "Updates", "About MOVE IT")
-    private val settingsSubs = listOf("The name other devices see", "System, light or dark", "Speed, background, saved files", "Copies to a drive or folder", "What goes out with a link", "Private messages and files", "Encryption, policy and history", "Progress and finished alerts", "Check for a new version", "Version and how Move It works")
-    private val settingsIcons = listOf("sliders", "sun", "transfers", "folder", "globe", "chat", "shield", "bell", "up", "info")
+    private val settingsNames = listOf("General", "Appearance", "Transfers", "Backup", "Chat", "Privacy and security", "Notifications", "Updates", "About MOVE IT")
+    private val settingsSubs = listOf("The name other devices see", "System, light or dark", "Speed, background, saved files", "Copies to a drive or folder", "Private messages and files", "Encryption, policy and history", "Progress and finished alerts", "Check for a new version", "Version and how Move It works")
+    private val settingsIcons = listOf("sliders", "sun", "transfers", "folder", "chat", "shield", "bell", "up", "info")
 
     private fun textsIn(v: View): List<TextView> = when (v) {
         is TextView -> if (v is android.widget.EditText || v.text.isNullOrBlank()) emptyList() else listOf(v)

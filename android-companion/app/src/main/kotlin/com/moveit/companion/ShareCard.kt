@@ -21,7 +21,7 @@ import android.provider.MediaStore
  * ([brandedText]). Both can be switched off in Settings (prefs "share_card" and "share_brand"); the Windows app has the same two switches.
  */
 object ShareCard {
-    fun cardOn(c: Context) = c.getSharedPreferences("moveit", Context.MODE_PRIVATE).getBoolean("share_card", true)
+    fun cardOn(c: Context) = brandOn(c)
     fun brandOn(c: Context) = c.getSharedPreferences("moveit", Context.MODE_PRIVATE).getBoolean("share_brand", true)
 
     /** the text that is shared with the link: a short MOVE IT line first (when switched on), then the link */

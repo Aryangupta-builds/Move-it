@@ -65,20 +65,30 @@ public sealed partial class MainWindow
     // an upload batch arrived through the tunnel: show who, how many files, the first name and the total size; nothing is saved before Accept
     Task<bool> AskWebUploadAsync(string who, int count, long total, string firstName)
     {
+        // same Wi-Fi: a sender that was allowed with "Don't ask again" goes straight through
+        if (!rxAnywhere && IsTrustedSender(who)) return Task.FromResult(true);
         var tcs = new TaskCompletionSource<bool>();
         DispatcherQueue.TryEnqueue(async () =>
         {
+            // another popup is open: wait for it instead of silently refusing the sender
+            for (int i = 0; i < 60 && (pairDialogOpen || dialogOpen); i++) await Task.Delay(500);
             if (pairDialogOpen || dialogOpen) { tcs.TrySetResult(false); return; }
             pairDialogOpen = true;
             try
             {
                 string name = string.IsNullOrEmpty(firstName) ? "" : Uri.UnescapeDataString(firstName);
+                string from = rxAnywhere ? $"Someone on the internet ({who})" : who;
+                var panel = new StackPanel { Spacing = 8 };
+                panel.Children.Add(new TextBlock { Text = $"{from} wants to send {(count > 0 ? count + " file(s)" : "files")}, {Fmt(total)}, to this laptop.", TextWrapping = TextWrapping.Wrap });
+                if (name != "") panel.Children.Add(new TextBlock { Text = "First file: " + name, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
+                panel.Children.Add(new TextBlock { Text = "Nothing is saved until you accept. Only accept it if you expect it.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
                 var d = new ContentDialog
                 {
-                    XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Accept these files?",
-                    Content = new TextBlock { Text = $"Someone on the internet ({who}) wants to send {(count > 0 ? count + " file(s)" : "files")}, {Fmt(total)}, to this laptop." + (name != "" ? $"\nFirst file: {name}" : "") + "\nOnly accept it if you expect it.", TextWrapping = TextWrapping.Wrap },
-                    PrimaryButtonText = "Accept", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close
+                    XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Accept these files?", Content = panel,
+                    PrimaryButtonText = "Accept", CloseButtonText = "Decline", DefaultButton = ContentDialogButton.Primary,
+                    PrimaryButtonStyle = (Style)Application.Current.Resources["MiPrimaryButton"], CloseButtonStyle = (Style)Application.Current.Resources["MiButton"], CornerRadius = new CornerRadius(14)
                 };
+                d.Opened += (_, _) => d.Focus(FocusState.Programmatic);
                 tcs.TrySetResult(await d.ShowAsync() == ContentDialogResult.Primary);
             }
             catch { tcs.TrySetResult(false); }

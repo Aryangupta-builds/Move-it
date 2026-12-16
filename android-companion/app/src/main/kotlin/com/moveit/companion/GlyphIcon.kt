@@ -208,6 +208,15 @@ class GlyphIcon(c: Context, private val kind: String) : View(c) {
                 val m = Path().apply { moveTo(4.5f * u, 17f * u); lineTo(9.5f * u, 12.5f * u); lineTo(13f * u, 16f * u); lineTo(15.5f * u, 13.5f * u); lineTo(19.5f * u, 17.5f * u) }
                 g.drawPath(m, line)
             }
+            "video" -> {
+                g.drawRoundRect(RectF(3.5f * u, 6.5f * u, 15.5f * u, 17.5f * u), 2.5f * u, 2.5f * u, line)
+                val t = Path().apply { moveTo(15.5f * u, 10.5f * u); lineTo(20.5f * u, 7.5f * u); lineTo(20.5f * u, 16.5f * u); lineTo(15.5f * u, 13.5f * u) }
+                g.drawPath(t, line)
+            }
+            "audio" -> {
+                ln(9f, 17.5f, 9f, 6f); ln(9f, 6f, 18f, 4.5f); ln(18f, 4.5f, 18f, 15f)
+                g.drawCircle(6.7f * u, 17.5f * u, 2.3f * u, line); g.drawCircle(15.7f * u, 15f * u, 2.3f * u, line)
+            }
             "eye" -> {
                 val e = Path().apply { moveTo(3f * u, 12f * u); cubicTo(6f * u, 6.5f * u, 18f * u, 6.5f * u, 21f * u, 12f * u); cubicTo(18f * u, 17.5f * u, 6f * u, 17.5f * u, 3f * u, 12f * u); close() }
                 g.drawPath(e, line); g.drawCircle(12f * u, 12f * u, 2.8f * u, line)

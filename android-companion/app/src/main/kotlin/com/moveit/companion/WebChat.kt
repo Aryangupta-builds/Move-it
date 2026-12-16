@@ -327,32 +327,34 @@ internal class WebChatScreen(private val a: MainActivity) {
     }
 
     /** the phone's own files go into the chat through the system file picker (no storage permission needed) */
-    /** the 📎 popup (same four choices as the Windows chat): a small card that opens right above the attach button */
+    /** the attach popup, WhatsApp style: a card above the attach button with round coloured icons and a name under each */
     private fun attachSheet(anchor: android.view.View) {
-        val items = listOf(Triple("\uD83D\uDCC4", "Document", "*/*"), Triple("\uD83D\uDDBC", "Photos", "image/*"), Triple("\uD83C\uDFAC", "Videos", "video/*"), Triple("\uD83C\uDFB5", "Audio", "audio/*"))
+        val items = listOf(
+            arrayOf("file", "Document", "*/*"), arrayOf("image", "Photos", "image/*"),
+            arrayOf("video", "Videos", "video/*"), arrayOf("audio", "Audio", "audio/*"))
+        val colors = intArrayOf(Theme.TILE_VIOLET, Theme.TILE_PINK, Theme.TILE_AMBER, Theme.TILE_TEAL)
         var pop: android.widget.PopupWindow? = null
-        val card = android.widget.LinearLayout(a).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            background = a.box(Theme.card, 18, Theme.line); setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(6))
-            for ((icon, name, type) in items) addView(android.widget.LinearLayout(a).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(a.dp(14), a.dp(12), a.dp(22), a.dp(12))
-                background = a.rip(a.box(0x00000000, 12, 0))
-                addView(a.label(icon, 20f, Theme.ink), a.lp(-2, -2, end = 14))
-                addView(a.label(name, 16f, Theme.ink))
-                isClickable = true; contentDescription = name
-                setOnClickListener { pop?.dismiss(); pickToAttach({ }, type) }
-            })
+        val grid = android.widget.GridLayout(a).apply { columnCount = 2; background = a.box(Theme.card, 22, Theme.line); setPadding(a.dp(14), a.dp(16), a.dp(14), a.dp(10)) }
+        for ((i, item) in items.withIndex()) {
+            val cell = android.widget.LinearLayout(a).apply {
+                orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL
+                setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(10)); isClickable = true; contentDescription = item[1]
+                val circle = android.widget.FrameLayout(a).apply { background = a.box(colors[i], 28, 0) }
+                circle.addView(GlyphIcon(a, item[0]).apply { tint = 0xFFFFFFFF.toInt(); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO }, android.widget.FrameLayout.LayoutParams(a.dp(26), a.dp(26), android.view.Gravity.CENTER))
+                addView(circle, android.widget.LinearLayout.LayoutParams(a.dp(56), a.dp(56)))
+                addView(a.label(item[1], 13f, Theme.ink), a.lp(-2, -2, top = 6))
+                setOnClickListener { pop?.dismiss(); pickToAttach({ }, item[2]) }
+            }
+            grid.addView(cell, android.widget.GridLayout.LayoutParams().apply { width = a.dp(92); height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT })
         }
-        val w = a.dp(if (a.tablet) 260 else 230)
-        card.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
-        val popup = android.widget.PopupWindow(card, w, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
+        grid.measure(android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED), android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+        val popup = android.widget.PopupWindow(grid, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true; elevation = a.dp(12).toFloat()
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         }
         pop = popup
         val loc = IntArray(2); anchor.getLocationOnScreen(loc)
-        popup.showAtLocation(anchor, android.view.Gravity.NO_GRAVITY, loc[0], maxOf(a.dp(8), loc[1] - card.measuredHeight - a.dp(8)))
+        popup.showAtLocation(anchor, android.view.Gravity.NO_GRAVITY, maxOf(a.dp(8), loc[0]), maxOf(a.dp(8), loc[1] - grid.measuredHeight - a.dp(8)))
     }
 
     private fun pickToAttach(done: () -> Unit, mime: String = "*/*") {
