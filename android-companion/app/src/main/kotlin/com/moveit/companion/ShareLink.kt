@@ -787,7 +787,7 @@ private object EmptyPassword : com.jcraft.jsch.UserInfo {
 
 class LinkTunnel(private val localPort: Int, private val result: (String?, String?) -> Unit) {
     @Volatile private var stopped = false
-    @Volatile private var sess: Session? = null
+    private val sessions = java.util.concurrent.CopyOnWriteArrayList<Session>()   // every tunnel service is tried at the same time
 
     companion object {
         @Volatile var step = "starting"
@@ -810,7 +810,7 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
 
     fun stop() { stopped = true; close() }
 
-    private fun close() { val s = sess; sess = null; try { s?.disconnect() } catch (e: Exception) { } }   // also closes its channels
+    private fun close() { for (s in sessions) { try { s.disconnect() } catch (e: Exception) { } }; sessions.clear() }   // also closes the channels
 
     /** a short plain reason, followed by what the library said */
     private fun reason(e: Throwable): String {
@@ -826,71 +826,79 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
         return "$short (${m.take(80)})"
     }
 
+    /**
+     * All tunnel services are asked at the same moment; the first one that gives an address wins and the others are closed.
+     * (Before, they were tried one after the other, 15 s + 20 s each, so a slow first service delayed everything by minutes.)
+     */
     private fun run() {
-        var why = "no tunnel service sent an address"
-        // the service that worked last time first, the others in their normal order
-        val order = HOSTS.indices.sortedBy { if (it == lastGood) 0 else 1 }
-        for (i in order) {
-            val h = HOSTS[i]
-            // Each way gets its OWN connection: after a failed channel the same connection may not open another one.
-            for (useShell in h.ways) {
-                if (stopped) return
-                var url: String? = null
-                try {
-                    step = h.name + ": connecting (port " + h.port + ")"
-                    TunnelLog.start(h.name + " / " + (if (useShell) "shell" else "exec"))
-                    val s = JSch().getSession(h.user, h.host, h.port)
-                    s.setConfig("StrictHostKeyChecking", "no")   // the host key is not pinned yet (decision for the owner)
-                    if (h.emptyPassword) { s.setUserInfo(EmptyPassword); s.setPassword("") }
-                    s.setServerAliveInterval(15000)
-                    s.setServerAliveCountMax(3)
-                    sess = s
-                    s.connect(15000)
-                    if (stopped) { s.disconnect(); return }
-                    step = h.name + ": asking for a tunnel"
-                    s.setPortForwardingR(h.remotePort, "127.0.0.1", localPort)
-                    step = h.name + (if (useShell) ": opening the reply channel (shell)" else ": opening the reply channel")
-                    val ch: com.jcraft.jsch.Channel = if (useShell) (s.openChannel("shell") as ChannelShell).also { it.setPty(true) }
-                        else (s.openChannel("exec") as com.jcraft.jsch.ChannelExec).also { it.setCommand("--output json") }
-                    val streams = listOf(ch.inputStream, ch.extInputStream)   // JSch wants these taken before connect()
-                    // localhost.run (russh) may never answer the shell/exec request, but still send the address on this channel.
-                    // So connect() waits on its own thread (closing the channel would drop the tunnel) while we read here.
-                    val failed = java.util.concurrent.atomic.AtomicReference<Throwable>()
-                    Thread({ try { ch.connect(Int.MAX_VALUE) } catch (e: Throwable) { failed.set(e) } }, "moveit-tunnel-reply")
-                        .also { it.isDaemon = true }.start()
-                    step = h.name + ": waiting for the public address"
-                    val acc = StringBuilder(); val b = ByteArray(1024)
-                    val until = SystemClock.elapsedRealtime() + 20000
-                    while (!stopped && url == null && SystemClock.elapsedRealtime() < until && s.isConnected) {
-                        for (src in streams) if (src.available() > 0) { val n = src.read(b); if (n > 0) acc.append(String(b, 0, n)) }
-                        url = h.json?.find(acc)?.let { "https://" + it.groupValues[1] } ?: h.addr.find(acc)?.value
-                        if (url == null) {
-                            failed.get()?.let { if (streams.all { s0 -> s0.available() == 0 }) throw it }
-                            Thread.sleep(150)
-                        }
+        val won = java.util.concurrent.atomic.AtomicBoolean(false)
+        val whys = java.util.concurrent.ConcurrentHashMap<Int, String>()
+        val latch = java.util.concurrent.CountDownLatch(HOSTS.size)
+        for (i in HOSTS.indices) Thread({ try { attempt(i, won, whys) } catch (e: Throwable) { whys[i] = "connection failed" } finally { latch.countDown() } }, "moveit-tunnel-$i").also { it.isDaemon = true }.start()
+        latch.await()
+        if (!stopped && !won.get()) result(null, whys.values.firstOrNull() ?: "no tunnel service sent an address")
+    }
+
+    private fun attempt(i: Int, won: java.util.concurrent.atomic.AtomicBoolean, whys: java.util.concurrent.ConcurrentHashMap<Int, String>) {
+        val h = HOSTS[i]
+        // Each way gets its OWN connection: after a failed channel the same connection may not open another one.
+        for (useShell in h.ways) {
+            if (stopped || won.get()) return
+            var url: String? = null
+            var s: Session? = null
+            try {
+                step = h.name + ": connecting (port " + h.port + ")"
+                TunnelLog.start(h.name + " / " + (if (useShell) "shell" else "exec"))
+                val sn = JSch().getSession(h.user, h.host, h.port)
+                s = sn
+                sn.setConfig("StrictHostKeyChecking", "no")   // the host key is not pinned yet (decision for the owner)
+                if (h.emptyPassword) { sn.setUserInfo(EmptyPassword); sn.setPassword("") }
+                sn.setServerAliveInterval(15000)
+                sn.setServerAliveCountMax(3)
+                sessions.add(sn)
+                sn.connect(10000)
+                if (stopped || won.get()) { sn.disconnect(); return }
+                sn.setPortForwardingR(h.remotePort, "127.0.0.1", localPort)
+                val ch: com.jcraft.jsch.Channel = if (useShell) (sn.openChannel("shell") as ChannelShell).also { it.setPty(true) }
+                    else (sn.openChannel("exec") as com.jcraft.jsch.ChannelExec).also { it.setCommand("--output json") }
+                val streams = listOf(ch.inputStream, ch.extInputStream)   // JSch wants these taken before connect()
+                // localhost.run (russh) may never answer the shell/exec request, but still send the address on this channel.
+                // So connect() waits on its own thread (closing the channel would drop the tunnel) while we read here.
+                val failed = java.util.concurrent.atomic.AtomicReference<Throwable>()
+                Thread({ try { ch.connect(Int.MAX_VALUE) } catch (e: Throwable) { failed.set(e) } }, "moveit-tunnel-reply")
+                    .also { it.isDaemon = true }.start()
+                val acc = StringBuilder(); val b = ByteArray(1024)
+                val until = SystemClock.elapsedRealtime() + 15000
+                while (!stopped && !won.get() && url == null && SystemClock.elapsedRealtime() < until && sn.isConnected) {
+                    for (src in streams) if (src.available() > 0) { val n = src.read(b); if (n > 0) acc.append(String(b, 0, n)) }
+                    url = h.json?.find(acc)?.let { "https://" + it.groupValues[1] } ?: h.addr.find(acc)?.value
+                    if (url == null) {
+                        failed.get()?.let { if (streams.all { s0 -> s0.available() == 0 }) throw it }
+                        Thread.sleep(100)
                     }
-                    if (stopped) { close(); return }
-                    if (url != null) {
-                        lastGood = i; usedName = h.name
-                        TunnelLog.add("PUBLIC ADDRESS READY via " + h.name)
-                        result(url, null)
-                        while (!stopped && s.isConnected) { for (src in streams) if (src.available() > 0) src.skip(src.available().toLong()); Thread.sleep(500) }
-                        close()
-                        if (!stopped) result(null, "the public link dropped (" + h.name + ")")
-                        return
-                    }
-                    why = "$step: timeout (" + h.name + " sent no address)"
-                    TunnelLog.add("Server text: " + acc.toString().takeLast(300))
-                    TunnelLog.add("FAILED at $why")
-                } catch (e: Throwable) {
-                    why = "$step: " + reason(e)
-                    TunnelLog.add("FAILED at $why / $e")
-                    if (url != null) { close(); if (!stopped) result(null, why); return }
                 }
-                close()
+                if (stopped) { sn.disconnect(); return }
+                if (url != null) {
+                    if (!won.compareAndSet(false, true)) { sn.disconnect(); return }   // another service was faster
+                    lastGood = i; usedName = h.name
+                    TunnelLog.add("PUBLIC ADDRESS READY via " + h.name)
+                    result(url, null)
+                    while (!stopped && sn.isConnected) { for (src in streams) if (src.available() > 0) src.skip(src.available().toLong()); Thread.sleep(500) }
+                    try { sn.disconnect() } catch (e: Exception) { }
+                    if (!stopped) result(null, "the public link dropped (" + h.name + ")")
+                    return
+                }
+                if (won.get()) { sn.disconnect(); return }
+                whys[i] = h.name + ": timeout (no address sent)"
+                TunnelLog.add("Server text: " + acc.toString().takeLast(300))
+                TunnelLog.add("FAILED at " + whys[i])
+            } catch (e: Throwable) {
+                whys[i] = h.name + ": " + reason(e)
+                TunnelLog.add("FAILED at " + whys[i] + " / " + e)
+                if (url != null) { try { s?.disconnect() } catch (x: Exception) { }; if (!stopped && won.get()) result(null, whys[i]); return }
             }
+            try { s?.disconnect() } catch (e: Exception) { }
         }
-        if (!stopped) result(null, why)
     }
 }
 

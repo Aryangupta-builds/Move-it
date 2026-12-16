@@ -26,6 +26,10 @@ import java.util.concurrent.TimeUnit
 object WebChat {
     class Msg(val n: Long, val from: String, val text: String, val at: Long, val cid: String)
 
+    /** the host's random name for this chat run: nobody is asked for a name */
+    @Volatile var hostName = "Host"
+    fun anon(): String { val r = SecureRandom(); val a = listOf("Swift","Quiet","Brave","Calm","Lucky","Sunny","Misty","Clever","Gentle","Bold"); val b = listOf("Otter","Falcon","Panda","Fox","Heron","Koala","Lynx","Robin","Tiger","Whale"); return a[r.nextInt(10)] + " " + b[r.nextInt(10)] + " " + (10 + r.nextInt(90)) }
+
     const val FILE_MARK = '\u0001'   // a file message is FILE_MARK + 32 hex id + ":" + name
     const val LIFE_MS = 5 * 60_000L
     const val MAX_FILE = 10 shl 20
@@ -123,6 +127,7 @@ object WebChat {
                 page = context.assets.open("webchat.html").bufferedReader().use { it.readText() }
                 endedPage = context.assets.open("chatended.html").bufferedReader().use { it.readText() }
                 key = random(32)
+                hostName = anon()
                 ServerSocket(0).also { ss ->
                     server = ss
                     token = hex(random(12))
@@ -322,12 +327,32 @@ internal class WebChatScreen(private val a: MainActivity) {
     }
 
     /** the phone's own files go into the chat through the system file picker (no storage permission needed) */
-    private fun attachSheet() {
-        val names = arrayOf("\uD83D\uDCC4  Document", "\uD83D\uDDBC  Photos", "\uD83C\uDFAC  Videos", "\uD83C\uDFB5  Audio")
-        val types = arrayOf("*/*", "image/*", "video/*", "audio/*")
-        val d = android.app.AlertDialog.Builder(a).setItems(names) { _, i -> pickToAttach({ }, types[i]) }.create()
-        d.window?.setGravity(android.view.Gravity.BOTTOM)
-        d.show()
+    /** the 📎 popup (same four choices as the Windows chat): a small card that opens right above the attach button */
+    private fun attachSheet(anchor: android.view.View) {
+        val items = listOf(Triple("\uD83D\uDCC4", "Document", "*/*"), Triple("\uD83D\uDDBC", "Photos", "image/*"), Triple("\uD83C\uDFAC", "Videos", "video/*"), Triple("\uD83C\uDFB5", "Audio", "audio/*"))
+        var pop: android.widget.PopupWindow? = null
+        val card = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = a.box(Theme.card, 18, Theme.line); setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(6))
+            for ((icon, name, type) in items) addView(android.widget.LinearLayout(a).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(a.dp(14), a.dp(12), a.dp(22), a.dp(12))
+                background = a.rip(a.box(0x00000000, 12, 0))
+                addView(a.label(icon, 20f, Theme.ink), a.lp(-2, -2, end = 14))
+                addView(a.label(name, 16f, Theme.ink))
+                isClickable = true; contentDescription = name
+                setOnClickListener { pop?.dismiss(); pickToAttach({ }, type) }
+            })
+        }
+        val w = a.dp(if (a.tablet) 260 else 230)
+        card.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+        val popup = android.widget.PopupWindow(card, w, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true; elevation = a.dp(12).toFloat()
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        }
+        pop = popup
+        val loc = IntArray(2); anchor.getLocationOnScreen(loc)
+        popup.showAtLocation(anchor, android.view.Gravity.NO_GRAVITY, loc[0], maxOf(a.dp(8), loc[1] - card.measuredHeight - a.dp(8)))
     }
 
     private fun pickToAttach(done: () -> Unit, mime: String = "*/*") {
@@ -356,7 +381,7 @@ internal class WebChatScreen(private val a: MainActivity) {
                     val name = a.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: u.lastPathSegment ?: "file"
                     val data = a.contentResolver.openInputStream(u)?.use { readCapped(it, WebChat.MAX_FILE) }
                     if (data == null) { big++; continue }
-                    if (WebChat.addFile("Phone", name, data)) sent++ else if (data.isEmpty()) bad++ else full++
+                    if (WebChat.addFile(WebChat.hostName, name, data)) sent++ else if (data.isEmpty()) bad++ else full++
                 } catch (e: Exception) { bad++ }
             }
             val parts = ArrayList<String>()
@@ -536,7 +561,7 @@ internal class WebChatScreen(private val a: MainActivity) {
                     Triple("Close and erase", true, { end() }), Triple("Cancel", false, { })))
                 else WebChat.startGlobal()
             }
-            val room = WebChatRoom(a, { attachSheet() }, { save(it) }, { roomCorner() })
+            val room = WebChatRoom(a, { attachSheet(it) }, { save(it) }, { roomCorner() })
             goGlobal.setOnClickListener { if (!WebChat.globalWanted) { WebChat.startGlobal(); links() } }
             line.setOnClickListener { if (WebChat.connected().isNotEmpty() || WebChat.live().isNotEmpty()) room.show() }
             val seenDevices = HashSet<Int>()

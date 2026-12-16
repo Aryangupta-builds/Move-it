@@ -40,7 +40,7 @@ public sealed partial class MainWindow
             if (!files && !picture) return;
             if (current == ToolPage && chatPastePeer != null && chatPasteBox is { IsLoaded: true, ActualWidth: > 0 }) { e.Handled = true; await ChatPasteAsync(chatPastePeer, view); return; }
             if (current == SharePage && lshare != null) { e.Handled = true; Toasts.Notify("Already sharing", "Stop sharing to add more files."); return; }
-            Func<IReadOnlyList<Windows.Storage.IStorageItem>, Task>? sink = current == SharePage ? SharePasteAsync : current == ExplorerPage ? ExPasteAsync : current == ToolPage ? toolPaste : null;
+            Func<IReadOnlyList<Windows.Storage.IStorageItem>, Task>? sink = current == SharePage ? SharePasteAsync : current == ExplorerPage ? ExPasteAsync : current == SendPickPage ? SendPickPasteAsync : current == ToolPage ? toolPaste : null;
             if (sink == null) return;
             e.Handled = true;   // set before the first await
 

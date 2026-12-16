@@ -56,6 +56,14 @@ public static class ChatProfiles
                 var json = ChatVault.ReadText(OwnFile, "profile", "own", out _);
                 var p = json == null ? new ChatOwnProfile("", "", 0) : JsonSerializer.Deserialize<ChatOwnProfile>(json) ?? new ChatOwnProfile("", "", 0);
                 ownCache = new ChatOwnProfile(Clean(p.Name), p.Photo.Length > 0 && ValidPhoto(p.Photo) ? p.Photo : "", p.Ver);
+                if (ownCache.Name.Length == 0)
+                {
+                    // nobody is asked for a name: a random one is made once and kept (the person can still change it in the profile)
+                    var named = new ChatOwnProfile(WebChat.Anon(), ownCache.Photo, Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ownCache.Ver + 1));
+                    Directory.CreateDirectory(Dir);
+                    ChatVault.WriteText(OwnFile, "profile", "own", JsonSerializer.Serialize(named));
+                    ownCache = named;
+                }
                 return ownCache;
             }
             catch { return new ChatOwnProfile("", "", 0); }   // locked or damaged: nothing is shown or sent, and nothing is cached

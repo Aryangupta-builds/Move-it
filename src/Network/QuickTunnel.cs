@@ -53,7 +53,7 @@ public sealed class QuickTunnel : IDisposable
         var exe = ExePath(); if (exe == null) return false;
         State = TunnelState.Starting;
         KillStale();
-        var psi = new ProcessStartInfo(exe, $"tunnel --no-autoupdate --url http://127.0.0.1:{localPort}")
+        var psi = new ProcessStartInfo(exe, $"tunnel --no-autoupdate --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:{localPort}")
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
         p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         var rx = new Regex(@"https://[a-z0-9-]+\.trycloudflare\.com", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -61,7 +61,7 @@ public sealed class QuickTunnel : IDisposable
         // So the address is given out when it says "Registered tunnel connection", or after 12 s at the latest.
         var reg = new Regex("Registered tunnel connection", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         int seen = 0;
-        void RaiseReady() { if (Url != "" && !disposed && Interlocked.Exchange(ref done, 1) == 0) _ = System.Threading.Tasks.Task.Delay(8000).ContinueWith(_ => { if (disposed) return; State = TunnelState.Connected; ReadyUtc = DateTime.UtcNow; Ready?.Invoke(Url); }); /* give the new address time to reach DNS */ }
+        void RaiseReady() { if (Url != "" && !disposed && Interlocked.Exchange(ref done, 1) == 0) _ = System.Threading.Tasks.Task.Delay(2500).ContinueWith(_ => { if (disposed) return; State = TunnelState.Connected; ReadyUtc = DateTime.UtcNow; Ready?.Invoke(Url); }); /* give the new address time to reach DNS */ }
         DataReceivedEventHandler onLine = (_, e) =>
         {
             if (e.Data == null) return;
@@ -69,7 +69,7 @@ public sealed class QuickTunnel : IDisposable
             if (m.Success && Interlocked.Exchange(ref seen, 1) == 0)
             {
                 Url = m.Value.TrimEnd('/');
-                _ = Task.Run(async () => { await Task.Delay(12000); RaiseReady(); });
+                _ = Task.Run(async () => { await Task.Delay(6000); RaiseReady(); });
             }
             if (Url != "" && reg.IsMatch(e.Data)) { Confirmed = true; RaiseReady(); }
         };

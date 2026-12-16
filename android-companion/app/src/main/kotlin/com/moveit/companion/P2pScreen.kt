@@ -38,6 +38,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private val ui = Handler(Looper.getMainLooper())
     private var rx: P2pReceiver? = null
+    /** after a receive finished the receiver keeps listening, so the next "Send files" from a laptop or phone still gets a request (it used to be closed on the finished screen) */
+    private var standbyUi = false
+    private var rxFromPc = false
+    private var doneReturn: Runnable? = null
+    private fun cancelDoneReturn() { doneReturn?.let { ui.removeCallbacks(it) }; doneReturn = null }
     @Volatile private var sock: Socket? = null
     private var cancel = AtomicBoolean(false)
     private var stopFind = AtomicBoolean(true)
@@ -141,6 +146,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     fun stopAll() {
+        cancelDoneReturn(); standbyUi = false
         gen++; cancel.set(true); stopFind.set(true); scanStop.set(true)
         P2pDirect.leave(a.applicationContext); P2pDirect.stopFind()
         stopReceiver()
@@ -594,6 +600,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     fun showReceive(fromPc: Boolean) {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
+        cancelDoneReturn(); standbyUi = false; rxFromPc = fromPc
         screen("Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
         progressCard("devices", "phone", "From a phone or laptop to this ${a.deviceWord}")
         val ips = P2p.localIps()
@@ -644,7 +651,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         setState("Waiting for a sender", 1)
         val g = gen
         val receiver = P2pReceiver(a.applicationContext, deviceName,
-            onRequest = { r, decide -> ui.post { if (g == gen) incoming(r, decide) else decide(false) } },
+            onRequest = { r, decide -> ui.post { if (g == gen) { if (standbyUi) rebuildReceiveScreen(); incoming(r, decide) } else decide(false) } },
             refusal = { r ->
                 if (r.migrate && Distribution.FULL) ui.post { if (g == gen) revealMigrationPerms() }   // a complete migration was asked for: only now the permission panel appears
                 if (r.migrate && !Distribution.FULL) "This phone has the Google Play version of Move It, which cannot receive a full migration. Install the full version, or send only files."
@@ -704,6 +711,15 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         d.window?.setLayout(-1, -1)
         d.show()
         waiting = d
+    }
+
+    /** a new sender arrived while the "Transfer completed" screen was showing: the progress screen is built again around the receiver that is still listening */
+    private fun rebuildReceiveScreen() {
+        standbyUi = false; cancelDoneReturn(); pcDone = null
+        val fromPc = rxFromPc
+        screen("Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
+        progressCard("devices", "phone", "From a phone or laptop to this ${a.deviceWord}")
+        host.addView(a.dangerButton("Stop receiving") { if (busy) back() else backTo() })
     }
 
     private fun incoming(r: P2pRequest, decide: (Boolean) -> Unit) {
@@ -827,12 +843,45 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         showDone(res, false, full, r?.sender ?: "the other device")
     }
 
+    /** Transfer of a few files finished without problems: a big green tick, then back to Home by itself (a new sender cancels that) */
+    private fun showSimpleDone(res: P2pResult, sending: Boolean, device: String) {
+        cancelDoneReturn()
+        screen("Transfer completed") { cancelDoneReturn(); standbyUi = false; stopReceiver(); showMenu() }
+        (host.getChildAt(0) as? TextView)?.apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, a.dp(4)) }
+        val col = 0xFF16A34A.toInt()
+        val badge = FrameLayout(a).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((col and 0x00FFFFFF) or 0x22000000) }
+            addView(FrameLayout(a).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col) }
+                addView(GlyphIcon(a, "check").apply { tint = android.graphics.Color.WHITE }, FrameLayout.LayoutParams(a.dp(60), a.dp(60), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(a.dp(120), a.dp(120), Gravity.CENTER))
+        }
+        host.addView(badge, 0, LinearLayout.LayoutParams(a.dp(170), a.dp(170)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(36); it.bottomMargin = a.dp(10) })
+        try {
+            if (reducedMotion(a)) { badge.scaleX = 1f; badge.scaleY = 1f; badge.alpha = 1f } else {
+                badge.scaleX = 0.5f; badge.scaleY = 0.5f; badge.alpha = 0f
+                badge.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(520L).setInterpolator(Motion.settle).withLayer().start()
+            }
+        } catch (e: Exception) { badge.scaleX = 1f; badge.scaleY = 1f; badge.alpha = 1f }
+        val who = if (device.isNotEmpty()) device else "the other device"
+        host.addView(text(if (sending) "Sent to $who" else "${res.saved} file(s) received from $who", 16f, Theme.ink, true).apply { gravity = Gravity.CENTER })
+        if (!sending) host.addView(text("Saved in Downloads/MOVE IT", 13f, Theme.grey).apply { gravity = Gravity.CENTER })
+        if (!sending) host.addView(a.primaryButton("View received files") {
+            try { a.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) { }
+        }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(24); it.bottomMargin = a.dp(8) })
+        host.addView(a.ghostButton("Done") { cancelDoneReturn(); stopAll(); a.showHome() }, LinearLayout.LayoutParams(-1, -2).also { if (sending) it.topMargin = a.dp(24) })
+        val r = Runnable { doneReturn = null; stopAll(); a.showHome() }
+        doneReturn = r; ui.postDelayed(r, 4000L)
+    }
+
     private fun showDone(res: P2pResult, sending: Boolean, full: Boolean, device: String) {
         if (sending) TaskNotify.show(a.applicationContext, if (res.kind == 1) "Transfer sent" else "Transfer stopped", if (device.isNotEmpty()) "To $device" else "Finished")
-        stopReceiver()
+        if (sending || full) stopReceiver() else { closeRadar(); standbyUi = true }   // some files: keep listening for the next sender
+        // some files, all fine: one calm green tick (a full migration keeps its detailed report below)
+        if (!full && res.kind == 1 && res.failed == 0 && res.saved > 0) { showSimpleDone(res, sending, device); return }
         val secs = maxOf(1L, (SystemClock.elapsedRealtime() - start) / 1000)
         val title = if (res.kind == 1) { if (res.failed > 0) "Finished with some problems" else "Transfer Completed!" } else if (res.kind == 3) "Transfer cancelled" else "Transfer failed"
-        screen(title) { showMenu() }
+        screen(title) { cancelDoneReturn(); standbyUi = false; stopReceiver(); showMenu() }
         val arrivalTarget = host.childCount
         // check mark + title centred, then the numbers with no box, like the other redesigned screens
         (host.getChildAt(0) as? TextView)?.apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, a.dp(4)) }

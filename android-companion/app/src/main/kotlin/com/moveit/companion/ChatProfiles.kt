@@ -63,8 +63,15 @@ object ChatProfiles {
                 val ph = o.optString("photo", "")
                 ChatOwnProfile(clean(o.optString("name", "")), if (ph.isNotEmpty() && validPhoto(ph)) ph else "", o.optLong("ver", 0))
             }
-            ownCache = p
-            p
+            // nobody is asked for a name: a random one is made once and kept (the person can still change it in the profile)
+            val q = if (p.name.isNotEmpty()) p else {
+                val n = ChatOwnProfile(WebChat.anon(), p.photo, maxOf(System.currentTimeMillis(), p.ver + 1))
+                val o = JSONObject().put("name", n.name).put("photo", n.photo).put("ver", n.ver)
+                c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString("own", ChatVault.sealToText("profile", "own", o.toString())).commit()
+                n
+            }
+            ownCache = q
+            q
         } catch (e: Exception) { ChatOwnProfile("", "", 0) }   // locked or damaged: nothing is shown or sent, and nothing is cached
     }
 

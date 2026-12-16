@@ -104,7 +104,10 @@ public sealed partial class MainWindow
 
         setup.VerticalAlignment = VerticalAlignment.Center;
         setup.MaxWidth = 560; setup.Padding = new Thickness(32); setup.CornerRadius = new CornerRadius(24);
-        setup.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["GlassBrush"];
+        // the card must follow the real theme (a direct lookup of the theme brush gave white, with white text on it: an empty-looking card)
+        setup.Background = ChatRgb(!dark ? "#FFFFFF" : System.IO.File.Exists(OledFlag) ? "#000000" : "#1C1E23");
+        if (dark && System.IO.File.Exists(OledFlag)) { setup.BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.White); setup.BorderThickness = new Thickness(2); }
+        else { setup.BorderBrush = ChatRgb(dark ? "#2A2D34" : "#E4E8EF"); setup.BorderThickness = new Thickness(1); }
         setup.Children.Insert(0, new TextBlock { Text = "Web Chat", Style = ChatRes("MiSubhead") });
         setup.Children.Insert(1, new TextBlock { Text = "No app or account needed on the other device. Messages disappear after 5 minutes and nothing is saved.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
         setup.Children.Insert(setup.Children.IndexOf(startBtn) + 1, new TextBlock { Text = "Starting Web Chat turns on a small server on this laptop. It stays on while Move It is open, until you stop it.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
@@ -113,6 +116,8 @@ public sealed partial class MainWindow
             if (child is TextBlock text) { text.TextAlignment = TextAlignment.Center; text.HorizontalAlignment = HorizontalAlignment.Center; }
         }
         startBtn.HorizontalAlignment = HorizontalAlignment.Center;
+        qrBox.HorizontalAlignment = HorizontalAlignment.Center; qrBox.Margin = new Thickness(0, 6, 0, 6);
+        link.HorizontalAlignment = HorizontalAlignment.Stretch;
 
         // ----- chat screen -----
         var chatSub = new TextBlock { Style = ChatRes("MiCaption") };

@@ -195,6 +195,9 @@ internal fun MainActivity.headerIconButton(kind: String, desc: String, click: ()
  */
 internal fun MainActivity.winBigCard(icon: View, iconDp: Int, title: String, caption: String, titleSp: Float = 18f, click: () -> Unit): LinearLayout {
     val bg = box(Theme.card, Theme.R_BIG)
+    // OLED (pure black): a thick white border so the card stands out from the black screen
+    fun restStroke() { if (Theme.dark && Theme.oled) bg.setStroke(dp(2), Color.WHITE) else bg.setStroke(dp(1), Theme.line) }
+    restStroke()
     val big = tablet                                   // tablets: icon about 1.5x (max 112 dp), title 22 sp, caption 15 sp, padding 28 dp
     val ic = if (big) minOf((iconDp * 1.5f).toInt(), 112) else iconDp
     val pad = if (big) 28 else 18
@@ -210,7 +213,7 @@ internal fun MainActivity.winBigCard(icon: View, iconDp: Int, title: String, cap
         setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { bg.setStroke(dp(1), Theme.acc); if (!reduced) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110L).setInterpolator(Motion.decel).start() }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { bg.setStroke(dp(1), Theme.line); if (!reduced) v.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(Motion.settle).start() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { restStroke(); if (!reduced) v.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(Motion.settle).start() }
             }
             false
         }

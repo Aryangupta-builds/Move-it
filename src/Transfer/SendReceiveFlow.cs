@@ -141,6 +141,14 @@ public sealed partial class MainWindow
         spPaths.Add(path); ShareMeasure(path);
     }
 
+    // Ctrl+V reaches this page from the window too (the page itself may not have the keyboard focus)
+    Task SendPickPasteAsync(IReadOnlyList<Windows.Storage.IStorageItem> items)
+    {
+        foreach (var si in items) SpAdd(si.Path);
+        if (current == SendPickPage) RenderSendPick();
+        return Task.CompletedTask;
+    }
+
     async Task SpPaste()
     {
         try
@@ -148,7 +156,8 @@ public sealed partial class MainWindow
             var data = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
             if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
                 foreach (var si in await data.GetStorageItemsAsync()) SpAdd(si.Path);
-            else spNote = "Copy files or a folder first, then press Ctrl+V.";
+            else if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap)) SpAdd(await SavePastedPictureAsync(data));   // a copied picture or screenshot
+            else spNote = "Copy files, a folder or a picture first, then press Ctrl+V.";
         }
         catch { spNote = "Could not read the clipboard."; }
         if (current == SendPickPage) RenderSendPick();

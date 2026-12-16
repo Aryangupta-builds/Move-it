@@ -634,10 +634,11 @@ public sealed partial class MainWindow
                 status.Text = result; bar.Visibility = Visibility.Collapsed;
                 pick.IsEnabled = folderBtn.IsEnabled = find.IsEnabled = direct.IsEnabled = true; list.Visibility = Visibility.Visible;
                 // the finished (or failed) stage stays visible for a moment, then the choices come back
-                await Task.Delay(okEnd ? 2200 : 1500);
+                await Task.Delay(okEnd ? 900 : 1500);
                 try { stage.Stop(); } catch { }
                 ToolStageShow(null, false); headRow.Visibility = Visibility.Visible;
                 stageBox.Visibility = Visibility.Collapsed; cols.Visibility = Visibility.Visible;
+                if (okEnd) ShowTransferDone(result);   // green tick screen, then back to Home
             }
 
             pick.Click += async (_, _) =>
