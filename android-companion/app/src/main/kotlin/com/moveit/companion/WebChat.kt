@@ -168,6 +168,7 @@ object WebChat {
     @Synchronized fun startGlobal() {
         asker = ""; denied = false
         val s = server ?: return
+        if (globalWanted && (globalState == 1 || globalState == 2)) return   // a second tap must not kill the tunnel being made
         globalWanted = true
         try { tunnel?.stop() } catch (e: Exception) { }
         globalState = 1; publicUrl = null; globalNote = null

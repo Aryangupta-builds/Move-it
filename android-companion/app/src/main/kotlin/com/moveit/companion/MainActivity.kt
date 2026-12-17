@@ -1260,7 +1260,13 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         add(2, settingsGroup("Where files are saved", "") {
-            addView(label("Sent to a laptop: the folder chosen in the Move It laptop app.\nReceived files: Downloads/MOVE IT. If a name is already there, both are kept and the new one gets (1).", 13f, GREY, false), lp(top = 8))
+            addView(label("Sent to a laptop: the folder chosen in the Move It laptop app.\nIf a name is already there, both are kept and the new one gets (1).", 13f, GREY, false), lp(top = 8))
+            addView(actionRow("folder", "Folder for received files", SaveFolder.label(this@MainActivity)) {
+                showSheet("Folder for received files", "Now: " + SaveFolder.label(this@MainActivity), listOf(
+                    Triple("Choose another folder", true, { try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SaveFolder.REQ) } catch (e: Exception) { } }),
+                    Triple("Use Downloads/MOVE IT", false, { SaveFolder.set(this@MainActivity, null) }),
+                    Triple("Cancel", false, { })))
+            }, lp(top = 8))
         })
         add(2, settingsGroup("Storage on this ${deviceWord}", "") {
             val sf = try { android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path) } catch (e: Exception) { null }
@@ -1900,7 +1906,7 @@ class MainActivity : Activity() {
     }
 
     private fun fill(h: String?, p: String?, c: String?, go: Boolean) {
-        if (stage != 2) showStage(2)
+        if (stage != 2 && pairName == null) showStage(2)   // stay on the new pairing screen
         if (!h.isNullOrBlank()) hostEdit.setText(h)
         if (!p.isNullOrBlank()) portEdit.setText(p)
         if (!c.isNullOrBlank()) codeEdit.setText(c)
@@ -1915,6 +1921,7 @@ class MainActivity : Activity() {
         if (rq == ChatProfileUi.REQ_PHOTO) { ChatProfileUi.onResult(this, rs, data); return }
         if (rq == ChatLock.REQ) { ChatLock.onResult(rs == RESULT_OK); return }
         if (rq == SendSelectUi.REQ_FILES || rq == SendSelectUi.REQ_TREE) { SendSelectUi.current?.onResult(rq, rs, data); return }
+        if (rq == SaveFolder.REQ) { if (rs == RESULT_OK) data?.data?.let { SaveFolder.set(this, it); android.widget.Toast.makeText(this, "Received files go to " + SaveFolder.label(this), android.widget.Toast.LENGTH_LONG).show() }; return }
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }
         if (rq == 31) { smsFile = if (rs == RESULT_OK) data?.data else null; if (smsFile != null) smsAskDefault(); return }
         if (rq == 32) { smsAfterRole(); return }
@@ -2970,7 +2977,7 @@ class MainActivity : Activity() {
     /** Phase B4: the laptop answered the pairing but the connection itself failed: show it on the pairing screen with the way out */
     private fun showPairProblem(msg: String) {
         val name = pairName ?: return
-        if (c2v.visibility != View.VISIBLE) return   // the person already left the pairing page
+        if (c2v.visibility != View.VISIBLE && pageV?.visibility != View.VISIBLE) return   // the person already left the pairing page
         showPage("Send", { pairName = null; showSendDiscovery() }, wide = true) {
             titleV?.visibility = View.GONE
             val u = SendPairUi(this@MainActivity, this, name, onDevices = { pairName = null; showSendDiscovery() },
@@ -3089,25 +3096,10 @@ class MainActivity : Activity() {
         confirmPicked(list)
     }
 
-    /** Phone to PC: before anything is sent the person sees the laptop, the number of files and the total size, and can untick single files */
+    /** Phone to PC: the files are sent as soon as they are chosen; the laptop has already allowed this device */
     private fun confirmPicked(list: List<Job>) {
-        if (list.isEmpty()) { startPicked(list); return }
-        val head = list.size.toString() + " file(s), " + fmtBytes(list.sumOf { it.size })
-        val on = BooleanArray(list.size) { true }
-        val b = ChatSheet.Builder(this).setTitle("Send to $laptopName").setCancelable(false)
-        if (list.size > 300) {
-            b.setMessage(head + "\n\nThis is a large selection, so the single files are not listed.")
-        } else {
-            val names = Array(list.size) { i -> list[i].name + "  (" + fmtBytes(list[i].size) + ")" }
-            b.setTitle("Send to $laptopName: $head")
-            b.setMultiChoiceItems(names, on) { _, i, c -> on[i] = c }
-        }
-        b.setPositiveButton("Start Transfer") { _, _ ->
-            val keep = if (list.size > 300) list else list.filterIndexed { i, _ -> on[i] }
-            if (keep.isEmpty()) { say("No file is ticked."); pickMode = false; connected = false; showStage(0) } else startPicked(keep)
-        }
-        b.setNegativeButton("Cancel") { _, _ -> pickMode = false; connected = false; showStage(0) }
-        b.show()
+        if (list.isNotEmpty()) { showHome(); pickMode = true }   // the old pairing page must not stay behind the transfer
+        startPicked(list)
     }
 
     private fun startPicked(list: List<Job>) {

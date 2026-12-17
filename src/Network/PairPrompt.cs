@@ -54,25 +54,10 @@ public sealed partial class MainWindow
             pairDialogOpen = true;
             try
             {
-                var remember = new CheckBox { Content = $"Don't ask again for {who}", Margin = new Thickness(0, 12, 0, 0) };
-                var body = new StackPanel();
-                body.Children.Add(new TextBlock
-                {
-                    Text = $"{who} wants to send {count} file(s), {Fmt(total)}, to this laptop. Only allow it if it is your laptop. " +
-                           "You will not be asked again for this laptop until you stop receiving.",
-                    TextWrapping = TextWrapping.Wrap
-                });
-                body.Children.Add(remember);
-                var d = new ContentDialog
-                {
-                    XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Receive files?",
-                    Content = body,
-                    PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close, PrimaryButtonStyle = (Style)Application.Current.Resources["MiPrimaryButton"], CloseButtonStyle = (Style)Application.Current.Resources["MiButton"], CornerRadius = new CornerRadius(14)
-                };
-                d.Opened += (_, _) => d.Focus(FocusState.Programmatic);   // focus leaves the text box behind, so no on-screen keyboard pops up
-                var r = await d.ShowAsync();
-                if (r == ContentDialogResult.Primary && remember.IsChecked == true) TrustSender(who);
-                tcs.TrySetResult(r == ContentDialogResult.Primary);
+                var remember = new CheckBox { Content = $"Don't ask again for {who}", HorizontalAlignment = HorizontalAlignment.Center };
+                bool ok = await DevicePrompt(true, "Receive files?", $"{who} wants to send {count} file(s), {Fmt(total)}, to this laptop. Only allow it if it is your laptop.", remember);
+                if (ok && remember.IsChecked == true) TrustSender(who);
+                tcs.TrySetResult(ok);
             }
             catch { tcs.TrySetResult(false); }
             finally { pairDialogOpen = false; }
@@ -90,19 +75,46 @@ public sealed partial class MainWindow
             pairDialogOpen = true;
             try
             {
-                var d = new ContentDialog
-                {
-                    XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Connect a phone?",
-                    Content = new TextBlock { Text = who + " wants to connect to this laptop. Only allow it if it is your phone or tablet.", TextWrapping = TextWrapping.Wrap },
-                    PrimaryButtonText = "Allow", CloseButtonText = "Deny", DefaultButton = ContentDialogButton.Close, PrimaryButtonStyle = (Style)Application.Current.Resources["MiPrimaryButton"], CloseButtonStyle = (Style)Application.Current.Resources["MiButton"], CornerRadius = new CornerRadius(14)
-                };
-                d.Opened += (_, _) => d.Focus(FocusState.Programmatic);   // focus leaves the text box behind, so no on-screen keyboard pops up
-                var r = await d.ShowAsync();
-                tcs.TrySetResult(r == ContentDialogResult.Primary);
+                tcs.TrySetResult(await DevicePrompt(false, "Connect this device?", who + " wants to connect to this laptop. Only allow it if it is your phone or tablet.", null));
             }
             catch { tcs.TrySetResult(false); }
             finally { pairDialogOpen = false; }
         });
         return tcs.Task;
+    }
+
+    // Full-window popup on the theme background (pure black with OLED on), with the sender's platform logo
+    Task<bool> DevicePrompt(bool? windows, string title, string text, UIElement? extra)
+    {
+        var done = new TaskCompletionSource<bool>();
+        var logo = new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Data = (Microsoft.UI.Xaml.Media.Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Microsoft.UI.Xaml.Media.Geometry), windows == true
+                ? "M0,0 H11 V11 H0 Z M13,0 H24 V11 H13 Z M0,13 H11 V24 H0 Z M13,13 H24 V24 H13 Z"
+                : "F0 M2,11 A10,10 0 0 1 22,11 Z M7,7 H9 V9 H7 Z M15,7 H17 V9 H15 Z M2,13 H22 V23 H2 Z"),
+            Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(windows == true ? Windows.UI.Color.FromArgb(255, 0, 120, 212) : Windows.UI.Color.FromArgb(255, 61, 220, 132)),
+            Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Width = 88, Height = 88, HorizontalAlignment = HorizontalAlignment.Center
+        };
+        var panel = new StackPanel { Spacing = 16, MaxWidth = 420, Padding = new Thickness(24), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        var overlay = new Grid { Background = RootGrid.Background };
+        Button B(string label, string style, bool result)
+        {
+            var b = new Button { Content = label, Width = 160, Height = 44, CornerRadius = new CornerRadius(22), Style = (Style)Application.Current.Resources[style] };
+            b.CornerRadius = new CornerRadius(22);
+            b.Click += (_, _) => { RootGrid.Children.Remove(overlay); done.TrySetResult(result); };
+            return b;
+        }
+        if (windows != null) panel.Children.Add(logo);   // no logo for iPhone, Mac and unknown senders
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 26, HorizontalAlignment = HorizontalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+        if (extra != null) panel.Children.Add(extra);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center };
+        row.Children.Add(B("Deny", "MiButton", false));
+        row.Children.Add(B("Allow", "MiPrimaryButton", true));
+        panel.Children.Add(row);
+        overlay.Children.Add(panel);
+        Grid.SetRowSpan(overlay, 10); Grid.SetColumnSpan(overlay, 10); Canvas.SetZIndex(overlay, 1000);
+        RootGrid.Children.Add(overlay);
+        return done.Task;
     }
 }

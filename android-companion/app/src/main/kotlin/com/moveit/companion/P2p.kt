@@ -697,7 +697,7 @@ class P2pReceiver(
             return Sink(os) { ok ->
                 try { os.close() } catch (e: Exception) { }
                 try {
-                    if (ok) { val v = ContentValues(); v.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(uri, v, null, null) }
+                    if (ok) { val v = ContentValues(); v.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(uri, v, null, null); SaveFolder.move(ctx, uri, name, rel) }
                     else cr.delete(uri, null, null)
                 } catch (e: Exception) { }
             }
@@ -709,7 +709,7 @@ class P2pReceiver(
         var f = File(dir, name); var n = 1
         while (f.exists()) { f = File(dir, "$base ($n)$ext"); n++ }
         val os = FileOutputStream(f)
-        return Sink(os) { ok -> try { os.close() } catch (e: Exception) { }; if (!ok) f.delete() }
+        return Sink(os) { ok -> try { os.close() } catch (e: Exception) { }; if (!ok) f.delete() else SaveFolder.move(ctx, Uri.fromFile(f), name, rel) }
     }
 
     // ---------- unfinished files (".moveit-part"): their paths are listed in an app-private file ----------
@@ -781,7 +781,7 @@ class P2pReceiver(
             val pfd = cr.openFileDescriptor(uri, "rw") ?: throw IOException("Could not open the file for writing.")
             os = FileOutputStream(pfd.fileDescriptor)
             close = { try { pfd.close() } catch (e: Exception) { } }
-            publish = { val v = ContentValues(); v.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(uri, v, null, null) }
+            publish = { val v = ContentValues(); v.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(uri, v, null, null); SaveFolder.move(ctx, uri, name, rel) }
         } else {
             val dir = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, folder)
             dir.mkdirs()
@@ -794,6 +794,7 @@ class P2pReceiver(
                 var n = 0; var f = numbered(dir, name, 0)
                 while (f.exists()) f = numbered(dir, name, ++n)
                 if (!part.renameTo(f)) throw IOException("could not be renamed")
+                SaveFolder.move(ctx, Uri.fromFile(f), name, rel)
             }
         }
         try { os.channel.truncate(offset); os.channel.position(offset) } catch (e: Exception) { close(); throw e }

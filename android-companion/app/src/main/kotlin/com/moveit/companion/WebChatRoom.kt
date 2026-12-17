@@ -133,7 +133,19 @@ internal class WebChatRoom(private val a: MainActivity, private val attach: (and
                 }
                 val ink = if (mine) -1 else Theme.ink
                 if (!mine && prev != m.from) addView(a.label(m.from, 12f, Theme.acc, true))
-                addView(a.label(body, 15f, ink).apply { maxWidth = maxW })
+                val copy = android.view.View.OnLongClickListener {
+                    (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("message", m.text))
+                    android.widget.Toast.makeText(a, "Message copied", android.widget.Toast.LENGTH_SHORT).show(); true
+                }
+                addView(a.label(body, 15f, ink).apply {
+                    maxWidth = maxW
+                    if (!file) {
+                        android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
+                        setLinkTextColor(if (mine) 0xFFD6EBFF.toInt() else 0xFF4EA1FF.toInt())
+                        setOnLongClickListener(copy)
+                    }
+                })
+                if (!file) setOnLongClickListener(copy)
                 addView(a.label(time, 10f, if (mine) -1 else Theme.grey).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.END })
                 if (file) setOnClickListener { save(m.text) }
             }

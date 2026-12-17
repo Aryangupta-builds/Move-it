@@ -76,6 +76,7 @@ public partial class WebShare
     // set by the main window: shows "Connect a phone? Allow / Deny" on the laptop (used by /pair, no code or QR needed on the same network)
     public Func<string, string, Task<bool>>? AskPair { get; set; }   // (phone name, phone IP)
     public Func<string, int, long, string, Task<bool>>? ApproveUpload { get; set; }   // (sender, file count, total size, first file name): asked once per batch (RECEIVE > Website > From anywhere); null = no question
+    public static bool? SenderIsWindows;   // platform of the browser asking to upload, for the popup logo
     int pairBusy;
     long useClock;   // under gate: orders entries for least-recently-used eviction
     static void EvictOldest<T>(Dictionary<string, T> d, int cap, Func<T, long> used) { while (d.Count >= cap) d.Remove(d.MinBy(x => used(x.Value)).Key); }
@@ -380,7 +381,7 @@ public partial class WebShare
     async Task<bool> UploadApproved(string batchId, Dictionary<string, string> h, string ua)
     {
         var b = GetBatch(batchId); Task<bool> t;
-        lock (gate) { b.Ask ??= ApproveUpload!(Describe(ua).name, (int)Num(h, "x-count"), Math.Max(0, Num(h, "x-batchtotal")), h.GetValueOrDefault("x-name", "")); t = b.Ask; }   // parallel uploads of one batch share one question
+        lock (gate) { SenderIsWindows = ua.Contains("Windows") ? true : ua.Contains("Android") ? false : null; b.Ask ??= ApproveUpload!(Describe(ua).name, (int)Num(h, "x-count"), Math.Max(0, Num(h, "x-batchtotal")), h.GetValueOrDefault("x-name", "")); t = b.Ask; }   // parallel uploads of one batch share one question
         try { return await t.WaitAsync(TimeSpan.FromSeconds(90)); } catch { return false; }
     }
 

@@ -82,14 +82,9 @@ public sealed partial class MainWindow
                 panel.Children.Add(new TextBlock { Text = $"{from} wants to send {(count > 0 ? count + " file(s)" : "files")}, {Fmt(total)}, to this laptop.", TextWrapping = TextWrapping.Wrap });
                 if (name != "") panel.Children.Add(new TextBlock { Text = "First file: " + name, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
                 panel.Children.Add(new TextBlock { Text = "Nothing is saved until you accept. Only accept it if you expect it.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
-                var d = new ContentDialog
-                {
-                    XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme, Title = "Accept these files?", Content = panel,
-                    PrimaryButtonText = "Accept", CloseButtonText = "Decline", DefaultButton = ContentDialogButton.Primary,
-                    PrimaryButtonStyle = (Style)Application.Current.Resources["MiPrimaryButton"], CloseButtonStyle = (Style)Application.Current.Resources["MiButton"], CornerRadius = new CornerRadius(14)
-                };
-                d.Opened += (_, _) => d.Focus(FocusState.Programmatic);
-                tcs.TrySetResult(await d.ShowAsync() == ContentDialogResult.Primary);
+                bool? windows = WebShare.SenderIsWindows;
+                panel.HorizontalAlignment = HorizontalAlignment.Center;
+                tcs.TrySetResult(await DevicePrompt(windows, "Accept these files?", "", panel));
             }
             catch { tcs.TrySetResult(false); }
             finally { pairDialogOpen = false; }

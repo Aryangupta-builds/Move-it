@@ -777,7 +777,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
         val free = P2p.freeBytes()
         if (free >= 0 && r.bytes > free) box.addView(text("Only " + a.fmtBytes(free) + " is free on this ${a.deviceWord}. It may not all fit.", 13f, 0xFFF59E0B.toInt(), true).apply { setPadding(0, a.dp(12), 0, 0) })
-        box.addView(text(if (r.migrate) "Files go into the same folders as on the old phone. Nothing is deleted or overwritten." else "Saved in Downloads/MOVE IT.", 12f, Theme.grey).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(16)) })
+        box.addView(text(if (r.migrate) "Files go into the same folders as on the old phone. Nothing is deleted or overwritten." else "Saved in " + SaveFolder.label(a) + ".", 12f, Theme.grey).apply { gravity = Gravity.CENTER; setPadding(0, a.dp(12), 0, a.dp(16)) })
 
         // two buttons side by side: Reject (red outline) and Accept (filled)
         val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
@@ -865,7 +865,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         } catch (e: Exception) { badge.scaleX = 1f; badge.scaleY = 1f; badge.alpha = 1f }
         val who = if (device.isNotEmpty()) device else "the other device"
         host.addView(text(if (sending) "Sent to $who" else "${res.saved} file(s) received from $who", 16f, Theme.ink, true).apply { gravity = Gravity.CENTER })
-        if (!sending) host.addView(text("Saved in Downloads/MOVE IT", 13f, Theme.grey).apply { gravity = Gravity.CENTER })
+        if (!sending) host.addView(text("Saved in " + SaveFolder.label(a), 13f, Theme.grey).apply { gravity = Gravity.CENTER })
         if (!sending) host.addView(a.primaryButton("View received files") {
             try { a.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) { }
         }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(24); it.bottomMargin = a.dp(8) })
@@ -906,7 +906,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         host.addView(BigLogoView(a, if (!sending && lastFromPc) "windows" else "android"), LinearLayout.LayoutParams(a.dp(64), a.dp(64)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = a.dp(8); it.bottomMargin = a.dp(8) })
         host.addView(text(if (sending) "Sent to $device" else "Received from $device", 16f, Theme.ink, true).apply { gravity = Gravity.CENTER })
         val sub = (if (res.message.isNotEmpty()) res.message + "\n" else "") +
-            (if (!sending) (if (full) "Files are in the same folders as on the old phone." else "Saved in Downloads/MOVE IT.") else "")
+            (if (!sending) (if (full) "Files are in the same folders as on the old phone." else "Saved in " + SaveFolder.label(a) + ".") else "")
         if (sub.isNotBlank()) host.addView(text(sub.trim(), 13f, Theme.grey).apply { gravity = Gravity.CENTER })
         val pillText = if (res.kind == 1) (if (res.failed > 0) "Completed with problems" else "Completed") else if (res.kind == 3) "Cancelled" else "Failed"   // Phase B6
         host.addView(text(pillText, 12f, badgeCol, true).apply { gravity = Gravity.CENTER; setPadding(a.dp(12), a.dp(4), a.dp(12), a.dp(4)); background = GradientDrawable().apply { cornerRadius = a.dp(12).toFloat(); setColor((badgeCol and 0x00FFFFFF) or 0x22000000) } },
