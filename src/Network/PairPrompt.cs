@@ -83,6 +83,28 @@ public sealed partial class MainWindow
         return tcs.Task;
     }
 
+    Grid? allowWait;
+
+    // After Allow the popup stays as a plain waiting screen until the transfer view is ready, so the QR page never shows through
+    void HoldAfterAllow(Grid overlay, StackPanel panel)
+    {
+        CloseAllowWait();
+        allowWait = overlay;
+        panel.Children.Clear();
+        panel.Children.Add(new ProgressRing { IsActive = true, Width = 56, Height = 56, HorizontalAlignment = HorizontalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = "Allowed. Starting the transfer…", FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center });
+        var cancel = new Button { Content = "Cancel", Width = 160, Height = 44, HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["MiButton"] };
+        cancel.Click += (_, _) => { CloseAllowWait(); StopAll(); RxSessionCancel(); ShowPage(HomePage); };
+        panel.Children.Add(cancel);
+        _ = Task.Delay(30000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { if (allowWait == overlay) CloseAllowWait(); }));
+    }
+
+    void CloseAllowWait()
+    {
+        if (allowWait != null) RootGrid.Children.Remove(allowWait);
+        allowWait = null;
+    }
+
     // Full-window popup on the theme background (pure black with OLED on), with the sender's platform logo
     Task<bool> DevicePrompt(bool? windows, string title, string text, UIElement? extra)
     {
@@ -91,7 +113,7 @@ public sealed partial class MainWindow
         {
             Data = (Microsoft.UI.Xaml.Media.Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Microsoft.UI.Xaml.Media.Geometry), windows == true
                 ? "M0,0 H11 V11 H0 Z M13,0 H24 V11 H13 Z M0,13 H11 V24 H0 Z M13,13 H24 V24 H13 Z"
-                : "F0 M2,11 A10,10 0 0 1 22,11 Z M7,7 H9 V9 H7 Z M15,7 H17 V9 H15 Z M2,13 H22 V23 H2 Z"),
+                : "F1 M2,19 A10,10 0 0 1 22,19 Z M5.4,5 L6.8,4.2 L9.7,9.2 L8.3,10 Z M17.2,4.2 L18.6,5 L15.7,10 L14.3,9.2 Z M6.8,14.5 a1.2,1.2 0 1 0 2.4,0 a1.2,1.2 0 1 0 -2.4,0 Z M14.8,14.5 a1.2,1.2 0 1 0 2.4,0 a1.2,1.2 0 1 0 -2.4,0 Z"),
             Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(windows == true ? Windows.UI.Color.FromArgb(255, 0, 120, 212) : Windows.UI.Color.FromArgb(255, 61, 220, 132)),
             Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Width = 88, Height = 88, HorizontalAlignment = HorizontalAlignment.Center
         };
@@ -101,7 +123,7 @@ public sealed partial class MainWindow
         {
             var b = new Button { Content = label, Width = 160, Height = 44, CornerRadius = new CornerRadius(22), Style = (Style)Application.Current.Resources[style] };
             b.CornerRadius = new CornerRadius(22);
-            b.Click += (_, _) => { RootGrid.Children.Remove(overlay); done.TrySetResult(result); };
+            b.Click += (_, _) => { if (result && current == RxPage) HoldAfterAllow(overlay, panel); else RootGrid.Children.Remove(overlay); done.TrySetResult(result); };
             return b;
         }
         if (windows != null) panel.Children.Add(logo);   // no logo for iPhone, Mac and unknown senders

@@ -39,6 +39,7 @@ public sealed partial class MainWindow
             if (closed) return; closed = true; transferDoneOpen = false;
             try { RootGrid.Children.Remove(overlay); } catch { }
             if (current == ToolPage) CloseToolPage();
+            if (current == RxPage) { savedTo = ""; StopAll(); }   // received: end the receive session before Home
             ShowPage(HomePage);
         }
         done.Click += (_, _) => Close();

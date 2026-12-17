@@ -1262,9 +1262,10 @@ class MainActivity : Activity() {
         add(2, settingsGroup("Where files are saved", "") {
             addView(label("Sent to a laptop: the folder chosen in the Move It laptop app.\nIf a name is already there, both are kept and the new one gets (1).", 13f, GREY, false), lp(top = 8))
             addView(actionRow("folder", "Folder for received files", SaveFolder.label(this@MainActivity)) {
-                showSheet("Folder for received files", "Now: " + SaveFolder.label(this@MainActivity), listOf(
-                    Triple("Choose another folder", true, { try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SaveFolder.REQ) } catch (e: Exception) { } }),
-                    Triple("Use Downloads/MOVE IT", false, { SaveFolder.set(this@MainActivity, null) }),
+                showSheet("Folder for received files", "Now: " + SaveFolder.label(this@MainActivity) + ". Android does not let the folder picker select Download itself, so use the Download option here.", listOf(
+                    Triple("Download (default)", SaveFolder.label(this@MainActivity) == "Download", { SaveFolder.set(this@MainActivity, null) }),
+                    Triple("Download/MOVE IT", SaveFolder.label(this@MainActivity) == "Download/MOVE IT", { SaveFolder.useMoveIt(this@MainActivity) }),
+                    Triple("Other folder… (make a new one if asked)", false, { try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SaveFolder.REQ) } catch (e: Exception) { } }),
                     Triple("Cancel", false, { })))
             }, lp(top = 8))
         })

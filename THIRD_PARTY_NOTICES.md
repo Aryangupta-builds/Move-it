@@ -13,3 +13,8 @@ Move It uses the components below. Each remains under its own license and belong
 | Kotlin standard library | Android app | Apache 2.0 | https://github.com/JetBrains/kotlin |
 | React and React DOM 18.3.1 | Website | MIT | https://github.com/facebook/react |
 | Geist and Geist Mono fonts | Website | SIL Open Font License 1.1 | https://github.com/vercel/geist-font |
+
+## cloudflared (optional, Android)
+
+Copyright (c) Cloudflare, Inc. Apache License 2.0. https://github.com/cloudflare/cloudflared
+Shipped only when libcloudflared.so is built into the APK.

@@ -19,8 +19,8 @@ public sealed partial class MainWindow
     /// the two extra choices on the first step of the card
     void ChatServerChoices(ChatPairFlow f, StackPanel list)
     {
-        list.Children.Add(ChatPairChoice("\uE710", "Create server", "A place for many devices on the same network. You approve who joins.", () => { f.Mode = "server-create"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Create"));
-        list.Children.Add(ChatPairChoice("\uE716", "Join server", "Join code, server link, or a QR for one device.", () => { f.Mode = "server-join"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Join"));
+        list.Children.Add(ChatPairChoice("\uE710", "Create server", "Start a chat room for your devices.", () => { f.Mode = "server-create"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Create"));
+        list.Children.Add(ChatPairChoice("\uE716", "Join server", "Enter the code from the admin.", () => { f.Mode = "server-join"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Join"));
         foreach (var g in MyServers())
         {
             var id = g.Id;
@@ -33,9 +33,10 @@ public sealed partial class MainWindow
         if (f.Mode == "server-create")
         {
             card.Children.Add(ChatPairTitle("Create server"));
-            card.Children.Add(ChatPairHelp("This is a Local server: members must be on the same network. This laptop is the admin and must be running Move It with Local Chat open."));
+            card.Children.Add(ChatPairHelp("Give it a name. Keep Move It open, on the same Wi-Fi."));
             var name = new TextBox { PlaceholderText = "Server name", MaxLength = 60, CornerRadius = new CornerRadius(8), MinHeight = 42 };
             AutomationProperties.SetName(name, "Server name");
+            name.KeyDown += async (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; await ChatServerCreate(f, name.Text); } };
             card.Children.Add(name);
             card.Children.Add(ChatPairButtons(ChatPairSecondary("Back", () => ChatPairBack(f)), ChatPairPrimary("Create", async () => await ChatServerCreate(f, name.Text))));
             return;
@@ -44,7 +45,7 @@ public sealed partial class MainWindow
         if (f.Mode == "server-join")
         {
             card.Children.Add(ChatPairTitle("Join server"));
-            card.Children.Add(ChatPairHelp("Ask the admin for the join code. Use the same Wi-Fi as the admin."));
+            card.Children.Add(ChatPairHelp("Type or paste the join code. Use the same Wi-Fi."));
             var box = new TextBox { PlaceholderText = "XXXX-XXXX-XXXX-XXXX", CornerRadius = new CornerRadius(8), MinHeight = 42 };
             async Task Join()
             {
@@ -56,8 +57,10 @@ public sealed partial class MainWindow
             box.KeyDown += async (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; await Join(); } };
             card.Children.Add(box);
             card.Children.Add(ChatPairButtons(ChatPairSecondary("Back", () => ChatPairBack(f)), ChatPairPrimary("Join", async () => await Join())));
-            card.Children.Add(ChatPairSecondary("Show my QR (phone scans it)", async () => await ChatPairHost(f)));
-            card.Children.Add(ChatPairSecondary("Show my QR (for a server admin)", async () => await ChatPairOffer(f)));
+            var more = new StackPanel { Spacing = 8 };
+            more.Children.Add(ChatPairSecondary("Show my QR (phone scans it)", async () => await ChatPairHost(f)));
+            more.Children.Add(ChatPairSecondary("Show my QR (for a server admin)", async () => await ChatPairOffer(f)));
+            card.Children.Add(new Expander { Header = "Other ways to join (QR)", Content = more, HorizontalAlignment = HorizontalAlignment.Stretch });
             return;
         }
 

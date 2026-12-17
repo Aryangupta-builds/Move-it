@@ -38,8 +38,8 @@ public sealed partial class MainWindow
             chatProfileNote = new TextBlock { Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap };
 
             var side = new StackPanel { Spacing = 10 };
-            side.Children.Add(new TextBlock { Text = "Your profile", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            side.Children.Add(new TextBlock { Text = "Paired devices show this name and photo for this laptop. They are sent only over the encrypted chat connection, together with the kind of device (a laptop), so the other device shows the right icon. A nickname that someone sets for you on their device always wins there.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+            
+            side.Children.Add(new TextBlock { Text = "Paired devices see this name and photo (sent encrypted). A nickname they set for you wins.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
             side.Children.Add(chatProfileName);
             side.Children.Add(buttons);
             side.Children.Add(chatProfileNote);

@@ -80,7 +80,7 @@ public sealed partial class MainWindow
             void Paint()
             {
                 rows.Children.Clear();
-                if (shown.Count == 0) { rows.Children.Add(ATb("Nothing matches. Try another word.", "MiBody", 0.8, true)); return; }
+                if (shown.Count == 0) { rows.Children.Add(ATb("No results. Try another word.", "MiBody", 0.8, true)); return; }
                 for (int i = 0; i < shown.Count; i++)
                 {
                     int idx = i; var it = shown[i];
@@ -90,7 +90,7 @@ public sealed partial class MainWindow
                     g.Children.Add(ATile(it.Glyph, it.Tile, 40));
                     var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
                     tx.Children.Add(ATb(it.Title, "MiSubhead", 1, false));
-                    tx.Children.Add(ATb(it.Caption, "MiCaption", 0.8, false));
+                    var cap = ATb(it.Caption, "MiCaption", 0.8, false); cap.TextWrapping = TextWrapping.Wrap; cap.MaxWidth = 380; tx.Children.Add(cap);
                     Grid.SetColumn(tx, 1); g.Children.Add(tx);
                     var b = new Button { Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(16), IsTabStop = false,
                         Background = idx == sel ? new SolidColorBrush(Windows.UI.Color.FromArgb(40, 120, 150, 255)) : new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -101,8 +101,10 @@ public sealed partial class MainWindow
             }
             void Filter()
             {
-                var words = box.Text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                shown = all.Where(x => words.All(w => (x.Title + " " + x.Caption + " " + x.Words).Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+                var words = SearchText.Words(box.Text);
+                shown = box.Text.Trim().Length == 0 ? all
+                    : HelpFor(box.Text).Take(3).Select(h => new PaletteItem("\uE897", "TileAmber", h.Question, h.Answer, "", h.Open))
+                        .Concat(words.Length == 0 ? Enumerable.Empty<PaletteItem>() : all.Where(x => SearchText.Matches(words, x.Title + " " + x.Caption + " " + x.Words))).ToList();
                 sel = 0; Paint();
             }
             void Pick(int i)

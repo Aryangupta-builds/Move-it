@@ -9,7 +9,7 @@ public sealed partial class MainWindow
 {
     bool settingsNavBusy;
 
-    StackPanel[] SettingsSections() => new[] { SecGeneral, SecAppearance, SecConnection, SecTransfers, SecCleanup, SecBackup, SecApps, SecSync, SecLink, SecChat, SecAbout };
+    StackPanel[] SettingsSections() => new[] { SecGeneral, SecAppearance, SecConnection, SecTransfers, SecBackup, SecApps, SecChat, SecAbout };
 
     void ShowSettingsSection(int index)
     {
@@ -45,7 +45,7 @@ public sealed partial class MainWindow
     }
 
     // ---- search: reads the texts of every section (also the hidden ones), so new settings are found without a list to maintain
-    sealed record SettingHit(string Label, string Words, int Section, FrameworkElement Target)
+    sealed record SettingHit(string Label, string Words, int Section, FrameworkElement? Target, Action? Open = null)
     {
         public override string ToString() => Label;
     }
@@ -53,7 +53,7 @@ public sealed partial class MainWindow
     List<SettingHit> FindSettings(string query)
     {
         var hits = new List<SettingHit>();
-        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = SearchText.Words(query);
         if (words.Length == 0) return hits;
         var all = SettingsSections();
         for (int i = 0; i < all.Length; i++)
@@ -63,7 +63,7 @@ public sealed partial class MainWindow
             {
                 if (string.IsNullOrWhiteSpace(title)) return;
                 var text = title + " " + more + " " + section;
-                if (words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                if (SearchText.Matches(words, text))
                     hits.Add(new SettingHit(title + "  \u203A  " + section, text, i, el));
             }
             void Walk(object? o)
@@ -83,18 +83,25 @@ public sealed partial class MainWindow
             }
             Walk(all[i]);
         }
-        return hits.DistinctBy(h => h.Label).Take(12).ToList();
+        var help = HelpFor(query).Take(3).Select(h => new SettingHit("Help: " + h.Question + "  \u203A  " + h.Answer, "", -1, null, h.Open));
+        return help.Concat(hits.DistinctBy(h => h.Label)).Take(12).ToList();
     }
 
     void SetSearch_TextChanged(AutoSuggestBox box, AutoSuggestBoxTextChangedEventArgs e)
     {
-        if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) box.ItemsSource = FindSettings(box.Text);
+        if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) {
+            var found = FindSettings(box.Text);
+            if (found.Count == 0 && box.Text.Trim().Length > 0) found.Add(new SettingHit("No results", "", -1, null));
+            box.ItemsSource = found;
+        }
     }
 
     void SetSearch_Submitted(AutoSuggestBox box, AutoSuggestBoxQuerySubmittedEventArgs e)
     {
         var hit = e.ChosenSuggestion as SettingHit ?? FindSettings(box.Text).FirstOrDefault();
         if (hit == null) return;
+        if (hit.Open != null) { ShowPage(HomePage); DispatcherQueue.TryEnqueue(() => hit.Open()); return; }
+        if (hit.Target == null) return;
         ShowSettingsSection(hit.Section);
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => hit.Target.StartBringIntoView());
     }

@@ -808,7 +808,7 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
 
     fun start() { Thread({ run() }, "moveit-tunnel").also { it.isDaemon = true }.start() }
 
-    fun stop() { stopped = true; close() }
+    fun stop() { stopped = true; proc?.destroy(); close() }
 
     private fun close() { for (s in sessions) { try { s.disconnect() } catch (e: Exception) { } }; sessions.clear() }   // also closes the channels
 
@@ -830,7 +830,37 @@ class LinkTunnel(private val localPort: Int, private val result: (String?, Strin
      * All tunnel services are asked at the same moment; the first one that gives an address wins and the others are closed.
      * (Before, they were tried one after the other, 15 s + 20 s each, so a slow first service delayed everything by minutes.)
      */
+    @Volatile private var proc: Process? = null
+
+    /** Cloudflare quick tunnel, when the APK carries libcloudflared.so (tools/build-cloudflared-android.sh). false = not there or no address: use the SSH services. */
+    private fun cloudflared(): Boolean {
+        val bin = (LinkTunnel::class.java.classLoader as? dalvik.system.BaseDexClassLoader)?.findLibrary("cloudflared") ?: return false
+        return try {
+            step = "cloudflare: connecting"
+            TunnelLog.add("---- new try (cloudflared) ----")
+            val p = ProcessBuilder(bin, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://127.0.0.1:$localPort").redirectErrorStream(true).start()
+            proc = p
+            if (stopped) { p.destroy(); return true }
+            val got = java.util.concurrent.atomic.AtomicBoolean(false)
+            Thread { try { Thread.sleep(30000) } catch (e: InterruptedException) { }; if (!got.get()) p.destroy() }.also { it.isDaemon = true }.start()
+            var url: String? = null
+            val addr = Regex("https://(?!api\\.)[a-z0-9-]+\\.trycloudflare\\.com")
+            try {
+                p.inputStream.bufferedReader().forEachLine { line ->
+                    if (!got.get()) TunnelLog.add(line.takeLast(200))
+                    if (url == null) url = addr.find(line)?.value
+                    // the address is useful only once the connection to Cloudflare is registered
+                    if (url != null && "Registered tunnel connection" in line && got.compareAndSet(false, true)) { usedName = "cloudflare"; result(url, null) }
+                }
+            } catch (e: java.io.IOException) { }   // destroyed
+            p.destroy()
+            if (got.get() && !stopped) result(null, "the public link dropped (cloudflare)")
+            got.get() || stopped
+        } catch (e: Exception) { TunnelLog.add("cloudflared could not run: " + e.message); false }
+    }
+
     private fun run() {
+        if (cloudflared()) return
         val won = java.util.concurrent.atomic.AtomicBoolean(false)
         val whys = java.util.concurrent.ConcurrentHashMap<Int, String>()
         val latch = java.util.concurrent.CountDownLatch(HOSTS.size)

@@ -713,6 +713,34 @@ public sealed partial class MainWindow
         return new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(10), Background = ChatPChip, Child = col };
     }
 
+    TextBox? chatTypeBox; bool chatTypeHooked;
+
+    // like WhatsApp: with a conversation open, typing goes to the message box without clicking it first
+    void ChatTypeToFocus(TextBox box)
+    {
+        chatTypeBox = box;
+        box.Loaded += (_, _) => { if (ChatMayTakeFocus(box)) box.Focus(FocusState.Programmatic); };
+        if (chatTypeHooked) return; chatTypeHooked = true;
+        RootGrid.PreviewKeyDown += (_, e) =>
+        {
+            var k = (int)e.Key;
+            bool printable = (k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9') || (k >= 96 && k <= 111) || (k >= 186 && k <= 222);
+            if (!printable || chatTypeBox is not { } b) return;
+            bool Down(Windows.System.VirtualKey v) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(v).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+            if (Down(Windows.System.VirtualKey.Control) || Down(Windows.System.VirtualKey.Menu) || Down(Windows.System.VirtualKey.LeftWindows)) return;
+            if (ChatMayTakeFocus(b)) b.Focus(FocusState.Programmatic);   // not handled: the key then types into the box
+        };
+    }
+
+    bool ChatMayTakeFocus(TextBox box)
+    {
+        if (!box.IsLoaded || !box.IsEnabled || box.XamlRoot == null) return false;
+        if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(box.XamlRoot).Count > 0) return false;
+        for (DependencyObject? d = box; d != null; d = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(d))
+            if (d is UIElement { Visibility: Visibility.Collapsed }) return false;
+        return Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(box.XamlRoot) is not (TextBox or PasswordBox or RichEditBox or ComboBox or AutoSuggestBox);
+    }
+
     /// the message box: Enter starts a new line, Ctrl+Enter sends (a plain Enter would also fire while a Hindi or other input method is still composing a word). The length is counted in the
     /// same unit the limit uses; a message over the limit is not cut: Send stays off and the line below says by how much. The draft is kept per conversation.
     (TextBox Box, TextBlock Hint) ChatComposer(string placeholder, string draftKey, Button send, bool allowed)
@@ -740,6 +768,7 @@ public sealed partial class MainWindow
             if (send.IsEnabled) new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(send).Invoke();
         };
         Update();
+        ChatTypeToFocus(box);
         return (box, hint);
     }
 

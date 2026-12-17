@@ -14,6 +14,7 @@ android {
         versionName = "2.0.0"
     }
     buildFeatures { buildConfig = true }
+    packaging { jniLibs { useLegacyPackaging = true } }   // libcloudflared.so must be unpacked on disk to be run
     // Two ways to ship the same app (same package ID and the same signing keys):
     //   full  = the sideloaded APK from GitHub: every migration feature (texts, call log, app list, all-files access, app install)
     //   store = the Google Play build: none of Play's restricted permissions (see src/store/AndroidManifest.xml); file pickers only

@@ -31,6 +31,9 @@ public sealed partial class MainWindow
         ("Keep in sync and safe", new[]
         {
             new UtilItem("\uE895", "Folder Sync", "Keeps two folders the same. It only runs when you start it.", "TileTeal", "#FF11998E", "#FF38EF7D", Sync_Click),
+            new UtilItem("\uE9D9", "Folder Sync dashboard", "Run, pause or stop your saved pairs and see history.", "TileTeal", "#FF11998E", "#FF38EF7D", SyncDash_Click),
+            new UtilItem("\uE968", "Folder Sync with the other laptop", "Sync a folder over the Move It connection.", "TileBlue", "#FF2F80ED", "#FF56CCF2", SyncRemote_Click),
+            new UtilItem("\uE73E", "Allow Folder Sync on this laptop", "Let the other laptop sync with one folder here.", "TileGreen", "#FF16A34A", "#FF4ADE80", AllowSync_Click),
             new UtilItem("\uE78C", "Back up to an external drive", "Copies your important folders to a USB drive.", "TileGreen", "#FF16A34A", "#FF4ADE80", DriveBackup_Click),
             new UtilItem("\uE777", "Restore a backup", "Brings files back from an earlier backup.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", BackupRestore_Click),
         }),

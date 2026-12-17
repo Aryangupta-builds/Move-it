@@ -115,6 +115,7 @@ public sealed partial class MainWindow : Window
 
     void ShowPage(Grid page)
     {
+        if (page != RxPage) CloseAllowWait();
         // Settings / History are side pages: remember the real page we came from, not each other
         if (current != null && current != page && current != SettingsPage && current != HistoryPage && current != SoftwarePage && current != ToolPage) previous = current;
         current = page;
@@ -1302,6 +1303,7 @@ public sealed partial class MainWindow : Window
         ShowRxResult(false); InstallBtn.Visibility = Visibility.Collapsed;
         RxProgCard.Visibility = Visibility.Visible; RxCancelBtn.Visibility = Visibility.Visible; RxCancelBtn.IsEnabled = true;
         RxStatus.Text = $"Receiving from {(peerName == "" ? "device" : peerName)}…"; SetRxState("Receiving");
+        CloseAllowWait();
     }
 
     void OnRxEvent(RxEvent ev)
@@ -1322,6 +1324,7 @@ public sealed partial class MainWindow : Window
                 ShowRxLive(true); rxPanelOk = false; ShowRxPanel(false); Particle.Start(); Particle.SetDevice(peerType); Particle.Connect();
                 if (phoneMode) { ShowWaitingForFiles(); rxPollTimer.Start(); }   // phone: the details panel is there from the first second
                 RxStatus.Text = ev.Message; SetRxState("Connected");
+                CloseAllowWait();
                 break;
             case RxState.Receiving:
                 if (!rxReceiving) EnterReceiving();
@@ -1333,6 +1336,7 @@ public sealed partial class MainWindow : Window
 
     void FinishRx(RxEvent ev)
     {
+        CloseAllowWait();
         bool was = rxReceiving;
         if (!(ev.State == RxState.Disconnected && !was)) RxSessionFinish(ev);
         if (ev.Device != "") peerName = ev.Device;
@@ -1374,7 +1378,7 @@ public sealed partial class MainWindow : Window
             MarkTransferred();
             SetRxState("Complete"); RxStatus.Text = "Complete";
             RxAgainBtn.Content = "Receive more";
-            _ = OfferClipboardThen(files, st, peerName, () => SaveReceivedAsync(files.Count, st, gen));   // asks where to save, then moves the files there
+            _ = OfferClipboardThen(files, st, peerName, () => SaveReceivedAsync(files.Count, st, gen, ev.Problems is not { Count: > 0 }));   // saves to the default folder
         }
         else
         {
@@ -1399,32 +1403,11 @@ public sealed partial class MainWindow : Window
     }
 
     // After a COMPLETE transfer: ask where to save, then move the files from the staging folder.
-    async Task SaveReceivedAsync(int count, string stageDir, int gen)
+    async Task SaveReceivedAsync(int count, string stageDir, int gen, bool allSaved)
     {
         string target = dest;
         try
         {
-            if (stageDir != "" && count > 0 && !dialogOpen)
-            {
-                dialogOpen = true;
-                try
-                {
-                    var dlg = new ContentDialog
-                    {
-                        Title = "Where should we save the files?",
-                        Content = new TextBlock { Text = $"{count} file{(count == 1 ? "" : "s")} received.\nDefault folder:\n{dest}", TextWrapping = TextWrapping.Wrap },
-                        PrimaryButtonText = "Save to default folder", SecondaryButtonText = "Choose another folder…",
-                        DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
-                    };
-                    if (await dlg.ShowAsync() == ContentDialogResult.Secondary)
-                    {
-                        var picker = Init(new FolderPicker()); picker.FileTypeFilter.Add("*");
-                        var f = await picker.PickSingleFolderAsync();
-                        if (f != null) target = f.Path;
-                    }
-                }
-                finally { dialogOpen = false; }
-            }
             var (mode, note) = await ChooseConflictMode(stageDir, target);
             if (stageDir != "") await Task.Run(() => MoveStaged(stageDir, target, mode));
             savedTo = target;
@@ -1434,6 +1417,7 @@ public sealed partial class MainWindow : Window
             InstallBtn.Visibility = File.Exists(Path.Combine(target, "AppList", "apps.json")) ? Visibility.Visible : Visibility.Collapsed;
             if (cfg.OpenWhenDone) OpenDest();
             if (gen == rxGen && DesktopLook.FindManifest(target) != null) _ = OfferApplyDesktopLook(target, true);   // the old laptop sent its desktop shortcuts and wallpaper
+            else if (gen == rxGen && allSaved && InstallBtn.Visibility != Visibility.Visible) ShowTransferDone($"{count} file{(count == 1 ? "" : "s")} saved to {target}{note}");
         }
         catch (Exception ex)
         {

@@ -821,11 +821,8 @@
           <ListViewItem AutomationProperties.Name="Appearance"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE790;" FontSize="16"/><TextBlock Text="Appearance" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Connection and sharing"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE968;" FontSize="16"/><TextBlock Text="Connection and sharing" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Transfers and privacy"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE72E;" FontSize="16"/><TextBlock Text="Transfers and privacy" VerticalAlignment="Center"/></StackPanel></ListViewItem>
-          <ListViewItem AutomationProperties.Name="Clean up"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE74D;" FontSize="16"/><TextBlock Text="Clean up" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Backup"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE78C;" FontSize="16"/><TextBlock Text="Backup" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Apps and accounts"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE71D;" FontSize="16"/><TextBlock Text="Apps and accounts" VerticalAlignment="Center"/></StackPanel></ListViewItem>
-          <ListViewItem AutomationProperties.Name="Folder Sync"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE895;" FontSize="16"/><TextBlock Text="Folder Sync" VerticalAlignment="Center"/></StackPanel></ListViewItem>
-          <ListViewItem AutomationProperties.Name="Link sharing"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE71B;" FontSize="16"/><TextBlock Text="Link sharing" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Local Chat"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE8BD;" FontSize="16"/><TextBlock Text="Local Chat" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="About"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE946;" FontSize="16"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></ListViewItem>
               </ListView>
@@ -833,7 +830,7 @@
             <ScrollViewer x:Name="SetScroll" Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0" SizeChanged="SetScroll_SizeChanged">
               <StackPanel x:Name="SetColumn" HorizontalAlignment="Left" Margin="0,6,0,28" Spacing="12">
                 <AutoSuggestBox x:Name="SetSearch" PlaceholderText="Search settings" QueryIcon="Find" HorizontalAlignment="Stretch" TextChanged="SetSearch_TextChanged" QuerySubmitted="SetSearch_Submitted" AutomationProperties.Name="Search settings"/>
-                <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Clean up</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>Folder Sync</x:String><x:String>Link sharing</x:String><x:String>Local Chat</x:String><x:String>About</x:String></ComboBox>
+                <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>Local Chat</x:String><x:String>About</x:String></ComboBox>
       <StackPanel x:Name="SecGeneral" Spacing="8">
         <TextBlock Text="General" Style="{StaticResource SettingPageTitle}"/>
         <Border Style="{StaticResource SettingCard}">
@@ -892,17 +889,25 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="Show Utilities on the home page" TextWrapping="Wrap"/>
-          <TextBlock Text="Off: the More button is hidden. You can still open Utilities from Clean up." Style="{StaticResource MiCaption}"/>
+          <TextBlock Text="Off: the More button is hidden. You can still open Utilities below." Style="{StaticResource MiCaption}"/>
             </StackPanel>
             <ToggleSwitch x:Name="UtilSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Show Utilities on the home page" Toggled="UtilSwitch_Toggled"/>
           </Grid>
         </Border>
+        <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Clean up, storage, sync, updaters and other tools" Click="Util_Click"/>
         <Button Content="Reset to defaults" Click="Reset_Click" Style="{StaticResource MiButton}" Margin="0,8,0,0"/>
         <Border Style="{StaticResource SettingCard}">
           <Grid ColumnSpacing="16">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT branding" TextWrapping="Wrap"/><TextBlock Text="Off removes the MOVE IT logo and name from Excel reports, the &quot;Shared with MOVE IT&quot; line before a link and the footer of the download page. The share card picture always keeps its MOVE IT look." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
             <ToggleSwitch x:Name="ShareBrandSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT branding" Toggled="ShareBrand_Toggled"/>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT card picture" TextWrapping="Wrap"/><TextBlock Text="Offer a picture card with the link: a padlock when it has a password, otherwise a preview of the file." Style="{StaticResource MiCaption}"/></StackPanel>
+            <ToggleSwitch x:Name="ShareCardSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT card picture" Toggled="ShareCard_Toggled"/>
           </Grid>
         </Border>
       </StackPanel>
@@ -1058,14 +1063,6 @@
           </Grid>
         </Border>
       </StackPanel>
-      <StackPanel x:Name="SecCleanup" Spacing="8" Visibility="Collapsed">
-        <TextBlock Text="Clean up" Style="{StaticResource SettingPageTitle}"/>
-        <local:ActionRow Glyph="&#xE74D;" Title="Clean junk files" Caption="Free space from temporary files and caches" Click="JunkClean_Click"/>
-        <local:ActionRow Glyph="&#xE8B7;" Title="Storage manager" Caption="See what fills your disk, move big and old files to the Recycle Bin" Click="StorageManager_Click"/>
-        <local:ActionRow Glyph="&#xE8B7;" Title="Organize a folder and its icon" Caption="Sort files into folders, give a folder an icon" Click="FolderTools_Click"/>
-        <TextBlock Text="More features" Style="{StaticResource SettingGroupTitle}"/>
-        <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Everything Move It can do besides transfers, in one place" Click="Util_Click"/>
-      </StackPanel>
       <StackPanel x:Name="SecBackup" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="Backup" Style="{StaticResource SettingPageTitle}"/>
         <local:ActionRow Glyph="&#xE78C;" Title="Back up to an external drive" Caption="Copy your important folders to a USB drive" Click="DriveBackup_Click"/>
@@ -1077,9 +1074,7 @@
         <local:ActionRow Glyph="&#xE71D;" Title="Software migration" Caption="Compare installed apps with the other laptop" Click="Software_Click"/>
         <local:ActionRow Glyph="&#xE721;" Title="Check apps in official source" Caption="Look up apps in the official store" Click="AppSource_Click"/>
         <local:ActionRow Glyph="&#xE77B;" Title="Account setup" Caption="Sign-in list for the new laptop (no passwords are copied)" Click="Accounts_Click"/>
-        <TextBlock Text="Updates for apps and drivers" Style="{StaticResource SettingGroupTitle}"/>
-        <local:ActionRow Glyph="&#xE895;" Title="Auto updater for apps" Caption="Scan this laptop for outdated apps and update them" Click="AppUpdates_Click"/>
-        <local:ActionRow Glyph="&#xE950;" Title="Auto updater for drivers" Caption="Set up your graphics card, keyboard, mouse and headset apps step by step" Click="DriverUpdates_Click"/>
+        <TextBlock Text="Automatic updates" Style="{StaticResource SettingGroupTitle}"/>
         <Border Style="{StaticResource SettingCard}">
           <Grid ColumnSpacing="16">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -1101,32 +1096,16 @@
         </Border>
         <local:ActionRow x:Name="AutoRow" Glyph="&#xE823;" Title="Automatic updates" Caption="Let Move It update apps and drivers and clean junk by itself" Click="AutoUpdates_Click"/>
       </StackPanel>
-      <StackPanel x:Name="SecSync" Spacing="8" Visibility="Collapsed">
-        <TextBlock Text="Folder Sync" Style="{StaticResource SettingPageTitle}"/>
-        <local:ActionRow Glyph="&#xE895;" Title="Folder Sync (optional)" Caption="Keep two folders the same, only when you run it" Click="Sync_Click"/>
-        <local:ActionRow Glyph="&#xE9D9;" Title="Folder Sync dashboard" Caption="Run, pause or stop your saved pairs and see history" Click="SyncDash_Click"/>
-        <local:ActionRow Glyph="&#xE968;" Title="Folder Sync with the other laptop" Caption="Sync a folder over the Move It connection" Click="SyncRemote_Click"/>
-        <local:ActionRow Glyph="&#xE73E;" Title="Allow Folder Sync on this laptop" Caption="Let the other laptop sync with one folder here" Click="AllowSync_Click"/>
-      </StackPanel>
-      <StackPanel x:Name="SecLink" Spacing="8" Visibility="Collapsed">
-        <TextBlock Text="Link sharing" Style="{StaticResource SettingPageTitle}"/>
-        <Border Style="{StaticResource SettingCard}">
-          <Grid ColumnSpacing="16">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT card picture" TextWrapping="Wrap"/><TextBlock Text="Offer a picture card with the link: a padlock when it has a password, otherwise a preview of the file." Style="{StaticResource MiCaption}"/></StackPanel>
-            <ToggleSwitch x:Name="ShareCardSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT card picture" Toggled="ShareCard_Toggled"/>
-          </Grid>
-        </Border>
-      </StackPanel>
       <StackPanel x:Name="SecChat" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="Local Chat" Style="{StaticResource SettingPageTitle}"/>
         <Border Style="{StaticResource SettingCard}">
           <Grid ColumnSpacing="16">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="Local Chat" TextWrapping="Wrap"/><TextBlock Text="On by default. Turn it off to hide Local Chat and stop clipboard sharing with paired devices." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
+            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="Local Chat" TextWrapping="Wrap"/><TextBlock Text="Chat and clipboard sharing with paired devices." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
             <ToggleSwitch x:Name="ChatEnabledSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Local Chat" Toggled="ChatEnabled_Toggled"/>
           </Grid>
         </Border>
+        <TextBlock Text="Your profile" Style="{StaticResource SettingGroupTitle}"/>
       </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="About" Style="{StaticResource SettingPageTitle}"/>

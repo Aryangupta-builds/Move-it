@@ -78,6 +78,7 @@ public partial class WebShare
     public Func<string, int, long, string, Task<bool>>? ApproveUpload { get; set; }   // (sender, file count, total size, first file name): asked once per batch (RECEIVE > Website > From anywhere); null = no question
     public static bool? SenderIsWindows;   // platform of the browser asking to upload, for the popup logo
     int pairBusy;
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> allowedIps = new();   // allowed once at /pair: not asked again this session
     long useClock;   // under gate: orders entries for least-recently-used eviction
     static void EvictOldest<T>(Dictionary<string, T> d, int cap, Func<T, long> used) { while (d.Count >= cap) d.Remove(d.MinBy(x => used(x.Value)).Key); }
     bool turboOn;
@@ -255,6 +256,7 @@ public partial class WebShare
                         }
                         catch { okPair = false; }
                         finally { PairGuard.Asked(c.Client.RemoteEndPoint, okPair); Interlocked.Exchange(ref pairBusy, 0); }
+                        if (okPair) allowedIps[IpOf(c)] = true;
                         if (okPair) await Reply(s, 200, "application/json", "{\"ok\":true,\"code\":" + System.Text.Json.JsonSerializer.Serialize(code) + "}");
                         else await Reply(s, 403, "application/json", "{\"ok\":false}");
                         return;
@@ -368,7 +370,7 @@ public partial class WebShare
                     try { await Reply(s, 200, "application/json", "{\"ok\":true}"); } catch { }
                     return;
                 }
-                if ((route == "/pack" || route == "/up") && ApproveUpload != null && !await UploadApproved(batchId, h, ua))
+                if ((route == "/pack" || route == "/up") && ApproveUpload != null && !allowedIps.ContainsKey(IpOf(c)) && !await UploadApproved(batchId, h, ua))
                 { await Reply(s, 403, "application/json", "{\"ok\":false,\"denied\":true}"); return; }
                 if (route == "/pack") { await UploadPack(bs, buf, blen, end, h, batchId, ua); return; }
                 if (route == "/up" && h.TryGetValue("x-name", out var nm)) { if (h.ContainsKey("x-fileid")) await UploadRange(bs, buf, blen, end, h, batchId, nm, ua); else await Upload(bs, buf, blen, end, h, batchId, nm, ua); return; }
@@ -377,6 +379,8 @@ public partial class WebShare
             catch { }
         }
     }
+
+    static string IpOf(TcpClient c) => (c.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.MapToIPv4().ToString() ?? "?";
 
     async Task<bool> UploadApproved(string batchId, Dictionary<string, string> h, string ua)
     {
