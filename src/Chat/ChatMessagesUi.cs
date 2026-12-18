@@ -495,7 +495,7 @@ public sealed partial class MainWindow
     {
         var bubble = new StackPanel { Spacing = 2 };
         if (who != null && !mine) bubble.Children.Add(new TextBlock { Text = who, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12, Foreground = ChatHue(who), TextWrapping = TextWrapping.Wrap });   // a member of a group: its own colour
-        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, FontSize = 15 };
+        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = false, FontSize = 15 };   // no manual selecting: the Copy button on hover copies the whole message
         var q = found && highlight != null ? ChatSearch.Prepare(highlight) : "";
         if (q.Length > 0 && ChatSearch.Nfc(text) == text) ChatRuns(tb, text, q); else tb.Text = text;   // the match is marked only in the message that was opened from a search
         tb.ContextFlyout = ChatMenu(tb, text);
@@ -510,11 +510,25 @@ public sealed partial class MainWindow
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };   // time and ticks at the bottom right, like WhatsApp
         row.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
         if (tick != null) row.Children.Add(ChatTickShape.Make(tick));
-        var copyLink = new HyperlinkButton { Content = "Copy", Padding = new Thickness(6, 0, 6, 0), MinHeight = 0, FontSize = 12, Opacity = 0 };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(copyLink, "Copy message");
-        copyLink.Click += (_, _) => copyLink.Content = ChatCopy(text) ? "Copied" : "Could not copy";
-        row.Children.Add(copyLink);
         bubble.Children.Add(row);
+        // Copy button: appears in the top right corner while the pointer is over the message (or the button has keyboard focus); one click copies the whole message
+        var copyIcon = new FontIcon { Glyph = "\uE8C8", FontSize = 13 };
+        var copyBtn = new Button
+        {
+            Content = copyIcon, Width = 28, Height = 28, Padding = new Thickness(0), CornerRadius = new CornerRadius(14),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -4, -6, 0),
+            Opacity = 0, IsHitTestVisible = false, Background = ChatBubbleBrush(mine)
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(copyBtn, "Copy message");
+        ToolTipService.SetToolTip(copyBtn, "Copy message");
+        copyBtn.Click += (_, _) =>
+        {
+            var ok = ChatCopy(text);
+            copyIcon.Glyph = ok ? "\uE73E" : "\uE711";
+            ToolTipService.SetToolTip(copyBtn, ok ? "Copied" : "Could not copy");
+            _ = Task.Delay(1500).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { copyIcon.Glyph = "\uE8C8"; ToolTipService.SetToolTip(copyBtn, "Copy message"); }));
+        };
+        var content = new Grid(); content.Children.Add(bubble); content.Children.Add(copyBtn);
         if (note != null) bubble.Children.Add(new TextBlock { Text = note, Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
         if (extra != null) bubble.Children.Add(extra);
         var border = new Border
@@ -522,13 +536,13 @@ public sealed partial class MainWindow
             Padding = new Thickness(12, 8, 12, 6), CornerRadius = ChatBubbleCorners(mine), MaxWidth = 540, MinWidth = 64,
             HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             Background = ChatBubbleBrush(mine), RequestedTheme = ChatBubbleTheme(mine),
-            Child = bubble
+            Child = content
         };
-        void Show(bool on) { copyLink.Opacity = on ? 1 : 0; if (!on) copyLink.Content = "Copy"; }
+        void Show(bool on) { copyBtn.Opacity = on ? 1 : 0; copyBtn.IsHitTestVisible = on; }
         border.PointerEntered += (_, _) => Show(true);
-        border.PointerExited += (_, _) => { if (copyLink.FocusState == FocusState.Unfocused) Show(false); };
-        copyLink.GotFocus += (_, _) => copyLink.Opacity = 1;
-        copyLink.LostFocus += (_, _) => Show(false);
+        border.PointerExited += (_, _) => { if (copyBtn.FocusState == FocusState.Unfocused) Show(false); };
+        copyBtn.GotFocus += (_, _) => Show(true);
+        copyBtn.LostFocus += (_, _) => Show(false);
         border.ContextFlyout = ChatMenu(tb, text);
         if (found)
         {
@@ -721,15 +735,22 @@ public sealed partial class MainWindow
         chatTypeBox = box;
         box.Loaded += (_, _) => { if (ChatMayTakeFocus(box)) box.Focus(FocusState.Programmatic); };
         if (chatTypeHooked) return; chatTypeHooked = true;
-        RootGrid.PreviewKeyDown += (_, e) =>
+        // the typed character itself is moved into the box (CharacterReceived), so the first letter is never lost and nothing has to be clicked
+        RootGrid.CharacterReceived += (_, e) =>
         {
-            var k = (int)e.Key;
-            bool printable = (k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9') || (k >= 96 && k <= 111) || (k >= 186 && k <= 222);
-            if (!printable || chatTypeBox is not { } b) return;
-            bool Down(Windows.System.VirtualKey v) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(v).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-            if (Down(Windows.System.VirtualKey.Control) || Down(Windows.System.VirtualKey.Menu) || Down(Windows.System.VirtualKey.LeftWindows)) return;
-            if (ChatMayTakeFocus(b)) b.Focus(FocusState.Programmatic);   // not handled: the key then types into the box
+            if (chatTypeBox is not { } b || e.Handled) return;
+            var c = e.Character;
+            if (char.IsControl(c) || !ChatMayTakeFocus(b)) return;   // Ctrl+key, Enter, Tab, Esc: untouched
+            if (c == ' ' && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(b.XamlRoot) is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) return;   // Space presses a focused button
+            b.Focus(FocusState.Programmatic);
+            b.Text += c; b.SelectionStart = b.Text.Length;
+            e.Handled = true;
         };
+        // a click on empty space can leave nothing focused: the box gets the focus back
+        RootGrid.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (chatTypeBox is { } b && ChatMayTakeFocus(b) && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(b.XamlRoot) == null) b.Focus(FocusState.Programmatic);
+        })), true);
     }
 
     bool ChatMayTakeFocus(TextBox box)

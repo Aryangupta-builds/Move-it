@@ -188,6 +188,27 @@ public sealed partial class MainWindow
         return new Border { Child = g, MinHeight = 72, Padding = new Thickness(14, 10, 14, 10), Background = ChatPInput, BorderBrush = ChatPLine, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12) };
     }
 
+    /// a big square-ish choice button: icon, title and one short line
+    Button ChatPairBigChoice(string glyph, string title, string sub, Action click)
+    {
+        var icon = new Grid { Width = 52, Height = 52, HorizontalAlignment = HorizontalAlignment.Center };
+        icon.Children.Add(new Ellipse { Width = 52, Height = 52, Fill = ChatPChip });
+        icon.Children.Add(new FontIcon { Glyph = glyph, FontSize = 22, Foreground = ChatPAccent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var tx = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        tx.Children.Add(icon);
+        tx.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+        tx.Children.Add(new TextBlock { Text = sub, FontSize = 13, Foreground = ChatPSub, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+        var b = new Button
+        {
+            Content = tx, MinHeight = 150, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(12, 14, 12, 14),
+            Background = ChatPInput, BorderBrush = ChatPLine, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16)
+        };
+        AutomationProperties.SetName(b, title);
+        b.Click += (_, _) => click();
+        return b;
+    }
+
     bool chatPairAddrOpen; string chatPairAddrText = "";   // "Connect by address" stays as the person left it when the screen is drawn again
 
     /// the second way, kept out of the way: paste the moveit:// invitation or code (the same code path as before)
@@ -213,7 +234,7 @@ public sealed partial class MainWindow
     void ChatPairStep1(ChatPairFlow f, StackPanel card)
     {
         card.Children.Add(ChatPairTitle("Pair a device"));
-        card.Children.Add(ChatPairHelp("Open Move It on the other device, on the same Wi-Fi, a cable or USB tethering."));
+        card.Children.Add(ChatPairHelp("Needs Move It Android Companion. Same Wi-Fi, cable or USB tethering."));
         var list = new StackPanel { Spacing = 10 };
 
         ChatServerChoices(f, list);

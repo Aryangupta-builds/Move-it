@@ -234,9 +234,9 @@ public sealed partial class MainWindow
     }
 
     // ---------- RECEIVE: radar ----------
-    StackPanel rrList = null!, rrEmpty = null!;
+    StackPanel rrEmpty = null!;
     TextBlock rrTitle = null!, rrNote = null!;
-    Radar rrRadar = null!;
+    DeviceRadar rrRadar = null!;   // Controls/DeviceRadar.cs: one circle per device
     CancellationTokenSource? rrCts;
     DispatcherTimer? rrTimer;
     long rrStarted;
@@ -245,18 +245,18 @@ public sealed partial class MainWindow
 
     void BuildRxRadarPage()
     {
-        var body = new StackPanel { MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Stretch, Spacing = 14, Margin = new Thickness(12, 8, 12, 28) };
-        rrRadar = new Radar();
-        body.Children.Add(new Viewbox { Width = 230, Height = 230, Child = rrRadar, HorizontalAlignment = HorizontalAlignment.Center });
-        rrTitle = Centered("", "MiTitle"); body.Children.Add(rrTitle);
-        body.Children.Add(Centered("Phones and tablets with Move It open, and laptops that are searching for a receiver, appear here. Tap one to connect. Seeing a device gives it no access to your files.", "MiCaption"));
-        rrNote = Centered("", "MiCaption"); rrNote.Visibility = Visibility.Collapsed; body.Children.Add(rrNote);
-        rrList = new StackPanel { Spacing = 10 }; body.Children.Add(rrList);
+        // wide window: the radar on the left, the text and the other ways on the right; narrow window: stacked (FitLayout.TwoColumns)
+        var right = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
+        rrRadar = new DeviceRadar { ActionVerb = "Connect to " };
+        rrRadar.DeviceChosen += key => { var d = SessionManager.Shared.Devices.Devices.FirstOrDefault(x => DevKey(x) == key); if (d != null) RxPick(d); };
+        rrTitle = ATb("", "MiTitle", 1, true); right.Children.Add(rrTitle);
+        right.Children.Add(ATb("Phones and tablets with Move It open, and laptops that are searching for a receiver, appear as circles on the radar. Point at a circle to see its full name, click it to connect. Seeing a device gives it no access to your files.", "MiCaption", 0.85, true));
+        rrNote = ATb("", "MiCaption", 1, true); rrNote.Visibility = Visibility.Collapsed; right.Children.Add(rrNote);
 
         rrEmpty = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
         rrEmpty.Children.Add(ATb("No device found yet", "MiSubhead", 1, false));
         rrEmpty.Children.Add(ATb("Put both devices on the same network and allow Move It in Windows Firewall. A sending laptop appears here while its device-search page is open. You can keep waiting, or use one of the ways below.", "MiCaption", 0.85, true));
-        body.Children.Add(rrEmpty);
+        right.Children.Add(rrEmpty);
 
         var other = new StackPanel { Spacing = 10 };
         other.Children.Add(ATb("Other ways to receive", "MiSubhead", 1, false));
@@ -269,7 +269,9 @@ public sealed partial class MainWindow
         row.Children.Add(ABtn("More ways to receive", () => ShowPage(RxChoosePage)));
         other.Children.Add(row);
         other.Children.Add(ATb("Local link: same Wi-Fi, plain http. Global link: https through a tunnel provider; this laptop must stay on and online. Every incoming batch from a global link needs your Accept.", "MiCaption", 0.8, true));
-        body.Children.Add(ShareCard(other));
+        right.Children.Add(ShareCard(other));
+        var body = FitLayout.TwoColumns(rrRadar, right, 900, 5, 6, 28);
+        body.MaxWidth = 1100; body.HorizontalAlignment = HorizontalAlignment.Center; body.Margin = new Thickness(12, 8, 12, 28);
 
         RxRadarPage = new Grid { Visibility = Visibility.Collapsed };
         RxRadarPage.Children.Add(new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -301,7 +303,7 @@ public sealed partial class MainWindow
         rrNote.Visibility = Visibility.Collapsed;
         rrCts = new CancellationTokenSource(); var stop = rrCts.Token;
         rrStarted = Environment.TickCount64;
-        rrRadar.DeviceLabel = DeviceName; rrRadar.Start();
+        rrRadar.DeviceLabel = DeviceName; rrRadar.Update(Array.Empty<RadarDevice>()); rrRadar.Start();
         _ = registry.ScanAsync(new IDiscoverySource[] { new PhoneAppSource(), new LaptopSenderSource() }, stop, (channel, ex) =>
             DispatcherQueue.TryEnqueue(() =>
             {
@@ -325,7 +327,7 @@ public sealed partial class MainWindow
     {
         if (current != RxRadarPage) { StopRxRadar(); return; }
         if (rrAskedShown && Environment.TickCount64 - pfTapAt >= 60000) { rrAskedShown = false; RenderRxRadar(); return; }   // "Asked" ends after the 60 s the pairing request is allowed
-        RxRadarEmptyState(rrList.Children.Count);
+        RxRadarEmptyState(rrRadar.Count);
     }
 
     void RxRadarEmptyState(int count)
@@ -338,25 +340,12 @@ public sealed partial class MainWindow
     void RenderRxRadar()
     {
         var found = SessionManager.Shared.Devices.Devices.Where(d => d.Channel is DiscoveryChannel.PhoneApp or DiscoveryChannel.LaptopSender).ToList();
-        rrList.Children.Clear();
-        foreach (var device in found)
-        {
-            var d = device;
-            bool laptop = d.Platform == DevicePlatform.Windows;
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-            row.Children.Add(ATile(laptop ? "\uE7F8" : "\uE8EA", laptop ? "TileBlue" : "TileGreen", 44));
-            var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            tx.Children.Add(ATb(d.Name, "MiSubhead", 1, false));
-            tx.Children.Add(ATb((laptop ? "Windows laptop" : "Android phone or tablet") + "  •  " + d.Address, "MiCaption", 0.75, false));
-            tx.Children.Add(ATb(RxDeviceState(d), "MiCaption", 0.85, false));
-            row.Children.Add(tx);
-            var b = new Button { Style = Sty("CardButton"), Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-            AName(b, "Connect to " + d.Name);
-            b.Click += (_, _) => RxPick(d);
-            rrList.Children.Add(b);
-        }
+        rrRadar.Update(found.Select(d => new RadarDevice(DevKey(d), d.Name, d.Platform == DevicePlatform.Windows,
+            (d.Platform == DevicePlatform.Windows ? "Windows laptop" : "Android phone or tablet") + "  •  " + d.Address + "\n" + RxDeviceState(d))).ToList());
         RxRadarEmptyState(found.Count);
     }
+
+    static string DevKey(DiscoveredDevice d) => d.Channel + "|" + d.Address;   // a device keeps its circle while its channel and address stay the same
 
     // what the session record and the call state say about one listed device
     string RxDeviceState(DiscoveredDevice d)

@@ -85,6 +85,26 @@ class TransferService : Service() {
             try { channel(c).notify(1, build(c, if (showFile(c)) file else "", pct)) } catch (e: Exception) { }
         }
 
+        /**
+         * Phase 9: several transfers at once. ONE notification (same id as the foreground one) with the total bar and one line per device
+         * ("Receiving from" or "Sending to", name and percent). items: name and percent of every device that is still running.
+         */
+        fun updateAll(c: Context, items: List<Pair<String, Int>>, pct: Int, sending: Boolean) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (pct < 100 && now - lastNoteAt < 700) return   // Android drops notifications that come too fast
+            lastNoteAt = now
+            try {
+                val title = "Move It  \u2022  " + items.size + (if (items.size == 1) " transfer" else " transfers") + "  \u2022  " + pct.coerceIn(0, 100) + "%"
+                val inbox = Notification.InboxStyle().setBigContentTitle(title)
+                for (it in items.take(6)) inbox.addLine(it.first + "  " + it.second + "%")
+                if (items.size > 6) inbox.addLine("and " + (items.size - 6) + " more")
+                val text = (if (sending) "Sending to " else "Receiving from ") + items.joinToString(", ") { it.first }
+                val b = builder(c).setContentTitle(title).setContentText(text).setOngoing(true).setOnlyAlertOnce(true)
+                    .setProgress(100, pct.coerceIn(0, 100), false).setStyle(inbox)
+                channel(c).notify(1, b.build())
+            } catch (e: Exception) { }
+        }
+
         /** Settings: the progress notification shows the percentage only (false) or the percentage and the file name (true, default) */
         fun showFile(c: Context): Boolean = try { c.getSharedPreferences("moveit", Context.MODE_PRIVATE).getBoolean("note_file", true) } catch (e: Exception) { true }
 

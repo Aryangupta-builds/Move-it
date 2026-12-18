@@ -517,13 +517,13 @@ public sealed partial class MainWindow
         catch { }
         statusRow.Children.Add(dot); statusRow.Children.Add(ATb(lsLocal ? "Local server is open" : "Global server is open", "MiTitle", 1, false));
         shareBody.Children.Add(statusRow);
-        var sub = ATb(lsLocal ? "Your files can be downloaded now by people on the same Wi-Fi or network. If you close this window, sharing keeps running in the tray until you press Stop sharing here, in the tray menu or in the notification."
-                              : "Your files can be downloaded now. If you close this window, sharing keeps running in the tray until you press Stop sharing here, in the tray menu or in the notification.", "MiCaption", 0.8, true); shareBody.Children.Add(sub);
+        var sub = ATb(lsLocal ? "People on the same Wi-Fi or network can download now. If you close this window, sharing keeps running in the tray until you press Stop sharing."
+                              : "Your files can be downloaded now. If you close this window, sharing keeps running in the tray until you press Stop sharing.", "MiCaption", 0.8, true); shareBody.Children.Add(sub);
         var lcol = new StackPanel { Spacing = 16 }; var rcol = new StackPanel { Spacing = 16 };
 
         // link card: QR on the left; link, Copy and Share on the right
         var lg = new Grid { ColumnSpacing = 20 };
-        var qr = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(12), VerticalAlignment = VerticalAlignment.Center, Child = lsQr != null ? new Image { Source = lsQr, Width = 200, Height = 200 } : ATb("The QR code could not be made. Copy the link instead.", "MiCaption", 0.8, true) };
+        var qr = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.White), CornerRadius = new CornerRadius(20), Padding = new Thickness(10), VerticalAlignment = VerticalAlignment.Center, Child = lsQr != null ? new Image { Source = lsQr, Width = 168, Height = 168 } : ATb("The QR code could not be made. Copy the link instead.", "MiCaption", 0.8, true) };
         if (lsQr == null) { qr.Width = 200; qr.Height = 200; if (qr.Child is TextBlock qt) qt.Foreground = new SolidColorBrush(Microsoft.UI.Colors.Black); }
         AName(qr, lsQr != null ? "QR code for the sharing link" : "QR code not available");
         lg.Children.Add(qr);
@@ -601,7 +601,7 @@ public sealed partial class MainWindow
         }
         ArrangeLink(2000);
         lg.SizeChanged += (_, e) => ArrangeLink(e.NewSize.Width);
-        lcol.Children.Add(ShareCard(lg));
+        var linkCard = ShareCard(lg); linkCard.Padding = new Thickness(16); lcol.Children.Add(linkCard);
 
         // facts card: stops in, password, what is shared
         long total = s.Items.Sum(i => i.Size);
@@ -613,14 +613,16 @@ public sealed partial class MainWindow
             sp.Children.Add(new FontIcon { Glyph = glyph, FontSize = 18, Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6) });
             valueBox = new TextBlock { Text = value, FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
             sp.Children.Add(valueBox); sp.Children.Add(new TextBlock { Text = caption, Style = Sty("MiCaption"), TextWrapping = TextWrapping.Wrap });
-            var fcard = ShareCard(sp); fcard.Padding = new Thickness(14); Grid.SetColumn(fcard, column); facts.Children.Add(fcard); return sp;
+            var fcard = ShareCard(sp); fcard.Padding = new Thickness(12); Grid.SetColumn(fcard, column); facts.Children.Add(fcard); return sp;
         }
         Fact("", "Link stops in", 0, "\uE916", out var stops); lsStopsText = stops;
         Fact(s.HasPassword ? "On" : "Off", "Password", 1, "\uE72E", out var pwv); lsPwText = pwv;
         Fact($"{s.Items.Count:N0} ({Fmt(total)})", "Files shared", 2, "\uE8A5", out _);
         lcol.Children.Add(facts);
-        lcol.Children.Add(ShareDashCard(s));
-        lcol.Children.Add(ShareItemsCard(s));
+        // the less used parts (statistics, the file list, the password) sit in one expander, so the first screen fits a 16:9 window without scrolling
+        var more = new StackPanel { Spacing = 16 };
+        more.Children.Add(ShareDashCard(s));
+        more.Children.Add(ShareItemsCard(s));
 
         // password card: on / off / change while sharing (the link stays the same, nothing is stopped)
         var pc = new StackPanel { Spacing = 10 };
@@ -649,13 +651,17 @@ public sealed partial class MainWindow
             pwApply.IsEnabled = true; pwSwitch.IsEnabled = true; pwNew.IsEnabled = true;
         };
         pc.Children.Add(pwSwitch); pc.Children.Add(pwNew); pc.Children.Add(pwApply); pc.Children.Add(pwBar); pc.Children.Add(pwInfo);
-        lcol.Children.Add(ShareCard(pc));
+        more.Children.Add(ShareCard(pc));
+        lcol.Children.Add(new Expander { Header = "Files, statistics and password", IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = more });
 
         // downloads card
         var dc = new StackPanel { Spacing = 10 };
         dc.Children.Add(ATb("Downloads", "MiSubhead", 1, false));
-        lsDlList = new StackPanel { Spacing = 10 }; dc.Children.Add(lsDlList);
-        var dlCard = ShareCard(dc); dlCard.MinHeight = 360; rcol.Children.Add(dlCard);
+        lsDlList = new StackPanel { Spacing = 10 };
+        var dlScroll = new ScrollViewer { Content = lsDlList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        dc.Children.Add(dlScroll);
+        FitLayout.FollowHeight(SharePage, 330, 150, h => dlScroll.MaxHeight = h);   // the list scrolls inside its card; the page does not grow
+        var dlCard = ShareCard(dc); dlCard.MinHeight = 150; rcol.Children.Add(dlCard);
 
         var stop = RedButton("Stop sharing", () => ShareClose("You stopped sharing. The link no longer works."));
         stop.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -668,30 +674,7 @@ public sealed partial class MainWindow
         rcol.Children.Add(lsDoneBox);
         rcol.Children.Add(stop);
 
-        var mainGrid = new Grid { ColumnSpacing = 20, RowSpacing = 16 };
-        mainGrid.Children.Add(lcol); mainGrid.Children.Add(rcol);
-        bool? shareNarrow = null;
-        void ShareArrange(double w)
-        {
-            bool nw = w < 880;
-            if (shareNarrow == nw) return;
-            shareNarrow = nw;
-            mainGrid.ColumnDefinitions.Clear(); mainGrid.RowDefinitions.Clear();
-            if (nw)
-            {
-                mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); mainGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                Grid.SetRow(lcol, 0); Grid.SetColumn(lcol, 0); Grid.SetRow(rcol, 1); Grid.SetColumn(rcol, 0);
-            }
-            else
-            {
-                mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star) });
-                mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6, GridUnitType.Star) });
-                Grid.SetRow(lcol, 0); Grid.SetColumn(lcol, 0); Grid.SetRow(rcol, 0); Grid.SetColumn(rcol, 1);
-            }
-        }
-        ShareArrange(2000);
-        mainGrid.SizeChanged += (_, e) => ShareArrange(e.NewSize.Width);
+        var mainGrid = FitLayout.TwoColumns(lcol, rcol, 880, 5, 6, 20);
         shareBody.Children.Add(mainGrid);
 
         lsTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };

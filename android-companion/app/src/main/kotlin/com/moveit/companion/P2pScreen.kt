@@ -38,6 +38,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private val ui = Handler(Looper.getMainLooper())
     private var rx: P2pReceiver? = null
+    // ---- Phase 9: several devices at once (main thread only) ----
+    private class RxMeta(val req: P2pRequest)
+    private val rxMeta = LinkedHashMap<String, RxMeta>()                 // devices whose transfer was accepted and has not ended
+    private val rxResults = ArrayList<Pair<P2pRequest, P2pResult>>()     // ended ones of this screen, for the one summary at the end
+    private var rows: TransferRows? = null                              // one row per device; null while only one device sends (the normal single view)
+    private var rxCardView: View? = null                                // the big single-transfer card (hidden while the rows are shown)
+    private class Tx(val f: P2pFound) { val stop = AtomicBoolean(false); @Volatile var sock: Socket? = null; var res: P2pResult? = null }
+    private val manyTx = LinkedHashMap<String, Tx>()                     // "send to several phones": one connection per phone
+    private var manyRows: TransferRows? = null
+    private var manyBtn: View? = null
     /** after a receive finished the receiver keeps listening, so the next "Send files" from a laptop or phone still gets a request (it used to be closed on the finished screen) */
     private var standbyUi = false
     private var rxFromPc = false
@@ -64,7 +74,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var techOpen = false
     private var lastAti: AtiStats? = null
     private var bar: ProgressBar? = null
-    private var recvRadar: RadarView? = null   // Phase B5: the radar of the Receive screen (stops while a transfer runs)
+    private var recvRadar: DeviceRadarView? = null   // Phase 7: the radar of the Receive screen, one circle per nearby phone (stops while a transfer runs)
+    private var nearby: NearbyPhones? = null
     private var failBtn: View? = null          // "Back to devices" after a failed send (added once per screen)
     // Phase B6: state chip, big percent, three stat tiles, current-file row (all filled only from real P2pProgress values)
     private var stateChip: TextView? = null
@@ -123,6 +134,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private fun screen(title: String, back: () -> Unit) {
         gen++; stopFind.set(true); scanStop.set(true)
         status = null; stateChip = null; pctBig = null; statBox = null; tSpeed = null; tLeft = null; tFiles = null; fileBox = null; extBadge = null; fileName = null; fileSub = null; fileBar = null; retryBtn = null; codeLine = null; failBtn = null; recvRadar = null; fileLine = null; whyLine = null; techBtn = null; techLine = null; lastAti = null; bar = null; permBox = null; permNeeds = emptyList(); found = null; hint = null; pickedLine = null; previewBox = null; roleNote = null
+        rows = null; rxCardView = null; rxMeta.clear(); rxResults.clear(); manyRows = null; manyBtn = null
         backTo = back
         host.removeAllViews()
         host.gravity = Gravity.TOP; host.minimumHeight = 0
@@ -139,15 +151,17 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         } else backTo()
     }
 
+    private fun cancelMany() { for (x in manyTx.values) { x.stop.set(true); try { x.sock?.close() } catch (e: Exception) { } } }
+
     private fun cancelTransfer() {
-        cancel.set(true)
+        cancel.set(true); cancelMany()
         try { sock?.close() } catch (e: Exception) { }
         try { rx?.stop() } catch (e: Exception) { }   // the receiver then reports "stopped", which is saved in History
     }
 
     fun stopAll() {
         cancelDoneReturn(); standbyUi = false
-        gen++; cancel.set(true); stopFind.set(true); scanStop.set(true)
+        gen++; cancel.set(true); cancelMany(); stopFind.set(true); scanStop.set(true)
         P2pDirect.leave(a.applicationContext); P2pDirect.stopFind()
         stopReceiver()
         try { sock?.close() } catch (e: Exception) { }
@@ -166,6 +180,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private fun setRunning(on: Boolean) {
         busy = on
         recvRadar?.scanning = !on
+        if (on) nearby?.stop() else if (waiting != null) nearby?.start()
         if (on) { catCounts.clear(); lastIdx = 0 }
         a.keepRunning(on); a.boostWifi(on)
         if (on) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else a.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -221,6 +236,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             addView(l, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8) })
             addView(w, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(4) }); addView(tb); addView(tl)
         }
+        rxCardView = host.getChildAt(host.childCount - 1)
     }
 
     /** Phase B6: the state chip. tone 0 active, 1 waiting or paused, 2 done, 3 problem. */
@@ -659,9 +675,9 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                 else if (!r.migrate && P2p.freeBytes() in 0 until r.bytes) "Not enough free space on the receiving phone."
                 else null
             },
-            onResume = { r -> ui.post { if (g == gen) { start = SystemClock.elapsedRealtime(); setRunning(true); status?.text = "Connected again to ${r.sender}…"; setState("Transferring", 0) } } },
-            onProgress = { p -> ui.post { if (g == gen && busy) progress(p) } },
-            onFinish = { r, res -> ui.post { if (g == gen) received(r, res) } },
+            onResume = { r -> ui.post { if (g == gen) rxStart(r, true) } },   // a cut send that continues, or a device that was already allowed: no question, only its row
+            onProgress = { p -> ui.post { if (g == gen && busy) { if (rows != null) { rows?.progress(p); rxNotify() } else progress(p) } } },
+            onFinish = { r, res -> ui.post { try { if (g == gen) received(r, res) } catch (e: Exception) { P2pDiag.add("receive: result screen failed: ${e.javaClass.simpleName} ${e.message}") } } },
             onRole = { _, role -> ui.post { if (g == gen) { closeRadar(); roleClash(role) } } },
             onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) { closeRadar(); status?.text = "Could not start receiving.\n" + (why ?: "unknown error"); setState("Failed", 3) } } })
         status?.text = "Code: ${receiver.shareCode.take(3)} ${receiver.shareCode.drop(3)}\nType it on the sending device. This ${a.deviceWord} is visible as \"$deviceName\"."
@@ -674,19 +690,121 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         }
     }
 
+    // ---------------- Phase 9: several devices send to this phone at the same time ----------------
+
+    /** a device starts (accepted, already allowed, or continued after a cut). One device: the normal single view. Two or more: one row each. */
+    private fun rxStart(r: P2pRequest, again: Boolean) {
+        closeRadar()
+        if (r.replaces.isNotEmpty()) { rxMeta.remove(r.replaces); rows?.remove(r.replaces) }
+        rxMeta[r.id] = RxMeta(r)
+        if (!busy) { start = SystemClock.elapsedRealtime(); setRunning(true) }
+        else if (again && rxMeta.size == 1) start = SystemClock.elapsedRealtime()
+        if (rxMeta.size >= 2 || rows != null) {
+            enterRows()
+            val tr = rows
+            if (tr != null) { if (tr.has(r.id)) tr.resume(r.id, "Connected again\u2026") else tr.add(r.id, r.sender, r.peer, r.fromPc, if (again) "Connected again\u2026" else "Starting\u2026") }
+        } else {
+            status?.text = if (again) "Connected again to ${r.sender}\u2026" else "Receiving from ${r.sender}\u2026"
+            setState("Transferring", 0); bar?.visibility = View.VISIBLE; bar?.progress = 0
+        }
+        rxNotify()
+    }
+
+    /** the second device started while the first still runs: the single card is replaced by one row per device */
+    private fun enterRows() {
+        if (rows != null) return
+        val tr = TransferRows(a) { id -> askCancelRow(id) }
+        rows = tr
+        val card = rxCardView
+        val at = if (card != null) host.indexOfChild(card) else -1
+        card?.visibility = View.GONE
+        val box = a.section()
+        box.addView(text("Receiving from several devices", 17f, Theme.ink, true))
+        box.addView(tr.view, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(10) })
+        host.addView(box, if (at >= 0) at + 1 else host.childCount, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
+        for (m in rxMeta.values) tr.add(m.req.id, m.req.sender, m.req.peer, m.req.fromPc, "Starting\u2026")
+    }
+
+    /** ONE notification for all devices (name and percent of each) */
+    private fun rxNotify() {
+        val tr = rows ?: return
+        val tot = tr.totals()
+        TransferService.updateAll(a.applicationContext, tr.lines(), if (tot.second > 0) (tot.first * 100 / tot.second).toInt() else 0, false)
+    }
+
+    private fun askCancelRow(id: String) {
+        val m = rxMeta[id] ?: return
+        a.showSheet("Stop receiving from ${m.req.sender}?", "Files that already arrived stay on this ${a.deviceWord}. The other devices keep going.",
+            listOf(Triple("Stop this device", true, { cancelRow(id) }), Triple("Keep going", false, { })), danger = true)
+    }
+
+    private fun cancelRow(id: String) {
+        val r = rx
+        if (r != null && r.hasSession(id)) { r.cancelSession(id); return }   // the receiver then reports "cancelled" for this device only
+        val m = rxMeta.remove(id) ?: return   // it was waiting for a reconnect: nothing is open any more, the row ends here
+        rxEnded(m, P2pResult(3, "Cancelled on this ${a.deviceWord}."))
+    }
+
+    /** one device ended: only its row changes. When the last one ends, one summary of all of them. */
+    private fun rxEnded(m: RxMeta, res: P2pResult) {
+        val r = m.req
+        record(r, res, false, r.sender, false)
+        rxResults.add(Pair(r, res))
+        val label = if (res.kind == 1) (if (res.failed > 0) "Done" else "Done") else if (res.kind == 3) "Cancelled" else "Failed"
+        val tone = if (res.kind == 1) (if (res.failed > 0) 2 else 1) else if (res.kind == 3) 2 else 3
+        val text = if (res.kind == 1) "${res.saved} file(s) saved" + (if (res.skipped > 0) ", ${res.skipped} already there" else "") + (if (res.failed > 0) ", ${res.failed} failed" else "")
+                   else res.message.ifEmpty { if (res.kind == 3) "Stopped." else "It did not finish." }
+        rows?.end(r.id, label, tone, text)
+        if (rxMeta.isNotEmpty()) { rxNotify(); return }
+        rxAllDone()
+    }
+
+    private fun rxAllDone() {
+        try { dialog?.dismiss() } catch (e: Exception) { }
+        if (busy) setRunning(false)
+        a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val list = ArrayList(rxResults)
+        val good = list.count { it.second.kind == 1 }
+        val bad = list.size - good
+        val kind = if (good > 0) 1 else if (list.all { it.second.kind == 3 }) 3 else 2
+        val notes = ArrayList<String>()
+        for ((rq, rs) in list) {
+            if (rs.kind != 1) notes.add(rq.sender + ": " + rs.message.ifEmpty { if (rs.kind == 3) "stopped" else "did not finish" })
+            else for (n in rs.notes.take(3)) notes.add(rq.sender + ": " + n)
+        }
+        val agg = P2pResult(kind, if (kind == 1) "" else notes.firstOrNull() ?: "", list.sumOf { it.second.saved }, list.sumOf { it.second.skipped }, list.sumOf { it.second.failed } + bad, list.sumOf { it.second.bytes }, notes.take(20))
+        TransferService.finished(a.applicationContext, if (kind == 1 && bad == 0) "Transfer completed" else "Transfer stopped", "${agg.saved} item(s) received from ${list.size} devices")
+        lastFromPc = list.any { it.first.fromPc }
+        showDone(agg, false, false, if (list.size == 1) list[0].first.sender else "${list.size} devices")
+    }
+
     private var waiting: android.app.Dialog? = null
 
-    private fun closeRadar() { try { waiting?.dismiss() } catch (e: Exception) { }; waiting = null }
+    /** Phase 7: a tap on a phone circle of the Receive radar. The other phone is asked (it then chooses files here); nothing is sent without its owner. */
+    private fun askToSend(ip: String, rd: DeviceRadarView, key: String) {
+        val name = deviceName.replace(":", " ")
+        Thread {
+            val ok = P2pPresence.ask(ip, name)
+            ui.post {
+                if (ok) { nearby?.markAsked(ip); rd.showName(key); android.widget.Toast.makeText(a, "Asked. Waiting for it to choose files.", android.widget.Toast.LENGTH_SHORT).show() }
+                else android.widget.Toast.makeText(a, "Could not reach that phone.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    private fun closeRadar() { nearby?.stop(); nearby = null; try { waiting?.dismiss() } catch (e: Exception) { }; waiting = null }
 
     /** The waiting screen: a small radar in the middle. Back stops receiving. Laptops and Android phones can both send. */
     private fun showRadar(ips: List<String>) {
         closeRadar()
         val d = android.app.Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar)
-        val rd = RadarView(a).apply { sweep = true; scanning = ips.isNotEmpty() }
+        val rd = DeviceRadarView(a).apply { actionVerb = "Nearby device: "; scanning = ips.isNotEmpty() }
+        rd.onChosen = { k -> if (k.startsWith("a")) askToSend(k.substring(1), rd, k) else rd.showName(k) }   // phone: ask it to send. Laptop: it finds this phone by itself, so a tap only shows its name
         recvRadar = rd
         val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(a.dp(24), 0, a.dp(24), 0) }
         words.addView(a.label(if (ips.isEmpty()) "Not on a network" else "Ready to receive", 24f, Theme.ink, true).apply { gravity = Gravity.CENTER })
         words.addView(a.label(if (ips.isEmpty()) "Join Wi-Fi or turn on a hotspot, then open this again." else deviceName, 16f, Theme.acc, true).apply { gravity = Gravity.CENTER })
+        if (ips.isNotEmpty()) words.addView(a.label("Tap a phone to ask it to send. A laptop that is searching finds this phone by itself.", 12f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
         if (ips.isNotEmpty()) words.addView(a.label("Same Wi-Fi or hotspot. Not listed? Type " + ips.joinToString(" or "), 12f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
         // a small radar with the words under it, in the middle of a plain screen
         val dm = a.resources.displayMetrics
@@ -707,10 +825,14 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             addView(android.widget.ScrollView(a).apply { isFillViewport = true; addView(column, FrameLayout.LayoutParams(-1, -2)) }, FrameLayout.LayoutParams(-1, -1))
             addView(back, FrameLayout.LayoutParams(a.dp(48), a.dp(48), Gravity.TOP or Gravity.START).also { it.setMargins(a.dp(16), a.dp(16), 0, 0) })
         })
-        d.setOnCancelListener { waiting = null; backTo() }
+        d.setOnCancelListener { nearby?.stop(); nearby = null; waiting = null; backTo() }
         d.window?.setLayout(-1, -1)
         d.show()
         waiting = d
+        if (ips.isNotEmpty()) {
+            val np = NearbyPhones { list -> if (waiting === d && recvRadar === rd) rd.update(list) }
+            nearby = np; np.start()
+        }
     }
 
     /** a new sender arrived while the "Transfer completed" screen was showing: the progress screen is built again around the receiver that is still listening */
@@ -792,9 +914,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             isClickable = true
             setOnClickListener {
                 if (!answered) {
-                    answered = true; dlg.dismiss(); closeRadar()
-                    start = SystemClock.elapsedRealtime(); setRunning(true)
-                    status?.text = "Receiving from ${r.sender}\u2026"; setState("Transferring", 0); bar?.visibility = View.VISIBLE; bar?.progress = 0
+                    answered = true; dlg.dismiss()
+                    rxStart(r, false)
                     decide(true)
                 }
             }
@@ -823,6 +944,24 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     private fun received(r: P2pRequest?, res: P2pResult) {
+        val rid = r?.id ?: ""
+        if (r != null && rid.isNotEmpty()) {
+            val meta = rxMeta.remove(rid)
+            if (meta == null && (rxMeta.isNotEmpty() || rows != null)) {
+                // a device that was never accepted here (refused, busy, no space) while others keep going: only a short note, the running transfers are not touched
+                if (res.message.isNotEmpty()) android.widget.Toast.makeText(a, r.sender + ": " + res.message, android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            if (meta != null && rows != null) {
+                if (res.kind == 2 && r.resumable && rx?.isListening == true) {   // cut, but it may come back by itself: the row waits
+                    rxMeta[rid] = meta
+                    rows?.pause(rid, "Connection lost. Waiting for it to connect again\u2026"); rxNotify()
+                    return
+                }
+                rxEnded(meta, res)
+                return
+            }
+        }
         try { dialog?.dismiss() } catch (e: Exception) { }
         val was = busy
         if (busy) setRunning(false)
@@ -1035,6 +1174,94 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
 
     /** Phase B3: an Android device was tapped on the discovery screen: straight to sending, no second search and no second tap. The 4-digit code is still shown on both phones. */
     fun sendSelectedTo(f: P2pFound) = startSelected { items, code -> send(f, items, code) }
+
+    /** Phase 9: the person ticked several phones on the device search: the chosen files go to all of them at the same time */
+    fun sendSelectedToMany(list: List<P2pFound>) {
+        if (list.isEmpty()) return
+        if (list.size == 1) { sendSelectedTo(list[0]); return }
+        linkRecv = false; migrate = false; fromShare = true
+        selectBack = { a.showSendDiscovery() }
+        sendMany(list, ArrayList(picked))
+    }
+
+    /** One connection, one row and one Cancel per phone. A phone that declines, fails or is cancelled does not stop the others. */
+    private fun sendMany(targets: List<P2pFound>, items: List<P2pItem>) {
+        stopReceiver(); stopFind.set(true)
+        cancel = AtomicBoolean(false)
+        screen("Sending") { if (busy) back() else a.showSendDiscovery() }
+        manyTx.clear()
+        host.addView(text("${items.size} item(s), " + a.fmtBytes(items.sumOf { it.size }) + " to ${targets.size} devices. Each phone shows its own request.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(8)) })
+        val tr = TransferRows(a) { id -> askCancelTx(id) }
+        manyRows = tr
+        val box = a.section()
+        box.addView(text("Sending to several devices", 17f, Theme.ink, true))
+        box.addView(tr.view, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(10) })
+        host.addView(box, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
+        val all = a.dangerButton("Cancel all transfers") { if (busy) back() else a.showSendDiscovery() }
+        manyBtn = all; host.addView(all)
+        start = SystemClock.elapsedRealtime(); setRunning(true)
+        val app = a.applicationContext
+        val g = gen
+        for ((i, f) in targets.withIndex()) {
+            val id = "t$i"
+            val tx = Tx(f); manyTx[id] = tx
+            tr.add(id, f.name, f.ip, false, "Connecting\u2026")
+            Thread {
+                // a cancel closes the socket under this thread: whatever that throws becomes a normal "cancelled" / "failed" result, never a crash
+                val res = try {
+                    P2pSender.sendWithRetry(app, f.ip, f.port, deviceName, false, "", items, tx.stop, { tx.sock = it },
+                        { s -> ui.post { try { if (g == gen) tr.status(id, s) } catch (e: Exception) { } } },
+                        { p -> p.id = id; ui.post { try { if (g == gen && busy) { tr.progress(p); manyNotify(tr) } } catch (e: Exception) { } } })
+                } catch (e: Throwable) {
+                    if (tx.stop.get()) P2pResult(3, "Transfer cancelled.") else P2pResult(2, e.message ?: "The connection was interrupted.")
+                }
+                ui.post { try { if (g == gen) manyEnded(id, tx, res, items) } catch (e: Exception) { P2pDiag.add("send: result screen failed: ${e.javaClass.simpleName} ${e.message}") } }
+            }.also { it.isDaemon = true }.start()
+        }
+    }
+
+    private fun manyNotify(tr: TransferRows) {
+        val tot = tr.totals()
+        TransferService.updateAll(a.applicationContext, tr.lines(), if (tot.second > 0) (tot.first * 100 / tot.second).toInt() else 0, true)
+    }
+
+    private fun askCancelTx(id: String) {
+        val tx = manyTx[id] ?: return
+        if (tx.res != null) return
+        a.showSheet("Stop sending to ${tx.f.name}?", "The other phones keep going.",
+            listOf(Triple("Stop this phone", true, { tx.stop.set(true); try { tx.sock?.close() } catch (e: Exception) { } }), Triple("Keep going", false, { })), danger = true)
+    }
+
+    private fun manyEnded(id: String, tx: Tx, res: P2pResult, items: List<P2pItem>) {
+        tx.res = res
+        record(null, res, true, tx.f.name, false)
+        val cancelled = res.kind == 3 && res.message.lowercase().contains("cancel")
+        manyRows?.end(id, if (res.kind == 1) "Sent" else if (cancelled) "Cancelled" else if (res.kind == 3) "Declined" else "Failed",
+            if (res.kind == 1) 1 else if (res.kind == 3) 2 else 3,
+            if (res.kind == 1) "${res.saved} item(s) saved" + (if (res.skipped > 0) ", ${res.skipped} already there" else "") + (if (res.failed > 0) ", ${res.failed} failed" else "") else friendlyFail(res, tx.f.name))
+        if (manyTx.values.any { it.res == null }) { manyRows?.let { manyNotify(it) }; return }
+        manyAllDone(items)
+    }
+
+    private fun manyAllDone(items: List<P2pItem>) {
+        if (busy) setRunning(false)
+        manyBtn?.let { host.removeView(it) }; manyBtn = null
+        val all = manyTx.values.toList()
+        val bad = all.filter { it.res?.kind != 1 }
+        val app = a.applicationContext
+        TransferService.finished(app, if (bad.isEmpty()) "Transfer completed" else "Transfer stopped", "Sent to ${all.size - bad.size} of ${all.size} devices")
+        if (bad.isEmpty()) {
+            picked.clear()
+            val agg = P2pResult(1, "", all.sumOf { it.res?.saved ?: 0 }, all.sumOf { it.res?.skipped ?: 0 }, 0, all.sumOf { it.res?.bytes ?: 0L })
+            showDone(agg, true, false, "${all.size} devices")
+            return
+        }
+        // some phones did not get it: this screen stays (the rows say why) and offers to try those again
+        host.addView(text("Sent to ${all.size - bad.size} of ${all.size} devices.", 15f, Theme.ink, true).apply { setPadding(a.dp(2), 0, 0, 0) })
+        host.addView(a.primaryButton(if (bad.size == 1) "Try again for ${bad[0].f.name}" else "Try again for the ${bad.size} that did not get it") { sendMany(bad.map { it.f }, items) })
+        host.addView(a.ghostButton("Back to devices") { a.showSendDiscovery() })
+        host.addView(a.ghostButton("Done") { stopAll(); a.showHome() })
+    }
 
     /** Phase B3: the address of an Android device typed on the discovery screen */
     fun sendSelectedAddress(ip: String) = startSelected { items, code -> send(P2pFound(ip, ip, P2p.TCP_PORT), items, code) }
@@ -1504,10 +1731,16 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val g = gen
         val app = a.applicationContext
         Thread {
-            val res = P2pSender.sendWithRetry(app, f.ip, f.port, deviceName, full, code, items, stop, { sock = it },
-                { t -> ui.post { if (g == gen) { status?.text = t; showCode(t); phase(t) } } },
-                { p -> ui.post { if (g == gen && busy) progress(p) } })
+            // a cancel closes the sockets under this thread: whatever that throws becomes a normal "cancelled" / "failed" result, never a crash
+            val res = try {
+                P2pSender.sendWithRetry(app, f.ip, f.port, deviceName, full, code, items, stop, { sock = it },
+                    { t -> ui.post { try { if (g == gen) { status?.text = t; showCode(t); phase(t) } } catch (e: Exception) { } } },
+                    { p -> ui.post { try { if (g == gen && busy) progress(p) } catch (e: Exception) { } } })
+            } catch (e: Throwable) {
+                if (stop.get()) P2pResult(3, "Transfer cancelled.") else P2pResult(2, e.message ?: "The connection was interrupted.")
+            }
             ui.post {
+              try {
                 P2pDirect.leave(app); P2pDirect.disconnect()
                 if (g == gen) {
                     setRunning(false)
@@ -1523,6 +1756,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                         if (failBtn == null && !full) failBtn = a.ghostButton("Back to devices") { a.showSendDiscovery() }.also { host.addView(it) }   // Phase B4 fix
                     }
                 }
+              } catch (e: Exception) { P2pDiag.add("send: result screen failed: ${e.javaClass.simpleName} ${e.message}") }
             }
         }.start()
     }

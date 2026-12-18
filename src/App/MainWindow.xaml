@@ -713,6 +713,7 @@
                     <Button x:Name="SwReloadBtn" Content="Reload" Style="{StaticResource MiButton}" Click="SwReload_Click"/>
                     <Button x:Name="SwCheckBtn" Content="Check official source" Style="{StaticResource MiButton}" Click="SwCheck_Click"/>
                     <Button Content="Save list" Style="{StaticResource MiButton}" Click="SwSave_Click"/>
+                    <Button Content="Install and restore apps" Style="{StaticResource MiButton}" Click="AppsRestore_Click"/>
                   </StackPanel>
                 </StackPanel>
               </Border>

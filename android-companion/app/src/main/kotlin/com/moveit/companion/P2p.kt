@@ -139,6 +139,9 @@ object P2p {
         return found.sortedBy { it.first }.map { it.second }
     }
 
+    /** how many devices may send to this phone at the same time (the next one is told it is busy) */
+    const val MAX_SESSIONS = 6
+
     fun freeBytes(): Long = try { StatFs(Environment.getExternalStorageDirectory().path).availableBytes } catch (e: Exception) { -1L }
 }
 
@@ -184,9 +187,19 @@ class P2pFound(val name: String, val ip: String, val port: Int)
 class P2pRequest(
     val sender: String, val fromPc: Boolean, val migrate: Boolean, val code: String, val count: Int, val bytes: Long,
     val cats: List<Triple<String, Int, Long>>, val preview: List<String>, val session: String, val resumable: Boolean = false
-)
+) {
+    /** set by the receiver: "s1", "s2"... one per connection. The screen keeps one row per id. */
+    var id: String = ""
+    /** id of an older connection of the same send (same session) that this one continues: its row is taken over */
+    var replaces: String = ""
+    /** address of the sender (one Allow covers every transfer of that device while the screen is open) */
+    var peer: String = ""
+}
 /** fileSize / fileDone: size and bytes done of the current file, -1 when not known (Phase B6, display only) */
-class P2pProgress(val done: Long, val total: Long, val file: String, val index: Int, val count: Int, val cat: String = "", val ati: AtiStats? = null, val fileSize: Long = -1L, val fileDone: Long = -1L)
+class P2pProgress(val done: Long, val total: Long, val file: String, val index: Int, val count: Int, val cat: String = "", val ati: AtiStats? = null, val fileSize: Long = -1L, val fileDone: Long = -1L) {
+    /** id of the connection this progress belongs to (set by the receiver; "" for a sender) */
+    var id: String = ""
+}
 
 /** kind: 1 finished, 2 failed, 3 rejected or cancelled */
 class P2pResult(
@@ -220,13 +233,30 @@ class P2pReceiver(
     private val onPair: (String, String, (Boolean) -> Unit) -> Unit = { _, _, decide -> decide(false) },   // the other phone asks to pair: (its name, the check code, answer)
     private val onState: (P2pState, String?) -> Unit = { _, _ -> }   // READY when the port is really open, FAILED with a readable reason (called from a background thread)
 ) {
-    @Volatile private var allowed = ""   // the migration the person accepted on this screen (it may reconnect)
+    /** sessions the person accepted on this screen: a send that was cut may reconnect and continue without a second question */
+    private val allowedSessions: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** addresses that already got one Allow: that device is not asked again while this screen is open (not for a full migration) */
+    private val allowedPeers: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** permission questions come one at a time, in the order the senders arrived */
+    private val approveGate = java.util.concurrent.Semaphore(1, true)
+    private val sessionCounter = java.util.concurrent.atomic.AtomicInteger(0)
+    private val nameLock = Any()   // two devices sending a file with the same name: the free name is taken under this lock
+    /** one connection of a sender. Several can run at the same time, each on its own thread. */
+    private class Session(val id: String, val sock: Socket, val peer: String) {
+        @Volatile var cancelled = false     // this one only: cancel of one device, the others go on
+        @Volatile var superseded = false    // the same sender came back and a newer connection continues it: no result is reported for this one
+        @Volatile var req: P2pRequest? = null
+        @Volatile var migrate = false
+        @Volatile var accepted = false      // the answer "ok" was sent: the data is on its way
+        @Volatile var done = 0L             // bytes of this transfer that arrived (for the free-space check of the next device)
+        val ended = java.util.concurrent.CountDownLatch(1)
+    }
+    private val sessions = java.util.concurrent.ConcurrentHashMap<String, Session>()
     private val running = AtomicBoolean(false)   // true from start() until stop() or a failure: a second start() while true does nothing (never two servers)
     private val lock = Any()
     @Volatile private var generation = 0          // every start/stop makes a new number; the loops of an older number end by themselves
     @Volatile private var server: ServerSocket? = null
     @Volatile private var udp: DatagramSocket? = null
-    @Volatile private var active: Socket? = null
     @Volatile var state: P2pState = P2pState.STOPPED; private set
     @Volatile var lastError: String? = null; private set
     @Volatile var searchReady: Boolean = false; private set   // the nearby-search (UDP) socket is open
@@ -236,7 +266,7 @@ class P2pReceiver(
 
     /** keep: closes an unfinished file WITHOUT deleting it, so that it can be continued (null = cannot be continued) */
     private class Sink(val stream: OutputStream, val keep: (() -> Unit)? = null, val finish: (Boolean) -> Unit)
-    private val verified = HashSet<String>()   // files of the running migration that arrived complete and passed the SHA-256 check: only these may be answered "already there" when the sender comes back
+    private val verified: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())   // files of the running migration that arrived complete and passed the SHA-256 check: only these may be answered "already there" when the sender comes back
 
     /**
      * Opens the receiving port. Returns at once: everything slow (opening the port, clearing old unfinished files) runs on a background thread.
@@ -317,9 +347,26 @@ class P2pReceiver(
             server = null; udp = null; searchReady = false
             if (state != P2pState.FAILED) state = P2pState.STOPPED
         }
-        try { active?.close() } catch (e: Exception) { }
+        for (s in sessions.values) { s.cancelled = true; try { s.sock.close() } catch (e: Exception) { } }   // every running transfer ends as "stopped"
+        allowedPeers.clear(); allowedSessions.clear()
         P2pDiag.add("receiver: stopped")
     }
+
+    /** Cancels ONE transfer (the device with this id). The others keep running. The device is asked again if it sends again. */
+    fun cancelSession(id: String) {
+        val s = sessions[id] ?: return
+        s.cancelled = true
+        allowedPeers.remove(s.peer)
+        s.req?.session?.let { if (it.isNotEmpty()) allowedSessions.remove(it) }
+        try { s.sock.close() } catch (e: Exception) { }
+        P2pDiag.add("receiver: transfer $id cancelled")
+    }
+
+    /** true while the connection with this id is open (a transfer that was cut and waits for the sender to come back has none) */
+    fun hasSession(id: String): Boolean = sessions.containsKey(id)
+
+    /** how many devices are sending right now (accepted or waiting for the answer) */
+    fun activeCount(): Int = sessions.values.count { it.req != null }
 
     private fun udpLoop(g: Int) {
         var s: DatagramSocket? = null
@@ -360,11 +407,26 @@ class P2pReceiver(
                 if (running.get() && g == generation) fail(g, "Receiving stopped unexpectedly (${e.message ?: e.javaClass.simpleName}). Open the receive screen again.")
                 break
             }
-            active = c
-            try { handle(c) } catch (e: Exception) { } finally { try { c.close() } catch (x: Exception) { }; active = null }
+            Thread({ serve(c) }, "moveit-rx-conn").also { it.isDaemon = true }.start()   // every connection has its own thread: several devices can send at the same time
         }
         try { ss.close() } catch (e: Exception) { }   // this server socket is never left open
         synchronized(lock) { if (server === ss) server = null }
+    }
+
+    /** one connection, on its own thread. An extra stream of a parallel file ("MIPC") is handed to P2pParallel and stays open; everything else is a transfer. */
+    private fun serve(c: Socket) {
+        var keep = false
+        try {
+            c.soTimeout = 15000; c.tcpNoDelay = true
+            val first = DataInputStream(c.getInputStream())   // no buffer: exactly 4 bytes are read here, the rest stays for whoever takes the socket
+            val magic = ByteArray(4); first.readFully(magic)
+            if (magic.contentEquals(P2pParallel.MAGIC)) {
+                val f = first.readInt(); val i = first.readInt()
+                P2pParallel.offer(c, f, i); keep = true
+            } else if (magic.contentEquals(P2p.MAGIC)) handle(c)
+        } catch (e: Throwable) {
+            P2pDiag.add("receiver: connection ended: ${e.javaClass.simpleName} ${e.message}")
+        } finally { if (!keep) try { c.close() } catch (x: Exception) { } }
     }
 
     private fun parseRequest(h: JSONObject, code: String): P2pRequest {
@@ -382,6 +444,11 @@ class P2pReceiver(
 
     private fun handle(c: Socket) {
         var req: P2pRequest? = null
+        val sid = "s" + sessionCounter.incrementAndGet()
+        val sess = Session(sid, c, c.inetAddress?.hostAddress ?: "")
+        sessions[sid] = sess
+        fun stopped() = !running.get() || sess.cancelled   // the whole receiver was stopped, or only this device was cancelled
+        fun emit(p: P2pProgress) { p.id = sid; sess.done = p.done; onProgress(p) }
         val ati = Ati.begin(ctx, "receive", P2p.CHUNK)
         var saved = 0; var skipped = 0; var failed = 0; var bytes = 0L
         val notes = ArrayList<String>()
@@ -393,9 +460,7 @@ class P2pReceiver(
             val rawIn = TimedIn(c.getInputStream(), ati).buffered(ati.ioBuf)   // the time spent waiting here is the network
             val rawOut = c.getOutputStream().buffered(1 shl 12)
             val hin = DataInputStream(rawIn)
-            val magic = ByteArray(4); hin.readFully(magic)
-            if (!magic.contentEquals(P2p.MAGIC)) return
-            val theirs = P2p.readFrame(hin) ?: return
+            val theirs = P2p.readFrame(hin) ?: return   // the 4 magic bytes were already read and checked in serve()
             val pair = P2pCrypto.newPair()
             val hout = DataOutputStream(rawOut)
             P2p.writeFrame(hout, JSONObject().put("pub", Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP))); hout.flush()
@@ -417,22 +482,51 @@ class P2pReceiver(
                 return
             }
             val r = parseRequest(hdr, keys.code)
-            req = r
-            val resumed = (r.migrate || r.resumable) && r.session.isNotEmpty() && r.session == allowed
-            var why = if (resumed && !r.migrate) null else refusal(r)   // a continued file send was already checked: part of it is on the phone
+            r.id = sid; r.peer = sess.peer
+            req = r; sess.req = r; sess.migrate = r.migrate
+            // the same send came back after a cut: the older connection of it is closed and this one takes over its row
+            if (r.session.isNotEmpty()) for (o in sessions.values) {
+                if (o !== sess && o.req?.session == r.session) {
+                    r.replaces = o.id; o.superseded = true; o.cancelled = true
+                    try { o.sock.close() } catch (e: Exception) { }
+                    try { o.ended.await(5, TimeUnit.SECONDS) } catch (e: InterruptedException) { }
+                }
+            }
+            val resumed = (r.migrate || r.resumable) && r.session.isNotEmpty() && allowedSessions.contains(r.session)
+            val others = sessions.values.count { it !== sess && it.req != null }
+            var why: String? = null
+            if (r.migrate && others > 0) why = "This phone is already receiving from another device. A full migration needs it to be free."
+            else if (!r.migrate && sessions.values.any { it !== sess && it.migrate }) why = "This phone is receiving a full migration. Try again when it is finished."
+            else if (others >= P2p.MAX_SESSIONS) why = "This phone is already receiving from ${P2p.MAX_SESSIONS} devices. Try again in a moment."
+            if (why == null && !r.migrate && !resumed) {   // free space for this send PLUS what the transfers that already run still have to write
+                val free = P2p.freeBytes()
+                val coming = sessions.values.filter { it !== sess && it.accepted && !it.migrate }.sumOf { maxOf(0L, (it.req?.bytes ?: 0L) - it.done) }
+                if (free >= 0 && free < r.bytes + coming) why = "Not enough free space on the receiving phone."
+            }
+            if (why == null && !(resumed && !r.migrate)) why = refusal(r)   // a continued file send was already checked: part of it is on the phone
             if (why == null && resumed) onResume(r)
             if (why == null && !resumed) {
-                val q = ArrayBlockingQueue<Boolean>(1)
-                onRequest(r) { yes -> q.offer(yes) }
-                if (q.poll(60, TimeUnit.SECONDS) != true) why = "The transfer was not accepted on the other phone."
+                var asked = false
+                if (!approveGate.tryAcquire(100, TimeUnit.SECONDS)) why = "The other requests on this phone were not answered in time. Try again."
+                else try {
+                    if (stopped()) why = "Receiving was stopped."
+                    else if (r.migrate || !allowedPeers.contains(sess.peer)) {   // a device that already got an Allow (also while it waited in the queue) is not asked again
+                        val q = ArrayBlockingQueue<Boolean>(1)
+                        onRequest(r) { yes -> q.offer(yes) }
+                        if (q.poll(60, TimeUnit.SECONDS) != true) why = "The transfer was not accepted on the other phone." else asked = true
+                    }
+                } finally { approveGate.release() }
+                if (why == null && asked && !r.migrate) allowedPeers.add(sess.peer)
+                if (why == null && !asked && !stopped()) onResume(r)   // already allowed: no question, the screen only adds the row of this device
             }
             val reason = why
             if (reason != null) {
                 P2p.writeFrame(dout, JSONObject().put("ok", false).put("why", reason)); dout.flush()
-                onFinish(r, P2pResult(3, reason))
+                if (!sess.superseded) onFinish(r, P2pResult(3, reason))
                 return
             }
-            if (r.migrate || r.resumable) { if (r.session != allowed) verified.clear(); allowed = r.session }
+            if (r.migrate || r.resumable) { if (r.migrate && !allowedSessions.contains(r.session)) verified.clear(); if (r.session.isNotEmpty()) allowedSessions.add(r.session) }
+            sess.accepted = true
             val plOk = hdr.optInt("pl") == 1   // the sender announced small-file pipelining: answered only then (an older sender never sees the key)
             val czOk = hdr.optInt("cz") == 1
             val rsOk = r.resumable
@@ -446,7 +540,7 @@ class P2pReceiver(
             var done = 0L; var lastTick = 0L; var index = 0; var wireIn = 0L
             while (true) {
                 val m = P2p.readFrame(din) ?: break
-                if (!running.get()) throw IOException("Receiving was stopped.")
+                if (stopped()) throw IOException("Receiving was stopped.")
                 if (++index > r.count) throw IOException("The other device sent more files than it announced.")
                 val cat = m.optString("cat", "other"); val name = m.getString("name"); val size = m.getLong("size")
                 if (size < 0) throw IOException("Bad file size")
@@ -477,10 +571,10 @@ class P2pReceiver(
                         val o = offer
                         if (o != null) {
                             have = o.length
-                            val ok = o.read().use { feed(it, have, digest) { !running.get() } }
+                            val ok = o.read().use { feed(it, have, digest) { stopped() } }
                             if (!ok) offer = null
                         }
-                    } catch (e: Exception) { if (!running.get()) throw e; offer = null }
+                    } catch (e: Exception) { if (stopped()) throw e; offer = null }
                     if (offer == null) { digest.reset(); have = 0L }
                 }
                 var got = 0L
@@ -543,12 +637,11 @@ class P2pReceiver(
                     val out = s.stream as? FileOutputStream ?: throw IOException("Bad data from the other device.")
                     val before = done; val wireBefore = wireIn
                     try {
-                        val ss = server ?: throw IOException("Receiving was stopped.")
                         ati.streams = asked
-                        val joined = P2pParallel.receive(ss, out.channel, size, asked, keys.recv, index, ati, { !running.get() }) { n ->
+                        val joined = P2pParallel.receive(out.channel, size, asked, keys.recv, index, ati, { stopped() }) { n ->
                             done = before + n; wireIn = wireBefore + n
                             val now = System.currentTimeMillis()
-                            if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats, size.toLong(), n.toLong())) }
+                            if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); emit(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats, size.toLong(), n.toLong())) }
                         }
                         val end = din.readInt()
                         if (end == 0) { sum = ByteArray(32); din.readFully(sum); complete = joined != null && MessageDigest.isEqual(sum, joined) }
@@ -558,7 +651,7 @@ class P2pReceiver(
                         throw e
                     } finally { ati.streams = 1 }
                 }
-                val wr: AtiWriter? = if (!parallel && sink != null && size >= P2p.BIG) AtiWriter(sink.stream, ati) { !running.get() } else null   // big file: writing to storage runs behind the network reading
+                val wr: AtiWriter? = if (!parallel && sink != null && size >= P2p.BIG) AtiWriter(sink.stream, ati) { stopped() } else null   // big file: writing to storage runs behind the network reading
                 try {
                     while (!parallel) {
                         val n = din.readInt()
@@ -570,7 +663,7 @@ class P2pReceiver(
                         if (n < 0) break
                         val raw = if (packed) din.readInt() else n   // raw = bytes of the file, n = bytes on the wire
                         if (n > buf.size || raw <= 0 || raw > buf.size || n > raw || got + raw > size) throw IOException("Bad data from the other device.")
-                        if (!ati.gate(n, { !running.get() }, { })) throw IOException("Receiving was stopped.")
+                        if (!ati.gate(n, { stopped() }, { })) throw IOException("Receiving was stopped.")
                         if (wr != null) {
                             val blk = wr.take() ?: throw IOException("Receiving was stopped.")
                             if (n < raw) { din.readFully(zbuf, 0, n); unpack(inflater, zbuf, n, blk.data, raw) } else din.readFully(blk.data, 0, n)
@@ -591,7 +684,7 @@ class P2pReceiver(
                             }
                         }
                         val now = System.currentTimeMillis()
-                        if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); onProgress(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats, size.toLong(), got.toLong())) }
+                        if (now - lastTick > 250) { lastTick = now; ati.observe(wireIn); emit(P2pProgress(done, r.bytes, name, index, r.count, cat, ati.stats, size.toLong(), got.toLong())) }
                     }
                     if (wr != null) { wr.finish(); val we = wr.error; if (we != null) { if (isFull(we)) throw we; broken = we } }
                 } catch (e: Exception) {
@@ -611,7 +704,7 @@ class P2pReceiver(
                         val t = twin(m, cat, size)
                         if (t != null) {
                             val d = MessageDigest.getInstance("SHA-256")
-                            if (FileInputStream(t).use { feed(it, size, d) { !running.get() } } && MessageDigest.isEqual(d.digest(), sum)) identical = t
+                            if (FileInputStream(t).use { feed(it, size, d) { stopped() } } && MessageDigest.isEqual(d.digest(), sum)) identical = t
                         }
                     } catch (e: Exception) { }
                 }
@@ -622,7 +715,7 @@ class P2pReceiver(
                 try {
                     if (mem != null) {
                         val data = mem.toByteArray()
-                        onProgress(P2pProgress(done, r.bytes, "Adding $name…", index, r.count, cat))
+                        emit(P2pProgress(done, r.bytes, "Adding $name…", index, r.count, cat))
                         note(when (cat) { "contacts" -> P2pData.importContacts(ctx, data); "calls" -> P2pData.importCalls(ctx, data); else -> P2pData.importCalendar(ctx, data) })
                     } else {
                         sink?.stream?.flush(); sink?.finish?.invoke(true)
@@ -632,19 +725,19 @@ class P2pReceiver(
                 if (scan.size >= 400) flushScan()
             }
             flushScan()
-            onProgress(P2pProgress(done, r.bytes, "", index, r.count))
+            emit(P2pProgress(done, r.bytes, "", index, r.count))
             val sum = JSONObject().put("saved", saved).put("skipped", skipped).put("failed", failed).put("bytes", bytes)
                 .put("problems", JSONArray().also { a -> notes.forEach { a.put(it) } })
             try { P2p.writeFrame(dout, sum); dout.flush() } catch (e: Exception) { }
-            if (index >= r.count) { allowed = ""; if (r.migrate) clearParts() }
+            if (index >= r.count) { allowedSessions.remove(r.session); if (r.migrate) clearParts() }
             val short = if (index < r.count) "Only $index of ${r.count} items arrived." else ""
-            onFinish(r, P2pResult(if (index < r.count) 2 else 1, short, saved, skipped, failed, bytes, notes))
+            if (!sess.superseded) onFinish(r, P2pResult(if (index < r.count) 2 else 1, short, saved, skipped, failed, bytes, notes))
         } catch (e: Exception) {
             flushScan()
             val m = e.message ?: ""
-            val text = if (isFull(e)) "This phone is out of storage space." else if (!running.get()) "Receiving was stopped." else if (m.isEmpty()) "The connection was interrupted." else m
-            if (req != null) onFinish(req, P2pResult(if (!running.get()) 3 else 2, text, saved, skipped, failed, bytes, notes))
-        } finally { ati.end() }
+            val text = if (isFull(e)) "This phone is out of storage space." else if (sess.cancelled && !running.get()) "Receiving was stopped." else if (sess.cancelled) "Cancelled on this phone." else if (!running.get()) "Receiving was stopped." else if (m.isEmpty()) "The connection was interrupted." else m
+            if (req != null && !sess.superseded) onFinish(req, P2pResult(if (stopped()) 3 else 2, text, saved, skipped, failed, bytes, notes))
+        } finally { ati.end(); sessions.remove(sid); sess.ended.countDown() }
     }
 
     /** a pipelined file that was refused: its data frames are read and dropped up to the end mark */
@@ -706,17 +799,20 @@ class P2pReceiver(
         dir.mkdirs()
         val base = name.substringBeforeLast('.')
         val ext = if (name.contains('.')) "." + name.substringAfterLast('.') else ""
-        var f = File(dir, name); var n = 1
-        while (f.exists()) { f = File(dir, "$base ($n)$ext"); n++ }
-        val os = FileOutputStream(f)
+        var f = File(dir, name)
+        val os: FileOutputStream = synchronized(nameLock) {   // two devices with the same file name: the free name is taken and the file created under one lock
+            var n = 1
+            while (f.exists()) { f = File(dir, "$base ($n)$ext"); n++ }
+            FileOutputStream(f)
+        }
         return Sink(os) { ok -> try { os.close() } catch (e: Exception) { }; if (!ok) f.delete() else SaveFolder.move(ctx, Uri.fromFile(f), name, rel) }
     }
 
     // ---------- unfinished files (".moveit-part"): their paths are listed in an app-private file ----------
     private fun registry() = File(ctx.filesDir, "moveit-parts.txt")
-    private fun listed(): List<String> = try { registry().readLines().filter { it.isNotEmpty() } } catch (e: Exception) { emptyList() }
-    private fun rememberPart(f: File) { try { if (f.absolutePath !in listed()) registry().appendText(f.absolutePath + "\n") } catch (e: Exception) { } }
-    private fun forgetPart(f: File) { try { registry().writeText(listed().filter { it != f.absolutePath }.joinToString("") { it + "\n" }) } catch (e: Exception) { } }
+    @Synchronized private fun listed(): List<String> = try { registry().readLines().filter { it.isNotEmpty() } } catch (e: Exception) { emptyList() }
+    @Synchronized private fun rememberPart(f: File) { try { if (f.absolutePath !in listed()) registry().appendText(f.absolutePath + "\n") } catch (e: Exception) { } }
+    @Synchronized private fun forgetPart(f: File) { try { registry().writeText(listed().filter { it != f.absolutePath }.joinToString("") { it + "\n" }) } catch (e: Exception) { } }
     private fun expireParts() {
         for (p in listed()) {
             val f = File(p)
@@ -731,11 +827,11 @@ class P2pReceiver(
     // ---------- unfinished chosen files from the laptop: "id TAB location TAB time" ----------
     private fun hex(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).take(16).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     private fun dlRegistry() = File(ctx.filesDir, "moveit-downloads.txt")
-    private fun dlList(): List<List<String>> = try { dlRegistry().readLines().map { it.split('\t') }.filter { it.size == 3 } } catch (e: Exception) { emptyList() }
-    private fun dlSave(l: List<List<String>>) { try { dlRegistry().writeText(l.joinToString("") { it.joinToString("\t") + "\n" }) } catch (e: Exception) { } }
-    private fun dlFind(id: String): String? = dlList().firstOrNull { it[0] == id }?.get(1)
-    private fun dlRemember(id: String, where: String) = dlSave(dlList().filter { it[0] != id } + listOf(listOf(id, where, System.currentTimeMillis().toString())))
-    private fun dlForget(id: String) = dlSave(dlList().filter { it[0] != id })
+    @Synchronized private fun dlList(): List<List<String>> = try { dlRegistry().readLines().map { it.split('\t') }.filter { it.size == 3 } } catch (e: Exception) { emptyList() }
+    @Synchronized private fun dlSave(l: List<List<String>>) { try { dlRegistry().writeText(l.joinToString("") { it.joinToString("\t") + "\n" }) } catch (e: Exception) { } }
+    @Synchronized private fun dlFind(id: String): String? = dlList().firstOrNull { it[0] == id }?.get(1)
+    @Synchronized private fun dlRemember(id: String, where: String) = dlSave(dlList().filter { it[0] != id } + listOf(listOf(id, where, System.currentTimeMillis().toString())))
+    @Synchronized private fun dlForget(id: String) = dlSave(dlList().filter { it[0] != id })
     private fun dlDelete(where: String) {
         try { if (where.startsWith("content:")) ctx.contentResolver.delete(Uri.parse(where), null, null) else File(where).delete() } catch (e: Exception) { }
     }
@@ -791,9 +887,12 @@ class P2pReceiver(
             os = FileOutputStream(raf.fd)
             close = { try { raf.close() } catch (e: Exception) { } }
             publish = {
-                var n = 0; var f = numbered(dir, name, 0)
-                while (f.exists()) f = numbered(dir, name, ++n)
-                if (!part.renameTo(f)) throw IOException("could not be renamed")
+                var f = numbered(dir, name, 0)
+                synchronized(nameLock) {
+                    var n = 0
+                    while (f.exists()) f = numbered(dir, name, ++n)
+                    if (!part.renameTo(f)) throw IOException("could not be renamed")
+                }
                 SaveFolder.move(ctx, Uri.fromFile(f), name, rel)
             }
         }
@@ -1008,6 +1107,7 @@ object P2pSender {
                 .put("session", session).put("count", items.size).put("bytes", total).put("cats", cats).put("preview", preview).put("pl", 1).put("cz", 1).also { if (migrate) { it.put("rs", 1); it.put("pc", 1) } })   // "pl": small-file pipelining, "rs": resume and identical-file check; an older receiver ignores the keys
             dout.flush()
             status("Waiting for the other phone to accept…  Check that it shows the code ${keys.code}.")
+            s.soTimeout = 200000   // the other phone may ask several senders one after the other: this one can wait in the queue
             val hello = P2p.readFrame(din) ?: throw IOException("Bad answer from the other phone.")
             if (!hello.optBoolean("ok")) return P2pResult(3, hello.optString("why", "The other phone rejected the transfer."))
             val pipelined = hello.optInt("pl") == 1   // only when the receiver answered "pl" 1
@@ -1177,6 +1277,18 @@ object P2pSender {
 object P2pPresence {
     const val PORT = 50513
     @Volatile private var sock: DatagramSocket? = null
+    private val lastAsk = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Phase 7: called on a worker thread when a phone on its Receive screen asks this phone to send (name, address). MainActivity sets it while it is open. */
+    @Volatile var onAsk: ((String, String) -> Unit)? = null
+
+    /** Phase 7: asks the phone at [ip] (Move It open on it) to send files to this phone. Returns true when the message was sent. Call it off the main thread. */
+    fun ask(ip: String, myName: String): Boolean = try {
+        DatagramSocket().use { d ->
+            val m = ("MOVEIT-ASK:" + myName.replace(":", " ")).toByteArray(Charsets.UTF_8)
+            d.send(DatagramPacket(m, m.size, java.net.InetAddress.getByName(ip), PORT)); true
+        }
+    } catch (e: Exception) { false }
 
     @Synchronized fun start(name: String) {
         if (sock != null) return
@@ -1185,12 +1297,23 @@ object P2pPresence {
         } catch (e: Exception) { return }
         sock = s
         Thread {
-            val buf = ByteArray(64)
+            val buf = ByteArray(160)
             val reply = JSONObject().put("app", "moveit-here").put("name", name).toString().toByteArray(Charsets.UTF_8)
             try {
                 while (!s.isClosed) {
                     val pk = DatagramPacket(buf, buf.size); s.receive(pk)
-                    if (String(pk.data, 0, pk.length, Charsets.UTF_8) == "MOVEIT-HERE?") s.send(DatagramPacket(reply, reply.size, pk.address, pk.port))
+                    val msg = String(pk.data, 0, pk.length, Charsets.UTF_8)
+                    if (msg == "MOVEIT-HERE?") s.send(DatagramPacket(reply, reply.size, pk.address, pk.port))
+                    else if (msg.startsWith("MOVEIT-ASK:") && pk.length <= 120) {
+                        // Phase 7: a phone on its Receive screen asks this phone to send. Only a question: the person here decides. One question per address per 10 s.
+                        val ip = pk.address.hostAddress ?: ""
+                        val now = System.currentTimeMillis()
+                        if (ip.isNotEmpty() && now - (lastAsk[ip] ?: 0L) > 10000L) {
+                            lastAsk[ip] = now
+                            val who = msg.substring("MOVEIT-ASK:".length).filter { !it.isISOControl() }.trim().take(40).ifEmpty { "A phone" }
+                            onAsk?.invoke(who, ip)
+                        }
+                    }
                 }
             } catch (e: Exception) { } finally { s.close() }
         }.apply { isDaemon = true }.start()

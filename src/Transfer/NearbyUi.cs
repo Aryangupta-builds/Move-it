@@ -10,9 +10,9 @@ namespace MoveIt;
 public sealed partial class MainWindow
 {
     Grid NearbyPage = null!;
-    StackPanel nbList = null!, nbEmpty = null!;
+    StackPanel nbEmpty = null!;
     TextBlock nbTitle = null!, nbNote = null!;
-    Radar nbRadar = null!;
+    DeviceRadar nbRadar = null!;   // Controls/DeviceRadar.cs: one circle per device
     CancellationTokenSource? nbCts;
     DispatcherTimer? nbTimer;
     long nbStarted;
@@ -21,19 +21,19 @@ public sealed partial class MainWindow
 
     void BuildNearbyPage()
     {
-        var body = new StackPanel { MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Stretch, Spacing = 14, Margin = new Thickness(12, 8, 12, 28) };
-        nbRadar = new Radar();
-        body.Children.Add(new Viewbox { Width = 230, Height = 230, Child = nbRadar, HorizontalAlignment = HorizontalAlignment.Center });
-        nbTitle = Centered("", "MiTitle"); body.Children.Add(nbTitle);
-        body.Children.Add(Centered("Laptop: open Move It and tap Receive, then Pairing code. Phone or tablet: open Move It and tap PC to Phone.", "MiCaption"));
-        body.Children.Add(Centered("While this page is open, laptops on their Receive screen can see that this laptop is searching (its name only).", "MiCaption"));
-        nbNote = Centered("", "MiCaption"); nbNote.Visibility = Visibility.Collapsed; body.Children.Add(nbNote);
-        nbList = new StackPanel { Spacing = 10 }; body.Children.Add(nbList);
+        // wide window: the radar on the left, the text and the other ways on the right; narrow window: stacked (FitLayout.TwoColumns)
+        var right = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
+        nbRadar = new DeviceRadar { ActionVerb = "Send to " };
+        nbRadar.DeviceChosen += key => { var d = SessionManager.Shared.Devices.Devices.FirstOrDefault(x => NbKey(x) == key); if (d != null) NearbyPick(d); };
+        nbTitle = ATb("", "MiTitle", 1, true); right.Children.Add(nbTitle);
+        right.Children.Add(ATb("Laptop: open Move It and tap Receive, then Pairing code. Phone or tablet: open Move It and tap PC to Phone. Point at a circle to see the full name, click it to send.", "MiCaption", 0.85, true));
+        right.Children.Add(ATb("While this page is open, laptops on their Receive screen can see that this laptop is searching (its name only).", "MiCaption", 0.85, true));
+        nbNote = ATb("", "MiCaption", 1, true); nbNote.Visibility = Visibility.Collapsed; right.Children.Add(nbNote);
 
         nbEmpty = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
         nbEmpty.Children.Add(ATb("No device found yet", "MiSubhead", 1, false));
         nbEmpty.Children.Add(ATb("Put both devices on the same network and allow Move It in Windows Firewall. You can keep waiting, or use one of the ways below.", "MiCaption", 0.85, true));
-        body.Children.Add(nbEmpty);
+        right.Children.Add(nbEmpty);
 
         var other = new StackPanel { Spacing = 10 };
         other.Children.Add(ATb("Other ways to connect", "MiSubhead", 1, false));
@@ -46,7 +46,9 @@ public sealed partial class MainWindow
         var global = ABtn("Global link + QR code", () => NearbyLink(ShareRoute.GlobalLink)); global.IsEnabled = QuickTunnel.Available;
         row.Children.Add(global);
         other.Children.Add(row);
-        body.Children.Add(ShareCard(other));
+        right.Children.Add(ShareCard(other));
+        var body = FitLayout.TwoColumns(nbRadar, right, 900, 5, 6, 28);
+        body.MaxWidth = 1100; body.HorizontalAlignment = HorizontalAlignment.Center; body.Margin = new Thickness(12, 8, 12, 28);
 
         NearbyPage = new Grid { Visibility = Visibility.Collapsed };
         NearbyPage.Children.Add(new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -71,7 +73,7 @@ public sealed partial class MainWindow
         nbNote.Visibility = Visibility.Collapsed;
         nbCts = new CancellationTokenSource(); var stop = nbCts.Token;
         nbStarted = Environment.TickCount64;
-        nbRadar.DeviceLabel = DeviceName; nbRadar.Start();
+        nbRadar.DeviceLabel = DeviceName; nbRadar.Update(Array.Empty<RadarDevice>()); nbRadar.Start();
         _ = SenderBeacon.Announce(() => DeviceName, stop);   // lets a laptop on its Receive radar list this one; stops with this search
         _ = registry.ScanAsync(new IDiscoverySource[] { new LaptopReceiverSource(), new PhoneReceiverSource() }, stop, (channel, ex) =>
             DispatcherQueue.TryEnqueue(() =>
@@ -95,7 +97,7 @@ public sealed partial class MainWindow
     void NearbyTick(object? o, object? e)
     {
         if (current != NearbyPage) { StopNearby(); return; }
-        NearbyEmptyState(nbList.Children.Count);
+        NearbyEmptyState(nbRadar.Count);
     }
 
     void NearbyEmptyState(int count)
@@ -108,25 +110,12 @@ public sealed partial class MainWindow
     void RenderNearby()
     {
         var found = SessionManager.Shared.Devices.Devices.Where(d => d.Channel is DiscoveryChannel.LaptopReceiver or DiscoveryChannel.PhoneReceiver).ToList();
-        nbList.Children.Clear();
-        foreach (var device in found)
-        {
-            var d = device;
-            bool laptop = d.Platform == DevicePlatform.Windows;
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-            row.Children.Add(ATile(laptop ? "\uE7F8" : "\uE8EA", laptop ? "TileBlue" : "TileGreen", 44));
-            var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-            tx.Children.Add(ATb(d.Name, "MiSubhead", 1, false));
-            tx.Children.Add(ATb((laptop ? "Windows laptop" : "Android phone or tablet") + "  •  " + d.Address, "MiCaption", 0.75, false));
-            tx.Children.Add(ATb(NearbyState(d), "MiCaption", 0.85, false));
-            row.Children.Add(tx);
-            var b = new Button { Style = Sty("CardButton"), Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-            AName(b, "Send to " + d.Name);
-            b.Click += (_, _) => NearbyPick(d);
-            nbList.Children.Add(b);
-        }
+        nbRadar.Update(found.Select(d => new RadarDevice(NbKey(d), d.Name, d.Platform == DevicePlatform.Windows,
+            (d.Platform == DevicePlatform.Windows ? "Windows laptop" : "Android phone or tablet") + "  •  " + d.Address + "\n" + NearbyState(d))).ToList());
         NearbyEmptyState(found.Count);
     }
+
+    static string NbKey(DiscoveredDevice d) => d.Channel + "|" + d.Address;
 
     static string NearbyState(DiscoveredDevice d)
     {

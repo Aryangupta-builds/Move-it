@@ -36,6 +36,11 @@ public sealed partial class MainWindow : Window
         try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
         BuildLinkPage(); BuildSharePage(); BuildExplorerPanel(); BuildNearbyPage(); BuildSendReceiveFlow();
+        // pages that are only a little too tall for a 16:9 window shrink a little instead of scrolling (FitLayout.cs)
+        foreach (var pg in new Panel[] { HomePage, TxChoosePage, RxChoosePage, ScanPage, RxAndroidPage, SendPage, HistoryPage, SendIntentPage, SendPickPage, RxRadarPage, LinkPage, RxPage, SoftwarePage, MigrationPage }) { try { FitLayout.ShrinkPage(pg); } catch { } }
+        // real lists scroll inside their own card, so the page itself does not grow (Phase 5)
+        FitLayout.FollowHeight(HistoryPage, 150, 200, h => HistList.MaxHeight = h);
+        FitLayout.FollowHeight(SoftwarePage, 380, 180, h => SwList.MaxHeight = h);
         foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, ToolPage }) Fx.Fade(el);
         Fx.Fade(RxBottom, 0.35);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 800));
@@ -269,6 +274,7 @@ public sealed partial class MainWindow : Window
             txCts?.Cancel(); await Task.Delay(450);
         }
         if (current == RxAndroidPage) { ShowPage(rxFlow ? RxRadarPage : RxChoosePage); return; }
+        if (current == RxPage && rxEnded) { StopAll(); RxSessionCancel(); ShowPage(HomePage); return; }   // a cancelled / failed receive: Home
         if (current == RxPage && (rxFlow || cfg.MobileShare)) { StopAll(); RxSessionCancel(); ShowPage(rxFlow ? RxRadarPage : RxChoosePage); return; }
         StopAll(); ShowPage(HomePage);
     }
@@ -304,6 +310,7 @@ public sealed partial class MainWindow : Window
     void StopAll(bool sync = false)
     {
         rxGen++; rxTimer.Stop(); rxPanelTimer.Stop(); StopQrSpin(); rxReceiving = false; rxConnected = false;
+        try { RxMultiReset(); } catch { }
         scanCts?.Cancel(); txCts?.Cancel();
         ScanRadar.Stop(); Particle.Stop(); SendParticle.Stop();
         StopRxTunnel(); rx?.Stop(); rx = null; web?.Stop(); web = null;
@@ -888,8 +895,9 @@ public sealed partial class MainWindow : Window
                 var pick = await ChooseFiles(files, scans.SelectMany(x => x.EmptyDirs).ToList()); if (pick == null) return null;
                 deselected = files.Count - pick.Value.Files.Count; files = pick.Value.Files; bytes = pick.Value.Bytes;
             }
-            if (peer.FreeBytes >= 0 && bytes > peer.FreeBytes)
-            { await Msg("Not enough space on the other laptop", $"You selected {Fmt(bytes)} but the other laptop has {Fmt(peer.FreeBytes)} free on its system drive. Free some space or select less."); return null; }
+            long roomThere = peer.Placement && peer.FreeAll >= 0 ? peer.FreeAll : peer.FreeBytes;   // Phase 13: a new Move It places the data on any of its drives, so all fixed drives count
+            if (roomThere >= 0 && bytes > roomThere)
+            { await Msg("Not enough space on the other laptop", $"You selected {Fmt(bytes)} but the other laptop has {Fmt(roomThere)} free{(peer.Placement ? " on all its drives together" : " on its system drive")}. Free some space or select less."); return null; }
 
             var empties = scans.SelectMany(x => x.EmptyDirs).ToList(); bool includeEmpty = false;
             if (empties.Count > 0)
@@ -900,7 +908,8 @@ public sealed partial class MainWindow : Window
             void Line(string t, Brush? br = null) { var tb = new TextBlock { Text = t, TextWrapping = TextWrapping.Wrap }; if (br != null) tb.Foreground = br; panel.Children.Add(tb); }
             Line($"To: {targetName}");
             Line($"Battery: this laptop {Battery.Describe(mine)}; {targetName} {(peer.HasBattery ? (peer.Battery >= 0 ? peer.Battery + "%" + (peer.Charging ? " (charging)" : "") : "not available") : "no battery")}");
-            Line($"Free space on the other laptop: {(peer.FreeBytes >= 0 ? Fmt(peer.FreeBytes) : "not available")}");
+            Line($"Free space on the other laptop: {(peer.FreeBytes >= 0 ? Fmt(peer.FreeBytes) : "not available")}" + (peer.Placement && peer.FreeAll >= 0 ? $" on its system drive, {Fmt(peer.FreeAll)} on all drives" : ""));
+            if (peer.Placement) Line($"On {targetName} you will choose where the data goes: the same drives, one new drive, or a folder. Nothing is sent before that.");
             Line("");
             var included = new List<string>();
             foreach (var sc in scans)
@@ -1027,7 +1036,7 @@ public sealed partial class MainWindow : Window
             catch { }   // route choice is optional: the send goes on with the route it already had
             PendingStore.Save(targetName, files, resuming ? resumeDirSnap : plan?.EmptyDirs);
             session.Connected();
-            var rep = await Sender.Send(targetIp, targetCode, DeviceName, files, prog, token, resuming ? resumeDirSnap : plan?.EmptyDirs);
+            var rep = await Sender.Send(targetIp, targetCode, DeviceName, files, prog, token, resuming ? resumeDirSnap : plan?.EmptyDirs, migration: full || resuming);   // Phase 13: the new laptop asks where the data goes
             txFiles = rep.Sent; txEndMs = Environment.TickCount64;
             // Final check (full migration / resume): compare EVERY file with the other laptop by SHA-256 and send again whatever is missing or different
             int finalOk = -1, repaired = 0; var stillMissing = new List<string>();
@@ -1089,7 +1098,7 @@ public sealed partial class MainWindow : Window
     }
 
     // ---------- receive ----------
-    int rxGen; bool phoneMode, rxConnected, rxReceiving, rxFatal;
+    int rxGen; bool phoneMode, rxConnected, rxReceiving, rxFatal, rxEnded;   // rxEnded: a receive finished / was cancelled, its result is on screen: Back and Done go Home
     string peerName = "", peerType = ""; int rxCount; long rxTotal; Prog? rxLatest; long rxStartMs, terminalAt;
     readonly RateMeter rxRate = new(); double rxPeak;   // highest smoothed speed seen in this transfer (measured)
     string stage = "";    // staging folder of the current receive session (files land here first, then move to the folder the user picks)
@@ -1225,12 +1234,14 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
-        rx = new Receiver(code, recvDir, raise, prog, DeviceName) { Approve = AskReceiveAsync, CheckDir = stage != "" ? dest : null };
+        rx = new Receiver(code, recvDir, raise, prog, DeviceName) { Approve = AskReceiveAsync, CheckDir = stage != "" ? dest : null, Placement = AskPlacementAsync };   // Placement (Phase 13): a full migration asks where its data goes
         rx.Start();
     }
 
     void ResetRxView(string status)
     {
+        try { RxMultiReset(); } catch { }
+        rxEnded = false;
         rxReceiving = false; rxConnected = false; rxTimer.Stop(); rxPollTimer.Stop();
         Particle.Stop(); HideRxPill(); ShowRxLive(false); rxPanelTimer.Stop(); rxPanelOk = false; ShowRxPanel(false);
         ShowRxResult(false); RxProgCard.Visibility = Visibility.Collapsed; RxCancelBtn.Visibility = Visibility.Collapsed;
@@ -1243,9 +1254,15 @@ public sealed partial class MainWindow : Window
     // called from background threads: only store the latest snapshot, the UI timer applies it every ~120 ms
     void OnRxProg(Prog p, int gen)
     {
-        RxSessionProgress(p);   // the Receive radar's record of this transfer (SendReceiveFlow.cs)
+        if (Volatile.Read(ref rxActiveN) <= 1) RxSessionProgress(p);   // the Receive radar's record of this transfer (SendReceiveFlow.cs); it only follows a single transfer
         RxLog.Write("OnRxProg", $"gen={gen} rxGen={rxGen} done={p.Done} total={p.Total} receiving={rxReceiving} connected={rxConnected}");
         if (gen != rxGen) { RxLog.Write("OnRxProg", "DROPPED: old generation", true); return; }
+        if (!phoneMode && p.Id != "")   // laptop receive: one report per device, applied by RxMultiTick (RxMultiUi.cs)
+        {
+            rxLatestById[p.Id] = p;
+            DispatcherQueue.TryEnqueue(() => { if (gen == rxGen && !rxTimer.IsRunning) rxTimer.Start(); });
+            return;
+        }
         TrayProgress("receiving", p);
         if (Environment.TickCount64 - terminalAt < 400 && p.Total > 0 && p.Done >= p.Total && !rxReceiving) return; // late final report after Complete
         Volatile.Write(ref rxLatest, p);
@@ -1254,6 +1271,7 @@ public sealed partial class MainWindow : Window
 
     void RxTick()
     {
+        if (!phoneMode) { RxMultiTick(); return; }
         var p = Interlocked.Exchange(ref rxLatest, null);
         if (p == null) return;
         RxLog.Write("RxTick", $"done={p.Done} total={p.Total} receiving={rxReceiving}");
@@ -1298,6 +1316,7 @@ public sealed partial class MainWindow : Window
 
     void EnterReceiving()
     {
+        rxEnded = false;
         if (!rxConnected) { rxConnected = true; ShowRxLive(true); Particle.Start(); Particle.SetDevice(peerType); Particle.Connect(); }   // e.g. 2nd phone batch without a new Connected event
         rxReceiving = true; rxPanelOk = true; HideRxPill(); Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64; rxPeak = 0; lastRxProg = null; if (rxInfoOpen) RxInfo.Text = "";
         ShowRxResult(false); InstallBtn.Visibility = Visibility.Collapsed;
@@ -1308,6 +1327,7 @@ public sealed partial class MainWindow : Window
 
     void OnRxEvent(RxEvent ev)
     {
+        if (!phoneMode && ev.Id != "") { RxMultiEvent(ev); return; }   // laptop receive: one row per device (RxMultiUi.cs)
         switch (ev.State)
         {
             case RxState.Listening:
@@ -1400,6 +1420,19 @@ public sealed partial class MainWindow : Window
         }
         RxResIcon.Glyph = glyph; RxResDot.Fill = dot; RxResTitle.Text = title; RxResMsg.Text = msg; RxResDetails.Text = details;
         ShowRxResult(true);
+        if (ev.State != RxState.Complete)
+        {
+            rxEnded = true;
+            if (ev.State == RxState.Cancelled)   // show the reason for a moment, then Home (never back to the scan / radar page)
+            {
+                int g0 = rxGen;
+                _ = Task.Delay(3000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (g0 != rxGen || !rxEnded || rxReceiving || rxConnected || current != RxPage) return;
+                    StopAll(); RxSessionCancel(); ShowPage(HomePage);
+                }));
+            }
+        }
     }
 
     // After a COMPLETE transfer: ask where to save, then move the files from the staging folder.
@@ -1411,6 +1444,7 @@ public sealed partial class MainWindow : Window
             var (mode, note) = await ChooseConflictMode(stageDir, target);
             if (stageDir != "") await Task.Run(() => MoveStaged(stageDir, target, mode));
             savedTo = target;
+            if (rx?.Plan is { } placedPlan) { savedTo = placedPlan.OpenFolder ?? target; note += "\n" + placedPlan.DoneText(); }   // Phase 13: a migration went to the place the person chose
             if (gen != rxGen) return;
             RxResDetails.Text = $"Saved to: {target}{note}";
             RxOpenBtn.Visibility = Visibility.Visible;
@@ -1442,7 +1476,7 @@ public sealed partial class MainWindow : Window
 
     void RxOpen_Click(object s, RoutedEventArgs e) => OpenDest();
     void RxAgain_Click(object s, RoutedEventArgs e) { savedTo = ""; if (rxFatal) StartReceiving(phoneMode); else ResetRxView(phoneMode ? "" : "Waiting for the other laptop…"); }
-    async void RxDone_Click(object s, RoutedEventArgs e) { rxReceiving = false; await GoBackAsync(); }
+    async void RxDone_Click(object s, RoutedEventArgs e) { rxReceiving = false; if (rxEnded) { StopAll(); RxSessionCancel(); ShowPage(HomePage); return; } await GoBackAsync(); }
 
     void CancelRx() { RxCancelBtn.IsEnabled = false; RxStatus.Text = "Cancelling…"; SetRxState("Cancelling…"); if (phoneMode) web?.CancelTransfer(); else rx?.CancelTransfer(); }
 
@@ -1604,23 +1638,6 @@ public sealed partial class MainWindow : Window
     }
 
     // ---------- install apps on the new laptop ----------
-    async void InstallApps_Click(object s, RoutedEventArgs e)
-    {
-        var folder = Path.Combine(savedTo != "" ? savedTo : dest, "AppList");
-        var json = Path.Combine(folder, "apps.json");
-        string summary = "";
-        try
-        {
-            var oldApps = SoftwareInventory.ParseExport(Path.Combine(folder, "installed_apps.txt"));
-            if (oldApps.Count > 0) summary = "\n\nCompared with this laptop: " + SoftwareInventory.Summary(SoftwareInventory.Compare(oldApps, SoftwareInventory.ReadLocal()));
-        }
-        catch { }
-        if (!await Confirm("Install apps from the old laptop?", "A window will open and winget will install the apps from the old laptop's list from official winget sources. Some apps may still need their own sign-in or licence. Nothing is installed unless you continue." + summary, "Install", "Cancel")) return;
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
-                $"/c winget import -i \"{json}\" --accept-package-agreements --accept-source-agreements --ignore-unavailable & pause") { UseShellExecute = true });
-        }
-        catch { }
-    }
+    // Phase 12: no blanket "winget import". The user ticks the apps; settings are restored separately (src/Migration/AppsRestoreUi.cs).
+    async void InstallApps_Click(object s, RoutedEventArgs e) => await AppsRestoreFlow();
 }

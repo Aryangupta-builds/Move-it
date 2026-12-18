@@ -116,14 +116,17 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
     private val devs = LinkedHashMap<String, Dev>()   // main thread only; key = "w" / "a" + address
     private var root: LinearLayout? = null
-    private var listBox: LinearLayout? = null
     private var moreBox: LinearLayout? = null
     private var manualBox: LinearLayout? = null
     private var statusV: TextView? = null
     private var noteV: TextView? = null
-    private var radar: RadarView? = null
+    private var radar: DeviceRadarView? = null   // Phase 7: the radar with one circle per device (replaces the old list)
     private var retryBtn: Button? = null
     private var moreToggle: Button? = null
+    private var multiMode = false                 // Phase 9: "Select several phones": a tap ticks a phone instead of sending at once
+    private val picks = LinkedHashSet<String>()   // keys of the ticked phones
+    private var multiBtn: Button? = null
+    private var multiSend: Button? = null
 
     private var gen = 0                       // grows with every search and when one ends: late answers of an old search are dropped
     private var stop = AtomicBoolean(true)
@@ -163,9 +166,9 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
     // left: the radar, what is happening, Retry scan, QR, manual connection
     private fun buildRadarCard(): View {
         val card = a.section()
-        val rd = RadarView(a)
+        val rd = DeviceRadarView(a).apply { actionVerb = "Send to "; onChosen = { k -> onCircle(k) } }
         radar = rd
-        card.addView(rd, a.lp(h = if (a.tablet) 240 else 168))
+        card.addView(rd, LinearLayout.LayoutParams(-2, -2).also { it.gravity = Gravity.CENTER_HORIZONTAL })
         val sv = a.label("", 17f, Theme.ink, true).apply { gravity = Gravity.CENTER }
         statusV = sv
         card.addView(sv, a.lp(top = 8))
@@ -187,10 +190,15 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
     private fun buildListColumn(): View {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         val list = a.section()
-        list.addView(a.label("Nearby devices", 15f, Theme.ink, true))
-        val lb = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        listBox = lb
-        list.addView(lb, a.lp(top = 4))
+        list.addView(a.label("Send to several phones", 15f, Theme.ink, true))
+        list.addView(a.label("Tap a circle on the radar to send to one device. Long-press a circle to see its full name.", 12f, Theme.grey), a.lp(top = 2))
+        val sel = a.ghostButton("Select several phones") { multiMode = !multiMode; picks.clear(); extra = ""; drawList(); updateStatus(); drawMulti() }
+        multiBtn = sel
+        list.addView(sel)
+        val ms = a.primaryButton("Tick the phones to send to") { sendPicked() }
+        ms.visibility = View.GONE
+        multiSend = ms
+        list.addView(ms)
         col.addView(list, a.lp(bottom = 4))
         val toggle = a.ghostButton("More ways to connect") {
             val shown = moreShown()
@@ -347,62 +355,75 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
             scanning && n == 0 -> "Scanning for nearby devices…" to "Open MOVE IT on the other device. Both need the same Wi-Fi."
             scanning -> plural(n) to "Looking for more…"
             n == 0 -> "No nearby MOVE IT device found" to "Retry the scan, scan a QR code, or connect manually."
-            else -> plural(n) to "Tap a device to send."
+            else -> plural(n) to (if (multiMode) "Tick the phones, then tap Send." else "Tap a device to send.")
         }
         sv.text = s
         nv.text = if (extra.isNotEmpty()) extra else note
         nv.setTextColor(if (extra.isNotEmpty()) Theme.warn else Theme.grey)
-        radar?.contentDescription = s
+        radar?.describe(s)
         retryBtn?.let { it.visibility = if (scanning) View.GONE else View.VISIBLE }
     }
 
+    /** Phase 7: the devices are the circles of the radar. Same states and texts as the old list rows. */
     private fun drawList() {
-        val lb = listBox ?: return
-        lb.removeAllViews()
+        val rd = radar ?: return
         val now = SystemClock.elapsedRealtime()
         val rows = devs.values.sortedWith(compareBy<Dev>({ state(it, now) }, { if (it.ready) 0 else 1 }, { it.name.lowercase() }))
-        if (rows.isEmpty()) {
-            if (scanning) lb.addView(a.label("Looking… nothing found yet.", 13f, Theme.grey), a.lp(top = 8))
-            else {
-                lb.addView(a.label("No nearby MOVE IT device found", 15f, Theme.ink, true), a.lp(top = 8))
-                lb.addView(a.label("On the other device open MOVE IT and its Receive screen, and join the same Wi-Fi. Then retry the scan, or use a QR code or an address.", 13f, Theme.grey), a.lp(top = 4))
-            }
-            return
-        }
-        for (d in rows) lb.addView(row(d, state(d, now)), a.lp(top = 10))
+        rd.update(rows.map { radarDev(it, state(it, now)) })
     }
 
-    private fun row(d: Dev, st: Int): View {
-        val connecting = connectingKey == keyOf(d)
-        val colour = if (d.windows) Theme.TILE_BLUE else Theme.TILE_GREEN
-        val tile = FrameLayout(a).apply { background = GradientDrawable().apply { cornerRadius = a.dp(12).toFloat(); setColor(colour) } }
-        tile.addView(GlyphIcon(a, if (d.windows) "windows" else "android").apply { tint = Color.WHITE; eyeColor = colour }, FrameLayout.LayoutParams(a.dp(24), a.dp(24), Gravity.CENTER))
-        val (stateText, stateColour) = when {
-            connecting -> "Waiting for the other device to allow…" to Theme.acc
-            st == 1 -> "Checking…" to Theme.grey
-            st == 2 -> "No longer answering" to Theme.warn
-            d.ready -> "Ready to receive" to Theme.ok
-            !d.windows -> "Open Receive on that phone" to Theme.grey
-            else -> "MOVE IT is open. Tap to start receiving." to Theme.grey
+    private fun radarDev(d: Dev, st: Int): RadarDev {
+        val key = keyOf(d)
+        val connecting = connectingKey == key
+        val stateText = when {
+            connecting -> "Waiting for the other device to allow…"
+            st == 1 -> "Checking…"
+            st == 2 -> "No longer answering"
+            d.ready -> "Ready to receive"
+            !d.windows -> "Open Receive on that phone"
+            else -> "MOVE IT is open. Tap to start receiving."
         }
         val platform = if (d.windows) "Windows laptop" else "Android phone"
-        val r = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(a.dp(14), a.dp(12), a.dp(12), a.dp(12)); minimumHeight = a.dp(64)
-            background = a.rip(a.box(Theme.field, Theme.R_BTN, if (st == 0 && d.ready) Theme.acc else Theme.line))
-            alpha = if (st == 0) 1f else 0.6f
-            isClickable = true; isFocusable = true
-            contentDescription = d.name + ", " + platform + ", " + stateText
-            setOnClickListener { pick(d, st) }
+        return RadarDev(key, d.name, d.windows, platform + "  •  " + d.ip + "\n" + stateText,
+            dim = st != 0 && !connecting, ticked = multiMode && !d.windows && picks.contains(key))
+    }
+
+    /** a tap on a circle: the same step as a tap on a list row used to be */
+    private fun onCircle(key: String) {
+        val d = devs[key] ?: return
+        val st = state(d, SystemClock.elapsedRealtime())
+        if (multiMode) toggle(d, st) else pick(d, st)
+    }
+
+    private fun drawMulti() {
+        multiBtn?.text = if (multiMode) "Stop selecting" else "Select several phones"
+        val n = picks.size
+        multiSend?.let {
+            it.visibility = if (multiMode) View.VISIBLE else View.GONE
+            it.text = if (n == 0) "Tick the phones to send to" else if (n == 1) "Send to 1 phone" else "Send to $n phones"
+            it.alpha = if (n == 0) 0.4f else 1f
         }
-        r.addView(tile, LinearLayout.LayoutParams(a.dp(44), a.dp(44)).also { it.marginEnd = a.dp(14) })
-        val tx = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        tx.addView(a.label(d.name, 15f, Theme.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        tx.addView(a.label(platform, 12f, Theme.grey))
-        tx.addView(a.label(stateText, 12f, stateColour))
-        r.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
-        if (st == 0 && !connecting) r.addView(GlyphIcon(a, "chevron").apply { tint = Theme.hint }, LinearLayout.LayoutParams(a.dp(14), a.dp(14)).also { it.marginStart = a.dp(8) })
-        return r
+    }
+
+    /** a tap in "Select several phones": ticks or unticks a phone that is ready to receive */
+    private fun toggle(d: Dev, st: Int) {
+        if (d.windows) { extra = "A laptop is sent to on its own. Tap \"Stop selecting\", then tap the laptop."; updateStatus(); return }
+        if (st != 0) { extra = "That device is not answering. Retry the scan."; updateStatus(); return }
+        if (!d.ready) { extra = "Open Receive on " + d.name + " first, then tick it."; updateStatus(); return }
+        extra = ""
+        val k = keyOf(d)
+        if (!picks.remove(k)) picks.add(k)
+        drawList(); updateStatus(); drawMulti()
+    }
+
+    /** sends to every ticked phone that is still answering; one phone = the normal single send */
+    private fun sendPicked() {
+        if (connectingKey != null) return
+        val now = SystemClock.elapsedRealtime()
+        val chosen = picks.mapNotNull { devs[it] }.filter { !it.windows && it.ready && state(it, now) == 0 }
+        if (chosen.isEmpty()) { extra = "Tick at least one phone that is ready to receive."; updateStatus(); return }
+        endScan(false)
+        a.sendToAndroidMany(chosen.map { P2pFound(it.name, it.ip, it.port) })
     }
 
     private fun moreShown(): Boolean = moreForce ?: (!scanning && scanned && liveCount() == 0)

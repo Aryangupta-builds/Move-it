@@ -22,7 +22,14 @@ import java.util.concurrent.atomic.AtomicReference
 object P2pParallel {
     const val MIN_SIZE = 64L shl 20
     const val MAX_STREAMS = 4
-    private val MAGIC = byteArrayOf(0x4D, 0x49, 0x50, 0x43)   // "MIPC"
+    val MAGIC = byteArrayOf(0x4D, 0x49, 0x50, 0x43)   // "MIPC"
+
+    /** receiver: an extra connection that the accept thread of P2pReceiver recognised ("MIPC" and the two numbers are already read) */
+    private class Extra(val sock: Socket, val file: Int, val range: Int)
+    private val extras = java.util.concurrent.LinkedBlockingQueue<Extra>()
+
+    /** receiver: hands over an extra connection. Takes over the socket (it is closed by [receive], or here when nobody takes it). */
+    fun offer(s: Socket, file: Int, range: Int) { extras.offer(Extra(s, file, range)) }
 
     private fun key(base: ByteArray, file: Int, stream: Int): ByteArray {
         val d = MessageDigest.getInstance("SHA-256")
@@ -98,11 +105,11 @@ object P2pParallel {
     }
 
     /**
-     * receiver: takes the k extra connections from [server] (the accept thread is the caller, so nobody else accepts) and writes every range at its place.
+     * receiver: takes the k extra connections that [offer] handed over (a full migration runs alone, so they all belong to this file) and writes every range at its place.
      * Returns the joined hash, or null when a range was abandoned or did not match. On a broken connection the file is cut to the part that is complete from the start, and the error is thrown.
      */
     fun receive(
-        server: ServerSocket, out: FileChannel, size: Long, k: Int, base: ByteArray, file: Int, ati: AtiSession,
+        out: FileChannel, size: Long, k: Int, base: ByteArray, file: Int, ati: AtiSession,
         stopped: () -> Boolean, tick: (Long) -> Unit
     ): ByteArray? {
         val socks = arrayOfNulls<Socket>(k)
@@ -112,22 +119,15 @@ object P2pParallel {
         fun open() = socks.filterNotNull()
         try {
             val until = System.currentTimeMillis() + 20000
-            server.soTimeout = 5000
-            try {
-                while (open().size < k) {
-                    if (stopped() || System.currentTimeMillis() > until) throw IOException("The extra connections did not arrive.")
-                    val s = try { server.accept() } catch (e: java.net.SocketTimeoutException) { continue }
-                    var keep = false
-                    try {
-                        s.soTimeout = 3000
-                        val h = DataInputStream(s.getInputStream())
-                        val magic = ByteArray(4); h.readFully(magic)
-                        val f = h.readInt(); val i = h.readInt()
-                        if (magic.contentEquals(MAGIC) && f == file && i in 0 until k && socks[i] == null) { s.soTimeout = 90000; socks[i] = s; keep = true }
-                    } catch (e: IOException) { }
-                    if (!keep) try { s.close() } catch (e: Exception) { }
-                }
-            } finally { try { server.soTimeout = 0 } catch (e: Exception) { } }
+            while (open().size < k) {
+                if (stopped() || System.currentTimeMillis() > until) throw IOException("The extra connections did not arrive.")
+                val x = extras.poll(1, java.util.concurrent.TimeUnit.SECONDS) ?: continue
+                var keep = false
+                try {
+                    if (x.file == file && x.range in 0 until k && socks[x.range] == null) { x.sock.soTimeout = 90000; socks[x.range] = x.sock; keep = true }
+                } catch (e: Exception) { }
+                if (!keep) try { x.sock.close() } catch (e: Exception) { }
+            }
             val threads = (0 until k).map { i ->
                 Thread {
                     try {

@@ -19,8 +19,14 @@ public sealed partial class MainWindow
     /// the two extra choices on the first step of the card
     void ChatServerChoices(ChatPairFlow f, StackPanel list)
     {
-        list.Children.Add(ChatPairChoice("\uE710", "Create server", "Start a chat room for your devices.", () => { f.Mode = "server-create"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Create"));
-        list.Children.Add(ChatPairChoice("\uE716", "Join server", "Enter the code from the admin.", () => { f.Mode = "server-join"; f.Step = 2; f.Error = ""; ChatPairDraw(); }, "Join"));
+        // two big buttons side by side: the screen fits without a scroll bar
+        var two = new Grid { ColumnSpacing = 14 };
+        two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        two.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var create = ChatPairBigChoice("\uE710", "Create server", "Start a chat room for your devices.", () => { f.Mode = "server-create"; f.Step = 2; f.Error = ""; ChatPairDraw(); });
+        var join = ChatPairBigChoice("\uE716", "Join server", "Enter the code from the admin.", () => { f.Mode = "server-join"; f.Step = 2; f.Error = ""; ChatPairDraw(); });
+        Grid.SetColumn(join, 1); two.Children.Add(create); two.Children.Add(join);
+        list.Children.Add(two);
         foreach (var g in MyServers())
         {
             var id = g.Id;

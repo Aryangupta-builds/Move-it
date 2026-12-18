@@ -227,6 +227,8 @@ public sealed partial class MainWindow
             p.Children.Add(go);
             var dev = new Button { Content = "My devices and where their drivers come from", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(dev); dev.Click += (_, _) => Devices();
             p.Children.Add(dev);
+            var stale = new Button { Content = "Clean old driver copies", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(stale); stale.Click += (_, _) => Stale();
+            p.Children.Add(stale);
             Show(p);
         }
 
@@ -327,6 +329,9 @@ public sealed partial class MainWindow
             Show(p);
         }
 
+        // what the last scan found; the pages below share it so "Ignore" and "Bring back" can move rows between the two lists
+        List<DriverItem> offered = new(), ignoredList = new();
+
         async void Scan()
         {
             work?.Cancel(); work = new CancellationTokenSource(); var ct = work.Token;
@@ -336,19 +341,36 @@ public sealed partial class MainWindow
             var c = Caption("Asking Windows Update. This can take up to a minute."); c.TextAlignment = TextAlignment.Center; p.Children.Add(c);
             var cancel = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(cancel); cancel.Click += (_, _) => { work?.Cancel(); Intro(); }; p.Children.Add(cancel);
             Show(p);
-            List<DriverItem> list;
-            try { list = await DriverEngine.ScanAsync(ct); }
+            DriverScan res;
+            try { res = await DriverEngine.ScanAllAsync(ct); }
             catch (OperationCanceledException) { return; }
             catch (Exception ex) { if (!closed) Message("The scan could not finish", ex.Message); return; }
             if (closed || ct.IsCancellationRequested) return;
             cfg.AutoLastDrivers = DateTime.Now; SaveSettings();
-            Results(list);
+            if (res.Disabled)
+            {
+                Message("Windows is set to leave drivers out", "Your Windows settings (Group Policy \"Do not include drivers with Windows Updates\", or the device installation setting) tell Windows Update not to offer drivers. Move It respects that and offers none. Change that setting in Windows if you want driver updates from Windows Update.", false, Scan, "Check again");
+                return;
+            }
+            offered = res.Offered; ignoredList = res.Ignored;
+            Results();
         }
 
-        // step 1 after the scan: only SHOW what was found (how many drivers have an update). Nothing can be ticked or installed here.
-        void Results(List<DriverItem> list)
+        string Versions(DriverItem d)
         {
-            if (list.Count == 0) { Message("Your drivers are up to date", "Windows Update has no newer drivers for this laptop right now.", true); return; }
+            var now = string.Join(" ", new[] { d.CurrentVersion, d.CurrentDate }.Where(x => x.Length > 0));
+            return now.Length > 0 ? "Installed now: " + now + "  →  new: " + (d.Date.Length > 0 ? d.Date : "newer") : "";
+        }
+
+        // step 1 after the scan: only SHOW what was found. Nothing can be installed here.
+        void Results()
+        {
+            var list = offered;
+            if (list.Count == 0)
+            {
+                if (ignoredList.Count > 0) { Ignored("Nothing new to install", "Every driver update Windows Update has is on your ignored list."); return; }
+                Message("Your drivers are up to date", "Windows Update has no newer drivers for this laptop right now.", true); return;
+            }
             var p = Page();
             p.Children.Add(new Border { Width = 72, Height = 72, CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(StepAnim.Violet), HorizontalAlignment = HorizontalAlignment.Center, Child = new FontIcon { Glyph = "\uE950", FontSize = 34, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
             p.Children.Add(Title(list.Count == 1 ? "1 driver has an update" : $"{list.Count} drivers have an update"));
@@ -361,19 +383,53 @@ public sealed partial class MainWindow
                 row.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(StepAnim.Violet), VerticalAlignment = VerticalAlignment.Center, Child = new FontIcon { Glyph = DriverIconGlyph(d.Class), FontSize = 18, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
                 var tx = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
                 tx.Children.Add(new TextBlock { Text = d.Title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                var meta = string.Join("  •  ", new[] { d.Maker, d.Class, d.Date, d.Size > 0 ? Fmt(d.Size) : "" }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                var meta = string.Join("  •  ", new[] { d.Maker.Length > 0 ? d.Maker : d.Provider, d.Class, d.Date, d.Size > 0 ? Fmt(d.Size) : "" }.Where(x => !string.IsNullOrWhiteSpace(x)));
                 if (meta.Length > 0) tx.Children.Add(Caption(meta));
+                var vs = Versions(d); if (vs.Length > 0) tx.Children.Add(Caption(vs));
                 Grid.SetColumn(tx, 1); row.Children.Add(tx); p.Children.Add(row);
             }
-            var next = new Button { Content = "Choose which drivers to update", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(next, true); next.Click += (_, _) => Choose(list);
+            var next = new Button { Content = "Choose which drivers to update", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(next, true); next.Click += (_, _) => Choose();
             var rs = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(rs); rs.Click += (_, _) => Scan();
             p.Children.Add(next); p.Children.Add(rs);
+            if (ignoredList.Count > 0) { var ig = new Button { Content = $"Ignored updates ({ignoredList.Count})", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(ig); ig.Click += (_, _) => Ignored(); p.Children.Add(ig); }
             Show(p);
         }
 
-        // step 2: the person ticks what to update, then installs
-        void Choose(List<DriverItem> list)
+        // updates the person ignored (or that are hidden in Windows Update): they are never installed, and can be brought back
+        void Ignored(string? head = null, string? note = null)
         {
+            var p = Page();
+            p.Children.Add(Title(head ?? "Ignored updates"));
+            var sc = Caption(note ?? "These updates are never installed by Move It, also not in automatic mode. Press Bring back to offer one again."); sc.TextAlignment = TextAlignment.Center; p.Children.Add(sc);
+            var status = Caption(""); p.Children.Add(status);
+            foreach (var d in ignoredList.ToList())
+            {
+                var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var tx = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+                tx.Children.Add(new TextBlock { Text = d.Title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                tx.Children.Add(Caption(string.Join("  •  ", new[] { d.Maker, d.Class, d.Date }.Where(x => !string.IsNullOrWhiteSpace(x)))));
+                row.Children.Add(tx);
+                var back = new Button { Content = "Bring back", VerticalAlignment = VerticalAlignment.Center }; ToolStyle(back);
+                back.Click += async (_, _) =>
+                {
+                    back.IsEnabled = false;
+                    string note2 = ""; try { note2 = await DriverIgnore.SetAsync(d.Id, false, CancellationToken.None); } catch { }
+                    ignoredList.Remove(d); offered.Add(d with { Hidden = false });
+                    if (closed) return;
+                    if (note2.Length > 0) status.Text = note2;
+                    row.Visibility = Visibility.Collapsed;
+                };
+                Grid.SetColumn(back, 1); row.Children.Add(back); p.Children.Add(row);
+            }
+            var done = new Button { Content = offered.Count > 0 ? "Back to the updates" : "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(done, true); done.Click += (_, _) => { if (offered.Count > 0) Results(); else Intro(); }; p.Children.Add(done);
+            Show(p);
+        }
+
+        // step 2: the person ticks what to update, then installs. "Ignore" takes an update out of the list for good.
+        void Choose()
+        {
+            var list = offered;
             var p = Page();
             p.Children.Add(Title("Choose what to update"));
             p.Children.Add(StepAnim.TileRow(StepAnim.Tile(list.Count.ToString(), "Driver updates found", StepAnim.Violet, "\uE950"), StepAnim.Tile(Fmt(list.Sum(x => x.Size)), "Total download", StepAnim.Blue, "\uE896")));
@@ -382,30 +438,44 @@ public sealed partial class MainWindow
             var boxes = new List<(CheckBox cb, DriverItem d)>();
             bool sync = false;
             var go = new Button { HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true);
-            void Refresh() { int n = boxes.Count(b => b.cb.IsChecked == true); go.Content = n == 0 ? "Choose at least one driver" : $"Install {n} driver(s)"; go.IsEnabled = n > 0; }
+            var status = Caption("");
+            void Refresh() { int n = boxes.Count(b => b.cb.IsChecked == true && b.cb.Visibility == Visibility.Visible); go.Content = n == 0 ? "Choose at least one driver" : $"Install {n} driver(s)"; go.IsEnabled = n > 0; }
             foreach (var d in list)
             {
                 var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var cb = new CheckBox { IsChecked = true, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center }; row.Children.Add(cb);
                 var ic = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(StepAnim.Violet), VerticalAlignment = VerticalAlignment.Center, Child = new FontIcon { Glyph = DriverIconGlyph(d.Class), FontSize = 18, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } };
                 Grid.SetColumn(ic, 1); row.Children.Add(ic);
                 var tx = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
                 tx.Children.Add(new TextBlock { Text = d.Title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                var meta = string.Join("  •  ", new[] { d.Maker, d.Class, d.Date, d.Size > 0 ? Fmt(d.Size) : "" }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                var meta = string.Join("  •  ", new[] { d.Maker.Length > 0 ? d.Maker : d.Provider, d.Class, d.Date, d.Size > 0 ? Fmt(d.Size) : "" }.Where(x => !string.IsNullOrWhiteSpace(x)));
                 if (meta.Length > 0) tx.Children.Add(Caption(meta));
+                var vs = Versions(d); if (vs.Length > 0) tx.Children.Add(Caption(vs));
+                var risk = DriverGuard.Grade(d); if (risk.Level != DriverRisk.Normal) tx.Children.Add(Caption((risk.Level == DriverRisk.High ? "Careful: " : "Note: ") + risk.Note));
                 Grid.SetColumn(tx, 2); row.Children.Add(tx);
+                var ign = new HyperlinkButton { Content = "Ignore", FontSize = 12, VerticalAlignment = VerticalAlignment.Center }; ToolTipService.SetToolTip(ign, "Never offer this update again. You can bring it back later.");
+                ign.Click += async (_, _) =>
+                {
+                    ign.IsEnabled = false; cb.IsChecked = false;
+                    string n2 = ""; try { n2 = await DriverIgnore.SetAsync(d.Id, true, CancellationToken.None); } catch { }
+                    offered.Remove(d); ignoredList.Add(d with { Hidden = true });
+                    if (closed) return;
+                    row.Visibility = Visibility.Collapsed; cb.Visibility = Visibility.Collapsed; status.Text = n2.Length > 0 ? n2 : "Ignored. Windows Update will not offer it either.";
+                    Refresh();
+                };
+                Grid.SetColumn(ign, 3); row.Children.Add(ign);
                 boxes.Add((cb, d)); p.Children.Add(row);
                 cb.Checked += (_, _) => { if (!sync) Refresh(); };
                 cb.Unchecked += (_, _) => { if (!sync) { sync = true; all.IsChecked = false; sync = false; Refresh(); } };
             }
-            all.Checked += (_, _) => { if (sync) return; sync = true; foreach (var b in boxes) b.cb.IsChecked = true; sync = false; Refresh(); };
+            all.Checked += (_, _) => { if (sync) return; sync = true; foreach (var b in boxes.Where(b => b.cb.Visibility == Visibility.Visible)) b.cb.IsChecked = true; sync = false; Refresh(); };
             all.Unchecked += (_, _) => { if (sync) return; sync = true; foreach (var b in boxes) b.cb.IsChecked = false; sync = false; Refresh(); };
             var restore = new CheckBox { Content = "Make a restore point first (recommended)", IsChecked = true };
             var note = Caption(DriverEngine.IsAdmin() ? "Move It already has administrator rights." : "Windows will ask once for administrator permission.");
             go.Click += async (_, _) =>
             {
-                var ids = boxes.Where(b => b.cb.IsChecked == true).Select(b => b.d.Id).ToList(); if (ids.Count == 0) return;
+                var ids = boxes.Where(b => b.cb.IsChecked == true && b.cb.Visibility == Visibility.Visible).Select(b => b.d.Id).ToList(); if (ids.Count == 0) return;
                 if (rxReceiving || Sending) { await Msg("A transfer is running", "Wait until the transfer is finished, then install the drivers."); return; }
                 bool rp = restore.IsChecked == true;
                 work?.Cancel(); work = new CancellationTokenSource();
@@ -416,7 +486,7 @@ public sealed partial class MainWindow
                 var ic2 = Caption("Downloading and installing. Do not turn off the laptop. The screen may flicker for a moment."); ic2.TextAlignment = TextAlignment.Center; ip.Children.Add(ic2);
                 Show(ip);
                 DriverResult r;
-                try { r = await DriverEngine.InstallAsync(ids, rp, work.Token); }
+                try { r = await DriverGuard.InstallAsync(ids, new DriverInstallOptions(RestorePoint: rp), new Progress<DriverProgress>(pr => { if (!closed) ic2.Text = DriverGuard.PhaseText(pr); }), work.Token); }
                 catch (OperationCanceledException) { return; }
                 catch (Exception ex) { r = new(false, false, 0, 0, ex.Message, new()); }
                 if (closed) return;
@@ -436,8 +506,84 @@ public sealed partial class MainWindow
                 dp.Children.Add(done); dp.Children.Add(again);
                 Show(dp);
             };
+            p.Children.Add(restore); p.Children.Add(note); p.Children.Add(status); p.Children.Add(go);
+            var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back); back.Click += (_, _) => { if (offered.Count > 0) Results(); else Intro(); }; p.Children.Add(back);
+            Refresh(); Show(p);
+        }
+
+        // old copies of drivers that Windows keeps after an update (the driver store). Safe rules are in DriverStale.cs.
+        async void Stale()
+        {
+            work?.Cancel(); work = new CancellationTokenSource(); var ct = work.Token;
+            var w = Page(460);
+            w.Children.Add(DriverScanAnim()); w.Children.Add(Title("Looking for old driver copies"));
+            w.Children.Add(new ProgressBar { IsIndeterminate = true });
+            var wc = Caption("Move It reads the driver store and checks which drivers real devices use. Nothing is removed yet."); wc.TextAlignment = TextAlignment.Center; w.Children.Add(wc);
+            var cn = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(cn); cn.Click += (_, _) => { work?.Cancel(); Intro(); }; w.Children.Add(cn);
+            Show(w);
+            StaleScan res;
+            try { res = await DriverStale.ScanAsync(ct); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { if (!closed) Message("The scan could not finish", ex.Message, false, Stale, "Try again"); return; }
+            if (closed || ct.IsCancellationRequested) return;
+            if (res.ListFailed) { Message("The driver list could not be read", "Move It could not read the installed drivers or the devices that use them, so it offers nothing. This is the safe choice.", false, Stale, "Try again"); return; }
+            var stale = res.Stale;
+            if (stale.Count == 0) { Message("No old copies found", "Every driver in the driver store is either the newest copy or cannot be proven old. Nothing to clean.", true, Stale, "Scan again"); return; }
+
+            var p = Page();
+            p.Children.Add(Title(stale.Count == 1 ? "1 old driver copy" : $"{stale.Count} old driver copies"));
+            var sc = Caption("A newer copy of each of these drivers is in use. The old copies only take space. Tick the ones to remove. Drivers in use are never offered."); sc.TextAlignment = TextAlignment.Center; p.Children.Add(sc);
+            p.Children.Add(StepAnim.TileRow(StepAnim.Tile(stale.Count.ToString(), "Old copies", StepAnim.Violet, "\uE950"), StepAnim.Tile(Fmt(res.StaleSize), "Can be freed", StepAnim.Green, "\uE74D")));
+            var boxes = new List<(CheckBox cb, StalePackage d)>();
+            var go = new Button { HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true);
+            void Refresh() { int n = boxes.Count(b => b.cb.IsChecked == true); long sz = boxes.Where(b => b.cb.IsChecked == true).Sum(b => b.d.Size); go.Content = n == 0 ? "Choose at least one" : $"Remove {n} old copy(ies), frees {Fmt(sz)}"; go.IsEnabled = n > 0; }
+            foreach (var d in stale)
+            {
+                var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var cb = new CheckBox { IsChecked = true, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center }; row.Children.Add(cb);
+                var tx = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+                tx.Children.Add(new TextBlock { Text = d.Provider + "  -  " + d.Class, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                tx.Children.Add(Caption(string.Join("  •  ", new[] { d.Original, d.Version.Length > 0 ? "version " + d.Version : "", d.Date, d.Size > 0 ? Fmt(d.Size) : "" }.Where(x => x.Length > 0))));
+                Grid.SetColumn(tx, 1); row.Children.Add(tx); p.Children.Add(row);
+                boxes.Add((cb, d)); cb.Checked += (_, _) => Refresh(); cb.Unchecked += (_, _) => Refresh();
+            }
+            var restore = new CheckBox { Content = "Make a restore point first (recommended)", IsChecked = true };
+            var note = Caption(DriverEngine.IsAdmin() ? "Move It already has administrator rights." : "Windows will ask once for administrator permission.");
+            go.Click += async (_, _) =>
+            {
+                var names = boxes.Where(b => b.cb.IsChecked == true).Select(b => b.d.Published).ToList(); if (names.Count == 0) return;
+                if (rxReceiving || Sending) { await Msg("A transfer is running", "Wait until the transfer is finished, then clean the drivers."); return; }
+                bool rp = restore.IsChecked == true;
+                work?.Cancel(); work = new CancellationTokenSource();
+                var ip = Page(460);
+                ip.Children.Add(DriverScanAnim()); ip.Children.Add(Title("Removing old driver copies"));
+                ip.Children.Add(new ProgressBar { IsIndeterminate = true });
+                var ic2 = Caption("Please wait. Drivers that a device uses are skipped."); ic2.TextAlignment = TextAlignment.Center; ip.Children.Add(ic2);
+                Show(ip);
+                StaleResult r;
+                try { r = await DriverStale.CleanAsync(names, rp, work.Token); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { r = new(false, 0, 0, 0, ex.Message, new()); }
+                if (closed) return;
+                var dp = Page(520);
+                bool good = r.Ok && r.Failed == 0;
+                dp.Children.Add(StepAnim.Badge(good, good ? null : StepAnim.Amber));
+                dp.Children.Add(Title(!r.Ok ? "Nothing was removed" : good ? "Old copies removed" : "Finished with problems"));
+                if (!r.Ok) dp.Children.Add(new TextBlock { Text = r.Error, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+                else
+                {
+                    dp.Children.Add(StepAnim.TileRow(StepAnim.Tile(r.Removed.ToString(), "Removed", StepAnim.Green, "\uE73E"), StepAnim.Tile(Fmt(r.Freed), "Freed", StepAnim.Blue, "\uE74D")));
+                    foreach (var l in r.Lines.Take(30)) dp.Children.Add(Caption(l));
+                    if (r.Removed > 0) Toasts.Notify("Old drivers removed", $"{r.Removed} old copy(ies) removed, {Fmt(r.Freed)} freed.");
+                }
+                var again = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again); again.Click += (_, _) => Stale();
+                var done = new Button { Content = "Done", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(done, true); done.Click += (_, _) => Intro();
+                dp.Children.Add(done); dp.Children.Add(again);
+                Show(dp);
+            };
             p.Children.Add(restore); p.Children.Add(note); p.Children.Add(go);
-            var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back); back.Click += (_, _) => Results(list); p.Children.Add(back);
+            var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back); back.Click += (_, _) => Intro(); p.Children.Add(back);
             Refresh(); Show(p);
         }
 

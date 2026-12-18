@@ -125,13 +125,21 @@ public sealed partial class MainWindow
                 autoStatus = "Looking for driver updates...";
                 try
                 {
-                    var found = await DriverEngine.ScanAsync(ct);
-                    if (found.Count == 0) done.Add("Drivers: all up to date");
+                    var scanned = await DriverEngine.ScanAllAsync(ct);   // respects the Windows "no drivers from Windows Update" setting and the ignore list
+                    var found = scanned.Offered;
+                    if (scanned.Disabled) done.Add("Drivers: Windows is set to leave drivers out of Windows Update, so none are offered");
+                    else if (found.Count == 0) done.Add(scanned.Ignored.Count > 0 ? $"Drivers: all up to date ({scanned.Ignored.Count} ignored)" : "Drivers: all up to date");
                     else if (DriverEngine.IsAdmin())
                     {
-                        autoStatus = $"Installing {found.Count} driver update(s)...";
-                        var r = await DriverEngine.InstallAsync(found.Select(x => x.Id), true, ct);
-                        done.Add(r.Ok ? $"Drivers: {r.Installed} installed" + (r.Reboot ? " (restart needed)" : "") : "Drivers: " + r.Error);
+                        var (safe, held) = DriverGuard.SplitForAuto(found);   // BIOS / firmware / storage controller drivers are never installed automatically
+                        string heldNote = held.Count > 0 ? $" ({held.Count} left for you: open Auto updater for drivers)" : "";
+                        if (safe.Count == 0) done.Add("Drivers: nothing safe to install automatically" + heldNote);
+                        else
+                        {
+                            autoStatus = $"Installing {safe.Count} driver update(s)...";
+                            var r = await DriverGuard.InstallAsync(safe.Select(x => x.Id), new DriverInstallOptions(), new Progress<DriverProgress>(pr => autoStatus = DriverGuard.PhaseText(pr)), ct);
+                            done.Add((r.Ok ? $"Drivers: {r.Installed} installed" + (r.Failed > 0 ? $", {r.Failed} not installed" : "") + (r.Reboot ? " (restart needed)" : "") : "Drivers: " + r.Error) + heldNote);
+                        }
                     }
                     else done.Add($"Drivers: {found.Count} update(s) found. Open Auto updater for drivers to install them.");
                 }

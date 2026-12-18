@@ -678,7 +678,7 @@ class MainActivity : Activity() {
     /** Phase B2: Send starts with the files (Select files / Select folder, summary, remove, Continue, Cancel). Phase B3: Continue opens the device discovery screen (showSendDiscovery). */
     /** Send = the Windows "Send from this laptop" page: two big cards. Complete Data Migration (move everything to a new device) or Transfer Some Files (choose files, then the radar). */
     internal fun chooseSend() {
-        selectedForPc = null
+        selectedForPc = null; pendingAsk = null
         val who = if (tablet) "tablet" else "phone"
         showPage("Send", { showHome() }, wide = true) {
             titleV?.visibility = View.GONE
@@ -704,6 +704,8 @@ class MainActivity : Activity() {
     /** Phase B3: after Continue the nearby devices are searched at once (radar, live list, QR and manual fallbacks). Without chosen files (Complete data migration) the old device chooser is used. */
     internal fun showSendDiscovery() {
         selectedForPc = null
+        val asker = pendingAsk
+        if (asker != null && SendSelection.items.isNotEmpty()) { pendingAsk = null; sendToAndroid(asker); return }   // Phase 7: the phone that asked is the target, no search
         if (SendSelection.items.isEmpty()) { chooseSendTarget(); return }
         showPage("Send", { chooseSendFiles() }, wide = true) {
             titleV?.visibility = View.GONE
@@ -729,7 +731,32 @@ class MainActivity : Activity() {
 
     private fun startPresence() {
         val own = getSharedPreferences("moveit", android.content.Context.MODE_PRIVATE).getString("device_name", "") ?: ""
+        P2pPresence.onAsk = { who, ip -> ui.post { onAskedToSend(who, ip) } }
         P2pPresence.start((if (own.isNotBlank()) own else android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim().take(40))
+    }
+
+    // Phase 7: another phone on its Receive radar tapped this phone. Only a question: nothing is sent unless the person chooses files here.
+    private var pendingAsk: P2pFound? = null
+    private var askShown = false
+
+    private fun onAskedToSend(who: String, ip: String) {
+        if (isFinishing || askShown) return
+        if (running) return   // a transfer is running: the other phone just gets no answer
+        askShown = true
+        try {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("$who wants to receive files")
+                .setMessage("Choose the files to send to $who. It is waiting on its Receive screen.")
+                .setPositiveButton("Choose files") { _, _ ->
+                    askShown = false
+                    if (running) return@setPositiveButton
+                    SendSelection.clear(); pendingAsk = P2pFound(who, ip, P2p.TCP_PORT)
+                    chooseSendFiles()
+                }
+                .setNegativeButton("Not now") { _, _ -> askShown = false }
+                .setOnCancelListener { askShown = false }
+                .show()
+        } catch (e: Exception) { askShown = false }
     }
 
     internal fun sendToLaptopCode(ip: String, port: Int, code: String) {
@@ -747,6 +774,7 @@ class MainActivity : Activity() {
     }
 
     internal fun sendToAndroid(f: P2pFound) = p2p.sendSelectedTo(f)
+    internal fun sendToAndroidMany(list: List<P2pFound>) = p2p.sendSelectedToMany(list)   // Phase 9: several phones ticked on the device search
     internal fun sendToAndroidAddress(ip: String) = p2p.sendSelectedAddress(ip)
     internal fun sendToAndroidDirect() = p2p.sendSelected()      // the existing connect page: Wi-Fi Direct, QR, address
     internal fun sendToAndroidUsb() = p2p.showLinkType()         // the existing USB cable path
@@ -2459,7 +2487,9 @@ class MainActivity : Activity() {
         popIn(panel)
     }
 
-    private fun end(kind: Int, title: String, lines: List<String>, details: String = "") { ui.post { dissolveThenDone(kind, title, lines, details) } }
+    private fun end(kind: Int, title: String, lines: List<String>, details: String = "") {
+        ui.post { try { dissolveThenDone(kind, title, lines, details) } catch (e: Exception) { dusting = false; try { panel.alpha = 1f; panel.scaleX = 1f; panel.scaleY = 1f; panel.visibility = View.VISIBLE; showDone(kind, title, lines, details) } catch (x: Exception) { } } }
+    }
 
     // motion from the 60fps shots: the sending screen turns to dust (completed: floats up like a sent amount, cancelled: sweeps away left to right),
     // then the result screen pops in. If anything is not possible (animations off, no memory) the result screen simply shows at once.

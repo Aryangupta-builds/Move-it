@@ -28,6 +28,10 @@ public static partial class SelfTest
             await Run("Credential files and folders are blocked (spec 5, 8, 26)", () => Task.FromResult(SensitiveCheck()));
             await Run("Folder Sync refuses unsafe paths (spec 20 I)", () => Task.FromResult(PathCheck(tmp)));
             await Run("SHA-256 helper matches the real hash (spec 22)", () => Task.FromResult(HashCheck(tmp)));
+            await Run("Old driver copies: only a replaced, unused copy is offered", () => Task.FromResult(DriverRulesCheck()));
+            await Run("Driver guard: risk labels, preflight, result codes, backup pruning", () => Task.FromResult(DriverGuardCheck()));
+            await Run("Apps and settings: safe winget ids, apps.json read, secrets not restored", () => Task.FromResult(AppRulesCheck(tmp)));
+            await Run("Where migrated data goes: same drives / new drive / folder, safe disk script", () => Task.FromResult(PlacementCheck()));
             await Run("Empty folders detected, sensitive items skipped, source untouched (spec 6)", () => Task.FromResult(ScanCheck(tmp, ct)));
             await Run("Verified write keeps good copy, discards bad checksum (spec 22)", () => WriteCheck(tmp, ct));
             await Run("Sync trash and old-version archive never erase (spec 20 E)", () => TrashCheck(tmp, ct));

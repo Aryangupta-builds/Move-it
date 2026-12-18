@@ -11,12 +11,12 @@ namespace MoveIt;
 
 // Progress snapshot. File/Index/Count are optional so older call sites keep working.
 // Speed = bytes ON THE WIRE per second. WireBytes / OrigSpeed are filled only while compression is active: WireBytes = bytes that really crossed the wire, OrigSpeed = original-file bytes per second (0 = not measured separately, same as Speed).
-public record Prog(long Done, long Total, double Speed, string File = "", int Index = 0, int Count = 0, long FileSize = 0, long WireBytes = 0, double OrigSpeed = 0);
+public record Prog(long Done, long Total, double Speed, string File = "", int Index = 0, int Count = 0, long FileSize = 0, long WireBytes = 0, double OrigSpeed = 0, string Id = "");
 
 public enum RxState { Listening, Connected, Receiving, Complete, Cancelled, Failed, Disconnected }
 public record ReceivedFile(string Name, long Size);
 // One event type shared by the laptop receiver and the phone/tablet web receiver, so the UI has a single code path.
-public record RxEvent(RxState State, string Message = "", string Device = "", string DeviceType = "", int Count = 0, long Total = 0, IReadOnlyList<ReceivedFile>? Files = null, IReadOnlyList<string>? Problems = null);
+public record RxEvent(RxState State, string Message = "", string Device = "", string DeviceType = "", int Count = 0, long Total = 0, IReadOnlyList<ReceivedFile>? Files = null, IReadOnlyList<string>? Problems = null, string Id = "");
 
 public class RemoteCancelledException : Exception { public RemoteCancelledException() : base("Cancelled by the other device") { } }
 
@@ -203,6 +203,14 @@ public static class Net
         catch { return -1; }   // -1 = unknown
     }
 
+    // PHASE 13: free space of ALL fixed drives together (a new laptop may place a migration on any of them)
+    public static long FreeAllFixed()
+    {
+        long t = 0;
+        try { foreach (var d in DriveInfo.GetDrives()) { try { if (d.DriveType == DriveType.Fixed && d.IsReady) t += d.AvailableFreeSpace; } catch { } } } catch { }
+        return t;
+    }
+
     public static void TryDelete(string? path) { try { if (!string.IsNullOrEmpty(path) && File.Exists(path)) File.Delete(path); } catch { } }
 
     // Opens a .part file for writing. We always write blocks of 256 KB to 1 MB ourselves, so FileStream gets NO buffer of its own (one 64 KB array less per file: matters with thousands of small files).
@@ -240,10 +248,23 @@ public class Receiver
     readonly Action<RxEvent> raise; readonly Action<Prog> prog;
     readonly CancellationTokenSource cts = new();
     readonly object gate = new();
-    TcpListener? l; TcpClient? active; Stream? activeStream; CancellationTokenSource? session; bool userCancelled;
+    TcpListener? l;
+    // Phase 8: several senders at once. Every accepted transfer is one Act with its own id ("s1", "s2", ...); events and progress carry that id.
+    sealed class Act { public string Id = ""; public TcpClient C = null!; public Stream S = null!; public CancellationTokenSource Cts = null!; public volatile bool UserCancelled; public long Remaining; }
+    readonly Dictionary<string, Act> acts = new();   // guarded by gate
+    int sidCounter;
+    public const int MaxSessions = 6;
+    readonly SemaphoreSlim approveGate = new(1);   // permission questions come one at a time, in the order the senders arrived
+    readonly HashSet<string> claimed = new(StringComparer.OrdinalIgnoreCase);   // final names promised to a running transfer (two senders never get the same name)
+    /// <summary>Number of transfers running now.</summary>
+    public int ActiveCount { get { lock (gate) return acts.Count; } }
     /// <summary>Asks the person on this laptop (name of the sender, file count, total bytes) before a transfer starts. null = no question. Once allowed, the same sender address is not asked again until Stop().</summary>
     public Func<string, int, long, Task<bool>>? Approve;
     readonly HashSet<string> allowedPeers = new();
+    // PHASE 13: a full migration announces itself (header field "mig"). The person on this laptop chooses where the data goes BEFORE anything is sent. null = this laptop does not ask (old behaviour).
+    public Func<MigrationOffer, string, Task<PlacementPlan?>>? Placement;
+    PlacementPlan? plan; readonly object planGate = new(); readonly SemaphoreSlim placeGate = new(1);   // plan: the chosen place; it stays for the whole receive screen, so the final check and a resumed send use the same place
+    public PlacementPlan? Plan { get { lock (planGate) return plan; } }
     readonly SemaphoreSlim preAuth = new(6);   // at most 6 connections may be in the handshake / pairing-code stage at once; each one has 15 seconds. Others are closed at once.
 
     public Receiver(string code, string dest, Action<RxEvent> raise, Action<Prog> prog, string? name = null)
@@ -257,16 +278,20 @@ public class Receiver
     public void Stop() { if (turboOn) { turboOn = false; Turbo.Off(); } listening = false; cts.Cancel(); try { l?.Stop(); } catch { } }
 
     // Receiver-side cancel: tells the sender first (so it shows "Cancelled by receiver"), then aborts and cleans up.
-    public void CancelTransfer()
+    // id = one device's transfer; null = all of them (window closed, Back, "Cancel all")
+    public void CancelTransfer(string? id = null)
     {
-        TcpClient? c; CancellationTokenSource? sc; Stream? cs;
-        lock (gate) { c = active; cs = activeStream; sc = session; if (c != null) userCancelled = true; }
-        if (c == null) return;
-        _ = Task.Run(async () =>
+        List<Act> list;
+        lock (gate) { list = acts.Values.Where(x => id == null || x.Id == id).ToList(); foreach (var x in list) x.UserCancelled = true; }
+        foreach (var x in list)
         {
-            try { await Net.SendMsg(cs ?? c.GetStream(), new { t = "cancel" }, CancellationToken.None); await Task.Delay(250); } catch { }
-            try { sc?.Cancel(); } catch { }
-        });
+            var a = x;
+            _ = Task.Run(async () =>
+            {
+                try { await Net.SendMsg(a.S ?? a.C.GetStream(), new { t = "cancel" }, CancellationToken.None); await Task.Delay(250); } catch { }
+                try { a.Cts.Cancel(); } catch { }
+            });
+        }
     }
 
     async Task Discovery()
@@ -308,25 +333,37 @@ public class Receiver
     // true only for a path strictly inside root ("C:\x" does not contain "C:\xy"), same rule as FolderSync
     static bool Inside(string root, string p) => Path.GetFullPath(p).StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    string Safe(string rel, bool exact = false)
+    string Safe(string rel, bool exact = false, string? root = null, List<string>? claims = null)
     {
+        bool placed = false; var pl = Plan;
+        if (pl != null && pl.TryMap(rel, out var proot, out var psub)) { root = proot; rel = psub; placed = true; }   // PHASE 13: the data of a migration goes where the person chose, still only inside that folder
         var parts = rel.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Where(p => p != "." && p != "..").Select(Net.CleanSegment).ToArray();
         if (parts.Length == 0) parts = new[] { "file" };
-        var b = Path.GetFullPath(dest);
+        var b = Path.GetFullPath(root ?? dest);
         var p = Path.GetFullPath(Path.Combine(new[] { b }.Concat(parts).ToArray()));
-        if (!Inside(b, p)) throw new InvalidOperationException("Bad path");
-        return exact ? p : Net.UniquePath(p);
+        if (!Inside(b, p) || (placed && OsGuard.WhyProtected(p) != null)) throw new InvalidOperationException("Bad path");   // a chosen place can never be Windows itself
+        if (exact) return p;
+        lock (claimed)   // two senders with the same file name: each gets its own name ("a.txt", "a (1).txt"), nothing is overwritten
+        {
+            var u = Net.UniquePath(p);
+            var root2 = Path.Combine(Path.GetDirectoryName(p)!, Path.GetFileNameWithoutExtension(p)); var ext = Path.GetExtension(p);
+            for (int i = 1; claimed.Contains(u); i++) { u = $"{root2} (c{i}){ext}"; if (File.Exists(u) || File.Exists(u + ".part")) u = Net.UniquePath(u); }
+            claimed.Add(u); claims?.Add(u);
+            return u;
+        }
     }
 
-    string SafeDir(string rel)
+    string SafeDir(string rel, string? root = null)
     {
+        bool placed = false; var pl = Plan;
+        if (pl != null && pl.TryMap(rel, out var proot, out var psub)) { root = proot; rel = psub; placed = true; }
         var parts = rel.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Where(p => p != "." && p != "..").Select(Net.CleanSegment).ToArray();
         if (parts.Length == 0) throw new InvalidOperationException("Bad path");
-        var b = Path.GetFullPath(dest);
+        var b = Path.GetFullPath(root ?? dest);
         var p = Path.GetFullPath(Path.Combine(new[] { b }.Concat(parts).ToArray()));
-        if (!Inside(b, p)) throw new InvalidOperationException("Bad path");
+        if (!Inside(b, p) || (placed && OsGuard.WhyProtected(p) != null)) throw new InvalidOperationException("Bad path");
         return p;
     }
 
@@ -334,9 +371,9 @@ public class Receiver
     // It never starts a transfer and never writes to the save folder.
     async Task Probe(Stream s, JsonElement h)
     {
-        var ct = cts.Token; bool busy; lock (gate) busy = active != null;
+        var ct = cts.Token; bool busy; lock (gate) busy = acts.Count >= MaxSessions;
         var b = Battery.Read();
-        var pinfo = new Dictionary<string, object> { ["ok"] = true, ["v"] = 2, ["name"] = deviceName, ["os"] = Environment.OSVersion.VersionString, ["bat"] = b.Percent, ["charging"] = b.Charging, ["hasBattery"] = b.HasBattery, ["free"] = Net.FreeSpace(dest), ["busy"] = busy };
+        var pinfo = new Dictionary<string, object> { ["ok"] = true, ["v"] = 2, ["name"] = deviceName, ["os"] = Environment.OSVersion.VersionString, ["bat"] = b.Percent, ["charging"] = b.Charging, ["hasBattery"] = b.HasBattery, ["free"] = Net.FreeSpace(dest), ["busy"] = busy, ["pl"] = 1, ["freeAll"] = Net.FreeAllFixed() };   // "pl" 1 + "freeAll": this laptop asks where a migration goes (Phase 13), so the sender must not compare the size with the system drive alone
         if (h.TryGetProperty("net", out var netv) && netv.ValueKind == JsonValueKind.Number && netv.GetInt32() == 1) pinfo["inst"] = InstanceId;   // answered only when the asker announced "net" 1: a random id of this running Move It, so a route switch can check it reaches the same laptop
         await Net.SendMsg(s, pinfo, ct);
         var buf = new byte[Net.Chunk];
@@ -419,6 +456,10 @@ public class Receiver
         bool mine = false, resumable = false; string? part = null; FileStream? f = null; var files = new List<ReceivedFile>();
         string peer = "Laptop"; int skipped = 0, failed = 0, dirsMade = 0; var problems = new List<string>();
         bool preHeld = false; Task? wt = null; string? madeDir = null; AdaptiveSession? ati = null;   // ati: this transfer's adaptive session (created after the code and the approval, disposed in finally)   // wt: the block that is being written to disk (outside the file loop so the error paths can wait for it); madeDir: the folder created last
+        string sid = ""; Act? me = null; var myClaims = new List<string>(); string sdest = dest;   // sdest: with a staging folder every transfer gets its own sub folder, so two senders never meet
+        void P(Prog p) { var a = me; if (a != null) a.Remaining = Math.Max(0, p.Total - p.Done); prog(p with { Id = sid }); }
+        void R(RxEvent e) => raise(e with { Id = sid });
+        bool UC() => me?.UserCancelled ?? false;
         using (c)
         {
             try
@@ -444,7 +485,7 @@ public class Receiver
                 if (Approve != null)
                 {
                     string ip0 = (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
-                    bool known, busyNow; lock (gate) { known = allowedPeers.Contains(ip0); busyNow = active != null; }
+                    bool known, busyNow; lock (gate) { known = allowedPeers.Contains(ip0); busyNow = acts.Count >= MaxSessions; }
                     if (busyNow) { await Net.SendMsg(s, new { ok = false, reason = "busy" }, cts.Token); return; }
                     if (!known)
                     {
@@ -452,20 +493,66 @@ public class Receiver
                         int cnt0 = h.TryGetProperty("count", out var cn0) && cn0.ValueKind == JsonValueKind.Number ? cn0.GetInt32() : 0;
                         long tot0 = h.TryGetProperty("total", out var to0) && to0.ValueKind == JsonValueKind.Number ? to0.GetInt64() : 0;
                         bool allowed = false;
-                        try { allowed = await Approve(who0, cnt0, tot0).WaitAsync(TimeSpan.FromSeconds(60), cts.Token); }
-                        catch (OperationCanceledException) { throw; }
-                        catch { allowed = false; }
+                        await approveGate.WaitAsync(cts.Token);   // one question at a time; the others wait here in the order they came
+                        try
+                        {
+                            lock (gate) known = allowedPeers.Contains(ip0);   // the same device may have been allowed while this one waited
+                            if (known) allowed = true;
+                            else
+                            {
+                                try { allowed = await Approve(who0, cnt0, tot0).WaitAsync(TimeSpan.FromSeconds(60), cts.Token); }
+                                catch (OperationCanceledException) { throw; }
+                                catch { allowed = false; }
+                                if (allowed) lock (gate) allowedPeers.Add(ip0);   // one Allow covers everything this device sends until the receive screen is closed
+                            }
+                        }
+                        finally { approveGate.Release(); }
                         if (!allowed)
-                        { await Net.SendMsg(s, new { ok = false, reason = "denied" }, cts.Token); raise(new(RxState.Listening, "Not allowed: " + who0 + " wanted to send files")); return; }
-                        lock (gate) allowedPeers.Add(ip0);
+                        { await Net.SendMsg(s, new { ok = false, reason = "denied" }, cts.Token); R(new(RxState.Listening, "Not allowed: " + who0 + " wanted to send files")); return; }
                     }
                 }
-                if (mode == "have") { await Have(s); return; }   // answers with SHA-256 of files in the receive folder, so (like a transfer) only a sender this laptop has allowed may ask
+                if (mode == "have") { await Have(s); return; }
+                // PHASE 13: a full migration: where does the data go? Asked here, before a single byte is sent (the sender waits for the answer).
+                PlacementPlan? myPlan = null;
+                if (Placement != null && h.TryGetProperty("mig", out var migEl) && migEl.ValueKind == JsonValueKind.Object && PlacementWire.Parse(migEl) is { } offer)
+                {
+                    string ipm = (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+                    PlacementPlan? curPlan; lock (planGate) curPlan = plan;
+                    if (curPlan != null && curPlan.SenderIp == ipm && curPlan.Matches(offer)) myPlan = curPlan;   // the same laptop again (resume): the same place, no second question
+                    else
+                    {
+                        await placeGate.WaitAsync(cts.Token);
+                        try { myPlan = await Placement(offer, ipm).WaitAsync(TimeSpan.FromMinutes(30), cts.Token); }
+                        catch (OperationCanceledException) { throw; }
+                        catch { myPlan = null; }
+                        finally { placeGate.Release(); }
+                        if (myPlan == null)
+                        { await Net.SendMsg(s, new { ok = false, reason = "denied" }, cts.Token); R(new(RxState.Listening, "Not started: no place was chosen for the data of " + offer.FromName)); return; }
+                        myPlan.SenderIp = ipm; lock (planGate) plan = myPlan;
+                    }
+                }
+   // answers with SHA-256 of files in the receive folder, so (like a transfer) only a sender this laptop has allowed may ask
+                long announced = h.TryGetProperty("total", out var annv) && annv.ValueKind == JsonValueKind.Number ? Math.Max(0, annv.GetInt64()) : 0;
+                bool noSpace = false;
+                long staged = Math.Max(0, announced - (myPlan?.PlacedBytes ?? 0));   // data that goes to a chosen place is not written to the staging drive
+                if (myPlan != null && !myPlan.SpaceOk(out _)) noSpace = true;   // the chosen drives, checked again now
                 lock (gate)
                 {
-                    if (active == null) { active = c; activeStream = s; mine = true; userCancelled = false; session = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); }
+                    if (acts.Count < MaxSessions)
+                    {
+                        long freeNow = Net.FreeSpace(dest), others = acts.Values.Sum(x => x.Remaining);   // what the running transfers still have to write
+                        if (freeNow >= 0 && others + staged > freeNow) noSpace = true;
+                        else
+                        {
+                            sid = "s" + (++sidCounter);
+                            me = new Act { Id = sid, C = c, S = s, Remaining = staged, Cts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token) };
+                            acts[sid] = me; mine = true;
+                        }
+                    }
                 }
+                if (noSpace) { await Net.SendMsg(s, new { ok = false, reason = "space" }, cts.Token); R(new(RxState.Listening, "Not enough free space for the files of " + (h.TryGetProperty("name", out var nsn) ? nsn.GetString() : "another device"))); return; }
                 if (!mine) { await Net.SendMsg(s, new { ok = false, reason = "busy" }, cts.Token); return; }
+                if (CheckDir != null) sdest = Path.Combine(dest, sid);
                 bool v2 = h.TryGetProperty("v", out var vv) && vv.ValueKind == JsonValueKind.Number && vv.GetInt32() >= 2;   // v2 peers: per-file SHA-256, empty folders, failure reports
                 // "ch" = the largest chunk a new sender will use. Only then are the receive buffers sized to it; without "ch" (older sender) the buffers stay at 1 MB so nothing breaks.
                 int peerCh = h.TryGetProperty("ch", out var chv) && chv.ValueKind == JsonValueKind.Number ? chv.GetInt32() : 0;
@@ -483,12 +570,12 @@ public class Receiver
                 if (rxAbt) hello["abt"] = 1;   // same rule
                 if (peerPc) hello["pc"] = 1;   // answered only when the sender asked: an older sender never sees the key
                 await Net.SendMsg(s, hello, cts.Token);
-                var ct = session!.Token;
+                var ct = me!.Cts.Token;
 
                 if (h.TryGetProperty("name", out var nm) && !string.IsNullOrWhiteSpace(nm.GetString())) peer = nm.GetString()!;
                 else peer = (c.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "Laptop";
                 long total = h.GetProperty("total").GetInt64(), done = 0, last = 0, credited = 0; int count = h.GetProperty("count").GetInt32(), idx = 0;
-                raise(new(RxState.Connected, $"Connected to {peer}", peer, "Laptop", count, total));
+                R(new(RxState.Connected, $"Connected to {peer}", peer, "Laptop", count, total));
                 long czSaved = 0; byte[]? czIn = null;   // czSaved: original bytes minus wire bytes of compressed files; czIn: the compressed frame buffer, allocated only when a compressed file arrives
                 var sw = Stopwatch.StartNew(); var buf = new byte[rxChunk]; var buf2 = new byte[rxChunk]; var fh = new byte[4];   // allocated only now: after the code was checked and the person said yes
                 while (true)
@@ -499,7 +586,7 @@ public class Receiver
                     if (t == "cancel") throw new RemoteCancelledException();
                     if (t == "dir")   // empty folder (only sent when the user chose to include empty folders)
                     {
-                        try { Directory.CreateDirectory(SafeDir(m.GetProperty("path").GetString() ?? "")); dirsMade++; } catch { }
+                        try { Directory.CreateDirectory(SafeDir(m.GetProperty("path").GetString() ?? "", sdest)); dirsMade++; } catch { }
                         continue;
                     }
                     if (t == "pfile" && peerPc)   // one big file as parallel chunks (only after the sender announced "pc")
@@ -509,7 +596,7 @@ public class Receiver
                         var pshown = Path.GetFileName(prel);
                         try
                         {
-                            pfin = Safe(prel);
+                            pfin = Safe(prel, false, sdest, myClaims);
                             var pdn = Path.GetDirectoryName(pfin)!;
                             if (!string.Equals(pdn, madeDir, StringComparison.OrdinalIgnoreCase)) { Directory.CreateDirectory(pdn); madeDir = pdn; }
                         }
@@ -526,8 +613,8 @@ public class Receiver
                             done = doneBefore + pRes + pOrig; credited = creditedBefore + pRes + (pOrig - pWr);   // done - credited = bytes on the wire
                             ati.Observe(done - credited);
                             long pSaved = czSaved + (pOrig - pWr);
-                            prog(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), pshown, idx, count, psize, pSaved != 0 ? done - credited : 0, pSaved != 0 ? (done - credited + pSaved) / Math.Max(sw.Elapsed.TotalSeconds, .1) : 0));
-                        }, () => !userCancelled, ct);
+                            P(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), pshown, idx, count, psize, pSaved != 0 ? done - credited : 0, pSaved != 0 ? (done - credited + pSaved) / Math.Max(sw.Elapsed.TotalSeconds, .1) : 0));
+                        }, () => !UC(), ct);
                         if (pres.Outcome == PcRxOutcome.Fallback) { done = doneBefore; credited = creditedBefore; idx--; continue; }   // the sender now sends this file the normal way
                         if (pres.Outcome == PcRxOutcome.Saved) { files.Add(new(Path.GetFileName(pfin), psize)); ati.FileDone(); }
                         else if (pres.Outcome == PcRxOutcome.Rejected) { skipped++; problems.Add(pshown + ": could not be written" + (pres.Reason != null ? " (" + pres.Reason + ")" : "")); }
@@ -547,7 +634,7 @@ public class Receiver
                     bool wantRs = size >= Net.ResumeMin && m.TryGetProperty("rs", out var rsv) && rsv.ValueKind == JsonValueKind.Number && rsv.GetInt32() == 1;
                     try
                     {
-                        fin = Safe(rel);
+                        fin = Safe(rel, false, sdest, myClaims);
                         var dn = Path.GetDirectoryName(fin)!;
                         if (!string.Equals(dn, madeDir, StringComparison.OrdinalIgnoreCase)) { Directory.CreateDirectory(dn); madeDir = dn; }   // thousands of files in one folder: one check, not one per file
                         if (wantRs)
@@ -629,7 +716,7 @@ public class Receiver
                         left -= r; done += r;
                         if (czFile) { credited += r - czw; czSaved += r - czw; }   // done - credited stays "bytes on the wire"
                         if (sw.ElapsedMilliseconds - last > ati.Tuning.UiMs)
-                        { last = sw.ElapsedMilliseconds; ati.Observe(done - credited); prog(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), shown, idx, count, size, czSaved != 0 ? done - credited : 0, czSaved != 0 ? (done - credited + czSaved) / Math.Max(sw.Elapsed.TotalSeconds, .1) : 0)); }   // done - credited = bytes that really crossed the wire
+                        { last = sw.ElapsedMilliseconds; ati.Observe(done - credited); P(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), shown, idx, count, size, czSaved != 0 ? done - credited : 0, czSaved != 0 ? (done - credited + czSaved) / Math.Max(sw.Elapsed.TotalSeconds, .1) : 0)); }   // done - credited = bytes that really crossed the wire
                     }
                     if (wt != null)   // last chunk: wait until it is on disk
                     {
@@ -659,31 +746,32 @@ public class Receiver
                     else { skipped++; problems.Add(shown + ": could not be written" + (why != null ? " (" + why + ")" : "")); }
                 }
                 await Net.SendMsg(s, new { ok = true, saved = files.Count, skipped, failed, dirs = dirsMade }, ct);
-                prog(new(total, total, 0, "", count, count));
+                P(new(total, total, 0, "", count, count));
                 int bad = skipped + failed;
-                raise(new(RxState.Complete, (bad == 0 ? $"{files.Count} file(s) saved" : $"{files.Count} saved, {bad} could not be saved") + (secure ? " (encrypted)" : " (NOT encrypted)"), peer, "Laptop", files.Count, total, files, problems));
+                R(new(RxState.Complete, (bad == 0 ? $"{files.Count} file(s) saved" : $"{files.Count} saved, {bad} could not be saved") + (secure ? " (encrypted)" : " (NOT encrypted)"), peer, "Laptop", files.Count, total, files, problems));
             }
-            catch (RemoteCancelledException) { await Net.Settle(wt); CloseAndDelete(f, part); raise(new(RxState.Cancelled, "Cancelled by the sender", peer)); }   // a deliberate cancel throws the partial file away
-            catch (CzDataException ez) { await Net.Settle(wt); CloseAndDelete(f, part); if (mine) raise(new(RxState.Failed, "The compressed data from the other laptop was damaged. Nothing was kept (" + ez.Message + ").", peer)); }   // not an IOException on purpose: a damaged stream never keeps a partial file
+            catch (RemoteCancelledException) { await Net.Settle(wt); CloseAndDelete(f, part); R(new(RxState.Cancelled, "Cancelled by the sender", peer)); }   // a deliberate cancel throws the partial file away
+            catch (CzDataException ez) { await Net.Settle(wt); CloseAndDelete(f, part); if (mine) R(new(RxState.Failed, "The compressed data from the other laptop was damaged. Nothing was kept (" + ez.Message + ").", peer)); }   // not an IOException on purpose: a damaged stream never keeps a partial file
             catch (OperationCanceledException)
             {
                 await Net.Settle(wt);   // never close the file while a block is still being written into it
-                if (resumable && !userCancelled) { try { f?.Dispose(); } catch { } }   // interrupted, not cancelled: keep the partial big file so it can continue
+                if (resumable && !UC()) { try { f?.Dispose(); } catch { } }   // interrupted, not cancelled: keep the partial big file so it can continue
                 else CloseAndDelete(f, part);
-                if (userCancelled) raise(new(RxState.Cancelled, "Transfer cancelled", peer));
+                if (UC()) R(new(RxState.Cancelled, "Transfer cancelled", peer));
             }
             catch (Exception e)
             {
                 await Net.Settle(wt);
                 if (resumable && e is IOException) { try { f?.Dispose(); } catch { } }   // connection lost: keep the partial big file for a resume
                 else CloseAndDelete(f, part);
-                if (mine) raise(new(RxState.Failed, e is IOException ? "Connection lost. The transfer was interrupted." : "Error: " + e.Message, peer));
+                if (mine) R(new(RxState.Failed, e is IOException ? "Connection lost. The transfer was interrupted." : "Error: " + e.Message, peer));
             }
             finally
             {
                 if (preHeld) { preHeld = false; try { preAuth.Release(); } catch { } }
                 try { ati?.Dispose(); } catch { } ati = null;   // ends the adaptive session (also on every error and cancel path)
-                if (mine) lock (gate) { active = null; activeStream = null; try { session?.Dispose(); } catch { } session = null; }
+                if (me != null) { lock (gate) acts.Remove(sid); try { me.Cts.Dispose(); } catch { } }
+                if (myClaims.Count > 0) lock (claimed) foreach (var cl in myClaims) claimed.Remove(cl);
             }
         }
     }
@@ -750,7 +838,7 @@ public static class Sender
         var js = Path.Combine(tmp, "apps.json");
         try
         {
-            var psi = new ProcessStartInfo("winget", $"export -o \"{js}\" --accept-source-agreements") { CreateNoWindow = true, UseShellExecute = false };
+            var psi = new ProcessStartInfo("winget", $"export -o \"{js}\" --include-versions --accept-source-agreements") { CreateNoWindow = true, UseShellExecute = false };
             using var pr = Process.Start(psi)!;
             await pr.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
         }
@@ -776,13 +864,13 @@ public static class Sender
 
     // Throws OperationCanceledException (local cancel), RemoteCancelledException (receiver cancelled) or IOException/Exception (errors).
     // Returns an honest report: files that were unreadable, changed while sending, or rejected by the receiver are NOT counted as sent.
-    public static async Task<SendReport> Send(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null)
+    public static async Task<SendReport> Send(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null, bool migration = false)
     {
         Turbo.On();
-        try { return await SendCore(host, code, deviceName, files, prog, ct, emptyDirs); }
+        try { return await SendCore(host, code, deviceName, files, prog, ct, emptyDirs, migration); }
         finally { Turbo.Off(); }
     }
-    static async Task<SendReport> SendCore(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null)
+    static async Task<SendReport> SendCore(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null, bool migration = false)
     {
         var problems = new List<string>(); int unreadable = 0, changed = 0, forcedBad = 0;   // forcedBad: files this sender itself made the receiver discard (source changed while it was sent)
         var sized = new List<(string p, string rel, long len)>();
@@ -796,13 +884,14 @@ public static class Sender
         bool czAsked = CzPolicy.Mode != CzMode.Off;   // "cz" is only announced when compression is not switched off
         var czHello = new Dictionary<string, object> { ["code"] = code, ["total"] = total, ["count"] = sized.Count, ["name"] = deviceName, ["v"] = 2, ["ch"] = ati.Capacity, ["pc"] = 1 };
         czHello["abt"] = 1;
+        if (migration && PlacementWire.Make(deviceName, sized.Select(x => (x.rel, x.len))) is { } migHdr) czHello["mig"] = migHdr;   // PHASE 13: tells the new laptop which drives / user folders the data comes from, so its owner can choose where it goes (an older receiver ignores the field)
         if (czAsked) { czHello["cz"] = 1; czHello["pcz"] = 1; }   // "pcz": compressed chunks of a chunked file (only used when the receiver answers it too)
         await Net.SendMsg(s, czHello, ct);   // "ch": the largest chunk this sender will use (older receivers ignore it)
         var reply = await Net.RecvFirst(s, secure, ct);
         if (!reply.GetProperty("ok").GetBoolean())
         {
             string why = reply.TryGetProperty("reason", out var rs) && rs.ValueKind == JsonValueKind.String ? rs.GetString() ?? "" : "";
-            throw new Exception(why == "busy" ? "The receiver is busy with another transfer" : why == "denied" ? "The other laptop did not allow this transfer" : "Wrong pairing code");
+            throw new Exception(why == "busy" ? "The receiver is busy with other transfers" : why == "space" ? "The other laptop does not have enough free space" : why == "denied" ? "The other laptop did not allow this transfer" : "Wrong pairing code");
         }
         bool v2 = reply.TryGetProperty("v", out var rv) && rv.ValueKind == JsonValueKind.Number && rv.GetInt32() >= 2;
         int peerBat = reply.TryGetProperty("bat", out var pb) && pb.ValueKind == JsonValueKind.Number ? pb.GetInt32() : -1;
@@ -1062,7 +1151,7 @@ public static class Sender
         bool Bool(string n) => r.TryGetProperty(n, out var e) && e.ValueKind == JsonValueKind.True;
         try { await Net.SendMsg(s, new { t = "bye" }, CancellationToken.None); } catch { }
         return new PeerInfo(r.TryGetProperty("name", out var nm) ? nm.GetString() ?? "" : "", r.TryGetProperty("os", out var os) ? os.GetString() ?? "" : "",
-            Int("bat", -1), Bool("charging"), !r.TryGetProperty("hasBattery", out _) || Bool("hasBattery"), Lng("free"), Bool("busy")) { Inst = r.TryGetProperty("inst", out var ins) && ins.ValueKind == JsonValueKind.String ? ins.GetString() : null };
+            Int("bat", -1), Bool("charging"), !r.TryGetProperty("hasBattery", out _) || Bool("hasBattery"), Lng("free"), Bool("busy")) { Inst = r.TryGetProperty("inst", out var ins) && ins.ValueKind == JsonValueKind.String ? ins.GetString() : null, Placement = Int("pl", 0) == 1, FreeAll = Lng("freeAll") };
     }
 
     // Measured, not theoretical: 5 pings, then up to `mb` MB each way. Receiver caps the payload at 64 MB. Nothing is stored on disk.
@@ -1109,6 +1198,6 @@ public record SendReport(int Sent, int Unreadable, int Changed, int PeerSkipped,
     public int NotSent => Unreadable + Changed + PeerSkipped + PeerFailed;
     public bool Clean => NotSent == 0;
 }
-public record PeerInfo(string Name, string Os, int Battery, bool Charging, bool HasBattery, long FreeBytes, bool Busy) { public string? Inst { get; init; } }   // Inst = random id of the other Move It run ("net" 1), null for an older version
+public record PeerInfo(string Name, string Os, int Battery, bool Charging, bool HasBattery, long FreeBytes, bool Busy) { public string? Inst { get; init; } public bool Placement { get; init; } public long FreeAll { get; init; } = -1; }   // Inst = random id of the other Move It run ("net" 1), null for an older version
 // Latency/jitter in ms (-1 = not available), speeds in bytes per second. LostPings is the number of pings that timed out (not a true packet-loss figure).
 public record SpeedResult(double LatencyMs, double JitterMs, int LostPings, double UploadBps, double DownloadBps, TimeSpan Duration) { public string? PeerInst { get; init; } public string? PeerName { get; init; } }

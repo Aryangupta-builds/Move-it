@@ -50,6 +50,8 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(async () =>
         {
             if (IsTrustedSender(who)) { tcs.TrySetResult(true); return; }   // allowed before with "Don't ask again" (Settings > Transfers can forget it)
+            // another question or dialog is open: wait for it (up to ~50 s) instead of answering No; the receiver already asks one device at a time
+            for (int i = 0; i < 200 && (pairDialogOpen || dialogOpen); i++) await Task.Delay(250);
             if (pairDialogOpen || dialogOpen) { tcs.TrySetResult(false); return; }
             pairDialogOpen = true;
             try
@@ -123,7 +125,8 @@ public sealed partial class MainWindow
         {
             var b = new Button { Content = label, Width = 160, Height = 44, CornerRadius = new CornerRadius(22), Style = (Style)Application.Current.Resources[style] };
             b.CornerRadius = new CornerRadius(22);
-            b.Click += (_, _) => { if (result && current == RxPage) HoldAfterAllow(overlay, panel); else RootGrid.Children.Remove(overlay); done.TrySetResult(result); };
+            // HoldAfterAllow is not used while other devices already receive: its Cancel would stop all of them
+            b.Click += (_, _) => { if (result && current == RxPage && rxSess.Count == 0) HoldAfterAllow(overlay, panel); else RootGrid.Children.Remove(overlay); done.TrySetResult(result); };
             return b;
         }
         if (windows != null) panel.Children.Add(logo);   // no logo for iPhone, Mac and unknown senders

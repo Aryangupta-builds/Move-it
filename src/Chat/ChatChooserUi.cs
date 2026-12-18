@@ -77,7 +77,22 @@ public sealed partial class MainWindow
         int shownVersion = -1;
 
         // ----- first screen: link and QR -----
-        var startBtn = new Button { Style = ChatRes("MiPrimaryButton"), MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Left };
+        var startBtn = new Button { Style = ChatRes("MiPrimaryButton"), MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Left };   // only used as "Stop Web Chat" while it runs
+        // Start Web Chat: two big choices, on this Wi-Fi only (Local network) or reachable over the internet (Global)
+        Button StartChoice(string title, string about, bool primary)
+        {
+            var c = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+            c.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Center });
+            c.Children.Add(new TextBlock { Text = about, FontSize = 12, Opacity = 0.75, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            var b = new Button { Content = c, Style = ChatRes(primary ? "MiPrimaryButton" : "MiButton"), Width = 210, MinHeight = 72, Padding = new Thickness(12, 8, 12, 8) };
+            AutomationProperties.SetName(b, "Start Web Chat: " + title);
+            return b;
+        }
+        var localStartBtn = StartChoice("Local network", "Same Wi-Fi only", true);
+        var globalStartBtn = StartChoice("Global (internet)", "Any network, needs internet", false);
+        var startRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center };
+        startRow.Children.Add(localStartBtn); startRow.Children.Add(globalStartBtn);
+        bool globalChosen = false;
         var errText = new TextBlock { Style = ChatRes("MiBody"), Visibility = Visibility.Collapsed };
         if (ChatBrush("ErrBrush") is { } errBrush) errText.Foreground = errBrush;
         var link = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -95,6 +110,7 @@ public sealed partial class MainWindow
 
         var setup = new StackPanel { Spacing = 14, MaxWidth = 640, Margin = new Thickness(24), HorizontalAlignment = HorizontalAlignment.Center };
         setup.Children.Add(new TextBlock { Text = "Start Web Chat, then open the link or scan the QR code in a browser on another device on the same Wi-Fi. This screen turns into the chat as soon as that device opens it.", Style = ChatRes("MiBody") });
+        setup.Children.Add(startRow);
         setup.Children.Add(startBtn);
         setup.Children.Add(errText);
         setup.Children.Add(linkRow);
@@ -110,7 +126,7 @@ public sealed partial class MainWindow
         else { setup.BorderBrush = ChatRgb(dark ? "#2A2D34" : "#E4E8EF"); setup.BorderThickness = new Thickness(1); }
         setup.Children.Insert(0, new TextBlock { Text = "Web Chat", Style = ChatRes("MiSubhead") });
         setup.Children.Insert(1, new TextBlock { Text = "No app or account needed on the other device. Messages disappear after 5 minutes and nothing is saved.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
-        setup.Children.Insert(setup.Children.IndexOf(startBtn) + 1, new TextBlock { Text = "Starting Web Chat turns on a small server on this laptop. It stays on while Move It is open, until you stop it.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
+        setup.Children.Insert(setup.Children.IndexOf(startRow),  new TextBlock { Text = "Starting Web Chat turns on a small server on this laptop. It stays on while Move It is open, until you stop it.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
         foreach (var child in setup.Children)
         {
             if (child is TextBlock text) { text.TextAlignment = TextAlignment.Center; text.HorizontalAlignment = HorizontalAlignment.Center; }
@@ -340,7 +356,8 @@ public sealed partial class MainWindow
                 var devText = dev == 0 ? "No device connected right now" : dev == 1 ? "1 device connected" : dev + " devices connected";
                 if (dev > 0) devText += "  (" + WebChat.DeviceNumbers + ")";
                 globalBtn.Content = WebChat.GlobalWanted ? "Close chat" : "Go global";
-                var url = !run ? "" : WebChat.GlobalUrl is { Length: > 0 } pub ? pub : WebChat.Url;
+                if (!run) globalChosen = false;
+                var url = !run ? "" : WebChat.GlobalUrl is { Length: > 0 } pub ? pub : globalChosen && WebChat.GlobalWanted ? "" : WebChat.Url;   // Global chosen: the link shows when the internet address is ready
                 if (link.Text != url) link.Text = fLink.Text = url;
                 if (qrFor != url) { qrFor = url; qrImg.Source = fQr.Source = null; if (url.Length > 0) _ = LoadQr(url); }
                 if (ReferenceEquals(want, chat))
@@ -356,21 +373,34 @@ public sealed partial class MainWindow
                     return;
                 }
 
-                startBtn.Content = run ? "Stop Web Chat" : "Start Web Chat";
-                startBtn.Style = ChatRes(run ? "MiButton" : "MiPrimaryButton");
+                startBtn.Content = "Stop Web Chat"; startBtn.Style = ChatRes("MiButton");
+                startBtn.Visibility = run ? Visibility.Visible : Visibility.Collapsed;
+                startRow.Visibility = run ? Visibility.Collapsed : Visibility.Visible;
                 errText.Text = error ?? ""; errText.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
-                linkRow.Visibility = qrBox.Visibility = run ? Visibility.Visible : Visibility.Collapsed;
+                linkRow.Visibility = qrBox.Visibility = run && url.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 status.Visibility = run ? Visibility.Visible : Visibility.Collapsed;
-                status.Text = run ? (dev == 0 ? "Waiting for another device to open the link..." : devText + ".") : "";
+                status.Text = run ? (url.Length == 0 ? (WebChat.GlobalFail.Length > 0 ? "Could not go global: " + WebChat.GlobalFail : "Preparing the global link...") : dev == 0 ? "Waiting for another device to open the link..." : devText + ".") : "";
             }
             catch { }
         }
 
-        void StartStop()
+        void StartStop(bool global = false)
         {
             error = null;
-            if (WebChat.Running) WebChat.Stop();
-            else { try { WebChat.Start(); } catch (Exception ex) { error = "Could not start: " + ex.Message; } }
+            if (WebChat.Running) { WebChat.Stop(); globalChosen = false; }
+            else
+            {
+                try
+                {
+                    WebChat.Start();
+                    if (global)
+                    {
+                        globalChosen = true;
+                        if (!WebChat.StartGlobal()) { globalChosen = false; error = "Global is not available: the internet helper (cloudflared) could not start. The local chat is running."; }
+                    }
+                }
+                catch (Exception ex) { error = "Could not start: " + ex.Message; }
+            }
             chatMode = false; shownVersion = -1;
             Sync(true);
         }
@@ -386,6 +416,8 @@ public sealed partial class MainWindow
         }
 
         startBtn.Click += (_, _) => StartStop();
+        localStartBtn.Click += (_, _) => StartStop(false);
+        globalStartBtn.Click += (_, _) => StartStop(true);
         stopBtn.Click += (_, _) => StartStop();
         sendBtn.Click += (_, _) => SendMessage();
         input.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; SendMessage(); } };

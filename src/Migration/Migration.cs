@@ -25,6 +25,8 @@ public sealed class ScanRoot
     public string Name { get; init; } = "";
     public string Path { get; init; } = "";       // folder or single file on this laptop
     public string DestPrefix { get; init; } = ""; // where it lands on the new laptop, relative to the save folder
+    public bool Trusted { get; init; }            // a place Move It chose on purpose (bookmarks, editor settings): the AppData rule of OsGuard does not apply
+    public bool IncludeRebuildable { get; init; } // the user asked to move node_modules-like folders too (Phase 11 junk report)
 }
 
 public sealed class ScanResult
@@ -34,17 +36,33 @@ public sealed class ScanResult
     public List<(string p, string rel)> Files = new();
     public List<string> EmptyDirs = new();         // relative paths of folders that contain nothing at all
     public long Bytes, JunkBytes; public int Blocked, Unreadable, Junk;   // Junk = temporary files etc. left out (see JunkRules)
+    public int OsSkipped;                           // Windows system folders / files left out (OsGuard)
+    public string? Refused;                         // the whole root was refused (for example the system drive itself): the reason
+    public List<JunkItem> JunkItems = new();        // what was left out as junk and why (at most JunkListCap are listed; the counters above are complete)
+    public Dictionary<JunkKind, (int Count, long Bytes)> JunkKinds = new();
 }
 
 public static class Scanner
 {
+    public const int JunkListCap = 50000;
+
+    static void NoteJunk(ScanResult r, ScanRoot root, string full, JunkKind k, bool isDir, long bytes, long len, DateTime written)
+    {
+        r.Junk++; r.JunkBytes += bytes;
+        r.JunkKinds.TryGetValue(k, out var c); r.JunkKinds[k] = (c.Count + 1, c.Bytes + bytes);
+        if (r.JunkItems.Count < JunkListCap) r.JunkItems.Add(new JunkItem(full, Rel(root, full), bytes, k, isDir, len, written));
+    }
+
     // Read-only: nothing on the source laptop is modified or deleted. Reparse points (links, OneDrive online-only files) are skipped, as in the normal sender.
-    public static ScanResult Scan(ScanRoot root, CancellationToken ct)
+    public static ScanResult Scan(ScanRoot root, CancellationToken ct, bool measureJunk = false)
     {
         var r = new ScanResult { Root = root };
+        var why = OsGuard.WhyProtected(root.Path, root.Trusted);
+        if (why != null) { r.Exists = false; r.Refused = why; return r; }   // never read Windows itself, whatever was asked
         if (File.Exists(root.Path))
         {
             r.Exists = true;
+            if (OsGuard.IsProtectedFile(root.Path)) { r.OsSkipped++; return r; }
             try { var fi = new FileInfo(root.Path); r.Files.Add((root.Path, root.DestPrefix + "/" + fi.Name)); r.Bytes += fi.Length; } catch { r.Unreadable++; r.Files.Clear(); }
             return r;
         }
@@ -62,9 +80,24 @@ public static class Scanner
                 {
                     n++; var e = fsi.FullName;
                     if ((fsi.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                    if (fsi is DirectoryInfo) { if (Sensitive.IsBlockedDir(e)) r.Blocked++; else if (JunkRules.Skip && JunkRules.IsJunkDir(e)) r.Junk++; else stack.Push(e); continue; }
+                    if (fsi is DirectoryInfo)
+                    {
+                        if (Sensitive.IsBlockedDir(e)) { r.Blocked++; continue; }
+                        if (OsGuard.WhyProtected(e, root.Trusted) != null) { r.OsSkipped++; continue; }
+                        if (JunkRules.Skip && MigrationJunk.OfDir(e) is JunkKind dk && !(dk == JunkKind.Rebuildable && root.IncludeRebuildable))
+                        {
+                            long db = dk == JunkKind.RecycleBin || !measureJunk ? 0 : MigrationJunk.DirBytes(e, out _);   // sizes of junk folders are measured only for the migration review (can take a while)
+                            NoteJunk(r, root, e, dk, true, db, 0, fsi.LastWriteTimeUtc); continue;
+                        }
+                        stack.Push(e); continue;
+                    }
                     if (Sensitive.IsBlockedFile(e)) { r.Blocked++; continue; }
-                    if (JunkRules.Skip && JunkRules.IsJunkFile(e)) { try { r.JunkBytes += ((FileInfo)fsi).Length; } catch { } r.Junk++; continue; }
+                    if (OsGuard.IsProtectedFile(e)) { r.OsSkipped++; continue; }
+                    if (JunkRules.Skip && MigrationJunk.OfFile(e) is JunkKind fk)
+                    {
+                        long jl = 0; try { jl = ((FileInfo)fsi).Length; } catch { }
+                        NoteJunk(r, root, e, fk, false, jl, jl, fsi.LastWriteTimeUtc); continue;
+                    }
                     if (e.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                     long len; try { len = ((FileInfo)fsi).Length; } catch { r.Unreadable++; continue; }
                     r.Files.Add((e, Rel(root, e))); r.Bytes += len;
@@ -76,7 +109,7 @@ public static class Scanner
         return r;
     }
 
-    static string Rel(ScanRoot root, string full) => root.DestPrefix + "/" + System.IO.Path.GetRelativePath(root.Path, full).Replace('\\', '/');
+    internal static string Rel(ScanRoot root, string full) => root.DestPrefix + "/" + System.IO.Path.GetRelativePath(root.Path, full).Replace('\\', '/');
 }
 
 // What a migration may include. Only locations that are safe and well known: no profile-wide copy, no system folders, no credential stores.
@@ -103,8 +136,8 @@ public static class MigrationCatalog
         string la = Env(Environment.SpecialFolder.LocalApplicationData);
         return new()
         {
-            new ScanRoot { Category = "Browser data", Name = "Chrome bookmarks", Path = System.IO.Path.Combine(la, "Google", "Chrome", "User Data", "Default", "Bookmarks"), DestPrefix = "Browser/Chrome" },
-            new ScanRoot { Category = "Browser data", Name = "Edge bookmarks", Path = System.IO.Path.Combine(la, "Microsoft", "Edge", "User Data", "Default", "Bookmarks"), DestPrefix = "Browser/Edge" },
+            new ScanRoot { Category = "Browser data", Name = "Chrome bookmarks", Path = System.IO.Path.Combine(la, "Google", "Chrome", "User Data", "Default", "Bookmarks"), DestPrefix = "Browser/Chrome", Trusted = true },
+            new ScanRoot { Category = "Browser data", Name = "Edge bookmarks", Path = System.IO.Path.Combine(la, "Microsoft", "Edge", "User Data", "Default", "Bookmarks"), DestPrefix = "Browser/Edge", Trusted = true },
         };
     }
 
@@ -123,13 +156,15 @@ public static class MigrationCatalog
     public static List<ScanRoot> DevSettings()
     {
         string ad = Env(Environment.SpecialFolder.ApplicationData), la = Env(Environment.SpecialFolder.LocalApplicationData);
-        return new()
+        var l = new List<ScanRoot>
         {
-            new ScanRoot { Category = "Development data", Name = "VS Code settings", Path = System.IO.Path.Combine(ad, "Code", "User", "settings.json"), DestPrefix = "DevSettings/VSCode" },
-            new ScanRoot { Category = "Development data", Name = "VS Code keybindings", Path = System.IO.Path.Combine(ad, "Code", "User", "keybindings.json"), DestPrefix = "DevSettings/VSCode" },
-            new ScanRoot { Category = "Development data", Name = "VS Code snippets", Path = System.IO.Path.Combine(ad, "Code", "User", "snippets"), DestPrefix = "DevSettings/VSCode/snippets" },
-            new ScanRoot { Category = "Development data", Name = "Windows Terminal settings", Path = System.IO.Path.Combine(la, "Packages", "Microsoft.WindowsTerminal_8wekyb3d8bbwe", "LocalState", "settings.json"), DestPrefix = "DevSettings/WindowsTerminal" },
+            new ScanRoot { Category = "Development data", Name = "VS Code settings", Path = System.IO.Path.Combine(ad, "Code", "User", "settings.json"), DestPrefix = "DevSettings/VSCode", Trusted = true },
+            new ScanRoot { Category = "Development data", Name = "VS Code keybindings", Path = System.IO.Path.Combine(ad, "Code", "User", "keybindings.json"), DestPrefix = "DevSettings/VSCode", Trusted = true },
+            new ScanRoot { Category = "Development data", Name = "VS Code snippets", Path = System.IO.Path.Combine(ad, "Code", "User", "snippets"), DestPrefix = "DevSettings/VSCode/snippets", Trusted = true },
+            new ScanRoot { Category = "Development data", Name = "Windows Terminal settings", Path = System.IO.Path.Combine(la, "Packages", "Microsoft.WindowsTerminal_8wekyb3d8bbwe", "LocalState", "settings.json"), DestPrefix = "DevSettings/WindowsTerminal", Trusted = true },
         };
+        l.AddRange(AppSettingsCatalog.NewRoots());   // Phase 12: Notepad++ and Git settings (restored by "Install and restore apps")
+        return l;
     }
 }
 
