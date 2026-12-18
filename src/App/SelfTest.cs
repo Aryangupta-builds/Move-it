@@ -76,7 +76,7 @@ public static partial class SelfTest
         Directory.CreateDirectory(Path.Combine(root, "empty")); Directory.CreateDirectory(Path.Combine(root, "sub")); Directory.CreateDirectory(Path.Combine(root, ".ssh"));
         File.WriteAllText(Path.Combine(root, "a.txt"), "hello"); File.WriteAllText(Path.Combine(root, "sub", "b.txt"), "world!");
         File.WriteAllText(Path.Combine(root, ".env"), "SECRET=1"); File.WriteAllText(Path.Combine(root, ".ssh", "id_rsa"), "key");
-        var r = Scanner.Scan(new ScanRoot { Category = "Test", Name = "T", Path = root, DestPrefix = "X" }, ct);
+        var r = Scanner.Scan(new ScanRoot { Category = "Test", Name = "T", Path = root, DestPrefix = "X", Trusted = true }, ct);
         if (r.Files.Count != 2) return $"expected 2 files, found {r.Files.Count}";
         if (r.Bytes != 11) return $"expected 11 bytes, found {r.Bytes}";
         if (!r.EmptyDirs.Contains("X/empty")) return "empty folder not detected";
