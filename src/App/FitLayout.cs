@@ -9,7 +9,8 @@ namespace MoveIt;
 static class FitLayout
 {
     /// Two columns side by side from [breakWidth] pixels up (leftStar : rightStar), stacked below it.
-    public static Grid TwoColumns(UIElement left, UIElement right, double breakWidth = 880, double leftStar = 5, double rightStar = 6, double gap = 20)
+    ///public static Grid TwoColumns(UIElement left, UIElement right, double breakWidth = 880, double leftStar = 5, double rightStar = 6, double gap = 20)
+   public static Grid TwoColumns(FrameworkElement left, FrameworkElement right, double breakWidth = 880, double leftStar = 5, double rightStar = 6, double gap = 20)
     {
         var g = new Grid { ColumnSpacing = gap, RowSpacing = 16 };
         g.Children.Add(left); g.Children.Add(right);
