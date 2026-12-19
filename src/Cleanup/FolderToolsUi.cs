@@ -210,21 +210,43 @@ public sealed partial class MainWindow
             try { FolderIcons.Reset(folder!); status.Text = "The normal folder icon is back."; } catch (Exception ex) { status.Text = ex.Message; }
         };
 
-        // LEFT = 1 pick the folder and sort its files. RIGHT = 2 the folder icon. The page uses the full width, no box.
-        var left = new StackPanel { Spacing = 10 };
-        left.Children.Add(ToolHead("1  Sort the files"));
-        left.Children.Add(where); left.Children.Add(choose); left.Children.Add(synced);
-        left.Children.Add(basis); left.Children.Add(rules); left.Children.Add(preview);
-        left.Children.Add(new ScrollViewer { MaxHeight = 150, Content = previewText });
-        left.Children.Add(apply); left.Children.Add(undo); left.Children.Add(unsort); left.Children.Add(auto);
-        var right = new StackPanel { Spacing = 10 };
-        right.Children.Add(ToolHead("2  Folder icon"));
-        right.Children.Add(new TextBlock { Text = "Pick a colour or your own picture for the chosen folder.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap });
-        right.Children.Add(new ScrollViewer { HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, Content = tiles });
-        right.Children.Add(reset); right.Children.Add(status);
-        var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(ToolCols(left, right));
-        panel.Children.Add(BuildKeptFoldersCard(null));   // the same list is on the Folder Sync dashboard
+        // Two cards that fill the window: LEFT = 1 pick the folder and sort its files, RIGHT = 2 the folder icon and the folders Move It keeps sorted.
+        // Only the preview text and the kept-folders list scroll; the buttons stay where they are.
+        where.TextWrapping = TextWrapping.NoWrap; where.TextTrimming = TextTrimming.CharacterEllipsis; where.VerticalAlignment = VerticalAlignment.Center;
+        choose.Content = "Choose a folder"; choose.HorizontalAlignment = HorizontalAlignment.Right;
+        preview.Content = "Preview"; apply.Content = "Sort now"; undo.Content = "Undo sorting"; unsort.Content = "Unsort all";
+        ToolTipService.SetToolTip(undo, "Undo sorting of this folder"); ToolTipService.SetToolTip(unsort, "Unsort everything: put all files back in the main folder");
+        Grid Pair(FrameworkElement x, FrameworkElement y)
+        {
+            var g = new Grid { ColumnSpacing = 8 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(y, 1); g.Children.Add(x); g.Children.Add(y); return g;
+        }
+        var pickRow = new Grid { ColumnSpacing = 10 };
+        pickRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); pickRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); pickRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        pickRow.Children.Add(new FontIcon { Glyph = "\uE8B7", FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(where, 1); pickRow.Children.Add(where); Grid.SetColumn(choose, 2); pickRow.Children.Add(choose);
+
+        var leftTop = new StackPanel { Spacing = 10 };
+        leftTop.Children.Add(ToolHead("1  Sort the files"));
+        leftTop.Children.Add(pickRow); leftTop.Children.Add(synced); leftTop.Children.Add(basis); leftTop.Children.Add(rules);
+        leftTop.Children.Add(Pair(preview, apply)); leftTop.Children.Add(Pair(undo, unsort)); leftTop.Children.Add(auto);
+        var leftGrid = new Grid { RowSpacing = 8 };
+        leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); leftGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var prevScroll = new ScrollViewer { Content = previewText, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+        Grid.SetRow(prevScroll, 1); leftGrid.Children.Add(leftTop); leftGrid.Children.Add(prevScroll);
+        var leftCard = SoftCard(leftGrid);   // the card is as tall as the window, so the preview text scrolls inside it
+
+        var iconBox = new StackPanel { Spacing = 10 };
+        iconBox.Children.Add(ToolHead("2  Folder icon"));
+        iconBox.Children.Add(new TextBlock { Text = "Pick a colour or your own picture for the chosen folder.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap });
+        iconBox.Children.Add(new ScrollViewer { HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, Content = tiles });
+        iconBox.Children.Add(reset); iconBox.Children.Add(status);
+        var rightGrid = new Grid { RowSpacing = 14 };
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var keptScroll = new ScrollViewer { Content = BuildKeptFoldersCard(null), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };   // the same list is on the Folder Sync dashboard
+        Grid.SetRow(keptScroll, 1); rightGrid.Children.Add(SoftCard(iconBox)); rightGrid.Children.Add(keptScroll);
+        var panel = TwoColPage(leftCard, rightGrid, 1, 1);
 
         dialogOpen = true;
         try { await ShowToolPage("Organize a folder and its icon", panel); }

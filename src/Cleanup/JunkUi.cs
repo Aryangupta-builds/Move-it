@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         try
         {
             var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            void Show(UIElement c) { stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
+            void Show(UIElement c) { ToolBody.MaxWidth = 1000; FitBody(ToolScroll, ToolBody); stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
             StackPanel Page(double max = 680) => new() { Spacing = 14, MaxWidth = max, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 24) };
             TextBlock Title(string t) => new() { Text = t, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             CancellationToken NewRun() { run = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); return run.Token; }
@@ -139,7 +139,7 @@ public sealed partial class MainWindow
                     StepAnim.Tile(CleanFmt.Bytes(reviewTotal), "Your call", StepAnim.Amber, "\uE7BA"),
                     StepAnim.Tile(CleanFmt.Bytes(cfg.JunkFreedTotal), "Freed so far", StepAnim.Blue, "\uE74D")));
                 try { if (drive != null && drive.IsReady) left.Children.Add(ClnDriveBar($"This laptop ({CleanEnv.SystemRoot.TrimEnd('\\')})", drive.TotalSize, drive.AvailableFreeSpace)); } catch { }
-                left.Children.Add(Caption("Safe items are ticked: apps and Windows build them again by themselves. \"Your call\" items are never ticked, because only you know if you still need them. Files that are in use are skipped."));
+                left.Children.Add(Caption("Safe items are ticked. \"Your call\" items are never ticked: only you know if you still need them. Files in use are skipped."));
 
                 var sum = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 14 };
                 var clean = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false }; ToolStyle(clean, true);
@@ -297,37 +297,19 @@ public sealed partial class MainWindow
                 left.Children.Add(sum); left.Children.Add(clean); Sum();
 
                 // automatic clean: ONLY the safe caches, about once a week, while Move It is running
-                var auto = new ToggleSwitch { Header = "Clean automatically", OnContent = "On: about once a week, only temporary files, browser and app caches, crash reports", OffContent = "Off: clean only when you press the button", IsOn = cfg.AutoJunkOn, Margin = new Thickness(0, 10, 0, 0) };
+                var auto = new ToggleSwitch { Header = "Clean automatically", OnContent = "On: about once a week, safe caches only", OffContent = "Off: clean only when you press the button", IsOn = cfg.AutoJunkOn, Margin = new Thickness(0, 10, 0, 0) };
                 auto.Toggled += (_, _) => { cfg.AutoJunkOn = auto.IsOn; SaveSettings(); RefreshAutoSummary(); };
                 left.Children.Add(auto);
-                left.Children.Add(Caption("Automatic cleaning needs Move It to be running. It never empties the Recycle Bin and never touches your Downloads. You can pause everything in Automatic updates."));
-                var again = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again); again.Click += async (_, _) => await ScanAll(); left.Children.Add(again);
+                left.Children.Add(Caption("Needs Move It to be running. Never empties the Recycle Bin or touches Downloads."));
+                var again = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again); again.Click += async (_, _) => await ScanAll();
+                left.Children.Remove(clean); var actRow = new Grid { ColumnSpacing = 8 }; actRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); actRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Grid.SetColumn(again, 1); actRow.Children.Add(clean); actRow.Children.Add(again); left.Children.Insert(left.Children.IndexOf(sum) + 1, actRow);   // Clean and Scan again side by side
 
-                var wrap = new Grid { ColumnSpacing = 28, RowSpacing = 18, MaxWidth = 1080, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 24) };
-                wrap.Children.Add(left); wrap.Children.Add(p);
-                bool? narrowJ = null;
-                void Arrange(double w)
-                {
-                    bool nw = w < 860;
-                    if (narrowJ == nw) return;
-                    narrowJ = nw;
-                    wrap.ColumnDefinitions.Clear(); wrap.RowDefinitions.Clear();
-                    if (nw)
-                    {
-                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
-                        wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                        Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(p, 1); Grid.SetColumn(p, 0);
-                    }
-                    else
-                    {
-                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4, GridUnitType.Star) });
-                        wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6, GridUnitType.Star) });
-                        Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(p, 0); Grid.SetColumn(p, 1);
-                    }
-                }
-                Arrange(2000);
-                wrap.SizeChanged += (_, ev) => Arrange(ev.NewSize.Width);
-                Show(wrap);
+                // two columns that fill the window: the numbers and the Clean button stay in view on the left, only the list of what was found scrolls on the right
+                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+                var listScroll = new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+                var wrap = TwoColPage(leftScroll, listScroll, 4, 6);
+                stage.Content = wrap;
             }
 
             // ---------- 3: cleaning ----------

@@ -1629,8 +1629,8 @@ public sealed partial class MainWindow : Window
 
     void BuildSetup()
     {
-        steps = new[] { Step0, Step1, Step2, StepMore, Step3, Step4 };
-        foreach (var u in UtilCatalog().SelectMany(g => g.items).Take(8)) SMHost.Children.Add(Row(u.Glyph, u.Title, u.Line, u.C1, u.C2));
+        steps = new[] { Step0, StepMore, Step1, Step2, Step3, Step4 };   // the question "How will you use Move It?" comes right after the welcome
+        BuildUseChoice();
         S0Host.Children.Add(Row("\uE72E", "Private by design", "Files travel directly between your laptops on your WiFi. Nothing is uploaded anywhere."));
         S0Host.Children.Add(Row("\uE945", "Fast and simple", "No cables, no pen drives, no accounts. Just pair with a 6-digit code.", "#FF11998E", "#FF38EF7D"));
         S0Host.Children.Add(Row("\uE8B7", "Move everything", "Single files, whole folders, or your complete setup including your app list.", "#FF7A4DFF", "#FFB28DFF"));
@@ -1643,6 +1643,54 @@ public sealed partial class MainWindow : Window
         S2Host.Children.Add(Row("\uE71D", "Complete migration", "Desktop, Documents, Downloads, Pictures and more, plus your installed apps list. On the new laptop tap 'Install all apps' to reinstall them in one go.", "#FF7A4DFF", "#FFB28DFF"));
         S2Host.Children.Add(Row("\uE8EA", "From your phone or tablet", "Scan the QR code on the Receive screen with your phone camera, then send one or many files. Works on Android and iPhone.", "#FFF59E0B", "#FFFCD34D"));
         ShowStep(0);
+    }
+
+    // First-run question: Move It as a plain file-transfer app, or with its extra tools. The answer decides if "More tools" is shown on the home page.
+    bool useMore;
+    void BuildUseChoice()
+    {
+        SMHost.Children.Clear();
+        var accent = Windows.UI.Color.FromArgb(255, 47, 128, 237);
+        var cards = new Grid { ColumnSpacing = 12 };
+        cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var chips = new Grid { ColumnSpacing = 8, RowSpacing = 8, Visibility = Visibility.Collapsed };
+        chips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); chips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var tools = UtilCatalog().SelectMany(g => g.items).Take(8).ToList();
+        for (int i = 0; i < tools.Count; i++)
+        {
+            var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new FontIcon { Glyph = tools[i].Glyph, FontSize = 18, VerticalAlignment = VerticalAlignment.Center });
+            var t = new TextBlock { Text = tools[i].Title, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(t, 1); row.Children.Add(t);
+            if (i % 2 == 0) chips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(row, i / 2); Grid.SetColumn(row, i % 2); chips.Children.Add(row);
+        }
+        var plain = (Button)null!; var more = (Button)null!;
+        void Paint()
+        {
+            foreach (var (b, on) in new[] { (plain, !useMore), (more, useMore) })
+            {
+                b.BorderThickness = new Thickness(on ? 2 : 1);
+                b.BorderBrush = on ? new SolidColorBrush(accent) : new SolidColorBrush(Windows.UI.Color.FromArgb(60, 128, 128, 128));
+            }
+            chips.Visibility = useMore ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Button Choice(string glyph, string title, string desc, bool isMore)
+        {
+            var c = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+            c.Children.Add(new FontIcon { Glyph = glyph, FontSize = 30, HorizontalAlignment = HorizontalAlignment.Center });
+            c.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            c.Children.Add(new TextBlock { Text = desc, FontSize = 13, Opacity = 0.75, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
+            var b = new Button { Content = c, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(16, 18, 16, 18), CornerRadius = new CornerRadius(16) };
+            AutomationProperties.SetName(b, title);
+            b.Click += (_, _) => { useMore = isMore; Paint(); };
+            return b;
+        }
+        plain = Choice("\uE8B7", "Just file transfer", "Send and receive files between laptops and phones. Nothing else on the home page.", false);
+        more = Choice("\uE713", "Transfer and more tools", "Also clean junk, check storage, keep apps and drivers updated, sync folders and chat.", true);
+        Grid.SetColumn(more, 1); cards.Children.Add(plain); cards.Children.Add(more);
+        SMHost.Children.Add(cards); SMHost.Children.Add(chips);
+        Paint();
     }
 
     void ShowStep(int i)
@@ -1666,8 +1714,8 @@ public sealed partial class MainWindow : Window
     void StepNext_Click(object s, RoutedEventArgs e)
     {
         if (step < LastStep) { ShowStep(step + 1); return; }
-        cfg.DeviceName = SetupName.Text.Trim(); cfg.MobileShare = SetupMobile.IsOn; cfg.SetupDone = true; SaveSettings();
-        RefreshSettingsUi(); ShowPage(HomePage);
+        cfg.DeviceName = SetupName.Text.Trim(); cfg.MobileShare = SetupMobile.IsOn; cfg.ShowUtilities = useMore; cfg.UtilRev = 1; cfg.SetupDone = true; SaveSettings();   // the answer on the first step decides if "More tools" shows on the home page
+        RefreshSettingsUi(); UpdateUtilitiesHome(); ShowPage(HomePage);
     }
 
     // ---------- install apps on the new laptop ----------

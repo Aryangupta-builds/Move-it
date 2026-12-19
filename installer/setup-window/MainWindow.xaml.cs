@@ -47,6 +47,24 @@ public partial class MainWindow : Window
     TimeSpan lastRender;
     double t, speed = 1, speedTarget = 1, ringA, ringB;
 
+    // "Lite" look for weak PCs: no hardware drawing (render tier below 2), a remote session, 2 CPU cores or less, or 4 GB RAM or less.
+    // Same window and colours; only the costly extras go: the blur and glow effects, most floating dots, and the animation runs at 30 frames a second.
+    static readonly bool Lite = DetectLite();
+    static bool DetectLite()
+    {
+        try
+        {
+            if (Environment.GetEnvironmentVariable("MOVEIT_SETUP_LITE") == "1") return true;
+            if (Environment.GetEnvironmentVariable("MOVEIT_SETUP_LITE") == "0") return false;
+            if ((System.Windows.Media.RenderCapability.Tier >> 16) < 2) return true;
+            if (SystemParameters.IsRemoteSession) return true;
+            if (Environment.ProcessorCount <= 2) return true;
+            if (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes <= 4400L * 1024 * 1024) return true;
+        }
+        catch { }
+        return false;
+    }
+
     public MainWindow()
     {
         var args = Environment.GetCommandLineArgs();
@@ -100,6 +118,15 @@ public partial class MainWindow : Window
             StartTitle.Text = "Update Move It"; InstallBtn.Content = "Update"; Install2Btn.Content = "Update"; InstalledRow.Visibility = Visibility.Visible;
         }
 
+        // a screen smaller than the 1000 x 600 window (1280 x 720 at 150 %, small tablets): the whole window is scaled down so it always fits
+        try
+        {
+            var wa = SystemParameters.WorkArea;
+            double fit = Math.Min(1.0, Math.Min((wa.Width - 16) / 1000.0, (wa.Height - 16) / 600.0));
+            if (fit < 0.99 && fit > 0.3) { Root.LayoutTransform = new ScaleTransform(fit, fit); Width = Math.Floor(1000 * fit); Height = Math.Floor(600 * fit); }
+        }
+        catch { }
+        if (Lite) { try { InstGlow.Effect = null; RingDotGlow.Effect = null; } catch { } }   // the blur / glow are redrawn by the CPU on a PC without hardware drawing
         TitleBar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) { try { DragMove(); } catch { } } };
         Card.SizeChanged += (_, _) => Card.Clip = new RectangleGeometry(new Rect(0, 0, Card.ActualWidth, Card.ActualHeight), 22, 22);
         Loaded += OnLoaded;
@@ -160,7 +187,7 @@ public partial class MainWindow : Window
     // ---------------------------------------------------------------- start-up
     void OnLoaded(object? s, RoutedEventArgs e)
     {
-        for (int i = 0; i < 70; i++)
+        for (int i = 0, n = Lite ? 18 : 70; i < n; i++)
         {
             double sz = 1.5 + rnd.NextDouble() * 2.8;
             var d = new Dot
@@ -220,6 +247,8 @@ public partial class MainWindow : Window
     void OnFrame(object? s, EventArgs e)
     {
         var now = ((RenderingEventArgs)e).RenderingTime;
+        if (WindowState == WindowState.Minimized) { lastRender = now; return; }   // nothing to draw while it is minimized
+        if (Lite && (now - lastRender).TotalMilliseconds < 32) return;              // 30 frames a second on a weak PC instead of the full refresh rate
         double dt = (now - lastRender).TotalSeconds; lastRender = now;
         if (dt <= 0 || dt > .25) dt = .016;
         t += dt;
@@ -427,10 +456,11 @@ public partial class MainWindow : Window
             catch { }
         }
 
+        int tick = 0; long dirB = 0;
         while (!ct.IsCancellationRequested)
         {
-            long dirB = 0;
-            await Task.Run(() => { Sample(); if (fresh) dirB = DirSize(installDir); });
+            bool walk = fresh && (tick++ % (Lite ? 4 : 2) == 0);   // the install folder is measured every 0.5 s (1 s on a weak PC): the log shows the files in between
+            await Task.Run(() => { Sample(); if (walk) dirB = DirSize(installDir); });
             double frac = totalBytes > 0 ? Math.Clamp(Math.Max(doneBytes, dirB) / (double)totalBytes, 0, 1) : 0;
             double pct = 4 + frac * 90;
             if (frac == 0) pct = 4 + Math.Min(8, sw.Elapsed.TotalSeconds * .8);   // no signal yet: creep a little so it never looks frozen

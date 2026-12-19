@@ -43,6 +43,45 @@ public sealed partial class MainWindow
         Fit(); return g;
     }
 
+    // two columns that fill the window (16:9 laptop and every other size): only lists INSIDE the columns scroll, never the whole page.
+    // Narrow or short window: one column, the page scrolls again so nothing is cut off. left / right should put their own scrolling list in a star row.
+    Grid TwoColPage(FrameworkElement left, FrameworkElement right, double leftStar = 1, double rightStar = 1, double reserve = 96, double maxWidth = 1400)
+    {
+        ToolBody.MaxWidth = maxWidth; FitBody(ToolScroll, ToolBody);
+        var wrap = new Grid { ColumnSpacing = 24, RowSpacing = 16, Padding = new Thickness(0, 6, 0, 0) };
+        wrap.Children.Add(left); wrap.Children.Add(right);
+        bool? narrow = null;
+        void Arrange()
+        {
+            double w = Math.Max(320, ToolScroll.ActualWidth - 48), h = ToolScroll.ActualHeight;
+            bool nw = w < 860 || h < 560;
+            wrap.Height = nw || h <= 0 ? double.NaN : h - reserve;
+            if (narrow == nw) return;
+            narrow = nw;
+            wrap.ColumnDefinitions.Clear(); wrap.RowDefinitions.Clear();
+            if (nw)
+            {
+                wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(right, 1); Grid.SetColumn(right, 0);
+            }
+            else
+            {
+                wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(leftStar, GridUnitType.Star) });
+                wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(rightStar, GridUnitType.Star) });
+                Grid.SetRow(left, 0); Grid.SetColumn(left, 0); Grid.SetRow(right, 0); Grid.SetColumn(right, 1);
+            }
+        }
+        SizeChangedEventHandler resized = (_, _) => Arrange();
+        wrap.Loaded += (_, _) => { ToolScroll.SizeChanged -= resized; ToolScroll.SizeChanged += resized; Arrange(); };
+        wrap.Unloaded += (_, _) => ToolScroll.SizeChanged -= resized;
+        Arrange();
+        return wrap;
+    }
+
+    // a soft rounded panel (the same grey tone the other tool pages already use)
+    static Border SoftCard(FrameworkElement c, double pad = 16) => new() { Padding = new Thickness(pad), CornerRadius = new CornerRadius(16), Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)), Child = c };
+
     void CloseToolPage()
     {
         var t = toolTcs; toolTcs = null;

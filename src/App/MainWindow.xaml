@@ -103,8 +103,8 @@
                   <StackPanel x:Name="S2Host" Spacing="10" Margin="0,14,0,0"/>
                 </StackPanel>
                 <StackPanel x:Name="StepMore" Spacing="12" Visibility="Collapsed">
-                  <TextBlock Text="More than a transfer tool" Style="{StaticResource MiTitle}" TextAlignment="Center" HorizontalAlignment="Center"/>
-                  <TextBlock Text="Move It also keeps this laptop tidy and up to date. You find all of it on the Utilities page." Style="{StaticResource MiBody}" FontSize="16" Opacity="0.75" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" MaxWidth="520"/>
+                  <TextBlock Text="How will you use Move It?" Style="{StaticResource MiTitle}" TextAlignment="Center" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Pick one. You can change it any time in Settings." Style="{StaticResource MiBody}" FontSize="16" Opacity="0.75" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" MaxWidth="520"/>
                   <StackPanel x:Name="SMHost" Spacing="10" Margin="0,14,0,0"/>
                 </StackPanel>
                 <StackPanel x:Name="Step3" Spacing="12" Visibility="Collapsed">
@@ -181,7 +181,7 @@
                 <Button Click="Palette_Click" Style="{StaticResource MiButton}" MinWidth="200" MinHeight="36" CornerRadius="18" HorizontalAlignment="Center" Opacity="0.75" AutomationProperties.Name="Search all tools, Control K">
                   <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE721;" FontSize="13"/><TextBlock Text="Search   Ctrl+K" FontSize="12"/></StackPanel>
                 </Button>
-                <Button x:Name="UtilLink" Content="More" Style="{StaticResource MiButton}" Click="Util_Click" MinWidth="200" MinHeight="44" CornerRadius="22" HorizontalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="More: chat and tools"/>
+                <Button x:Name="UtilLink" Content="More tools" Style="{StaticResource MiButton}" Click="Util_Click" MinWidth="200" MinHeight="44" CornerRadius="22" HorizontalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="More tools: clean, update, sync and chat" ToolTipService.ToolTip="Clean junk, check storage, keep apps and drivers updated, sync folders, chat"/>
               </StackPanel>
             </Grid>
           </ScrollViewer>
@@ -890,7 +890,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock Text="Show Utilities on the home page" TextWrapping="Wrap"/>
-          <TextBlock Text="Off: the More button is hidden. You can still open Utilities below." Style="{StaticResource MiCaption}"/>
+          <TextBlock Text="Off: the More tools button is hidden. You can still open Utilities below." Style="{StaticResource MiCaption}"/>
             </StackPanel>
             <ToggleSwitch x:Name="UtilSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Show Utilities on the home page" Toggled="UtilSwitch_Toggled"/>
           </Grid>

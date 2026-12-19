@@ -19,6 +19,11 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
+    <!-- weak PCs: precompiled code (no JIT work at start-up), no ICU load, no background garbage-collector thread, no tiered re-compiling while it runs -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <Version>2.0.0</Version>
     <Product>MOVE IT</Product>
     <Company>Aryan Gupta</Company>

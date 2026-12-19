@@ -39,6 +39,11 @@ WizardStyle=modern
 DisableReadyPage=yes
 ; one big window, same percent in both directions so the hero picture is not stretched
 WizardSizePercent=140,140
+; weak PCs: a second click on Setup while the first one is still starting does not start a second installer; the compiler uses its own process (less memory while building)
+SetupMutex=MoveItSetupMutex
+LZMAUseSeparateProcess=yes
+; no extra restart check or folder-in-use scan: Move It is closed by PrepareToInstall, and nothing else is shared
+RestartApplications=no
 
 [Messages]
 WelcomeLabel1=Move It

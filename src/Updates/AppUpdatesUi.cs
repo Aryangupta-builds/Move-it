@@ -627,7 +627,7 @@ public sealed partial class MainWindow
             }
             foreach (var a in list)
             {
-                var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 6, 0, 6) };
+                var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var cb = new CheckBox { IsChecked = true, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
                 row.Children.Add(cb);
@@ -693,7 +693,14 @@ public sealed partial class MainWindow
                 busy = false; Refresh();
             };
             var scanAgain = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scanAgain); scanAgain.Click += (_, _) => Scan();
-            p.Children.Insert(2, selectAll);
+            // header: the count on the left, "Select all" on the right, one short line under them
+            p.Children.Clear();
+            var headRow = new Grid { ColumnSpacing = 12 };
+            headRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); headRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headRow.Children.Add(new TextBlock { Text = list.Count == 1 ? "1 app update available" : $"{list.Count} app updates available", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(selectAll, 1); headRow.Children.Add(selectAll);
+            p.Children.Add(headRow);
+            p.Children.Add(Caption("Tick the apps to update. winget installs them from its official source. Windows may ask for permission."));
             ToolTipService.SetToolTip(keepSw, keepNote.Text);   // the long note is a tooltip now: it took a whole screen line
             var foot = new StackPanel { Spacing = 8 };
             foot.Children.Add(keepSw); foot.Children.Add(overall); foot.Children.Add(overallText); foot.Children.Add(stopBg);
@@ -703,13 +710,13 @@ public sealed partial class MainWindow
             foot.Children.Add(btnRow);
             Refresh();
             // title + "Select all" on top, the apps in the middle (the ONLY part that scrolls), the buttons fixed at the bottom
-            var page = new Grid { RowSpacing = 10, MaxWidth = 700, HorizontalAlignment = HorizontalAlignment.Center };
+            var page = new Grid { RowSpacing = 10, MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Center };
             page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             page.Children.Add(p);
             var sv = new ScrollViewer { Content = listPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollMode = ScrollMode.Auto };   // no scroll bar line at the side: the wheel and touch still scroll
             Grid.SetRow(sv, 1); page.Children.Add(sv);
             Grid.SetRow(foot, 2); page.Children.Add(foot);
-            stage.Content = FixedToolPage(page, 96, 700);
+            stage.Content = FixedToolPage(page, 96, 860);
         }
 
         try

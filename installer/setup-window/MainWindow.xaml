@@ -149,7 +149,7 @@
               <Path Stroke="#7F22D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 195.0,224.9 A 122,122 0 0 1 103.8,245.1"/>
               <Path Stroke="#C622D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 103.8,245.1 A 122,122 0 0 1 38.7,211.3"/>
               <Path Stroke="#FF22D3EE" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 38.7,211.3 A 122,122 0 0 1 7.2,156.6"/>
-              <Ellipse Width="9" Height="9" Fill="White" Canvas.Left="2.7" Canvas.Top="152.1"><Ellipse.Effect><DropShadowEffect Color="#22D3EE" BlurRadius="14" ShadowDepth="0" Opacity="1"/></Ellipse.Effect></Ellipse>
+              <Ellipse x:Name="RingDotGlow" Width="9" Height="9" Fill="White" Canvas.Left="2.7" Canvas.Top="152.1"><Ellipse.Effect><DropShadowEffect Color="#22D3EE" BlurRadius="14" ShadowDepth="0" Opacity="1"/></Ellipse.Effect></Ellipse>
                   </Canvas>
                   <Image Source="logo.png" Width="170" Height="170" RenderTransformOrigin=".5,.5">
                     <Image.RenderTransform><TransformGroup><ScaleTransform x:Name="IntroScale"/><ScaleTransform x:Name="LogoScale"/></TransformGroup></Image.RenderTransform></Image>
