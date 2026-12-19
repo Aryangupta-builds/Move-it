@@ -13,10 +13,12 @@ public partial class App : Application
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBoxW(IntPtr h, string text, string caption, uint type);
 
     static readonly string LogPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "crash.log");
+    static bool smoke;   // "--smoketest": open the real window, check it, exit. No message boxes (a CI machine has nobody to click them).
 
     // Writes the error to %LOCALAPPDATA%\MoveIt\crash.log (a WinUI app that fails at start-up otherwise closes silently)
     static void Log(string where, Exception? ex)
     {
+        Boot.Write("ERROR " + where + ": " + ex?.GetType().Name + ": " + ex?.Message);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
@@ -25,20 +27,38 @@ public partial class App : Application
         catch { }
     }
 
+    // A box the person can see. Nothing in start-up may end the program without saying why.
+    static void Say(string text, uint icon = 0x10)
+    {
+        Boot.Write("SAID: " + text.Replace("\r", " ").Replace("\n", " "));
+        if (smoke) return;
+        try { MessageBoxW(IntPtr.Zero, text, "Move It", icon); } catch { }
+    }
+
     static void Fail(string where, Exception ex)
     {
         Log(where, ex);
-        try { MessageBoxW(IntPtr.Zero, $"Move It could not start.\n\n{where}\n{ex.GetType().Name}: {ex.Message}\n\nDetails: {LogPath}", "Move It", 0x10); } catch { }
+        Say($"Move It could not start.\n\n{where}\n{ex.GetType().Name}: {ex.Message}\n\nDetails: {LogPath}\nStart-up trace: {Boot.TracePath}");
     }
 
     public App()
     {
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("AppDomain.UnhandledException", e.ExceptionObject as Exception);
+        smoke = Environment.GetCommandLineArgs().Contains("--smoketest");
+        Boot.Write("App() constructor");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            Log("AppDomain.UnhandledException", e.ExceptionObject as Exception);
+            if (e.IsTerminating && e.ExceptionObject is Exception ux) Say($"Move It stopped because of an error.\n\n{ux.GetType().Name}: {ux.Message}\n\nDetails: {LogPath}");
+        };
         TaskScheduler.UnobservedTaskException += (_, e) => Log("UnobservedTaskException", e.Exception);
-        UnhandledException += (_, e) => Log("Application.UnhandledException", e.Exception);
+        UnhandledException += (_, e) =>
+        {
+            Log("Application.UnhandledException", e.Exception);
+            Say($"Move It stopped because of an error.\n\n{e.Exception?.GetType().Name}: {e.Message}\n\nDetails: {LogPath}");
+        };
         // "Share with MOVE IT" starts one process per selected item: hand over before the XAML is loaded
         if (Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch)) ClaimOrHandOff();
-        try { InitializeComponent(); }
+        try { InitializeComponent(); Boot.Write("App.xaml loaded"); }
         catch (Exception ex) { Fail("App.xaml failed to load", ex); throw; }
     }
 
@@ -66,39 +86,105 @@ public partial class App : Application
         }
     }
 
+    // "MoveIt.exe --smoketest": builds the REAL main window exactly like a normal start, waits until it is on screen and laid out,
+    // then writes %LOCALAPPDATA%\MoveIt\smoke.txt and ends. Exit code 0 = the window opened, 1 = it did not become visible,
+    // 2 = it threw while opening, 3 = it hung. This is what answers "does the exe even start?" without a person clicking it.
+    void RunSmokeTest()
+    {
+        string result = Path.Combine(Boot.Dir, "smoke.txt");
+        bool done = false;
+        void Finish(int code, string msg)
+        {
+            if (done) return; done = true;
+            Boot.Write("smoketest: " + msg);
+            try { File.WriteAllText(result, (code == 0 ? "OK " : "FAIL ") + msg + "\r\n"); } catch { }
+            Environment.Exit(code);
+        }
+        try { File.Delete(result); } catch { }
+        _ = Task.Run(async () => { await Task.Delay(90_000); Finish(3, "the window did not finish opening within 90 seconds"); });
+        try
+        {
+            Toasts.Init();
+            w = new MainWindow();
+            bool loaded = false;
+            if (w.Content is FrameworkElement root) root.Loaded += (_, _) => { loaded = true; Boot.Write("smoketest: content loaded"); };
+            w.Activate();
+            var t = w.DispatcherQueue.CreateTimer();
+            t.Interval = TimeSpan.FromSeconds(8);
+            t.IsRepeating = false;
+            t.Tick += (_, _) =>
+            {
+                bool visible = false;
+                try { visible = w!.AppWindow.IsVisible; } catch { }
+                if (loaded && visible) Finish(0, "main window opened and is visible");
+                else Finish(1, $"window not ready after 8 s (content loaded: {loaded}, visible: {visible})");
+            };
+            t.Start();
+        }
+        catch (Exception ex) { Log("--smoketest", ex); Finish(2, ex.GetType().Name + ": " + ex.Message); }
+    }
+
     // The first process keeps the lock and listens for the others. A later one passes its paths on, shows the first window and ends here.
     static void ClaimOrHandOff()
     {
         if (single != null) return;   // already claimed by this process
-        single = new Mutex(true, @"Local\MoveIt.SingleInstance", out bool first);
-        if (first) { ShellShare.Listen(); return; }
+        bool first;
+        try { single = new Mutex(true, @"Local\MoveIt.SingleInstance", out first); }
+        catch (UnauthorizedAccessException ex)
+        {
+            // the running copy was started "as administrator" and this normal start is not allowed to open its lock (or the other way round)
+            Log("single-instance lock: access denied", ex);
+            Say("Move It is already running, but it was started with different permissions (for example \"Run as administrator\"), so this start cannot take it over.\n\nClose the running Move It first: Task Manager > Details > MoveIt.exe > End task. Then start it again.", 0x40);
+            Environment.Exit(0); return;
+        }
+        catch (Exception ex) { Log("single-instance lock failed, starting anyway", ex); first = true; }   // the lock must never be the reason the app does not open
+        if (first) { Boot.Write("this is the first instance"); ShellShare.Listen(); return; }
+
+        Boot.Write("another Move It already holds the single-instance lock: handing over and ending this start");
         var args = Environment.GetCommandLineArgs();
         var paths = ShellShare.Paths(args);
         bool share = args.Contains(ShellShare.ShareSwitch);
         if (paths.Length > 0 || share) ShellShare.Forward(paths, share, ShellShare.Mode(args));   // the running window takes the files
         var h = FindWindowW(null, "MoveIt");
-        if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }   // 9 = SW_RESTORE
+        if (h == IntPtr.Zero) { Thread.Sleep(1500); h = FindWindowW(null, "MoveIt"); }
+        if (h != IntPtr.Zero) { ShowWindow(h, 5); ShowWindow(h, 9); SetForegroundWindow(h); Environment.Exit(0); return; }   // 5 = SW_SHOW (a window hidden in the tray), 9 = SW_RESTORE
+        // a copy is running but has no window: before this fix the start ended here without a word, which looks like "the exe does nothing"
+        Say("Move It is already running, but its window could not be found (it may be stuck, or it is still starting).\n\nOpen Task Manager > Details, end every MoveIt.exe, then start Move It again.", 0x40);
         Environment.Exit(0);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // before the single-instance check: the self-check must also run while Move It is already open
-        if (Environment.GetCommandLineArgs().Contains("--selftest")) Environment.Exit(RunSelfTest());
-
-        ClaimOrHandOff();
-        var shared = ShellShare.Paths(Environment.GetCommandLineArgs());   // files chosen in File Explorer
-        bool shareLink = Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch);
-        Toasts.Init();
-        try { w = new MainWindow(); if (!(Environment.GetCommandLineArgs().Contains("--startup") && w.StartHiddenOk)) w.Activate(); }   // Windows startup with the tray on: stay in the tray, no window
-        catch (Exception ex) { Fail("Main window failed to open", ex); Environment.Exit(1); }
-        if (w != null)
+        Boot.Write("OnLaunched");
+        try
         {
-            if (shareLink) w.QueueShare(shared, ShellShare.Mode(Environment.GetCommandLineArgs()));
-            else if (shared.Length > 0) w.QueueShared(shared);
-            ShellShare.Attach(w);
+            // before the single-instance check: the self-check must also run while Move It is already open
+            if (Environment.GetCommandLineArgs().Contains("--selftest")) Environment.Exit(RunSelfTest());
+            if (smoke) { RunSmokeTest(); return; }
+
+            ClaimOrHandOff();
+            var shared = ShellShare.Paths(Environment.GetCommandLineArgs());   // files chosen in File Explorer
+            bool shareLink = Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch);
+            Boot.Write("Toasts.Init");
+            Toasts.Init();
+            Boot.Write("creating the main window");
+            try { w = new MainWindow(); if (!(Environment.GetCommandLineArgs().Contains("--startup") && w.StartHiddenOk)) w.Activate(); }   // Windows startup with the tray on: stay in the tray, no window
+            catch (Exception ex) { Fail("Main window failed to open", ex); Environment.Exit(1); }
+            if (w != null)
+            {
+                Boot.Write("window shown");
+                if (shareLink) w.QueueShare(shared, ShellShare.Mode(Environment.GetCommandLineArgs()));
+                else if (shared.Length > 0) w.QueueShared(shared);
+                ShellShare.Attach(w);
+            }
+            // folders set to "sort in the background" start watching again. Done after the window is up and off the UI thread (a folder on a sleeping disk or a lost network drive must not delay the first screen)
+            _ = Task.Run(() => { try { FolderAuto.StartAll(); } catch { } });
         }
-        // folders set to "sort in the background" start watching again. Done after the window is up and off the UI thread (a folder on a sleeping disk or a lost network drive must not delay the first screen)
-        _ = Task.Run(() => { try { FolderAuto.StartAll(); } catch { } });
+        catch (Exception ex)
+        {
+            // anything else that goes wrong while starting: say it, never vanish
+            Fail("Start-up failed", ex);
+            Environment.Exit(1);
+        }
     }
 }

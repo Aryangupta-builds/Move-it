@@ -126,6 +126,32 @@ jobs:
           if (-not $p.WaitForExit(300000)) { $p.Kill(); Write-Host '::error::self-test timed out'; exit 1 }
           Get-Content selftest.txt, selftest-err.txt
           exit $p.ExitCode
+      - name: Window smoke test (the real main window must open, MoveIt.exe --smoketest)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\publish\MoveIt.exe" -ArgumentList '--smoketest' -PassThru
+          $null = $p.Handle   # without this ExitCode stays empty
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); $code = 99; Write-Host '::error::the app hung while opening its window' } else { $code = $p.ExitCode }
+          $dir = Join-Path $env:LOCALAPPDATA 'MoveIt'
+          foreach ($f in 'smoke.txt','startup.log','crash.log') { $x = Join-Path $dir $f; if (Test-Path $x) { Write-Host "== $f"; Get-Content $x } else { Write-Host "== $f (not written)" } }
+          if ($code -ne 0) { Write-Host "::error::the main window did not open (exit code $code). See startup.log / crash.log above."; exit 1 }
+      - name: Launch test (start the exe like a double click and wait for its window)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\publish\MoveIt.exe" -PassThru
+          $null = $p.Handle
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 500
+            if ($p.HasExited) { break }
+            $p.Refresh()
+            if ($p.MainWindowHandle -ne 0) { $ok = $true; Write-Host "window is open, title: '$($p.MainWindowTitle)'"; break }
+          }
+          if ($p.HasExited) { Write-Host "::error::MoveIt.exe ended by itself, exit code $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'MoveIt'
+          foreach ($f in 'startup.log','crash.log') { $x = Join-Path $dir $f; if (Test-Path $x) { Write-Host "== $f"; Get-Content $x -Tail 40 } }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          if (-not $ok) { Write-Host '::error::no main window appeared within 30 s'; exit 1 }
       - name: Sign MoveIt.exe (skipped without the signing secrets)
         env:
           SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
