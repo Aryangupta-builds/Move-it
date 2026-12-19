@@ -677,7 +677,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             },
             onResume = { r -> ui.post { if (g == gen) rxStart(r, true) } },   // a cut send that continues, or a device that was already allowed: no question, only its row
             onProgress = { p -> ui.post { if (g == gen && busy) { if (rows != null) { rows?.progress(p); rxNotify() } else progress(p) } } },
-            onFinish = { r, res -> ui.post { try { if (g == gen) received(r, res) } catch (e: Exception) { P2pDiag.add("receive: result screen failed: ${e.javaClass.simpleName} ${e.message}") } } },
+            onFinish = { r, res -> ui.post { try { if (g == gen) received(r, res) } catch (e: Throwable) { P2pDiag.add("receive: result screen failed: ${e.javaClass.simpleName} ${e.message}") } } },
             onRole = { _, role -> ui.post { if (g == gen) { closeRadar(); roleClash(role) } } },
             onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) { closeRadar(); status?.text = "Could not start receiving.\n" + (why ?: "unknown error"); setState("Failed", 3) } } })
         status?.text = "Code: ${receiver.shareCode.take(3)} ${receiver.shareCode.drop(3)}\nType it on the sending device. This ${a.deviceWord} is visible as \"$deviceName\"."
@@ -1008,8 +1008,9 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         if (!sending) host.addView(a.primaryButton("View received files") {
             try { a.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (e: Exception) { }
         }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(24); it.bottomMargin = a.dp(8) })
-        host.addView(a.ghostButton("Done") { cancelDoneReturn(); stopAll(); a.showHome() }, LinearLayout.LayoutParams(-1, -2).also { if (sending) it.topMargin = a.dp(24) })
-        val r = Runnable { doneReturn = null; stopAll(); a.showHome() }
+        host.addView(a.ghostButton("Done") { cancelDoneReturn(); try { stopAll() } catch (t: Throwable) { P2pDiag.add("done stop: " + t.javaClass.simpleName) }; try { a.showHome() } catch (t: Throwable) { P2pDiag.add("done home: " + t.javaClass.simpleName) } }, LinearLayout.LayoutParams(-1, -2).also { if (sending) it.topMargin = a.dp(24) })
+        // this runs 4 seconds after the tick, by itself: an error here used to close the whole app, so it can never leave this block
+        val r = Runnable { doneReturn = null; try { stopAll() } catch (t: Throwable) { P2pDiag.add("auto return stop: " + t.javaClass.simpleName + " " + t.message) }; try { a.showHome() } catch (t: Throwable) { P2pDiag.add("auto return home: " + t.javaClass.simpleName + " " + t.message) } }
         doneReturn = r; ui.postDelayed(r, 4000L)
     }
 

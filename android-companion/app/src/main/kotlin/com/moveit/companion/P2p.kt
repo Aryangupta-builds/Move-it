@@ -285,7 +285,7 @@ class P2pReceiver(
         }
         P2pDiag.add("receiver $g: starting on TCP ${P2p.TCP_PORT}, addresses ${P2p.localIps()}")
         val mine = g
-        Thread({ boot(mine) }, "moveit-rx-start").also { it.isDaemon = true }.start()
+        Thread({ try { boot(mine) } catch (t: Throwable) { P2pDiag.add("receiver start: " + t.javaClass.simpleName + " " + t.message) } }, "moveit-rx-start").also { it.isDaemon = true }.start()
     }
 
     /** true only while the port is really open and accepting (not just "start() was called") */
@@ -324,8 +324,8 @@ class P2pReceiver(
         try { onState(P2pState.READY, null) } catch (e: Exception) { }
         try { expireParts(); expireDownloads() } catch (e: Exception) { P2pDiag.add("receiver $g: clean-up of old files failed: ${e.message}") }   // unfinished files stay for 24 hours so that they can be continued
         if (g != generation || !running.get()) return
-        Thread({ acceptLoop(g, ss) }, "moveit-rx-accept").also { it.isDaemon = true }.start()
-        Thread({ udpLoop(g) }, "moveit-rx-search").also { it.isDaemon = true }.start()
+        Thread({ try { acceptLoop(g, ss) } catch (t: Throwable) { P2pDiag.add("receiver accept: " + t.javaClass.simpleName + " " + t.message) } }, "moveit-rx-accept").also { it.isDaemon = true }.start()
+        Thread({ try { udpLoop(g) } catch (t: Throwable) { P2pDiag.add("receiver search: " + t.javaClass.simpleName + " " + t.message) } }, "moveit-rx-search").also { it.isDaemon = true }.start()
     }
 
     private fun fail(g: Int, why: String) {
@@ -407,7 +407,7 @@ class P2pReceiver(
                 if (running.get() && g == generation) fail(g, "Receiving stopped unexpectedly (${e.message ?: e.javaClass.simpleName}). Open the receive screen again.")
                 break
             }
-            Thread({ serve(c) }, "moveit-rx-conn").also { it.isDaemon = true }.start()   // every connection has its own thread: several devices can send at the same time
+            Thread({ try { serve(c) } catch (t: Throwable) { P2pDiag.add("receive thread: " + t.javaClass.simpleName + " " + t.message); try { c.close() } catch (x: Exception) { } } }, "moveit-rx-conn").also { it.isDaemon = true }.start()   // every connection has its own thread: several devices can send at the same time
         }
         try { ss.close() } catch (e: Exception) { }   // this server socket is never left open
         synchronized(lock) { if (server === ss) server = null }
@@ -454,7 +454,8 @@ class P2pReceiver(
         val notes = ArrayList<String>()
         val scan = ArrayList<String>()
         fun note(t: String) { if (notes.size < 20) notes.add(t) }
-        fun flushScan() { if (scan.isNotEmpty()) { MediaScannerConnection.scanFile(ctx, scan.toTypedArray(), null, null); scan.clear() } }
+        // the list is emptied FIRST and a failing scan is ignored: this is also called from the catch block below, where a second error used to end the thread and close the app right after a transfer
+        fun flushScan() { if (scan.isEmpty()) return; val paths = scan.toTypedArray(); scan.clear(); try { MediaScannerConnection.scanFile(ctx, paths, null, null) } catch (t: Throwable) { P2pDiag.add("media scan: " + t.javaClass.simpleName) } }
         try {
             c.soTimeout = 15000; c.tcpNoDelay = true
             val rawIn = TimedIn(c.getInputStream(), ati).buffered(ati.ioBuf)   // the time spent waiting here is the network

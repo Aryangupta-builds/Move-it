@@ -135,6 +135,17 @@ public sealed partial class MainWindow
         qrBox.HorizontalAlignment = HorizontalAlignment.Center; qrBox.Margin = new Thickness(0, 6, 0, 6);
         link.HorizontalAlignment = HorizontalAlignment.Stretch;
 
+        // wide card: the QR code sits NEXT TO the link and the buttons, so the whole start screen fits the window (16:9) with no scrolling
+        setup.Children.Remove(qrBox);
+        var textCol = new StackPanel { Spacing = 10, MaxWidth = 440, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var kidEl in setup.Children.ToList()) { setup.Children.Remove(kidEl); textCol.Children.Add(kidEl); }
+        var cardGrid = new Grid { ColumnSpacing = 28, HorizontalAlignment = HorizontalAlignment.Center };
+        cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        qrBox.Margin = new Thickness(0); qrBox.VerticalAlignment = VerticalAlignment.Center; qrImg.Width = 220; qrImg.Height = 220;
+        Grid.SetColumn(qrBox, 1); cardGrid.Children.Add(textCol); cardGrid.Children.Add(qrBox);
+        setup.Children.Add(cardGrid);
+        setup.MaxWidth = 860; setup.Padding = new Thickness(26); setup.Spacing = 0; setup.Margin = new Thickness(16);
+
         // ----- chat screen -----
         var chatSub = new TextBlock { Style = ChatRes("MiCaption") };
         // "Link / QR" opens a dropdown under the button: QR on top, the live link and Copy below

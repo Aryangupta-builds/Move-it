@@ -339,6 +339,7 @@ public sealed partial class MainWindow : Window
         try { if (File.Exists(SettingsFile)) cfg = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new(); }
         catch { cfg = new(); }
         // settings saved by an earlier version have the old default (on): switch it off once, a later choice is kept
+        if (cfg.UtilRev < 1) { cfg.ShowUtilities = false; cfg.UtilRev = 1; SaveSettings(); }   // "More" on the home page is off by default now
         if (cfg.BrandingRev < 1) { cfg.BrandingOn = cfg.ShareBrandOn && cfg.ReportBrandOn; cfg.BrandingRev = 1; SaveSettings(); }   // the two older branding switches became one
         if (cfg.SecurityRev < 1) { cfg.AllowPlain = false; cfg.SecurityRev = 1; SaveSettings(); }
         // the short link address is no longer a setting: every link uses LinkShare.DefaultWorker (an old saved value is ignored)
@@ -375,7 +376,7 @@ public sealed partial class MainWindow : Window
         HomeInfo.Text = (named ? "" : "This laptop: ") + $"{DeviceName}  •  {Net.LocalIp()}";
         MigMineTitle.Text = named ? DeviceName : "This laptop";
         NameSaveBtn.IsEnabled = false;
-        UtilSwitch.IsOn = cfg.ShowUtilities; UpdateUtilitiesHome();
+        UtilSwitch.IsOn = cfg.ShowUtilities; UpdateUtilitiesHome(); InfoModeBox.SelectedIndex = cfg.InfoAdvanced ? 1 : 0; ApplyInfoMode();
         RefreshAutoSummary();
         loadingSettings = false;
     }
@@ -720,20 +721,47 @@ public sealed partial class MainWindow : Window
         TxBar.Value = pct; TxPercent.Text = $"{pct:0}%";
         if (!string.IsNullOrEmpty(p.File)) TxFile.Text = $"{p.File}  ({Fmt(p.FileSize)}, file {p.Index} of {p.Count}, {Math.Max(0, p.Count - p.Index)} more after this)";
         SendParticle.SetProgress(pct);
-        TxStat.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)} ({Fmt(Math.Max(0, p.Total - p.Done))} left)  •  Speed {(speed > 0 ? Fmt(speed) + "/s" : "—")}  •  Average {(avg > 0 ? Fmt(avg) + "/s" : "—")}  •  Estimated time: {AppInfo.Eta(p.Total - p.Done, speed)}"
+        string fullStat = $"{Fmt(p.Done)} of {Fmt(p.Total)} ({Fmt(Math.Max(0, p.Total - p.Done))} left)  •  Speed {(speed > 0 ? Fmt(speed) + "/s" : "—")}  •  Average {(avg > 0 ? Fmt(avg) + "/s" : "—")}  •  Estimated time: {AppInfo.Eta(p.Total - p.Done, speed)}"
             + (p.Count > 0 ? $"\nFiles: {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left" : "")
             + (NetMonitor.Latest is { Warning.Length: > 0 } nl ? "\n" + nl.Warning : "");
+        // Basic: only the speed and the time left (a network warning is still shown, it is about safety of the transfer)
+        TxStat.Text = InfoAdv ? fullStat : $"Speed {(speed > 0 ? Fmt(speed) + "/s" : "—")}  •  Time left: {AppInfo.Eta(p.Total - p.Done, speed)}" + (NetMonitor.Latest is { Warning.Length: > 0 } nl2 ? "\n" + nl2.Warning : "");
         ShowTxIntel(p, speed);
-        lastTx = TxFile.Text + "\n" + TxStat.Text;
+        lastTx = TxFile.Text + "\n" + fullStat;
     }
 
     // Task 10: "transfer information", hidden until the person asks for it (same toggle on the send and the receive screen).
     // Every value is real: Adaptive.Latest comes from the running AdaptiveSession; wire bytes (Prog.WireBytes) are counted from the bytes that crossed the network, bytes skipped because the other device already has them are not in it;
     // original-data speed (Prog.OrigSpeed) exists only while compression really runs. A value that is not measured is not shown.
-    bool txTechOpen, rxInfoOpen;
+    // Settings > Transfer information. Basic (default) = only the speed and the time left. Advanced = every detail (what was shown before).
+    // The same choice is a small drop-down on the send and the receive screen ("Basic v" / "Advanced v").
     Prog? lastTxProg, lastRxProg; double lastRxSpeed, lastRxAvg;
-    void TxTech_Click(object s, RoutedEventArgs e) { txTechOpen = !txTechOpen; TxTechBtn.Content = txTechOpen ? "Hide transfer information" : "Show transfer information"; TxTech.Visibility = txTechOpen ? Visibility.Visible : Visibility.Collapsed; if (txTechOpen && lastTxProg != null) ShowTxIntel(lastTxProg, 0); }
-    void RxInfo_Click(object s, RoutedEventArgs e) { rxInfoOpen = !rxInfoOpen; RxInfoBtn.Content = rxInfoOpen ? "Hide transfer information" : "Show transfer information"; RxInfo.Visibility = rxInfoOpen ? Visibility.Visible : Visibility.Collapsed; if (rxInfoOpen && lastRxProg != null) RxInfo.Text = TransferInfo(lastRxProg, lastRxSpeed, lastRxAvg, rxPeak); }
+    bool InfoAdv => cfg.InfoAdvanced;
+    void ApplyInfoMode()
+    {
+        string label = InfoAdv ? "Advanced ▾" : "Basic ▾";
+        TxTechBtn.Content = label; RxInfoBtn.Content = label;
+        var vis = InfoAdv ? Visibility.Visible : Visibility.Collapsed;
+        TxTech.Visibility = vis; RxInfo.Visibility = vis; TxFile.Visibility = vis; RxDetailGrid.Visibility = vis;
+        if (InfoAdv)
+        {
+            if (lastTxProg != null) TxTech.Text = TransferInfo(lastTxProg, txRate.Speed, txPeakAvg(lastTxProg), txPeak);
+            if (lastRxProg != null) RxInfo.Text = TransferInfo(lastRxProg, lastRxSpeed, lastRxAvg, rxPeak);
+        }
+        if (InfoModeBox.SelectedIndex != (InfoAdv ? 1 : 0)) { bool l = loadingSettings; loadingSettings = true; InfoModeBox.SelectedIndex = InfoAdv ? 1 : 0; loadingSettings = l; }
+    }
+    void SetInfoMode(bool adv) { cfg.InfoAdvanced = adv; SaveSettings(); ApplyInfoMode(); }
+    void InfoMode_Changed(object s, SelectionChangedEventArgs e) { if (loadingSettings || InfoModeBox.SelectedIndex < 0) return; SetInfoMode(InfoModeBox.SelectedIndex == 1); }
+    void ShowInfoMenu(FrameworkElement anchor)
+    {
+        var m = new MenuFlyout();
+        var b = new RadioMenuFlyoutItem { Text = "Basic: speed and time left", GroupName = "info", IsChecked = !InfoAdv };
+        var a = new RadioMenuFlyoutItem { Text = "Advanced: all details", GroupName = "info", IsChecked = InfoAdv };
+        b.Click += (_, _) => SetInfoMode(false); a.Click += (_, _) => SetInfoMode(true);
+        m.Items.Add(b); m.Items.Add(a); m.ShowAt(anchor);
+    }
+    void TxTech_Click(object s, RoutedEventArgs e) => ShowInfoMenu(TxTechBtn);
+    void RxInfo_Click(object s, RoutedEventArgs e) => ShowInfoMenu(RxInfoBtn);
 
     static string BottleneckText(Bottleneck b) => b switch
     {
@@ -748,7 +776,7 @@ public sealed partial class MainWindow : Window
     void ShowTxIntel(Prog p, double uiSpeed)
     {
         lastTxProg = p;
-        if (!txTechOpen) return;   // nothing is built while the section is closed
+        if (!InfoAdv) return;   // nothing is built in Basic mode
         TxTech.Text = TransferInfo(p, txRate.Speed, txPeakAvg(p), txPeak);
     }
     double txPeakAvg(Prog p) { double secs = (Environment.TickCount64 - txStartMs) / 1000.0; return secs >= 2 && p.Done > 0 ? p.Done / secs : 0; }
@@ -992,7 +1020,7 @@ public sealed partial class MainWindow : Window
         PickPanel.Visibility = Visibility.Collapsed; SendingPanel.Visibility = Visibility.Visible; SendStageFull.Visibility = Visibility.Visible; UpdateHeaderStage();
         TxResult.Visibility = Visibility.Collapsed; TxLive.Visibility = Visibility.Visible;
         CancelBtn.IsEnabled = true;
-        TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); autoBase = -1; txTotal = 0; txFiles = 0; txStartMs = Environment.TickCount64; txEndMs = 0; txPeak = 0; txReportPath = ""; lastTxProg = null; if (txTechOpen) TxTech.Text = "";
+        TxBar.Value = 0; TxPercent.Text = "0%"; TxFile.Text = ""; txRate.Reset(); autoBase = -1; txTotal = 0; txFiles = 0; txStartMs = Environment.TickCount64; txEndMs = 0; txPeak = 0; txReportPath = ""; lastTxProg = null; if (InfoAdv) TxTech.Text = "";
         txAnimating = false; SendParticle.Start(); SendParticle.SetDevice("Laptop"); SendParticle.Connect();
         TxDevices.Text = $"From {DeviceName}  →  To {targetName}  •  {ActiveLink(targetIp)}";
         SetWiredWatch(targetIp);
@@ -1282,11 +1310,16 @@ public sealed partial class MainWindow : Window
         double rxSecs = (Environment.TickCount64 - rxStartMs) / 1000.0;
         double rxAvg = rxSecs >= 2 && p.Done > 0 ? p.Done / rxSecs : 0;
         RxBar.Value = pct; RxPercent.Text = $"{pct:0}%"; Particle.SetProgress(pct);
-        RxStat.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)} ({Fmt(Math.Max(0, p.Total - p.Done))} left)";
-        RxSpeed.Text = (speed > 0 ? Fmt(speed) + "/s" : "—") + (rxAvg > 0 ? "  •  avg " + Fmt(rxAvg) + "/s" : "");
-        RxEta.Text = "Estimated time: " + AppInfo.Eta(p.Total - p.Done, speed) + (p.Count > 0 ? $"  •  {Fmt(p.FileSize)}  •  File {p.Index} of {p.Count}, {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left" : "");
+        string rxSpeedText = speed > 0 ? Fmt(speed) + "/s" : "—";
+        if (InfoAdv)
+        {
+            RxStat.Text = $"{Fmt(p.Done)} of {Fmt(p.Total)} ({Fmt(Math.Max(0, p.Total - p.Done))} left)";
+            RxSpeed.Text = rxSpeedText + (rxAvg > 0 ? "  •  avg " + Fmt(rxAvg) + "/s" : "");
+            RxEta.Text = "Estimated time: " + AppInfo.Eta(p.Total - p.Done, speed) + (p.Count > 0 ? $"  •  {Fmt(p.FileSize)}  •  File {p.Index} of {p.Count}, {Math.Max(0, p.Index - 1)} finished, {Math.Max(0, p.Count - p.Index + 1)} left" : "");
+        }
+        else { RxStat.Text = ""; RxSpeed.Text = "Speed " + rxSpeedText; RxEta.Text = "Time left: " + AppInfo.Eta(p.Total - p.Done, speed); }   // Basic
         RxSize.Text = Fmt(p.Total);
-        lastRxProg = p; lastRxSpeed = speed; lastRxAvg = rxAvg; if (rxInfoOpen) RxInfo.Text = TransferInfo(p, speed, rxAvg, rxPeak);
+        lastRxProg = p; lastRxSpeed = speed; lastRxAvg = rxAvg; if (InfoAdv) RxInfo.Text = TransferInfo(p, speed, rxAvg, rxPeak);
         if (!string.IsNullOrEmpty(p.File)) { RxFile.Text = p.File; RxFormat.Text = AppInfo.FormatOf(p.File); }
         if (p.Count > 0) RxFiles.Text = $"{p.Index} of {p.Count}";
     }
@@ -1318,7 +1351,7 @@ public sealed partial class MainWindow : Window
     {
         rxEnded = false;
         if (!rxConnected) { rxConnected = true; ShowRxLive(true); Particle.Start(); Particle.SetDevice(peerType); Particle.Connect(); }   // e.g. 2nd phone batch without a new Connected event
-        rxReceiving = true; rxPanelOk = true; HideRxPill(); Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64; rxPeak = 0; lastRxProg = null; if (rxInfoOpen) RxInfo.Text = "";
+        rxReceiving = true; rxPanelOk = true; HideRxPill(); Particle.BeginTransfer(); Particle.SetProgress(0); PulseRxPanel(); rxRate.Reset(); rxStartMs = Environment.TickCount64; rxPeak = 0; lastRxProg = null; if (InfoAdv) RxInfo.Text = "";
         ShowRxResult(false); InstallBtn.Visibility = Visibility.Collapsed;
         RxProgCard.Visibility = Visibility.Visible; RxCancelBtn.Visibility = Visibility.Visible; RxCancelBtn.IsEnabled = true;
         RxStatus.Text = $"Receiving from {(peerName == "" ? "device" : peerName)}…"; SetRxState("Receiving");

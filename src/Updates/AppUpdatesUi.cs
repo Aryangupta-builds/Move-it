@@ -482,6 +482,7 @@ public sealed partial class MainWindow
                 var rescan = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(rescan); rescan.Click += (_, _) => Scan();
                 p.Children.Add(rescan); stage.Content = p; return;
             }
+            var listPanel = new StackPanel { Spacing = 10 };   // only this list scrolls; the title above and the buttons below stay in place
             p.Children.Add(Title($"{list.Count} app update(s) available"));
             p.Children.Add(Caption("Tick the apps you want to update, then press the button. winget installs them from its official source. Windows may ask for permission."));
             var rowsUi = new List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)>();
@@ -663,7 +664,7 @@ public sealed partial class MainWindow
                     catch (Exception ex) { UpdLog("click error: " + ex); st.Text = "Update could not start: " + ex.Message; pb.Visibility = Visibility.Collapsed; b.Content = "Try again"; b.IsEnabled = true; cb.IsEnabled = true; }
                     finally { busy = false; Refresh(); }
                 };
-                p.Children.Add(row);
+                listPanel.Children.Add(row);
             }
             selectAll.Checked += (_, _) => { if (syncing) return; syncing = true; foreach (var r in rowsUi) if (r.cb.IsEnabled) r.cb.IsChecked = true; syncing = false; Refresh(); };
             selectAll.Unchecked += (_, _) => { if (syncing) return; syncing = true; foreach (var r in rowsUi) if (r.cb.IsEnabled) r.cb.IsChecked = false; syncing = false; Refresh(); };
@@ -693,10 +694,22 @@ public sealed partial class MainWindow
             };
             var scanAgain = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(scanAgain); scanAgain.Click += (_, _) => Scan();
             p.Children.Insert(2, selectAll);
-            p.Children.Add(keepSw); p.Children.Add(keepNote);
-            p.Children.Add(overall); p.Children.Add(overallText); p.Children.Add(stopBg); p.Children.Add(go); p.Children.Add(scanAgain);
+            ToolTipService.SetToolTip(keepSw, keepNote.Text);   // the long note is a tooltip now: it took a whole screen line
+            var foot = new StackPanel { Spacing = 8 };
+            foot.Children.Add(keepSw); foot.Children.Add(overall); foot.Children.Add(overallText); foot.Children.Add(stopBg);
+            var btnRow = new Grid { ColumnSpacing = 8 };
+            btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            btnRow.Children.Add(go); Grid.SetColumn(scanAgain, 1); scanAgain.HorizontalAlignment = HorizontalAlignment.Stretch; btnRow.Children.Add(scanAgain);
+            foot.Children.Add(btnRow);
             Refresh();
-            stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p };
+            // title + "Select all" on top, the apps in the middle (the ONLY part that scrolls), the buttons fixed at the bottom
+            var page = new Grid { RowSpacing = 10, MaxWidth = 700, HorizontalAlignment = HorizontalAlignment.Center };
+            page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            page.Children.Add(p);
+            var sv = new ScrollViewer { Content = listPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled, VerticalScrollMode = ScrollMode.Auto };   // no scroll bar line at the side: the wheel and touch still scroll
+            Grid.SetRow(sv, 1); page.Children.Add(sv);
+            Grid.SetRow(foot, 2); page.Children.Add(foot);
+            stage.Content = FixedToolPage(page, 96, 700);
         }
 
         try

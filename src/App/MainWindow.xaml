@@ -417,7 +417,7 @@
                   <ProgressBar x:Name="TxBar" Maximum="100" CornerRadius="4"/>
                   <TextBlock x:Name="TxFile" HorizontalAlignment="Center" TextAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                   <TextBlock x:Name="TxStat" HorizontalAlignment="Center" TextAlignment="Center" Opacity="0.8" TextWrapping="Wrap"/>
-                                    <HyperlinkButton x:Name="TxTechBtn" Content="Show transfer information" HorizontalAlignment="Center" Padding="4,0" FontSize="12" Click="TxTech_Click"/>
+                                    <HyperlinkButton x:Name="TxTechBtn" Content="Basic ▾" HorizontalAlignment="Center" Padding="4,0" FontSize="12" Click="TxTech_Click"/>
                   <TextBlock x:Name="TxTech" HorizontalAlignment="Center" TextAlignment="Left" FontSize="12" Opacity="0.75" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed"/>
                   <Button x:Name="CancelBtn" Content="Cancel transfer" HorizontalAlignment="Center" Style="{StaticResource MiButton}" Click="Cancel_Click">
                     <Button.Resources>
@@ -665,10 +665,10 @@
                       <TextBlock x:Name="RxEta" Text="Estimated time: —" Opacity="0.8"/>
                       <TextBlock x:Name="RxBatteryWarn" Visibility="Collapsed" Foreground="{StaticResource ErrBrush}" TextWrapping="Wrap" FontWeight="SemiBold"/>
                     </StackPanel>
-                    <HyperlinkButton x:Name="RxInfoBtn" Content="Show transfer information" HorizontalAlignment="Left" Padding="0" FontSize="12" Click="RxInfo_Click"/>
+                    <HyperlinkButton x:Name="RxInfoBtn" Content="Basic ▾" HorizontalAlignment="Left" Padding="0" FontSize="12" Click="RxInfo_Click"/>
                     <TextBlock x:Name="RxInfo" FontSize="12" Opacity="0.75" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed"/>
                   </StackPanel>
-                  <Grid ColumnSpacing="16" RowSpacing="10">
+                  <Grid x:Name="RxDetailGrid" ColumnSpacing="16" RowSpacing="10" Visibility="Collapsed">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <StackPanel Grid.ColumnSpan="3"><TextBlock Text="File" Style="{StaticResource MiCaption}"/><TextBlock x:Name="RxFile" Text="—" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/></StackPanel>
@@ -893,6 +893,18 @@
           <TextBlock Text="Off: the More button is hidden. You can still open Utilities below." Style="{StaticResource MiCaption}"/>
             </StackPanel>
             <ToggleSwitch x:Name="UtilSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Show Utilities on the home page" Toggled="UtilSwitch_Toggled"/>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Transfer information" TextWrapping="Wrap"/>
+          <TextBlock Text="Basic: only the speed and the time left. Advanced: every detail of the transfer. You can also switch on the transfer screen." Style="{StaticResource MiCaption}"/>
+            </StackPanel>
+            <ComboBox x:Name="InfoModeBox" Grid.Column="1" MinWidth="140" VerticalAlignment="Center" AutomationProperties.Name="Transfer information" SelectionChanged="InfoMode_Changed">
+              <ComboBoxItem Content="Basic"/><ComboBoxItem Content="Advanced"/>
+            </ComboBox>
           </Grid>
         </Border>
         <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Clean up, storage, sync, updaters and other tools" Click="Util_Click"/>

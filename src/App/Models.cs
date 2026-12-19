@@ -18,7 +18,9 @@ public class AppSettings
     public bool OpenWhenDone { get; set; } = true;
     public bool SetupDone { get; set; } = false;
     public bool HasTransferred { get; set; } = false;   // true after the first finished send or receive: the big "More features" card on the home page then becomes a small link
-    public bool ShowUtilities { get; set; } = true;     // Settings switch: false hides the card and the link from the home page (the Utilities page stays in Settings)
+    public bool ShowUtilities { get; set; } = false;    // Settings switch: off by default, so the home page shows only the three main buttons. On shows the "More" button (the Utilities page stays in Settings)
+    public int UtilRev { get; set; } = 0;              // 1 = the "More" button was switched off once when it became off by default
+    public bool InfoAdvanced { get; set; } = false;    // Settings > Transfer information: false = Basic (speed and time left only), true = Advanced (every detail)
     public bool MobileShare { get; set; } = true;
     public int PerfMode { get; set; } = 0;           // transfer performance profile: 0 Adaptive (default), 1 Efficiency, 2 Balanced, 3 Turbo
     public int CompressMode { get; set; } = 0;       // file compression while sending: 0 Auto (default), 1 Off, 2 Fast, 3 Balanced, 4 Strong

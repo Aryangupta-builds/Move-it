@@ -31,6 +31,18 @@ public sealed partial class MainWindow
         e.Unloaded += (_, _) => ToolScroll.SizeChanged -= resized;
     }
 
+    // a tool page that fills the window exactly and never scrolls as a whole (16:9 and every other window size): only lists INSIDE it scroll.
+    // In a small window (shorter than 300) it stops shrinking and the page scrolls again so nothing is cut off.
+    Grid FixedToolPage(Grid g, double reserve = 96, double maxWidth = 1400)
+    {
+        ToolBody.MaxWidth = maxWidth; FitBody(ToolScroll, ToolBody);
+        void Fit() { double h = ToolScroll.ActualHeight; g.Height = h > 0 ? Math.Max(300, h - reserve) : double.NaN; }
+        SizeChangedEventHandler resized = (_, _) => Fit();
+        g.Loaded += (_, _) => { Fit(); ToolScroll.SizeChanged -= resized; ToolScroll.SizeChanged += resized; };
+        g.Unloaded += (_, _) => ToolScroll.SizeChanged -= resized;
+        Fit(); return g;
+    }
+
     void CloseToolPage()
     {
         var t = toolTcs; toolTcs = null;
