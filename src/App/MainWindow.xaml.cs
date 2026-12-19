@@ -1682,7 +1682,7 @@ public sealed partial class MainWindow : Window
             c.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
             c.Children.Add(new TextBlock { Text = desc, FontSize = 13, Opacity = 0.75, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
             var b = new Button { Content = c, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(16, 18, 16, 18), CornerRadius = new CornerRadius(16) };
-            AutomationProperties.SetName(b, title);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title);
             b.Click += (_, _) => { useMore = isMore; Paint(); };
             return b;
         }

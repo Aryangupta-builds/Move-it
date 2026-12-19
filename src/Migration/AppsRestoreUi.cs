@@ -65,8 +65,6 @@ public sealed partial class MainWindow
 
             var limits = AppLimits.Build(oldApps);
             string pc = $"This laptop: {OsInfo.Name(Environment.OSVersion.VersionString)}, {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture}. winget only offers an installer that fits this laptop (CPU type and Windows version).";
-            bool anyInstalled = false;
-
             while (true)
             {
                 var boxes = new List<(CheckBox Box, string Id)>();
@@ -112,7 +110,7 @@ public sealed partial class MainWindow
                 {
                     var todo = boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Id).ToList();
                     var res = await ArInstall(todo, sameVersion ? oldVer : null);
-                    foreach (var x in res) { arLog.AppendLine($"{(x.Ok ? "Installed" : "Not installed")}  {x.Id}  ({x.Note})"); if (x.Ok) { state[x.Id] = WgState.Installed; anyInstalled = true; } }
+                    foreach (var x in res) { arLog.AppendLine($"{(x.Ok ? "Installed" : "Not installed")}  {x.Id}  ({x.Note})"); if (x.Ok) { state[x.Id] = WgState.Installed; } }
                     int good = res.Count(x => x.Ok);
                     await Msg("Install finished", $"{good} of {todo.Count} app(s) installed and confirmed by winget." + (good < todo.Count ? "\n\nNot installed:\n" + Some(res.Where(x => !x.Ok).Select(x => x.Id + ": " + x.Note)) : "") +
                         (res.Count < todo.Count ? $"\n\n{todo.Count - res.Count} app(s) were not tried because you stopped." : "") + "\n\nNext: restore their settings (open this window again) and check the drivers.");
