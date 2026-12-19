@@ -235,6 +235,14 @@ jobs:
           "$hash  MOVE-IT-Setup.exe" | Out-File 'installer-out/MOVE-IT-Setup.exe.sha256' -Encoding ascii
           Copy-Item $exe 'installer-out/MoveIt-Setup.exe'
           Get-ChildItem installer-out
+      - name: Setup window smoke test (MOVE-IT-Setup.exe must open its window, MOVE-IT-Setup.exe --smoketest)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\setup-out\MOVE-IT-Setup.exe" -ArgumentList '--smoketest' -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); $code = 99 } else { $code = $p.ExitCode }
+          foreach ($f in 'MoveIt-Setup.smoke.txt','MoveIt-Setup.log') { $x = Join-Path ([IO.Path]::GetTempPath()) $f; if (Test-Path $x) { Write-Host "== $f"; Get-Content $x } else { Write-Host "== $f (not written)" } }
+          if ($code -ne 0) { Write-Host "::error::the setup window did not open (exit code $code)"; exit 1 }
       - name: Screenshots of the setup window (so the look can be checked without a PC)
         continue-on-error: true
         shell: pwsh

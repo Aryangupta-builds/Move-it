@@ -49,11 +49,12 @@ public partial class MainWindow : Window
 
     // "Lite" look for weak PCs: no hardware drawing (render tier below 2), a remote session, 2 CPU cores or less, or 4 GB RAM or less.
     // Same window and colours; only the costly extras go: the blur and glow effects, most floating dots, and the animation runs at 30 frames a second.
-    static readonly bool Lite = DetectLite();
+    internal static bool Lite = DetectLite();
     static bool DetectLite()
     {
         try
         {
+            if (App.Safe) return true;
             if (Environment.GetEnvironmentVariable("MOVEIT_SETUP_LITE") == "1") return true;
             if (Environment.GetEnvironmentVariable("MOVEIT_SETUP_LITE") == "0") return false;
             if ((System.Windows.Media.RenderCapability.Tier >> 16) < 2) return true;
@@ -97,6 +98,8 @@ public partial class MainWindow : Window
         if (tmpDir != null) { installDir = tmpDir; tmpSelf = Environment.ProcessPath; }
 
         InitializeComponent();
+        // SAFE MODE (after a failed or unfinished start): an ordinary opaque window instead of a transparent one; the blur / glow effects are removed below (Lite)
+        if (App.Safe) { try { AllowsTransparency = false; Background = new SolidColorBrush(Color.FromRgb(5, 7, 13)); } catch (Exception ex) { App.Log("safe-mode window chrome", ex); } }
         string? themeArg = Arg("--theme");
         ApplyTheme(themeArg != null ? themeArg.Equals("light", StringComparison.OrdinalIgnoreCase) : WindowsIsLight());
         if (unin) SetUninstallChrome(true);   // window title + title bar say "Uninstall Move It" before the first frame is ever shown

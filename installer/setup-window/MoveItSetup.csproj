@@ -19,9 +19,8 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
-    <!-- weak PCs: precompiled code (no JIT work at start-up), no ICU load, no background garbage-collector thread, no tiered re-compiling while it runs -->
+    <!-- weak PCs: precompiled code (no JIT work at start-up), (NOT invariant globalization: WPF text drawing needs real cultures and crashes at start-up without them), no background garbage-collector thread, no tiered re-compiling while it runs -->
     <PublishReadyToRun>true</PublishReadyToRun>
-    <InvariantGlobalization>true</InvariantGlobalization>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
     <Version>2.0.0</Version>
