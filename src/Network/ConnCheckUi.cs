@@ -58,7 +58,7 @@ public sealed partial class MainWindow
             }
             catch (Exception ex) { if (me == run) stage.Content = ConnMessage("The check could not finish", ex.Message, Check); return; }
             if (me != run) return;
-            stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = ConnPage(links, wired, Check) };
+            stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = ConnPage(links, wired, Check) };
         }
 
         await ShowToolPage("Check connections", stage, Check, () => { run++; });

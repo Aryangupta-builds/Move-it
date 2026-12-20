@@ -55,7 +55,7 @@ public sealed partial class MainWindow
                 x.Click += (_, _) => { pick = d; dlg?.Hide(); };
                 list.Children.Add(x);
             }
-            dlg = new ContentDialog { Title = "Global Chat (internet)", Content = new ScrollViewer { Content = list, MaxHeight = 360 }, CloseButtonText = "Close", XamlRoot = Content.XamlRoot };
+            dlg = new ContentDialog { Title = "Global Chat (internet)", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 360 }, CloseButtonText = "Close", XamlRoot = Content.XamlRoot };
             try { await dlg.ShowAsync(); } catch { }
             if (pick != null) await ChatRemoteDialog(pick);
         };
@@ -196,7 +196,7 @@ public sealed partial class MainWindow
         deny.Click += (_, _) => WebChat.Answer(false);
 
         var list = new StackPanel { Spacing = 8, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };   // new messages sit just above the text box
-        var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled };
+        var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled };
         scroll.SizeChanged += (_, e) => list.Width = Math.Max(120, e.NewSize.Width - 32 - 14);   // sent bubbles hug the right edge, received the left, nothing leaves the window
 
         var input = new TextBox { PlaceholderText = "Type a message", MaxLength = 2000, VerticalAlignment = VerticalAlignment.Center };

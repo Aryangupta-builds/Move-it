@@ -90,7 +90,7 @@ public sealed partial class MainWindow
             toolAsk = true;
             try
             {
-                var r = await new ContentDialog { Title = "This folder already has sub-folders", Content = new ScrollViewer { Content = body, MaxHeight = 460 }, PrimaryButtonText = "Continue", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                var r = await new ContentDialog { Title = "This folder already has sub-folders", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = body, MaxHeight = 460 }, PrimaryButtonText = "Continue", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                 if (r != ContentDialogResult.Primary) return false;
                 bool sub = q1.SelectedIndex == 1;
                 opts = new OrgOptions(sub, !sub ? "keep" : q2.SelectedIndex == 1 ? "merge" : q2.SelectedIndex == 2 ? "ask" : "keep");
@@ -233,18 +233,18 @@ public sealed partial class MainWindow
         leftTop.Children.Add(Pair(preview, apply)); leftTop.Children.Add(Pair(undo, unsort)); leftTop.Children.Add(auto);
         var leftGrid = new Grid { RowSpacing = 8 };
         leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); leftGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var prevScroll = new ScrollViewer { Content = previewText, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+        var prevScroll = new ScrollViewer { Content = previewText, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };
         Grid.SetRow(prevScroll, 1); leftGrid.Children.Add(leftTop); leftGrid.Children.Add(prevScroll);
         var leftCard = SoftCard(leftGrid);   // the card is as tall as the window, so the preview text scrolls inside it
 
         var iconBox = new StackPanel { Spacing = 10 };
         iconBox.Children.Add(ToolHead("2  Folder icon"));
         iconBox.Children.Add(new TextBlock { Text = "Pick a colour or your own picture for the chosen folder.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap });
-        iconBox.Children.Add(new ScrollViewer { HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, Content = tiles });
+        iconBox.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, Content = tiles });
         iconBox.Children.Add(reset); iconBox.Children.Add(status);
         var rightGrid = new Grid { RowSpacing = 14 };
         rightGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var keptScroll = new ScrollViewer { Content = BuildKeptFoldersCard(null), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };   // the same list is on the Folder Sync dashboard
+        var keptScroll = new ScrollViewer { Content = BuildKeptFoldersCard(null), VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };   // the same list is on the Folder Sync dashboard
         Grid.SetRow(keptScroll, 1); rightGrid.Children.Add(SoftCard(iconBox)); rightGrid.Children.Add(keptScroll);
         var panel = TwoColPage(leftCard, rightGrid, 1, 1);
 

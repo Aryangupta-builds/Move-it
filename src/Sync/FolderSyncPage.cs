@@ -99,7 +99,7 @@ public sealed partial class MainWindow
             start.Click += (_, _) => { go = true; two = mode.SelectedIndex == 1; CloseToolPage(); };
             p.Children.Add(Card("Choose the folders", FolderRow("Source folder", aTxt, Choose(d => a = d)), FolderRow("Destination folder", bTxt, Choose(d => b = d)), warn, mode, start));
 
-            await ShowToolPage("Folder Sync", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p }, null, null);
+            await ShowToolPage("Folder Sync", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = p }, null, null);
         }
         finally { dialogOpen = false; }
         if (!go || a == null || b == null) return;

@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         if (s.Items.Count > 100) list.Children.Add(ATb($"and {s.Items.Count - 100:N0} more file(s)", "MiCaption", 0.7, true));
         var c = new StackPanel { Spacing = 8 };
         c.Children.Add(ATb("Shared files (only these can be downloaded)", "MiSubhead", 1, true));
-        c.Children.Add(new ScrollViewer { Content = list, MaxHeight = 160, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        c.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 160, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         return ShareCard(c);
     }
 

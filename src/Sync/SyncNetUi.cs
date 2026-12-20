@@ -94,7 +94,7 @@ public sealed partial class MainWindow
         var all = new Button { Content = "Tick all" }; all.Click += (_, _) => { foreach (var (b, _) in boxes) b.IsChecked = true; };
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(new TextBlock { Text = $"{dels.Count} file(s) were deleted on one side. Tick the ones whose remaining copy may be moved to .moveit-sync-trash (not erased). Unticked files are kept.{(dels.Count > 500 ? " Only the first 500 are listed; the rest are kept." : "")}", TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(all); panel.Children.Add(new ScrollViewer { MaxHeight = 280, Content = list });
+        panel.Children.Add(all); panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 280, Content = list });
         dialogOpen = true; ContentDialogResult r;
         try { r = await new ContentDialog { Title = "Review deletions", Content = panel, PrimaryButtonText = "Move ticked files to trash", CloseButtonText = "Keep all files", DefaultButton = ContentDialogButton.Close, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); } finally { dialogOpen = false; }
         if (r == ContentDialogResult.Primary) foreach (var (b, rel) in boxes) if (b.IsChecked == true) res.Add(rel);

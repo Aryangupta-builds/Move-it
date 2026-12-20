@@ -38,6 +38,8 @@ public sealed partial class MainWindow : Window
         BuildLinkPage(); BuildSharePage(); BuildExplorerPanel(); BuildNearbyPage(); BuildSendReceiveFlow();
         // pages that are only a little too tall for a 16:9 window shrink a little instead of scrolling (FitLayout.cs)
         foreach (var pg in new Panel[] { HomePage, TxChoosePage, RxChoosePage, ScanPage, RxAndroidPage, SendPage, HistoryPage, SendIntentPage, SendPickPage, RxRadarPage, LinkPage, RxPage, SoftwarePage, MigrationPage }) { try { FitLayout.ShrinkPage(pg); } catch { } }
+        // the intro / setup pages use the whole screen: a taller step is drawn a little smaller (down to 60 %) instead of scrolling
+        try { FitLayout.ShrinkPage(SetupInner, 0.6); } catch { }
         // real lists scroll inside their own card, so the page itself does not grow (Phase 5)
         FitLayout.FollowHeight(HistoryPage, 150, 200, h => HistList.MaxHeight = h);
         FitLayout.FollowHeight(SoftwarePage, 380, 180, h => SwList.MaxHeight = h);
@@ -971,7 +973,7 @@ public sealed partial class MainWindow : Window
             {
                 go = await new ContentDialog
                 {
-                    Title = "Review before migration", Content = new ScrollViewer { MaxHeight = 380, Content = panel },
+                    Title = "Review before migration", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 380, Content = panel },
                     PrimaryButtonText = "Start migration", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close,
                     XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
                 }.ShowAsync() == ContentDialogResult.Primary;
@@ -1607,7 +1609,7 @@ public sealed partial class MainWindow : Window
     Border Row(string glyph, string title, string desc, string c1 = "#FF2F80ED", string c2 = "#FF56CCF2")
     {
         Windows.UI.Color C(string h) => Windows.UI.Color.FromArgb(Convert.ToByte(h.Substring(1, 2), 16), Convert.ToByte(h.Substring(3, 2), 16), Convert.ToByte(h.Substring(5, 2), 16), Convert.ToByte(h.Substring(7, 2), 16));
-        var g = new Grid { Width = 46, Height = 46, VerticalAlignment = VerticalAlignment.Top };
+        var g = new Grid { Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Top };
         g.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
         {
             Fill = new LinearGradientBrush
@@ -1624,7 +1626,7 @@ public sealed partial class MainWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.Children.Add(g); Grid.SetColumn(t, 1); row.Children.Add(t);
-        return new Border { Style = (Style)Application.Current.Resources["GlassCard"], Padding = new Thickness(16), Child = row };
+        return new Border { Style = (Style)Application.Current.Resources["GlassCard"], Padding = new Thickness(14, 10, 14, 10), Child = row };
     }
 
     void BuildSetup()
@@ -1634,7 +1636,7 @@ public sealed partial class MainWindow : Window
         S0Host.Children.Add(Row("\uE72E", "Private by design", "Files travel directly between your laptops on your WiFi. Nothing is uploaded anywhere."));
         S0Host.Children.Add(Row("\uE945", "Fast and simple", "No cables, no pen drives, no accounts. Just pair with a 6-digit code.", "#FF11998E", "#FF38EF7D"));
         S0Host.Children.Add(Row("\uE8B7", "Move everything", "Single files, whole folders, or your complete setup including your app list.", "#FF7A4DFF", "#FFB28DFF"));
-        S0Host.Children.Add(Row("\uE946", "Windows will ask for permission once", "A \"Windows Security Alert\" may appear. It is Windows Firewall asking if Move It may talk to other devices on your Wi-Fi. Tap Allow access, otherwise your phone and laptops cannot find this PC. It only opens a path on your own network, not the internet.", "#FFF59E0B", "#FFFCD34D"));
+        S0Host.Children.Add(Row("\uE946", "Windows will ask for permission once", "A \"Windows Security Alert\" may appear: Windows Firewall asks if Move It may talk to other devices on your Wi-Fi. Tap Allow access, or your phone and laptops cannot find this PC. It only opens your own network, not the internet.", "#FFF59E0B", "#FFFCD34D"));
         S1Host.Children.Add(Row("\uE896", "1. Open Receive on the new laptop", "It shows a 6-digit pairing code and waits for the other laptop."));
         S1Host.Children.Add(Row("\uE898", "2. Open Send on the old laptop", "The new laptop appears on the radar. Tap it and type the code. Not showing up? Use 'Enter pairing code or IP address' on that screen.", "#FF11998E", "#FF38EF7D"));
         S1Host.Children.Add(Row("\uE8E5", "3. Choose what to send", "Pick your files and tap Send. Watch the transfer animate on both laptops.", "#FF7A4DFF", "#FFB28DFF"));

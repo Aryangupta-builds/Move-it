@@ -79,7 +79,7 @@ public sealed partial class MainWindow
                 panel.Children.Insert(pos++, new Expander { Header = $"Duplicate copies: {copies[0].Rel}", Content = box });
             }
         };
-        var dlg = new ContentDialog { Title = "Choose files", Content = new ScrollViewer { Content = panel, MaxHeight = 460 }, PrimaryButtonText = "Use selection", CloseButtonText = "Cancel migration", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
+        var dlg = new ContentDialog { Title = "Choose files", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel, MaxHeight = 460 }, PrimaryButtonText = "Use selection", CloseButtonText = "Cancel migration", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
         dlg.Opened += (_, _) => Show();
         dialogOpen = true;
         try { if (await dlg.ShowAsync() != ContentDialogResult.Primary) return null; }

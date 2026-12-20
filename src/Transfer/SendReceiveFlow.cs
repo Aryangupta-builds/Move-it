@@ -72,7 +72,7 @@ public sealed partial class MainWindow
         other.Click += (_, _) => { sendFlow = false; ShowPage(TxChoosePage); };
         body.Children.Add(other);
         SendIntentPage = new Grid { Visibility = Visibility.Collapsed };
-        SendIntentPage.Children.Add(new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        SendIntentPage.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(SendIntentPage); Fx.Fade(SendIntentPage);
     }
 
@@ -129,7 +129,7 @@ public sealed partial class MainWindow
         paste.Invoked += async (_, ev) => { if (current != SendPickPage) return; ev.Handled = true; await SpPaste(); };
         SendPickPage.KeyboardAccelerators.Add(paste);
         SendPickPage.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
-        SendPickPage.Children.Add(new ScrollViewer { Content = spBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        SendPickPage.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = spBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(SendPickPage); Fx.Fade(SendPickPage);
     }
 
@@ -208,7 +208,7 @@ public sealed partial class MainWindow
                 list.Children.Add(ShareFileRow(p, () => { spPaths.Remove(p); RenderSendPick(); }));
             }
             if (spPaths.Count > 100) list.Children.Add(ATb($"and {spPaths.Count - 100:N0} more item(s), also included", "MiCaption", 0.8, true));
-            fc.Children.Add(new ScrollViewer { Content = list, MaxHeight = 260, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            fc.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 260, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         }
         var add = new WrapRow { HSpacing = 10, VSpacing = 10 };
         add.Children.Add(ABtn("Add files", async () => await SpPick(false)));
@@ -274,7 +274,7 @@ public sealed partial class MainWindow
         body.MaxWidth = 1100; body.HorizontalAlignment = HorizontalAlignment.Center; body.Margin = new Thickness(12, 8, 12, 28);
 
         RxRadarPage = new Grid { Visibility = Visibility.Collapsed };
-        RxRadarPage.Children.Add(new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        RxRadarPage.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(RxRadarPage); Fx.Fade(RxRadarPage);
     }
 

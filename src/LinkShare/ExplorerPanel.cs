@@ -35,7 +35,7 @@ public sealed partial class MainWindow
             catch { exNote = "Could not read the dropped items."; RenderExplorerPanel(); }
             finally { def.Complete(); }
         };
-        ExplorerPage.Children.Add(new ScrollViewer { Content = exBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        ExplorerPage.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = exBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(ExplorerPage); Fx.Fade(ExplorerPage);
         SessionManager.Shared.SessionChanged += _ => DispatcherQueue.TryEnqueue(() => { if (current == ExplorerPage) ExShowStatus(); });
     }
@@ -177,7 +177,7 @@ public sealed partial class MainWindow
                 list.Children.Add(ShareFileRow(p, () => { exPaths.Remove(p); RenderExplorerPanel(); }));
             }
             if (exPaths.Count > 100) list.Children.Add(ATb($"and {exPaths.Count - 100:N0} more item(s), also included", "MiCaption", 0.8, true));
-            fc.Children.Add(new ScrollViewer { Content = list, MaxHeight = 260, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            fc.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 260, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         }
         var add = new WrapRow { HSpacing = 10, VSpacing = 10 };
         add.Children.Add(ABtn("Add files", async () => await ExPick(false)));

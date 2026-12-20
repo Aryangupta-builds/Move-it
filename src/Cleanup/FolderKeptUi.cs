@@ -18,7 +18,7 @@ public sealed partial class MainWindow
         {
             var r = await new ContentDialog
             {
-                Title = title, Content = new ScrollViewer { MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } },
+                Title = title, Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } },
                 PrimaryButtonText = yes, CloseButtonText = no, DefaultButton = ContentDialogButton.Close,
                 XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
             }.ShowAsync();

@@ -54,7 +54,7 @@ public sealed partial class MainWindow
             foreach (var item in note.Items) list.Children.Add(new TextBlock { Text = "\u2022  " + item, TextWrapping = TextWrapping.Wrap });
             await new ContentDialog
             {
-                Title = "What's new in Move It " + note.Version, Content = new ScrollViewer { Content = list, MaxHeight = 360 }, CloseButtonText = "OK",
+                Title = "What's new in Move It " + note.Version, Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 360 }, CloseButtonText = "OK",
                 XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
             }.ShowAsync();
         }

@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         dialogOpen = true; SendBtn.IsEnabled = false;
         try
         {
-            await new ContentDialog { Title = "Transfer queue", Content = new ScrollViewer { Content = panel, MaxHeight = 420 }, CloseButtonText = "Close (cancels unfinished items; needed before exit)", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            await new ContentDialog { Title = "Transfer queue", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel, MaxHeight = 420 }, CloseButtonText = "Close (cancels unfinished items; needed before exit)", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             cts.Cancel();
             if (started)
             {

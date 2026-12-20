@@ -478,7 +478,7 @@ public sealed partial class MainWindow
                 bool clean = raw.Trim().Length < 400 || raw.Contains("No installed package found", StringComparison.OrdinalIgnoreCase) || raw.Contains("No applicable", StringComparison.OrdinalIgnoreCase);
                 p.Children.Add(new FontIcon { Glyph = "\uE930", FontSize = 56, Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 61, 220, 132)), HorizontalAlignment = HorizontalAlignment.Center });
                 p.Children.Add(Title(clean ? "All your apps are up to date" : "The update list could not be read"));
-                if (!clean) p.Children.Add(new ScrollViewer { MaxHeight = 220, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new TextBlock { Text = raw.Trim(), FontFamily = new FontFamily("Consolas"), IsTextSelectionEnabled = true } });
+                if (!clean) p.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 220, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new TextBlock { Text = raw.Trim(), FontFamily = new FontFamily("Consolas"), IsTextSelectionEnabled = true } });
                 var rescan = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(rescan); rescan.Click += (_, _) => Scan();
                 p.Children.Add(rescan); stage.Content = p; return;
             }

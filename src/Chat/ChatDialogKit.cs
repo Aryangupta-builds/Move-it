@@ -40,7 +40,7 @@ public sealed partial class MainWindow
                 row.Children.Add(icon); row.Children.Add(tx);
                 list.Children.Add(row);
             }
-            var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Max(260, RootGrid.ActualHeight - 240), Padding = new Thickness(0, 0, 12, 0) };
+            var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = Math.Max(260, RootGrid.ActualHeight - 240), Padding = new Thickness(0, 0, 12, 0) };
             await new ContentDialog
             {
                 Title = title, Content = scroll, PrimaryButtonText = button, DefaultButton = ContentDialogButton.Primary,

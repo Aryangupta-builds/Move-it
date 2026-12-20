@@ -147,7 +147,7 @@ public sealed partial class MainWindow
             StackPanel? repHost = null; Button? exportBtn = null;
 
             var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            void Show(UIElement c) { ToolBody.MaxWidth = c is Grid { Tag: "wide" } ? 1400 : 1000; FitBody(ToolScroll, ToolBody); stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
+            void Show(UIElement c) { ToolBody.MaxWidth = c is Grid { Tag: "wide" } ? 1400 : 1000; FitBody(ToolScroll, ToolBody); stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = c }; }
             StackPanel Page(double max = 680)
             {
                 var sp = new StackPanel { Spacing = 14, MaxWidth = max, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 24) };
@@ -447,10 +447,10 @@ public sealed partial class MainWindow
                 Grid.SetColumn(ad, 1); two.Children.Add(rs); two.Children.Add(ad);
                 left.Children.Add(two);
 
-                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
                 var right = new Grid { RowSpacing = 10 };
                 right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-                var listScroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+                var listScroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };
                 Grid.SetRow(listScroll, 1); right.Children.Add(p); right.Children.Add(listScroll);
                 var wrap = new Grid { Tag = "wide", ColumnSpacing = 28, RowSpacing = 18, Padding = new Thickness(0, 6, 0, 0) };
                 wrap.ChildrenTransitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 18 } };   // the page eases in

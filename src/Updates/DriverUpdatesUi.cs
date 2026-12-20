@@ -211,7 +211,7 @@ public sealed partial class MainWindow
         TextBlock Title(string t) => new() { Text = t, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         StackPanel Page(double w = 580) => new() { Spacing = 14, MaxWidth = w, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 20) };
         bool onDash = false;
-        void Show(UIElement c) { onDash = false; ToolBody.MaxWidth = 1000; FitBody(ToolScroll, ToolBody); stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
+        void Show(UIElement c) { onDash = false; ToolBody.MaxWidth = 1000; FitBody(ToolScroll, ToolBody); stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = c }; }
         void ShowFixed(Grid g) { onDash = true; stage.Content = FixedToolPage(g); }   // the dashboard: fills the window, the page itself never scrolls
 
         // ---------- the dashboard: everything the scan found on ONE screen. The page never scrolls, only the driver list inside it does. ----------
@@ -297,7 +297,7 @@ public sealed partial class MainWindow
             info.Children.Add(QuickRow("\uE7F4", StepAnim.Blue, "Graphics card and accessories", gearText, "Set up", true, Gear));
             info.Children.Add(QuickRow("\uE74D", StepAnim.Green, "Old driver copies", staleRes == null ? "Found during the scan" : nStale == 0 ? "Nothing to clean" : nStale + " old copies, frees " + Fmt(staleRes.StaleSize), "Clean", nStale > 0, Stale));
             info.Children.Add(QuickRow("\uE8D8", StepAnim.Violet, "Ignored updates", ignoredList.Count == 0 ? "None" : ignoredList.Count + " ignored", "Open", ignoredList.Count > 0, () => Ignored()));
-            left.Children.Add(new ScrollViewer { Content = info, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled });
+            left.Children.Add(new ScrollViewer { Content = info, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled });
 
             var btns = new Grid { ColumnSpacing = 8 };
             btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -353,7 +353,7 @@ public sealed partial class MainWindow
                 Grid.SetColumn(open, 3); row.Children.Add(open);
                 list.Children.Add(row);
             }
-            var ls = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+            var ls = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };
             Grid.SetRow(ls, 1); right.Children.Add(ls);
             Grid.SetColumn(right, 1); root.Children.Add(right);
             ShowFixed(root);

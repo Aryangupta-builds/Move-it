@@ -68,7 +68,7 @@ public sealed partial class MainWindow
         var summary = new TextBlock { Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center };
         var status = new TextBlock { Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center };
         var list = new StackPanel { Spacing = 2 };
-        var scroll = new ScrollViewer { MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
+        var scroll = new ScrollViewer { MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list };
         var pick = new Button { Content = "Choose files", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(pick);
         var folder = new Button { Content = "Choose a folder", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(folder);
         var clear = new Button { Content = "Clear all", HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed }; ToolStyle(clear);

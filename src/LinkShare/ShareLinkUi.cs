@@ -49,7 +49,7 @@ public sealed partial class MainWindow
         // AllowDrop + a transparent background: files can be dropped anywhere on the page
         SharePage = new Grid { Visibility = Visibility.Collapsed, AllowDrop = true, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         SharePage.DragOver += ShareDragOver; SharePage.Drop += ShareDrop;
-        SharePage.Children.Add(new ScrollViewer { HorizontalAlignment = HorizontalAlignment.Stretch, Content = shareBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        SharePage.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalAlignment = HorizontalAlignment.Stretch, Content = shareBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(SharePage); Fx.Fade(SharePage);
     }
 
@@ -265,7 +265,7 @@ public sealed partial class MainWindow
             var list = new StackPanel { Spacing = 6 };
             foreach (var p in lsPicked.Take(60).ToList()) list.Children.Add(ShareFileRow(p));
             if (lsPicked.Count > 60) list.Children.Add(ATb($"and {lsPicked.Count - 60:N0} more item(s)", "MiCaption", 0.8, true));
-            fc.Children.Add(new ScrollViewer { Content = list, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            fc.Children.Add(new ScrollViewer { Content = list, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
             var br = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
             br.Children.Add(addFiles); br.Children.Add(addFolder); fc.Children.Add(br);
             fc.Children.Add(ATb("You can also drag more files or folders onto this page, or copy them in File Explorer and press Ctrl+V.", "MiCaption", 0.7, true));
@@ -658,7 +658,7 @@ public sealed partial class MainWindow
         var dc = new StackPanel { Spacing = 10 };
         dc.Children.Add(ATb("Downloads", "MiSubhead", 1, false));
         lsDlList = new StackPanel { Spacing = 10 };
-        var dlScroll = new ScrollViewer { Content = lsDlList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var dlScroll = new ScrollViewer { Content = lsDlList, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         dc.Children.Add(dlScroll);
         FitLayout.FollowHeight(SharePage, 330, 150, h => dlScroll.MaxHeight = h);   // the list scrolls inside its card; the page does not grow
         var dlCard = ShareCard(dc); dlCard.MinHeight = 150; rcol.Children.Add(dlCard);

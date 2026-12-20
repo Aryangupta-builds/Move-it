@@ -84,7 +84,7 @@ public sealed partial class MainWindow
                 var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75, FontSize = 12, Text = "The newest version from the official source is installed (not the old version number). An installer may ask for administrator permission. Licences and sign-ins are never transferred." };
                 var panel = new StackPanel { Spacing = 10, MinWidth = 440 };
                 panel.Children.Add(head);
-                if (ids.Count > 0) panel.Children.Add(new ScrollViewer { MaxHeight = 190, Content = rows });
+                if (ids.Count > 0) panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 190, Content = rows });
                 panel.Children.Add(note);
                 CheckBox? verBox = null;
                 if (installable > 0 && oldVer.Count > 0)
@@ -95,9 +95,9 @@ public sealed partial class MainWindow
                 int okSteps = settingsPlan.Count(x => x.Skip == null);
                 panel.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = settingsPlan.Count == 0 ? "No app settings were found in the received folder." : $"App settings found: {string.Join(", ", settingsPlan.Select(x => x.App.Name).Distinct())}. {okSteps} file(s) can be restored now." });
                 panel.Children.Add(new Expander { Header = "What cannot move, and what to do by hand", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Content = new ScrollViewer { MaxHeight = 220, Content = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Text = AppLimits.Text(limits) } } });
+                    Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 220, Content = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Text = AppLimits.Text(limits) } } });
 
-                var dlg = ArDialog("Install and restore apps", new ScrollViewer { Content = panel });
+                var dlg = ArDialog("Install and restore apps", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel });
                 dlg.PrimaryButtonText = installable > 0 ? $"Install ticked ({installable})" : ""; dlg.IsPrimaryButtonEnabled = installable > 0;
                 dlg.SecondaryButtonText = settingsPlan.Count > 0 ? "Restore app settings" : ""; dlg.CloseButtonText = "Close"; dlg.DefaultButton = ContentDialogButton.Close;
                 void Recount() { int n = boxes.Count(b => b.Box.IsChecked == true); dlg.PrimaryButtonText = $"Install ticked ({n})"; dlg.IsPrimaryButtonEnabled = n > 0; }

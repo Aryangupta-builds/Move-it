@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         try
         {
             var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            void Show(UIElement c) { ToolBody.MaxWidth = 1000; FitBody(ToolScroll, ToolBody); stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = c }; }
+            void Show(UIElement c) { ToolBody.MaxWidth = 1000; FitBody(ToolScroll, ToolBody); stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = c }; }
             StackPanel Page(double max = 680) => new() { Spacing = 14, MaxWidth = max, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 24) };
             TextBlock Title(string t) => new() { Text = t, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             CancellationToken NewRun() { run = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); return run.Token; }
@@ -306,8 +306,8 @@ public sealed partial class MainWindow
                 Grid.SetColumn(again, 1); actRow.Children.Add(clean); actRow.Children.Add(again); left.Children.Insert(left.Children.IndexOf(sum) + 1, actRow);   // Clean and Scan again side by side
 
                 // two columns that fill the window: the numbers and the Clean button stay in view on the left, only the list of what was found scrolls on the right
-                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
-                var listScroll = new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };
+                var listScroll = new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };
                 var wrap = TwoColPage(leftScroll, listScroll, 4, 6);
                 stage.Content = wrap;
             }

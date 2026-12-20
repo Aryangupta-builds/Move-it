@@ -19,7 +19,7 @@ public sealed partial class MainWindow
             r = await new ContentDialog
             {
                 Title = $"{existing.Count} file(s) already exist",
-                Content = new ScrollViewer { MaxHeight = 300, Content = new TextBlock { Text = $"Your choice applies to all of them.\nSkip identical keeps both when contents differ.\n\n{Some(existing)}", TextWrapping = TextWrapping.Wrap } },
+                Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 300, Content = new TextBlock { Text = $"Your choice applies to all of them.\nSkip identical keeps both when contents differ.\n\n{Some(existing)}", TextWrapping = TextWrapping.Wrap } },
                 PrimaryButtonText = "Replace (with backup)", SecondaryButtonText = "Skip identical", CloseButtonText = "Keep both",
                 DefaultButton = ContentDialogButton.Close, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
             }.ShowAsync();

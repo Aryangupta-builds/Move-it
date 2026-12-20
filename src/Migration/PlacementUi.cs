@@ -24,7 +24,7 @@ public sealed partial class MainWindow
 
     async Task PlaceMsg(string title, string text)
     {
-        await new ContentDialog { Title = title, Content = new ScrollViewer { MaxHeight = 360, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } }, CloseButtonText = "OK", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+        await new ContentDialog { Title = title, Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 360, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } }, CloseButtonText = "OK", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
     }
 
     async Task<PlacementPlan?> PlacementFlow(MigrationOffer o)
@@ -77,7 +77,7 @@ public sealed partial class MainWindow
 
                 var dlg = new ContentDialog
                 {
-                    Title = "Where should the data go?", Content = new ScrollViewer { MaxHeight = 520, Content = panel },
+                    Title = "Where should the data go?", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 520, Content = panel },
                     PrimaryButtonText = "Continue", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary,
                     XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
                 };
@@ -139,7 +139,7 @@ public sealed partial class MainWindow
         panel.Children.Add(ok);
         var dlg = new ContentDialog
         {
-            Title = "Make a new drive?", Content = new ScrollViewer { MaxHeight = 480, Content = panel },
+            Title = "Make a new drive?", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 480, Content = panel },
             PrimaryButtonText = "Make the drive", CloseButtonText = "Back", DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false,
             XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
         };

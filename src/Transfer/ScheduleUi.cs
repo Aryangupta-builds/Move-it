@@ -77,7 +77,7 @@ public sealed partial class MainWindow
         date.DateChanged += (_, _) => add.Content = label; time.TimeChanged += (_, _) => add.Content = label;
         var panel = new StackPanel { Spacing = 10 };
         foreach (UIElement c in new UIElement[] { note, date, time, add, list }) panel.Children.Add(c);
-        Build(); dlg.Content = new ScrollViewer { Content = panel, MaxHeight = 460 };
+        Build(); dlg.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel, MaxHeight = 460 };
         dialogOpen = true;
         try { await dlg.ShowAsync(); } finally { dialogOpen = false; }
         if (run != null) await LoadJob(run);

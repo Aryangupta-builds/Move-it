@@ -39,7 +39,7 @@ public sealed partial class MainWindow
     {
         linkBody = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 760, Spacing = 24, Margin = new Thickness(12, 8, 12, 28) };
         LinkPage = new Grid { Visibility = Visibility.Collapsed };
-        LinkPage.Children.Add(new ScrollViewer { HorizontalAlignment = HorizontalAlignment.Stretch, Content = linkBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        LinkPage.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalAlignment = HorizontalAlignment.Stretch, Content = linkBody, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(LinkPage); Fx.Fade(LinkPage);
     }
 

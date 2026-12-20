@@ -82,15 +82,15 @@
       <Grid x:Name="PagesHost" Grid.Row="1" Padding="24,0">
         <!-- SETUP / ONBOARDING (first run) -->
         <Grid x:Name="SetupPage" Visibility="Collapsed">
-          <Grid MaxWidth="720" HorizontalAlignment="Center" Margin="0,0,0,20">
+          <Grid x:Name="SetupInner" MaxWidth="720" HorizontalAlignment="Center" Margin="0,0,0,12">
             <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <ScrollViewer>
+            <ScrollViewer VerticalScrollBarVisibility="Hidden">
               <Grid VerticalAlignment="Center" Margin="0,0,0,12">
-                <StackPanel x:Name="Step0" Spacing="12">
-                  <Grid Width="168" Height="168" HorizontalAlignment="Center"><Ellipse Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.14"/><Ellipse Width="124" Height="124" Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.12"/><Border Width="104" Height="104" CornerRadius="28" HorizontalAlignment="Center" VerticalAlignment="Center"><Border.Shadow><ThemeShadow/></Border.Shadow><Image Source="ms-appx:///Assets/logo.png"/></Border></Grid>
-                  <TextBlock Text="Welcome to Move It" Style="{StaticResource MiTitle}" TextAlignment="Center" HorizontalAlignment="Center" FontSize="38" Margin="0,8,0,0"/>
+                <StackPanel x:Name="Step0" Spacing="8">
+                  <Grid Width="116" Height="116" HorizontalAlignment="Center"><Ellipse Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.14"/><Ellipse Width="86" Height="86" Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.12"/><Border Width="72" Height="72" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Center"><Border.Shadow><ThemeShadow/></Border.Shadow><Image Source="ms-appx:///Assets/logo.png"/></Border></Grid>
+                  <TextBlock Text="Welcome to Move It" Style="{StaticResource MiTitle}" TextAlignment="Center" HorizontalAlignment="Center" FontSize="32" Margin="0,2,0,0"/>
                   <TextBlock Text="Move everything to your new laptop over your own WiFi. No cables, no cloud, no account." Style="{StaticResource MiBody}" FontSize="16" Opacity="0.75" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" MaxWidth="520"/>
-                  <StackPanel x:Name="S0Host" Spacing="10" Margin="0,14,0,0"/>
+                  <StackPanel x:Name="S0Host" Spacing="8" Margin="0,8,0,0"/>
                 </StackPanel>
                 <StackPanel x:Name="Step1" Spacing="12" Visibility="Collapsed">
                   <TextBlock Text="How it works" Style="{StaticResource MiTitle}" TextAlignment="Center" HorizontalAlignment="Center"/>
@@ -150,7 +150,7 @@
 
         <!-- HOME (two-pane, Smart-Switch style: big title on the left, choices on the right) -->
         <Grid x:Name="HomePage">
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <Grid MaxWidth="1040" HorizontalAlignment="Center" VerticalAlignment="Center" ColumnSpacing="56" Margin="12,8,12,28">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="260"/><ColumnDefinition Width="*" MinWidth="300"/></Grid.ColumnDefinitions>
               <StackPanel VerticalAlignment="Center" Spacing="14">
@@ -189,7 +189,7 @@
 
         <!-- ANDROID to PC migration: all content is built in AndroidUi.cs, one step at a time -->
         <Grid x:Name="AndroidPage" Visibility="Collapsed">
-          <ScrollViewer x:Name="AndroidScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <ScrollViewer x:Name="AndroidScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
             <StackPanel x:Name="AndroidBody" MaxWidth="1000" HorizontalAlignment="Center" Spacing="14" Margin="12,8,12,16"/>
           </ScrollViewer>
         </Grid>
@@ -197,7 +197,7 @@
         <!-- SCAN / device discovery: radar centred in the page; the "nothing found" help appears BELOW in a reserved area (nothing jumps) -->
         <Grid x:Name="ScanPage" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto" MinHeight="190"/></Grid.RowDefinitions>
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560" Spacing="14" Margin="0,8,0,8">
               <Grid HorizontalAlignment="Center">
                 <!-- soft glow behind the radar -->
@@ -262,7 +262,7 @@
           <Border x:Name="SendStageFull" Visibility="Collapsed" IsHitTestVisible="False" RequestedTheme="Dark" Margin="-24,-48,-24,0" Background="{StaticResource StageBrush}">
             <local:ParticleFlow x:Name="SendParticle" CenterFraction="0.42" Outgoing="True"/>
           </Border>
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="14" Margin="0,0,0,24">
               <TextBlock x:Name="SendTitle" Style="{StaticResource MiHeading}"/>
               <StackPanel x:Name="PickPanel" Spacing="14">
@@ -451,7 +451,7 @@
 
         <!-- RECEIVE: choose source -->
         <Grid x:Name="RxChoosePage" Visibility="Collapsed">
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="1060" Spacing="24" Margin="0,8,0,28">
               <StackPanel Spacing="4" HorizontalAlignment="Center">
                 <TextBlock Text="Receive from which device?" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
@@ -501,7 +501,7 @@
 
         <!-- SEND: choose target -->
         <Grid x:Name="TxChoosePage" Visibility="Collapsed">
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="1060" Spacing="24" Margin="0,8,0,28">
               <StackPanel Spacing="4" HorizontalAlignment="Center">
                 <TextBlock Text="Send to which device?" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
@@ -546,7 +546,7 @@
 
         <!-- RECEIVE from an Android phone or tablet: which way? -->
         <Grid x:Name="RxAndroidPage" Visibility="Collapsed">
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="460" MaxWidth="560" Spacing="22" Margin="12,8,12,28">
               <StackPanel Spacing="4" HorizontalAlignment="Center">
                 <TextBlock x:Name="PfTitle" Text="Looking for your phone…" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
@@ -578,7 +578,7 @@
         <Grid x:Name="RxPage" Visibility="Collapsed">
 
           <!-- 1) WAITING -->
-          <ScrollViewer x:Name="RxWaitView" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" x:Name="RxWaitView" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="900" Spacing="20" Margin="16,8,16,28">
               <StackPanel Spacing="4">
                 <TextBlock x:Name="RxTitle" Text="Ready to receive" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
@@ -698,7 +698,7 @@
 
         <!-- HISTORY -->
         <Grid x:Name="SoftwarePage" Visibility="Collapsed">
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="12" Margin="0,0,0,24">
               <TextBlock Text="Software migration" Style="{StaticResource MiTitle}"/>
               <Border Style="{StaticResource GlassCard}">
@@ -724,7 +724,7 @@
           </ScrollViewer>
         </Grid>
         <Grid x:Name="MigrationPage" Visibility="Collapsed">
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="14" Margin="0,0,0,24">
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -765,7 +765,7 @@
           </ScrollViewer>
         </Grid>
         <Grid x:Name="HistoryPage" Visibility="Collapsed">
-          <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="14" Margin="0,0,0,24">
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -828,9 +828,10 @@
           <ListViewItem AutomationProperties.Name="About"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE946;" FontSize="16"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></ListViewItem>
               </ListView>
             </Grid>
-            <ScrollViewer x:Name="SetScroll" Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,12,0" SizeChanged="SetScroll_SizeChanged">
+            <ScrollViewer x:Name="SetScroll" Grid.Column="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden" Padding="0,0,12,0" SizeChanged="SetScroll_SizeChanged">
               <StackPanel x:Name="SetColumn" HorizontalAlignment="Left" Margin="0,6,0,28" Spacing="12">
-                <AutoSuggestBox x:Name="SetSearch" PlaceholderText="Search settings" QueryIcon="Find" HorizontalAlignment="Stretch" TextChanged="SetSearch_TextChanged" QuerySubmitted="SetSearch_Submitted" AutomationProperties.Name="Search settings"/>
+                <AutoSuggestBox x:Name="SetSearch" PlaceholderText="Search settings (try: dark, save folder, tray, utilities)" QueryIcon="Find" HorizontalAlignment="Stretch" TextChanged="SetSearch_TextChanged" QuerySubmitted="SetSearch_Submitted" AutomationProperties.Name="Search settings"/>
+                <StackPanel x:Name="SetResults" Spacing="8" Visibility="Collapsed"/>
                 <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>Local Chat</x:String><x:String>About</x:String></ComboBox>
       <StackPanel x:Name="SecGeneral" Spacing="8">
         <TextBlock Text="General" Style="{StaticResource SettingPageTitle}"/>
@@ -1179,7 +1180,7 @@
         <!-- TOOL PAGE: Clean junk / Storage manager / Organize a folder / Send files to a phone open here, inside the app -->
         <Grid x:Name="ToolPage" Visibility="Collapsed">
           <Border x:Name="ToolStage" Visibility="Collapsed" IsHitTestVisible="False" RequestedTheme="Dark" Margin="-24,-48,-24,0" Background="{StaticResource StageBrush}"/>
-          <ScrollViewer x:Name="ToolScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" x:Name="ToolScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="ToolBody" Spacing="14" Margin="12,8,12,24" MaxWidth="1000" HorizontalAlignment="Center">
               <TextBlock x:Name="ToolTitle" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
               <ContentPresenter x:Name="ToolHost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"/>

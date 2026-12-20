@@ -241,7 +241,7 @@ public sealed partial class MainWindow
         box.Resources["TextControlBorderThemeThickness"] = new Thickness(0);
         box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
         box.BorderThickness = new Thickness(0);
-        ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Hidden);
         AutomationProperties.SetName(box, placeholder);
 
         var send = new Button { Style = ChatRes("MiPrimaryButton"), Width = 42, Height = 42, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(21), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) };
@@ -657,7 +657,7 @@ public sealed partial class MainWindow
         }
 
         // messages: stays where the person was reading; at the bottom it follows new messages
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = messages, Background = ChatPPane };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = messages, Background = ChatPPane };
         bool ready = false; int fits = 0;
         void Fit()
         {
@@ -700,7 +700,7 @@ public sealed partial class MainWindow
             var panel = new Border
             {
                 Width = 330, HorizontalAlignment = HorizontalAlignment.Right, Background = ChatPBar, BorderBrush = ChatPLine, BorderThickness = new Thickness(1, 0, 0, 0),
-                Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body }
+                Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = body }
             };
             Grid.SetRow(panel, 1); Grid.SetRowSpan(panel, 3);
             grid.Children.Add(panel);

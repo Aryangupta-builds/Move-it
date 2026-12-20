@@ -206,7 +206,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(headText, 0); Grid.SetColumn(manage, 3);
         head.Children.Add(headText); head.Children.Add(manage);
         var list = new StackPanel { Spacing = 2 };
-        var listScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
+        var listScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list };
         Grid.SetRow(head, 0); Grid.SetRow(search, 1); Grid.SetRow(listScroll, 3);
         side.Children.Add(head); side.Children.Add(search); side.Children.Add(listScroll);
 

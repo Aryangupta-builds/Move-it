@@ -53,7 +53,7 @@ public sealed partial class MainWindow
     FrameworkElement BuildChatDevicesPanel()
     {
         var root = new StackPanel { Spacing = 14, MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Center };
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = root };
 
         void Render()
         {
@@ -86,7 +86,7 @@ public sealed partial class MainWindow
                 openChatPeer = null; root.Children.Clear(); chatPresenceLabels.Clear();   // it is gone (removed, deleted or locked): the normal page
             }
             chatNarrowConv = null;
-            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
             if (!ReferenceEquals(scroll.Content, root)) scroll.Content = root;
             if (chatPair != null)   // the pairing steps (ChatPairingUi.cs) take the whole page until they end
             {

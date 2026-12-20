@@ -447,7 +447,7 @@ public sealed partial class MainWindow
 
             // ----- chosen files: add by picking OR by drag and drop; every file shows a small preview with a remove button -----
             var preview = new StackPanel { Spacing = 4 };
-            var previewScroll = new ScrollViewer { MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = preview };
+            var previewScroll = new ScrollViewer { MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = preview };
             var clearBtn = new Button { Content = "Clear all", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
             void AddItems(IEnumerable<PhoneItem> add)
             {

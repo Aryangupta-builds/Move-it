@@ -68,7 +68,7 @@ public sealed partial class MainWindow
             var box = new TextBox { PlaceholderText = "Search tools and pages", FontSize = 16, MinHeight = 44, Padding = new Thickness(14, 10, 14, 10), CornerRadius = new CornerRadius(22) };
             AutomationProperties.SetName(box, "Search tools and pages");
             var rows = new StackPanel { Spacing = 6 };
-            var scroll = new ScrollViewer { Content = rows, Height = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled };
+            var scroll = new ScrollViewer { Content = rows, Height = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };
             AutomationProperties.SetName(scroll, "Matching tools and pages");
             var hint = new TextBlock { Text = "Up and Down to move   Enter to open   Esc to close", Style = Sty("MiCaption"), Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center };
             var panel = new StackPanel { Spacing = 12, MinWidth = 460 };

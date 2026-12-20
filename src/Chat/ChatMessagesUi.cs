@@ -274,7 +274,7 @@ public sealed partial class MainWindow
                 try
                 {
                     var body = new StackPanel { Spacing = 8 };
-                    body.Children.Add(new ScrollViewer { MaxHeight = 360, Content = shown });
+                    body.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 360, Content = shown });
                     body.Children.Add(new TextBlock
                     {
                         Text = protectedNow ? "Screenshots and screen recording of this window are blocked while it is open. Someone can still photograph the screen." : "Windows could not block screenshots here. Anyone can still capture or photograph the screen.",
@@ -767,7 +767,7 @@ public sealed partial class MainWindow
     (TextBox Box, TextBlock Hint) ChatComposer(string placeholder, string draftKey, Button send, bool allowed)
     {
         var box = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 64, MaxHeight = 220, PlaceholderText = placeholder, Text = chatDraft.TryGetValue(draftKey, out var dr) ? dr : "" };
-        ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Hidden);
         var hint = new TextBlock { Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap };
         void Update()
         {

@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         body.MaxWidth = 1100; body.HorizontalAlignment = HorizontalAlignment.Center; body.Margin = new Thickness(12, 8, 12, 28);
 
         NearbyPage = new Grid { Visibility = Visibility.Collapsed };
-        NearbyPage.Children.Add(new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        NearbyPage.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         PagesHost.Children.Add(NearbyPage); Fx.Fade(NearbyPage);
         SessionManager.Shared.Devices.Changed += () => DispatcherQueue.TryEnqueue(() => { if (current == NearbyPage) RenderNearby(); });
     }

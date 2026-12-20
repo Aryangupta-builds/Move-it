@@ -323,7 +323,7 @@ public sealed partial class MainWindow
             }
             refreshHook = Refresh; ModeUi(); loading = false; Refresh();
             ui = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; ui.Tick += (_, _) => Refresh(); ui.Start();
-            await ShowToolPage("Automatic updates", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p }, null, () => ui?.Stop());
+            await ShowToolPage("Automatic updates", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = p }, null, () => ui?.Stop());
         }
         finally { ui?.Stop(); dialogOpen = false; RefreshAutoSummary(); }
     });

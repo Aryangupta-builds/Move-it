@@ -96,7 +96,7 @@ public sealed partial class MainWindow
                 var open = new Button { Content = "Open saved report", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(open);
                 open.Click += (_, _) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true }); } catch { } };
                 Grid.SetColumn(open, 1); btns.Children.Add(again); btns.Children.Add(open); p.Children.Add(btns);
-                stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p };
+                stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = p };
                 try { pop.Begin(); } catch { badge.RenderTransform = null; }
                 // rows appear one after the other
                 for (int i = 0; i < rows.Count; i++)
