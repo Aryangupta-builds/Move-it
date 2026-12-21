@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
@@ -123,7 +124,7 @@ public sealed partial class MainWindow
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         row.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-        if (tick != null) row.Children.Add(ChatTickShape.Make(tick));
+        if (tick != null) row.Children.Add(ChatTickShape.Make(tick, chatDarkFlag));
         return row;
     }
 
@@ -510,7 +511,7 @@ public sealed partial class MainWindow
     {
         var bubble = new StackPanel { Spacing = 2 };
         if (who != null && !mine) bubble.Children.Add(new TextBlock { Text = who, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12, Foreground = ChatHue(who), TextWrapping = TextWrapping.Wrap });   // a member of a group: its own colour
-        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = false, FontSize = 15 };   // no manual selecting: the Copy button on hover copies the whole message
+        var tb = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = false, FontSize = 14.5 };   // no manual selecting: the Copy button on hover copies the whole message
         var q = found && highlight != null ? ChatSearch.Prepare(highlight) : "";
         if (q.Length > 0 && ChatSearch.Nfc(text) == text) ChatRuns(tb, text, q); else tb.Text = text;   // the match is marked only in the message that was opened from a search
         tb.ContextFlyout = ChatMenu(tb, text);
@@ -523,8 +524,8 @@ public sealed partial class MainWindow
             bubble.Children.Add(more);
         }
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };   // time and ticks at the bottom right, like WhatsApp
-        row.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
-        if (tick != null) row.Children.Add(ChatTickShape.Make(tick));
+        row.Children.Add(new TextBlock { Text = stamp, Style = ChatRes("MiCaption"), FontSize = 11.5, Opacity = 0.8, VerticalAlignment = VerticalAlignment.Center });
+        if (tick != null) row.Children.Add(ChatTickShape.Make(tick, chatDarkFlag));
         bubble.Children.Add(row);
         // Copy button: appears in the top right corner while the pointer is over the message (or the button has keyboard focus); one click copies the whole message
         var copyIcon = new FontIcon { Glyph = "\uE8C8", FontSize = 13 };
@@ -534,7 +535,7 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -4, -6, 0),
             Opacity = 0, IsHitTestVisible = false, Background = ChatBubbleBrush(mine)
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(copyBtn, "Copy message");
+        AutomationProperties.SetName(copyBtn, "Copy message");
         ToolTipService.SetToolTip(copyBtn, "Copy message");
         copyBtn.Click += (_, _) =>
         {

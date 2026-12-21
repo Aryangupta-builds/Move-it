@@ -1,7 +1,7 @@
 # Start MoveIt.exe the way a person would, and report WHY it does nothing if it does nothing.
 #   powershell -ExecutionPolicy Bypass -File tools\run-check.ps1
 #   powershell -ExecutionPolicy Bypass -File tools\run-check.ps1 -Exe "C:\path\to\MoveIt.exe"
-# It writes everything to run-check.txt (repo root). Paste that file to Claude if the app still does not open.
+# It writes everything to run-check.txt (repo root). Paste that file into a bug report if the app still does not open.
 param([string]$Exe = "")
 $ErrorActionPreference = 'Continue'
 Set-Location (Split-Path -Parent $PSScriptRoot)

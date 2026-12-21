@@ -230,8 +230,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    ChatRemote.ArmWith(d.Id, tb.Text, rb.Text);
-                    if ((remember.IsChecked == true) != ChatRemote.RememberSetup) ChatRemote.SetRemember(remember.IsChecked == true);
+                    ChatRemote.ArmWithSetup(d.Id, tb.Text, rb.Text, remember.IsChecked == true);   // all or nothing: on any error nothing stays armed or allowed
                     ok = true;
                 }
                 catch (Exception ex) { result.Text = ex.Message; a.Cancel = true; }   // the sheet stays open with the reason

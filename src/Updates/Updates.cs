@@ -12,6 +12,11 @@ public static class Updater
     // the only address Move It asks for updates: the latest published GitHub release (contacted only when the person presses "Check for updates")
     public const string LatestReleaseApi = "https://api.github.com/repos/Aryangupta-builds/Move-it/releases/latest";
 
+    // The publisher that signs every release (the Subject of the Authenticode certificate, for example "CN=Example Publisher, O=Example, C=US").
+    // The ONE place it is pinned. An update is installed only if its SHA-256 matches AND its signature is valid AND the signer is exactly this subject.
+    // Empty = nothing is trusted: updates are refused (fail closed). Set it to the subject of the release certificate before the first release.
+    public const string PinnedSignerSubject = "";
+
     static readonly HttpClient http = CreateClient();
     static HttpClient CreateClient()
     {
@@ -61,11 +66,14 @@ public static class Updater
         return new UpdateInfo(tag, notes, exe, hash);
     }
 
-    // Downloads to %TEMP%, checks SHA-256 against the manifest. A file that does not match is deleted and never returned.
+    // Downloads into the person's own app folder, checks SHA-256 against the manifest, then the Authenticode signature and the pinned publisher.
+    // A file that fails any check is deleted and never returned, and nothing is run from here without all of them.
     public static async Task<string> DownloadVerifiedAsync(UpdateInfo info, IProgress<double>? prog, CancellationToken ct = default)
     {
         if (info.Sha256.Length != 64) throw new InvalidOperationException("The update has no valid SHA-256 checksum, so it will not be installed.");
-        var path = Path.Combine(Path.GetTempPath(), $"MOVE-IT-Setup-{info.Version}.exe");
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "updates", Guid.NewGuid().ToString("N"));   // private to this person, not guessable
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, $"MOVE-IT-Setup-{Path.GetFileName(info.Version)}.exe");
         try
         {
             using var r = await http.GetAsync(info.InstallerUrl, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -81,8 +89,9 @@ public static class Updater
             using (var fs = File.OpenRead(path)) hash = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct));
             if (!hash.Equals(info.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The downloaded file does not match its checksum. It was deleted and not installed.");
+            Authenticode.Require(path, PinnedSignerSubject);   // unsigned, tampered or another publisher: refused here
             return path;
         }
-        catch { try { File.Delete(path); } catch { } throw; }
+        catch { try { File.Delete(path); Directory.Delete(dir); } catch { } throw; }
     }
 }

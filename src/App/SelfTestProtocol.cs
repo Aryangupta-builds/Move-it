@@ -19,6 +19,7 @@ public static partial class SelfTest
             try { await body(); list.Add(new Result(name, true, "OK")); }
             catch (Exception ex) { list.Add(new Result(name, false, ex.GetType().Name + ": " + ex.Message)); }
         }
+        await Run("Store edition gating and updater publisher rules", () => { var d = Path.Combine(Path.GetTempPath(), "moveit-st-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); try { StoreAndSignerCheck(d); } finally { try { Directory.Delete(d, true); } catch { } } return Task.CompletedTask; });
         await Run("Chat keys and frames match the fixed vectors", () => { ChatVectors(); return Task.CompletedTask; });
         await Run("Group message encryption matches the fixed vector", () => { Need(ChatGroupKeys.SelfTest(), "group vector"); return Task.CompletedTask; });
         await Run("MIP4 keys, round trip, wrong code and tampering", () => Mip4Check(ct));

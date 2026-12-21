@@ -470,6 +470,7 @@ public sealed partial class MainWindow : Window
     async void UpdateCheck_Click(object s, RoutedEventArgs e)
     {
         UpdateGetBtn.Visibility = Visibility.Collapsed; pendingUpdate = null;
+        if (StoreEdition.IsStore) { UpdateText.Text = StoreEdition.Explain(StoreFeature.GitHubUpdater); return; }   // the Store updates the app; no installer is ever downloaded here
         UpdateCheckBtn.IsEnabled = false; UpdateText.Text = "Checking…";
         try
         {
@@ -483,7 +484,7 @@ public sealed partial class MainWindow : Window
 
     async void UpdateGet_Click(object s, RoutedEventArgs e)
     {
-        var u = pendingUpdate; if (u == null) return;
+        var u = pendingUpdate; if (u == null || StoreEdition.IsStore) return;
         if (rxReceiving || Sending) { await Msg("Transfer in progress", "Finish or cancel the transfer before updating."); return; }
         if (!await Confirm("Install Move It " + u.Version + "?", "The installer will be downloaded and checked first. Move It closes while it updates. Your settings and history are kept.", "Download", "Not now")) return;
         UpdateGetBtn.IsEnabled = false; UpdateText.Text = "Downloading…";
@@ -1590,6 +1591,7 @@ public sealed partial class MainWindow : Window
     // ---------- setup (first run) ----------
     async void Firewall_Click(object s, RoutedEventArgs e)
     {
+        if (StoreEdition.IsStore) { await Msg("Firewall", StoreEdition.Explain(StoreFeature.FirewallRule)); return; }
         try
         {
             var psi = new System.Diagnostics.ProcessStartInfo("netsh",
@@ -1634,7 +1636,7 @@ public sealed partial class MainWindow : Window
     {
         steps = new[] { Step0, StepMore, Step1, Step2, Step3, Step4 };   // the question "How will you use Move It?" comes right after the welcome
         BuildUseChoice();
-        S0Host.Children.Add(Row("\uE72E", "Private by design", "Files travel directly between your laptops on your WiFi. Nothing is uploaded anywhere."));
+        S0Host.Children.Add(Row("\uE72E", "Private by design", "Files travel between your laptops on your own WiFi by default. Nothing is uploaded to a Move It server. Internet features are optional and off until you turn them on."));
         S0Host.Children.Add(Row("\uE945", "Fast and simple", "No cables, no pen drives, no accounts. Just pair with a 6-digit code.", "#FF11998E", "#FF38EF7D"));
         S0Host.Children.Add(Row("\uE8B7", "Move everything", "Single files, whole folders, or your complete setup including your app list.", "#FF7A4DFF", "#FFB28DFF"));
         S0Host.Children.Add(Row("\uE946", "Windows will ask for permission once", "A \"Windows Security Alert\" may appear: Windows Firewall asks if Move It may talk to other devices on your Wi-Fi. Tap Allow access, or your phone and laptops cannot find this PC. It only opens your own network, not the internet.", "#FFF59E0B", "#FFFCD34D"));

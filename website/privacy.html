@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Privacy | Move It</title><meta name="description" content="What Move It protects, what it does not, and how your data moves.">
+<title>Privacy | Move It</title><meta name="description" content="What Move It protects, what it does not, what goes over the internet and only when, and who can see connection details.">
 <meta name="theme-color" content="#ffffff"><link rel="icon" href="logo.png">
-<meta property="og:title" content="Privacy | Move It"><meta property="og:description" content="What Move It protects, what it does not, and how your data moves."><meta property="og:image" content="logo.png">
+<meta property="og:title" content="Privacy | Move It"><meta property="og:description" content="What Move It protects, what it does not, what goes over the internet and only when, and who can see connection details."><meta property="og:image" content="logo.png">
 <link rel="stylesheet" href="style.css?v=4"></head><body>
 <nav class="nav" aria-label="Main"><a class="brand" href="index.html"><img src="logo.png" alt="">Move It</a>
 <button class="burger" aria-expanded="false" aria-label="Menu">Menu</button>
@@ -10,13 +10,69 @@
 <a class="l" href="credits.html">Credits</a><a class="l" href="https://github.com/Aryangupta-builds/Move-it" target="_blank" rel="noopener">GitHub</a>
 <a class="dl" href="download.html">Download</a></nav>
 <main class="wrap tight prose"><h1 style="font-size:clamp(34px,5.5vw,64px);line-height:1.08;letter-spacing:-.03em;margin-bottom:24px">Privacy, plainly.</h1>
-<p>Move It has no account and no cloud. Your devices talk directly over your own network.</p>
-<h2>What is protected</h2><ul><li>Phone to phone, PC to phone and laptop to laptop transfers are encrypted. Phone to phone and PC to phone also show a 4-digit code on both screens for you to compare.</li>
-<li>Phone to PC is encrypted when the phone and the laptop both run the latest Move It. File contents and the list of what you send are protected.</li></ul>
-<h2>What is not</h2><ul><li>File names, the pairing code and progress texts still travel unprotected on your local network. Use your own home or hotspot network.</li>
-<li>If the laptop has an older Move It, the app tells you that files go without encryption.</li>
+<p><i>Last updated: 21 December 2026</i></p>
+<p><b>In short:</b> Move It has no account, no ads, no analytics and no server of its own that stores your files. By default your devices talk to each other over your own network. Two optional features can use the internet, and only when you turn them on: <b>Global Chat</b> and <b>Share with a link</b>. This page says exactly what goes where.</p>
+
+<h2>What stays on your devices</h2>
+<ul><li>File transfers between your own devices go over your Wi-Fi, hotspot or USB tethering. Nothing is uploaded to a cloud that belongs to Move It.</li>
+<li>Local Chat works on the same network only.</li>
+<li>There is no sign-in, so there is no profile about you.</li></ul>
+
+<h2>What can go over the internet, and only when</h2>
+<h3>Global Chat (optional, off by default)</h3>
+<ul><li>Global Chat is <b>off</b> until you turn it on, for one device at a time. It turns itself off after the time you pick (15 minutes to 24 hours).</li>
+<li>Only devices you allowed one by one can use it. Files over Global are <b>off</b> every time you turn Global on, and so is the automatic router port (UPnP).</li>
+<li>It reaches the other device in one of two ways that you set up yourself: an address you type (for example a router port-forward or a VPN address), or a <b>relay</b> that you run. Move It does not provide a relay.</li>
+<li>Messages are end-to-end encrypted between your two devices. <b>This encryption has not been independently audited.</b></li>
+<li>Who can see connection details: the networks in between can see that two addresses are talking, when, and how much (not the content). If you use a relay, whoever runs that relay (you, or someone you chose) sees the same details. If you open a port on your router, that port can be found by strangers, which is why it only answers devices you allowed.</li>
+<li>Turning Global off forgets the allowed devices and the relay address. When the timer ends by itself, the allowed devices are kept so you can turn it on again in one tap, but nobody can connect until you do.</li></ul>
+<h3>Share with a link (optional)</h3>
+<ul><li>This opens a temporary web address so that someone without Move It can download files from your device. It stays open only while you share.</li>
+<li>On Windows it uses a <b>Cloudflare quick tunnel</b> (the cloudflared program that comes with Move It). On Android it uses a <b>localhost.run</b> SSH tunnel. The provider carries the traffic, sees the connection details (addresses, time, size) and, because the web address uses their servers, can technically see what passes through. Do not share very private files this way.</li>
+<li>The short form of the link goes through a small web service (a Cloudflare Worker) run by the developer, which forwards the visitor to the tunnel. You can use the long link to avoid it.</li>
+<li>Anyone who has the link (and the password, if you set one) can download while it is open.</li></ul>
+<h3>Downloads and update checks</h3>
+<ul><li>The website, the Windows installer and the Android app are hosted on <b>GitHub</b>. GitHub may log normal visits as described in its own privacy statement.</li>
+<li>Move It asks GitHub for the newest version only when you press "Check for updates". Nothing is sent about you. The installer is checked against its published checksum and its digital signature before it is run.</li></ul>
+
+<h2>What is stored on your devices</h2>
+<ul><li>Chat messages, paired devices, remote addresses and the relay address are kept in a sealed store: protected with Windows DPAPI on Windows and with the Android Keystore on Android. Addresses are not written to disk as plain text.</li>
+<li>The app keeps a list of past transfers (direction, device name, time, number and size of files, result) on your device only. You can clear it in the app. Uninstalling removes it.</li></ul>
+
+<h2>Problem reports</h2><p>If you press Send in "Report a problem", your text, app and Windows version and last error type go through a Cloudflare Worker and are posted as a public GitHub issue.</p>
+<h2>Encryption: what is protected and what is not</h2>
+<ul><li>Phone to phone, PC to phone and laptop to laptop transfers are encrypted. The two phones show a 4-digit code to compare, which reveals a third device in the middle.</li>
+<li>Phone to PC: file contents and the list of what you send are encrypted when both apps are the latest version. File names, the pairing code and progress texts still travel unprotected on your local network. If the laptop has an older Move It, the app tells you that files go without encryption.</li>
+<li>Sending from a phone browser by QR code uses plain HTTP and is not encrypted.</li>
 <li>The encryption has not been independently audited.</li></ul>
-<h2>Questions</h2><p>Write to <a href="mailto:moveitwindows@gmail.com" style="color:var(--cyan)">moveitwindows@gmail.com</a>.</p></main>
+<p>Use your own home network or hotspot. Do not move private files over a public Wi-Fi that strangers use.</p>
+
+<h2>Permissions the Android app asks for</h2>
+<p>Each permission is optional and can be refused on its own. Nothing is sent until you start a transfer.</p>
+<ul><li><b>Photos, videos, audio:</b> to read the files you choose to send.</li>
+<li><b>All files access:</b> only for moving everything to a new phone, so files keep their folders.</li>
+<li><b>Contacts, call history, calendar:</b> only when you pick them for a phone to phone move.</li>
+<li><b>Installed apps:</b> names of apps, and the app files only when you move apps to a new phone.</li>
+<li><b>Wi-Fi, local network, wake lock:</b> to find your other device, keep Wi-Fi fast and keep the phone awake during a transfer.</li>
+<li><b>Camera:</b> only to scan a pairing QR code. No picture is saved.</li>
+<li><b>Text messages:</b> only for "Save a copy of text messages" and "Put text messages back" in Settings. Optional.</li>
+<li><b>Notifications:</b> to show transfer progress.</li></ul>
+<p>The app never reads passwords, sign-ins, Wi-Fi passwords or the data of other apps. Text messages are read only if you tap "Save a copy of text messages"; the copy is a file on your own phone and is not sent anywhere unless you send that file yourself.</p>
+
+<h2>Incoming files</h2>
+<p>A device that receives files asks you to accept or reject them first. A file with a name that already exists is kept as a new copy; nothing is overwritten.</p>
+
+<h2>This website</h2>
+<p>This website does not use cookies, trackers or analytics. If you switch between light and dark, that choice is saved in your own browser only. The download buttons point to files hosted on GitHub.</p>
+
+<h2>Uninstall feedback (optional)</h2>
+<p>When you uninstall the Windows app, Move It asks if you want to tell me why. If you press Skip, nothing is sent. If you press Send feedback, these things are sent once: the reasons you ticked, your star rating, your comment (up to 500 characters), a random number made at that moment, the Move It version and the Windows version. No name, no e-mail address and no file names. Questions or a deletion request: <a href="mailto:moveitwindows@gmail.com" style="color:var(--cyan)">moveitwindows@gmail.com</a>.</p>
+
+<h2>Children</h2>
+<p>Move It does not collect personal data, from children or anyone else.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new text and date will appear on this page. This is the only copy of the policy.</p></main>
 <footer><span>Move It · built by Aryan Gupta · free and open source</span>
 <nav><a href="features.html">Features</a><a href="download.html">Download</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="credits.html">Credits</a>
 <a href="https://github.com/Aryangupta-builds/Move-it/issues" target="_blank" rel="noopener">Report a bug</a>

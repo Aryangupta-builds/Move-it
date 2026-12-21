@@ -165,7 +165,7 @@ internal object ChatModeUi {
             .setPositiveButton("Turn on and save") { _, _ ->
                 val ad = e.text.toString(); val rl = r.text.toString(); val rem = remember.isChecked
                 Thread {
-                    val err = try { ChatRemote.armWith(a, peer, ad, rl); if (rem != ChatRemote.rememberSetup(a)) ChatRemote.setRemember(a, rem); null } catch (x: Exception) { x.message ?: "Not saved." }
+                    val err = try { ChatRemote.armWithSetup(a, peer, ad, rl, rem); null } catch (x: Exception) { x.message ?: "Not saved." }
                     a.runOnUiThread { if (err == null) done() else { toast(a, err); sheet(a, peer, ad, rl, done) } }   // the sheet opens again with the reason
                 }.start()
             }.setNegativeButton("Cancel", null).show()

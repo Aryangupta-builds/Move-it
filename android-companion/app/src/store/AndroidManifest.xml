@@ -12,6 +12,15 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
 
+    <!-- battery-optimisation exemption: Google Play only allows it for apps whose core function needs it. The store build opens the plain battery settings list instead (Distribution.batteryIntent) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+
+    <!-- used only by phone-to-phone migration and the whole-phone backup, which exist in the full build only.
+         READ_CONTACTS and GET_ACCOUNTS stay: "Scan this phone" sends contacts to a PC (asked when the person taps it) -->
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" tools:node="remove" />
+
     <!-- text messages (reading, default-SMS-app role, restoring) -->
     <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />

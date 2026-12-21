@@ -31,7 +31,7 @@ public sealed class QuickTunnel : IDisposable
         return null;
     }
 
-    public static bool Available => ExePath() != null;
+    public static bool Available => StoreEdition.Allows(StoreFeature.GlobalLink) && ExePath() != null;   // the Store edition never starts a downloaded helper program
 
     // a cloudflared left over from a crash of an earlier MOVE IT run (same file path only) is closed, so no old link stays alive
     public static void KillStale()

@@ -2,8 +2,10 @@
 'use strict';
 // Starts moveit-relay.js on a test port (no TLS) and checks matching, two-way copying, "nobody listening", bad input and limits. Run: node relay-selftest.js
 const net = require('net'); const { spawn } = require('child_process'); const path = require('path'); const crypto = require('crypto');
-const PORT = 50999; let failed = 0;
+let PORT; let failed = 0;   // PORT is picked at run time (see freePort)
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++; };
+// asks the OS for a free port on 127.0.0.1 (bind to port 0, read it, close again) so the test never collides with something already listening
+const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 const room = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // starts the relay and resolves when it says it is listening (no fixed waits)
 function startRelay(args) {
@@ -39,7 +41,7 @@ async function tlsCheck() {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moveit-relay-tls-'));
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
   } catch (e) { console.log('SKIP TLS checks (openssl not available)'); return; }
-  const TP = 50998;
+  const TP = await freePort();
   const rp = await startRelay(['--cert', path.join(dir, 'c.pem'), '--key', path.join(dir, 'k.pem'), '--port', String(TP), '--dial-wait', '1', '--per-ip', '3']);
   const open = (role, r) => new Promise((res, rej) => {
     const s = tls.connect({ port: TP, host: '127.0.0.1', rejectUnauthorized: false }, () => { s.write(JSON.stringify({ t: 'relay', v: 1, room: r, role }) + '\n'); });
@@ -67,7 +69,7 @@ async function tlsCheck() {
 }
 // SERVER ROOMS (Phase 8D): a host parks several "multi" listeners in one room, members dial the same room, every dialer gets its own pipe
 async function serverChecks() {
-  const SP = 50997;
+  const SP = await freePort();
   const rp = await startRelay(['--plain', '--port', String(SP), '--dial-wait', '1', '--per-ip', '4', '--server-per-ip', '12', '--pool-max', '3', '--room-pipes', '3']);
   const open = (hello) => new Promise((res, rej) => {
     const s = net.connect(SP, '127.0.0.1'); let buf = ''; const lines = []; const waiting = [];
@@ -136,6 +138,7 @@ function ipKeyCheck() {
 }
 (async () => {
   ipKeyCheck();
+  PORT = await freePort();
   const p = await startRelay(['--plain', '--port', String(PORT), '--dial-wait', '1', '--per-ip', '6']);
   try {
     const R = room('a|b');

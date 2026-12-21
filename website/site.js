@@ -41,9 +41,18 @@ window.moveitPage=function(){
     shots.forEach(function(s){var f=document.createElement('figure'),i=new Image();i.src=s.src;i.alt=s.alt||'';i.loading='lazy';f.appendChild(i);
       if(s.caption){var c=document.createElement('figcaption');c.textContent=s.caption;f.appendChild(c);}box.appendChild(f);});
     sec.hidden=false;}
-  // Downloads. Android: always the newest APK the build workflow commits to the repo.
+  // Downloads. Android and Windows: the signed files of the newest GitHub release (nothing is committed to the repo any more).
   // Windows: the installer of the newest GitHub release, as soon as one exists.
-  var APK='https://github.com/'+REPO+'/raw/main/Companion/MoveIt-Companion.apk';
+  var REL='https://github.com/'+REPO+'/releases';
+  var APK=REL+'/latest/download/MoveIt-Companion.apk';
+  // Google Play listing of the Android app. Leave EMPTY until the app is live on Play: the button then stays hidden and nothing points to a dead page.
+  // When it is live, put the full https://play.google.com/store/apps/details?id=com.moveit.companion address here (and nowhere else).
+  var PLAY_URL='';
+  if(PLAY_URL){
+    document.querySelectorAll('[data-play]').forEach(function(a){a.href=PLAY_URL;a.style.display='';});
+    document.querySelectorAll('[data-noplay]').forEach(function(e){e.style.display='none';});
+    document.querySelectorAll('[data-hasplay]').forEach(function(e){e.style.display='';});
+  }
   // Android tablets often ask for the desktop site and then call themselves "Linux" (not "Android"),
   // so any touch screen that is not Windows, Apple or ChromeOS counts as Android too.
   var ua=navigator.userAgent,uad=navigator.userAgentData;
@@ -64,6 +73,7 @@ window.moveitPage=function(){
   }
   function noWindows(){
     each('[data-ver]',function(e){e.textContent='not released yet';});
+    if(android)each('.st-hero .btn.p,.nav .dl,[data-apk]',function(a){a.href=REL;});   // no release yet: the releases page, not a dead link
     each('#release [data-win]',function(a){a.textContent='Windows app coming soon';});   // home page button stays "Download for Windows"
   }
   if(document.querySelector('[data-win],[data-ver]')){
@@ -73,6 +83,8 @@ window.moveitPage=function(){
       var win=exe.filter(function(a){return a.name==='MoveIt-Setup.exe';})[0]||exe[0];
       if(!win)return noWindows();
       each('[data-ver]',function(e){e.textContent=j.tag_name;});
+      var apk=(j.assets||[]).filter(function(a){return a.name==='MoveIt-Companion.apk';})[0];
+      if(apk)each('[data-apk]'+(android?',.st-hero .btn.p,.nav .dl':''),function(a){a.href=apk.browser_download_url;});
       each('[data-win]',function(a){a.textContent='Download for Windows';a.href=win.browser_download_url;});
     }).catch(function(){each('[data-ver]',function(e){e.textContent='see GitHub releases';});});
   }

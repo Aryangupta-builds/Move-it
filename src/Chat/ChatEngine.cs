@@ -339,7 +339,7 @@ public static partial class ChatEngine
     // the mode of a conversation (Local / Global / Auto, sealed in ChatRemote; a global default for the rest). A mode is a preference, never a permission: Global and Auto use the internet only while it is armed and the device allowed.
     static ChatLinkMode ModeFor(string peer) => ChatRemote.ModeOf(peer);
 
-    static async Task<Session> Connect(string peer, CancellationToken ct = default)
+    static async Task<Session> Connect(string peer, CancellationToken ct = default, ChatConnectGoal goal = ChatConnectGoal.Any)
     {
         var dev = ChatDevices.Get(peer);
         var devKey = (dev is { Approved: true } ? dev.PublicKey : ChatHost.ServerPeerKey(peer)) ?? throw new InvalidOperationException("This device is not paired.");
@@ -350,12 +350,15 @@ public static partial class ChatEngine
         var relayTo = serverRelay != null ? ChatRemote.ParseRelay(serverRelay) : ChatRemote.Allows(peer) ? ChatRemote.ParseRelay(ChatRemote.Relay) : null;   // the relay the person runs (Phase 9C), only when remote access is on and the device allowed (a group server's relay has its own rules)
         if (ips.Count == 0 && remoteTo == null && relayTo == null) throw new InvalidOperationException("No address is known for this device yet. Use \"Set address\", or open Messages on the other device and send from there first.");
         var globalOk = ChatRemote.Allows(peer) || serverRelay != null;   // "armed": remote access on and the device allowed (or a server relay)
-        var mode = serverRelay != null && !ChatRemote.Allows(peer) ? ChatLinkMode.Auto : ModeFor(peer);   // a group server's relay keeps its own rules: a Local mode of the direct chat does not switch it off
+        var mode = serverRelay != null && !ChatRemote.Allows(peer) ? ChatLinkMode.Auto : goal == ChatConnectGoal.GlobalOnly ? ChatLinkMode.Global : goal == ChatConnectGoal.LocalOnly ? ChatLinkMode.Local : ModeFor(peer);   // a group server's relay keeps its own rules: a Local mode of the direct chat does not switch it off
         var res = ChatTransportPolicy.Resolve(mode, globalOk, globalOk, false);
         ChatTransportKind last; lock (lastTransport) lastTransport.TryGetValue(peer, out last);
         if (last == ChatTransportKind.None) last = ChatRemote.LastTransportOf(peer);   // the sealed copy: the transport that worked last time starts first
-        var plan = ChatTransportPolicy.Plan(res, ips.Count > 0, remoteTo != null, relayTo != null, last);
-        if (plan.Count == 0) throw new InvalidOperationException("Could not reach the device. Chat must be open on it, on the same network.");
+        var plan = ChatTransportPolicy.PlanForGoal(goal, res, ips.Count > 0, remoteTo != null, relayTo != null, last);
+        if (plan.Count == 0)
+            throw new InvalidOperationException(goal == ChatConnectGoal.GlobalOnly ? (!res.AllowGlobal ? "Global is off for this device. Turn it on first." : "No address or relay is saved for this device.")
+                : goal == ChatConnectGoal.LocalOnly ? "No local address is known for this device yet."
+                : "Could not reach the device. Chat must be open on it, on the same network.");
         string? relayProblem = null, why = null;   // why = the readable reason of a handshake that failed (kept for the message when nothing wins)
         var all = CancellationTokenSource.CreateLinkedTokenSource(ct); all.CancelAfter(ChatTransportPolicy.ConnectCapMs);   // the whole connect is capped
         var tasks = new Task<(Session? S, ChatTransportKind K)>[plan.Count];
@@ -418,6 +421,8 @@ public static partial class ChatEngine
         if (win.S != null) { lock (lastTransport) lastTransport[peer] = win.K; return win.S; }
         if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
         if (why != null) throw new InvalidOperationException(why);
+        if (goal == ChatConnectGoal.GlobalOnly) throw new InvalidOperationException("Could not reach the device over Global." + (relayProblem != null ? " " + relayProblem : ""));
+        if (goal == ChatConnectGoal.LocalOnly) throw new InvalidOperationException("Could not reach the device on the local network.");
         throw new InvalidOperationException("Could not reach the device. Chat must be open on it, on the same network" + (remoteTo != null && res.AllowGlobal ? ", or at its remote address" : "") + (relayTo != null && res.AllowGlobal ? ", or through the relay. " + relayProblem : "."));
     }
 

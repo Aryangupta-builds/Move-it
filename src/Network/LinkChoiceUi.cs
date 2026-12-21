@@ -133,6 +133,7 @@ public sealed partial class MainWindow
 
     static async Task<bool> AllowCableFirewall()
     {
+        if (StoreEdition.IsStore) return false;   // Store edition: no netsh; Windows asks about the firewall by itself
         try
         {
             var psi = new System.Diagnostics.ProcessStartInfo("netsh",

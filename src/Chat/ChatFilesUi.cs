@@ -329,65 +329,198 @@ public sealed partial class MainWindow
     }
 
     Grid? chatViewer;
-    /// closes the full-window picture viewer (Esc, the X button and the mouse Back button also come here)
-    void CloseChatViewer() { if (chatViewer == null) return; RootGrid.Children.Remove(chatViewer); chatViewer = null; }
-
-    /// a picture over the whole window (Phase 4c): mouse wheel = zoom, drag = move a zoomed picture, double click = zoom in / out, Esc or X = close. Save only for a received picture; Open uses the Photos app or another viewer.
-    async Task ShowChatPicture(ChatFileRow r)
+    Microsoft.UI.Xaml.Controls.MediaPlayerElement? chatViewerVideo;
+    /// closes the full-window viewer (Esc, the X button and the mouse Back button also come here); a playing video is stopped first
+    void CloseChatViewer()
     {
-        var path = ChatFilePath(r);
-        if (path == null) { await Msg("Picture", "The picture is not on this laptop any more."); return; }
-        if (chatViewer != null) return;
-        BitmapImage? bi;
-        try { bi = await ChatBitmapFrom(await Task.Run(() => File.ReadAllBytes(path)), 2400); }
-        catch (Exception ex) { await Msg("Picture", ex.Message); return; }
-        if (bi == null) { await Msg("Picture", "This picture could not be shown."); return; }
-        if (chatViewer != null) return;
+        if (chatViewer == null) return;
+        try { if (chatViewerVideo != null) { chatViewerVideo.MediaPlayer?.Pause(); chatViewerVideo.Source = null; } } catch { }
+        chatViewerVideo = null;
+        RootGrid.Children.Remove(chatViewer); chatViewer = null;
+    }
 
-        var img = new Image { Source = bi, Stretch = Stretch.Uniform, RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5) };
-        var tf = new CompositeTransform(); img.RenderTransform = tf;
-        AutomationProperties.SetName(img, "Picture " + r.Name);
-        var host = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Padding = new Thickness(0, 56, 0, 8) };
-        host.Children.Add(img);
-        host.SizeChanged += (_, e) => host.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
-        void Limit()   // the picture cannot be dragged out of the window
+    static readonly HashSet<string> ChatVideoKinds = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".m4v", ".mov", ".mkv", ".avi", ".wmv", ".webm" };
+    static bool ChatIsVideo(string name) => ChatVideoKinds.Contains(System.IO.Path.GetExtension(name));
+
+    /// the type badge of a file card: PDF red, Word-like blue, sheets green, slides amber, anything else grey
+    static (string Label, string Color) ChatBadgeOf(string name)
+    {
+        var e = System.IO.Path.GetExtension(name).TrimStart('.').ToUpperInvariant();
+        var label = e.Length == 0 ? "FILE" : e.Length > 4 ? e.Substring(0, 4) : e;
+        var color = e switch
         {
-            var mx = host.ActualWidth * (tf.ScaleX - 1) / 2; var my = host.ActualHeight * (tf.ScaleY - 1) / 2;
-            tf.TranslateX = Math.Clamp(tf.TranslateX, -mx, mx); tf.TranslateY = Math.Clamp(tf.TranslateY, -my, my);
+            "PDF" => "#E5484D",
+            "DOC" or "DOCX" or "ODT" or "RTF" or "TXT" => "#2E8BD6",
+            "XLS" or "XLSX" or "CSV" or "ODS" => "#1FA855",
+            "PPT" or "PPTX" or "KEY" or "ODP" => "#E8A33A",
+            "ZIP" or "RAR" or "7Z" => "#8E6B3E",
+            "MP4" or "MKV" or "MOV" or "AVI" or "WEBM" or "M4V" or "WMV" => "#6B5CE0",
+            "MP3" or "WAV" or "FLAC" or "M4A" or "OGG" => "#E5703A",
+            _ => "#6B7780"
+        };
+        return (label, color);
+    }
+
+    /// a larger first page / frame for the viewer (the bubble keeps a small one)
+    async Task<BitmapImage?> ChatBigPreview(string path)
+    {
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            if (System.IO.Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                var pdf = await Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file);
+                using var page = pdf.GetPage(0);
+                using var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                await page.RenderToStreamAsync(ms, new Windows.Data.Pdf.PdfPageRenderOptions { DestinationWidth = 1400 });
+                ms.Seek(0);
+                var bi = new BitmapImage(); await bi.SetSourceAsync(ms); return bi;
+            }
+            using var th = await file.GetThumbnailAsync(ThumbnailMode.SingleItem, 1200);
+            if (th != null && th.Type == ThumbnailType.Image && th.Size > 0) { var bi = new BitmapImage(); await bi.SetSourceAsync(th); return bi; }
         }
-        void Zoom(double to) { to = Math.Clamp(to, 1, 8); tf.ScaleX = tf.ScaleY = to; Limit(); }
-        host.PointerWheelChanged += (_, e) => { var d = e.GetCurrentPoint(host).Properties.MouseWheelDelta; Zoom(tf.ScaleX * (d > 0 ? 1.15 : 1 / 1.15)); e.Handled = true; };
-        host.DoubleTapped += (_, e) => { if (tf.ScaleX > 1) { tf.TranslateX = tf.TranslateY = 0; Zoom(1); } else Zoom(2.5); e.Handled = true; };
-        Windows.Foundation.Point? last = null;
-        host.PointerPressed += (_, e) => { if (tf.ScaleX > 1) { last = e.GetCurrentPoint(host).Position; host.CapturePointer(e.Pointer); } };
-        host.PointerMoved += (_, e) => { if (last is { } l) { var q = e.GetCurrentPoint(host).Position; tf.TranslateX += q.X - l.X; tf.TranslateY += q.Y - l.Y; last = q; Limit(); } };
-        host.PointerReleased += (_, e) => { last = null; host.ReleasePointerCaptures(); };
-        host.PointerCanceled += (_, _) => last = null;
+        catch { }
+        return null;
+    }
 
-        Button Round(string glyph, string name, Func<Task> act)
+    /// what pressing a file in the conversation does: a picture, a video and a document with a preview open in Move It's own viewer; anything else opens in its own app
+    Task ChatOpenAny(ChatFileRow r)
+    {
+        if (!r.OneView && (ChatIsImage(r.Name) || ChatIsVideo(r.Name) || r.Preview != null)) return ShowChatPicture(r);
+        return ChatOpenFile(r);
+    }
+
+    /// the full-window viewer. Pictures and videos of the conversation can be stepped through (arrow keys or the side buttons). A picture: mouse wheel = zoom, drag = move, double click = zoom in / out.
+    /// A video plays in place with the usual controls. A PDF or Office document shows its first page, with Open for the whole file. Esc, X, a click on the empty space = close. Save only for a received file.
+    async Task ShowChatPicture(ChatFileRow first)
+    {
+        if (chatViewer != null) return;
+        var path0 = ChatFilePath(first);
+        if (path0 == null) { await Msg("File", "The file is not on this laptop any more."); return; }
+
+        // the pictures and videos that can be stepped through, oldest first (a one-view picture never joins them)
+        var strip = new List<ChatFileRow>();
+        if (!first.OneView && (ChatIsImage(first.Name) || ChatIsVideo(first.Name)))
+            strip = chatFileRows.Values.Where(x => x.Peer == first.Peer && !x.OneView && (ChatIsImage(x.Name) || ChatIsVideo(x.Name)) && ChatFilePath(x) != null).OrderBy(x => x.Ts).ToList();
+        if (strip.Count == 0) strip.Add(first);
+        int at = Math.Max(0, strip.IndexOf(first));
+        var cur = first;
+
+        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+        var soft = new SolidColorBrush(Windows.UI.Color.FromArgb(0xB3, 255, 255, 255));
+        var clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        var stage = new Grid { Padding = new Thickness(0, 64, 0, 12) };
+
+        Button Round(string glyph, string name, Func<Task> act, double size = 40, byte fill = 0)
         {
-            var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 16 }, Width = 40, Height = 40, Padding = new Thickness(0), CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 255, 255, 255)), Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), BorderThickness = new Thickness(0) };
+            var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 16 }, Width = size, Height = size, Padding = new Thickness(0), CornerRadius = new CornerRadius(size / 2), Background = fill == 0 ? clear : new SolidColorBrush(Windows.UI.Color.FromArgb(fill, 255, 255, 255)), Foreground = white, BorderThickness = new Thickness(0) };
             AutomationProperties.SetName(b, name); ToolTipService.SetToolTip(b, name);
             b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("File", ex.Message); } };
             return b;
         }
+
+        // top bar: name and who / when on the left, "3 / 12" and the actions on the right
+        var titleText = new TextBlock { FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = white, TextTrimming = TextTrimming.CharacterEllipsis };
+        var subText = new TextBlock { FontSize = 12, Foreground = soft, TextTrimming = TextTrimming.CharacterEllipsis };
+        var posText = new TextBlock { FontSize = 12, Foreground = soft, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; names.Children.Add(titleText); names.Children.Add(subText);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var save = Round("\uE896", "Save", () => ChatSaveFile(cur));
+        var openOut = Round("\uE8A7", "Open in another app", () => ChatOpenFile(cur));
         var close = Round("\uE711", "Close (Esc)", () => { CloseChatViewer(); return Task.CompletedTask; });
-        var bar = new Grid { Height = 48, Padding = new Thickness(12, 0, 150, 0), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Top, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x99, 0, 0, 0)) };
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        actions.Children.Add(save); actions.Children.Add(openOut); actions.Children.Add(close);
+        var bar = new Grid { Height = 60, Padding = new Thickness(16, 0, 12, 0), ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Top };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = new TextBlock { Text = r.Name, FontSize = 15, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
-        Grid.SetColumn(title, 1); bar.Children.Add(close); bar.Children.Add(title);
-        if (r.Incoming) { var save = Round("\uE896", "Save", () => ChatSaveFile(r)); Grid.SetColumn(save, 2); bar.Children.Add(save); }
-        var open = Round("\uE8A7", "Open in another app", () => ChatOpenFile(r)); Grid.SetColumn(open, 3); bar.Children.Add(open);
+        Grid.SetColumn(names, 0); Grid.SetColumn(posText, 1); Grid.SetColumn(actions, 2);
+        bar.Children.Add(names); bar.Children.Add(posText); bar.Children.Add(actions);
 
-        var overlay = new Grid { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFA, 0, 0, 0)), RequestedTheme = ElementTheme.Dark };
-        overlay.Children.Add(host); overlay.Children.Add(bar);
+        Button prev = null!, next = null!;
+        Task Step(int d)
+        {
+            var to = at + d; if (to < 0 || to >= strip.Count) return Task.CompletedTask;
+            at = to; return Load(strip[at]);
+        }
+        prev = Round("\uE76B", "Previous", () => Step(-1), 46, 0x26); prev.HorizontalAlignment = HorizontalAlignment.Left; prev.VerticalAlignment = VerticalAlignment.Center; prev.Margin = new Thickness(16, 0, 0, 0);
+        next = Round("\uE76C", "Next", () => Step(1), 46, 0x26); next.HorizontalAlignment = HorizontalAlignment.Right; next.VerticalAlignment = VerticalAlignment.Center; next.Margin = new Thickness(0, 0, 16, 0);
+
+        Grid ZoomHost(BitmapImage bi, string label, bool document)
+        {
+            var img = new Image { Source = bi, Stretch = Stretch.Uniform, RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5) };
+            var tf = new CompositeTransform(); img.RenderTransform = tf;
+            AutomationProperties.SetName(img, label);
+            var host = new Grid { Background = clear, Padding = new Thickness(72, 0, 72, 0) };
+            host.Children.Add(img);
+            host.SizeChanged += (_, e) => host.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
+            void Limit() { var mx = host.ActualWidth * (tf.ScaleX - 1) / 2; var my = host.ActualHeight * (tf.ScaleY - 1) / 2; tf.TranslateX = Math.Clamp(tf.TranslateX, -mx, mx); tf.TranslateY = Math.Clamp(tf.TranslateY, -my, my); }
+            void Zoom(double to) { to = Math.Clamp(to, 1, 8); tf.ScaleX = tf.ScaleY = to; Limit(); }
+            host.PointerWheelChanged += (_, e) => { var d = e.GetCurrentPoint(host).Properties.MouseWheelDelta; Zoom(tf.ScaleX * (d > 0 ? 1.15 : 1 / 1.15)); e.Handled = true; };
+            host.DoubleTapped += (_, e) => { if (tf.ScaleX > 1) { tf.TranslateX = tf.TranslateY = 0; Zoom(1); } else Zoom(2.5); e.Handled = true; };
+            host.Tapped += (_, e) => { if (!ReferenceEquals(e.OriginalSource, img) && tf.ScaleX <= 1) CloseChatViewer(); };   // the empty space around the picture closes the viewer; the picture itself does not
+            Windows.Foundation.Point? last = null;
+            host.PointerPressed += (_, e) => { if (tf.ScaleX > 1) { last = e.GetCurrentPoint(host).Position; host.CapturePointer(e.Pointer); } };
+            host.PointerMoved += (_, e) => { if (last is { } l) { var q = e.GetCurrentPoint(host).Position; tf.TranslateX += q.X - l.X; tf.TranslateY += q.Y - l.Y; last = q; Limit(); } };
+            host.PointerReleased += (_, e) => { last = null; host.ReleasePointerCaptures(); };
+            host.PointerCanceled += (_, _) => last = null;
+            if (document)
+            {
+                var go = new Button { Content = "Open the whole file", CornerRadius = new CornerRadius(20), Padding = new Thickness(18, 8, 18, 8), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 6), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 255, 255, 255)), Foreground = white, BorderThickness = new Thickness(0) };
+                var shown = cur; go.Click += async (_, _) => { try { await ChatOpenFile(shown); } catch (Exception ex) { await Msg("File", ex.Message); } };
+                host.Children.Add(go); img.Margin = new Thickness(0, 0, 0, 48);
+            }
+            return host;
+        }
+
+        async Task Load(ChatFileRow row)
+        {
+            cur = row;
+            try { if (chatViewerVideo != null) { chatViewerVideo.MediaPlayer?.Pause(); chatViewerVideo.Source = null; } } catch { }
+            chatViewerVideo = null; stage.Children.Clear();
+            var path = ChatFilePath(row);
+            titleText.Text = row.OneView ? "One-view picture" : row.Name;
+            subText.Text = (row.Incoming ? "Received" : "Sent by you") + "  ·  " + ChatTime(row.Ts) + "  ·  " + ChatFileSize(row.Size);
+            posText.Text = strip.Count > 1 ? (at + 1) + " / " + strip.Count : "";
+            save.Visibility = row.Incoming ? Visibility.Visible : Visibility.Collapsed;
+            prev.Visibility = at > 0 ? Visibility.Visible : Visibility.Collapsed;
+            next.Visibility = at < strip.Count - 1 ? Visibility.Visible : Visibility.Collapsed;
+            if (path == null) { stage.Children.Add(new TextBlock { Text = "The file is not on this laptop any more.", Foreground = soft, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }); return; }
+            if (ChatIsVideo(row.Name) && !row.OneView)
+            {
+                var player = new Microsoft.UI.Xaml.Controls.MediaPlayerElement { AreTransportControlsEnabled = true, AutoPlay = true, Stretch = Stretch.Uniform, Margin = new Thickness(72, 0, 72, 0) };
+                player.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(path));
+                AutomationProperties.SetName(player, "Video " + row.Name);
+                chatViewerVideo = player; stage.Children.Add(player);
+                return;
+            }
+            if (ChatIsImage(row.Name))
+            {
+                BitmapImage? bi = null;
+                try { bi = await ChatBitmapFrom(await Task.Run(() => File.ReadAllBytes(path)), 2400); } catch (Exception ex) { await Msg("Picture", ex.Message); }
+                if (!ReferenceEquals(cur, row)) return;   // the person stepped on while it loaded
+                if (bi == null) { stage.Children.Add(new TextBlock { Text = "This picture could not be shown.", Foreground = soft, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }); return; }
+                stage.Children.Add(ZoomHost(bi, "Picture " + row.Name, false));
+                return;
+            }
+            var big = await ChatBigPreview(path) ?? row.Preview;
+            if (!ReferenceEquals(cur, row)) return;
+            if (big == null) { stage.Children.Add(new TextBlock { Text = "No preview for this file. Use Open.", Foreground = soft, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }); return; }
+            stage.Children.Add(ZoomHost(big, "Preview of " + row.Name, true));
+        }
+
+        var overlay = new Grid { Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFA, 0x0B, 0x0C, 0x0C)), RequestedTheme = ElementTheme.Dark, Opacity = 0, OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(160) } };
+        overlay.Children.Add(stage); overlay.Children.Add(bar); overlay.Children.Add(prev); overlay.Children.Add(next);
+        overlay.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Windows.System.VirtualKey.Left) { e.Handled = true; await Step(-1); }
+            else if (e.Key == Windows.System.VirtualKey.Right) { e.Handled = true; await Step(1); }
+        };
         Canvas.SetZIndex(overlay, 100);
         chatViewer = overlay;
         RootGrid.Children.Add(overlay);
+        overlay.Opacity = 1;
         close.Focus(FocusState.Programmatic);
+        await Load(first);
     }
 
     /// a small action inside a bubble (not a wide button)
@@ -396,7 +529,7 @@ public sealed partial class MainWindow
         var b = new Button
         {
             Content = text, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 5, 12, 5), MinHeight = 0,
-            Background = mine ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 255, 255, 255)) : ChatPChip, Foreground = mine ? ChatPWhite : ChatPAccent, BorderThickness = new Thickness(0)
+            Background = mine ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x26, 0, 0, 0)) : ChatPChip, Foreground = ChatPAccent, BorderThickness = new Thickness(0)
         };
         b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("File", ex.Message); } };
         return b;
@@ -440,18 +573,29 @@ public sealed partial class MainWindow
                 var pframe = new Border { Width = 260, Height = 150, CornerRadius = new CornerRadius(10), Background = new ImageBrush { ImageSource = r.Preview, Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top } };
                 var pbtn = new Button { Content = pframe, Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), CornerRadius = new CornerRadius(10), HorizontalAlignment = HorizontalAlignment.Left };
                 AutomationProperties.SetName(pbtn, "Preview of " + r.Name + ". Press to open the file.");
-                pbtn.Click += async (_, _) => { try { await ChatOpenFile(r); } catch (Exception ex) { await Msg("File", ex.Message); } };
+                pbtn.Click += async (_, _) => { try { await ChatOpenAny(r); } catch (Exception ex) { await Msg("File", ex.Message); } };
+                if (ChatIsVideo(r.Name))   // a round play mark on the first frame of a video
+                {
+                    pbtn.Content = null; var pg = new Grid(); pg.Children.Add(pframe);
+                    var play = new Grid { Width = 46, Height = 46, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+                    play.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 46, Height = 46, Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(0xB3, 0, 0, 0)) });
+                    play.Children.Add(new FontIcon { Glyph = "\uE768", FontSize = 18, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+                    pg.Children.Add(play); pbtn.Content = pg;
+                }
                 stack.Children.Add(pbtn);
             }
             var head = new Grid { ColumnSpacing = 12 };
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var glyph = r.OneView ? "\uE7B3" : ChatIsImage(r.Name) ? "\uE91B" : "\uE8A5";
+            var badge = r.OneView || ChatIsImage(r.Name) ? ((string Label, string Color)?)null : ChatBadgeOf(r.Name);
             var tile = new Border
             {
                 Width = 44, Height = 44, CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Top,
-                Background = mine ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 255, 255, 255)) : ChatPChip,
-                Child = new FontIcon { Glyph = glyph, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                Background = badge is { } bd ? ChatRgb(bd.Color) : ChatPChip,
+                Child = badge is { } bl
+                    ? new TextBlock { Text = bl.Label, FontSize = bl.Label.Length > 3 ? 10 : 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    : new FontIcon { Glyph = glyph, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
             };
             var tx = new StackPanel { Spacing = 2 };
             tx.Children.Add(new TextBlock { Text = r.OneView ? "One-view picture" : r.Name, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -486,7 +630,7 @@ public sealed partial class MainWindow
         }
         else if (r.Incoming && r.State == "received" && !r.OneView)
         {
-            if (thumb == null) chips.Children.Add(ChatFileChip("Open", mine, () => ChatIsImage(r.Name) ? ShowChatPicture(r) : ChatOpenFile(r)));
+            if (thumb == null) chips.Children.Add(ChatFileChip("Open", mine, () => ChatOpenAny(r)));
             chips.Children.Add(ChatFileChip("Save", mine, () => ChatSaveFile(r)));
             chips.Children.Add(ChatFileChip("Show in folder", mine, () => { if (ChatFilePath(r) is { } f) ChatShowInFolder(f); else ChatShowInFolder(ChatEngine.ReceivedDir); return Task.CompletedTask; }));
         }

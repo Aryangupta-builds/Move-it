@@ -247,19 +247,47 @@ internal object ChatRemote {
         return GoGlobalResult.Armed
     }
 
-    /** the compact sheet's Save: arm (when off), allow [peer] with [address] and set [relay] (either may be empty, not both). Throws a readable reason. */
-    fun armWith(c: Context, peer: String, address: String, relay: String, minutes: Int = 0) {
+    /**
+     * the compact sheet's Save, ALL OR NOTHING: arm (when off), allow [peer] with [address], set [relay] and apply [remember] in one step. Either may be empty, not both. Throws a readable reason.
+     * Everything is sealed first and written in ONE commit; on ANY failure (a bad value, a locked key, a write error) the whole state goes back to exactly what it was before the call,
+     * so Cancel afterwards can never leave Global armed or the device allowed.
+     */
+    fun armWithSetup(c: Context, peer: String, address: String, relay: String, remember: Boolean, minutes: Int = 0) {
         val a = address.trim(); val r = relay.trim()
         check(a.isNotEmpty() || r.isNotEmpty()) { "Type an address or a relay first." }
         require(a.isEmpty() || parse(a) != null) { "Enter an address like name.example.com:50621 or 203.0.113.5:50621." }
         require(r.isEmpty() || parseRelay(r) != null) { "Enter a relay like relay.example.com:$DEFAULT_RELAY_PORT." }
-        val m = if (minutes > 0) minutes else armMinutes(c)
-        var armedHere = false
+        val m = (if (minutes > 0) minutes else armMinutes(c)).coerceIn(1, 1440)
+        val wasOn = enabled(c)
+        val p = prefs(c)
+        val sEnabled = p.getBoolean("enabled", false); val sFiles = p.getBoolean("files", false); val sUpnp = p.getBoolean("upnp", false); val sUntil = p.getLong("until", 0L)
+        val sPeers = p.getString("peers", null); val sRelay = p.getString("relay", null); val sP11 = p.getString("p11", null)   // the snapshot: what is stored right now
         try {
-            if (!enabled(c)) { setEnabled(c, true, m); armedHere = true }
-            allow(c, peer, a)
-            if (r.isNotEmpty()) setRelay(c, r)
-        } catch (e: Exception) { if (armedHere) try { setEnabled(c, false) } catch (x: Exception) { }; throw e }
+            val pe = peers(c).put(peer, a)
+            val o = p11(c)
+            if (!wasOn) o.put("lastMinutes", m)
+            o.put("remember", remember)
+            if (remember) {
+                val saved = JSONObject()
+                for (k in pe.keys()) { val v = pe.optString(k, ""); if (v.isNotEmpty()) saved.put(k, v) }
+                o.put("saved", saved); o.put("savedRelay", r.ifEmpty { relayStored(c) })
+            } else { o.remove("saved"); o.remove("savedRelay") }   // Forget: nothing of the setup stays on this phone
+            val e = p.edit()
+            if (!wasOn) e.putBoolean("enabled", true).putBoolean("files", false).putBoolean("upnp", false).putLong("until", System.currentTimeMillis() + m * 60_000L)   // files over Global and UPnP start OFF after every arm
+            e.putString("peers", ChatVault.sealToText("remote", "peers", pe.toString()))   // sealing throws (and nothing was written) when the key is locked
+            if (r.isNotEmpty()) e.putString("relay", ChatVault.sealToText("remote", "relay", r))
+            e.putString("p11", ChatVault.sealToText("remote", "p11", o.toString()))
+            check(e.commit()) { "Not saved." }
+        } catch (x: Exception) {
+            val e = p.edit().putBoolean("enabled", sEnabled).putBoolean("files", sFiles).putBoolean("upnp", sUpnp).putLong("until", sUntil)
+            if (sPeers != null) e.putString("peers", sPeers) else e.remove("peers")
+            if (sRelay != null) e.putString("relay", sRelay) else e.remove("relay")
+            if (sP11 != null) e.putString("p11", sP11) else e.remove("p11")
+            if (!e.commit()) p.edit().putBoolean("enabled", false).putBoolean("files", false).putBoolean("upnp", false).putLong("until", 0L).apply()   // never fail open
+            arm(c)
+            throw x
+        }
+        arm(c); onChange?.invoke()
     }
 
     /** after an expiry: arm again for the same duration (peers and the relay were kept). Explicit, one tap; files over remote and UPnP start OFF again. */

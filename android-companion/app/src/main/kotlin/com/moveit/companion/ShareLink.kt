@@ -1222,7 +1222,7 @@ class ShareLinkScreen(private val a: MainActivity) {
         batteryAsked = true
         a.showSheet("Keep the link running", "Battery saving on some phones stops sharing when the screen is off. Allow Move It to work in the background so the link keeps working.",
             listOf(Triple("Allow, then share", true, {
-                try { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + a.packageName))) }
+                try { a.startActivity(Distribution.batteryIntent(a.packageName)) }
                 catch (e: Exception) { try { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (x: Exception) { } }
                 go(local)
             }), Triple("Share anyway", false, { go(local) }), Triple("Cancel", false, { })))

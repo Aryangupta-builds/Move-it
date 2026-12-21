@@ -13,6 +13,8 @@ package com.moveit.companion
  */
 enum class ChatLinkMode { Local, Global, Auto }
 enum class ChatTransportKind { None, Local, Remote, Relay }
+/** What a connect is FOR. Any = race every allowed path (normal connect). LocalOnly / GlobalOnly = the one-tap swap: only that side is dialled, so a session of the wrong kind can never be created. */
+enum class ChatConnectGoal { Any, LocalOnly, GlobalOnly }
 
 data class ChatModeResolution(val allowLocal: Boolean, val allowGlobal: Boolean, val globalFirst: Boolean, val reason: String)
 data class ChatAttempt(val kind: ChatTransportKind, val startDelayMs: Int, val timeoutMs: Int)
@@ -64,6 +66,29 @@ object ChatTransportPolicy {
         if (r.globalFirst) order = order.sortedBy { if (it.first == ChatTransportKind.Local) 1 else 0 }.toMutableList()   // stable: the internet paths lead, Local is the safety net
         val li = order.indexOfFirst { it.first == lastUsed }
         if (li > 0) { val x = order.removeAt(li); order.add(0, x) }   // the winner of last time first
+        return stagger(order)
+    }
+
+    /**
+     * Plan for a connect with a goal. Any = plan(). LocalOnly = Local and nothing else. GlobalOnly = Remote and Relay only (never Local), and only if the resolution allows Global; no candidate = empty plan.
+     * lastUsed only reorders what the goal already allows: it never pulls a disallowed transport into a forced plan.
+     */
+    fun planForGoal(goal: ChatConnectGoal, r: ChatModeResolution, hasLocal: Boolean, hasRemote: Boolean, hasRelay: Boolean, lastUsed: ChatTransportKind = ChatTransportKind.None): List<ChatAttempt> {
+        if (goal == ChatConnectGoal.Any) return plan(r, hasLocal, hasRemote, hasRelay, lastUsed)
+        val order = mutableListOf<Pair<ChatTransportKind, Int>>()
+        if (goal == ChatConnectGoal.LocalOnly) {
+            if (r.allowLocal && hasLocal) order.add(ChatTransportKind.Local to LOCAL_CONNECT_MS)
+            return stagger(order)
+        }
+        if (!r.allowGlobal) return emptyList()
+        if (hasRemote) order.add(ChatTransportKind.Remote to REMOTE_CONNECT_MS)
+        if (hasRelay) order.add(ChatTransportKind.Relay to RELAY_OVERALL_MS)
+        val li = order.indexOfFirst { it.first == lastUsed }
+        if (li > 0) { val x = order.removeAt(li); order.add(0, x) }   // Remote before Relay unless the last winner was the relay
+        return stagger(order)
+    }
+
+    private fun stagger(order: List<Pair<ChatTransportKind, Int>>): List<ChatAttempt> {
         val plan = ArrayList<ChatAttempt>()
         var delay = 0
         for (i in order.indices) {

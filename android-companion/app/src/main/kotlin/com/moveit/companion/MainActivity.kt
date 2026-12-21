@@ -3063,7 +3063,7 @@ class MainActivity : Activity() {
             ChatSheet.Builder(this).setTitle("Keep transfers running")
                 .setMessage("Allow Move It to work in the background, so a long transfer does not stop when the screen turns off.")
                 .setPositiveButton("Allow") { _, _ ->
-                    try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                    try { startActivity(Distribution.batteryIntent(packageName)) }
                     catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (x: Exception) { } }
                 }
                 .setNegativeButton("Not now", null).show()

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Template for the Microsoft Store edition. Do NOT edit Package.appxmanifest at the repo root: it is generated from this file by
+     tools/store_manifest.py (values come from STORE_IDENTITY_NAME, STORE_PUBLISHER_DN, STORE_PUBLISHER_DISPLAY_NAME; the version from MoveIt.csproj).
+     The three values are given by Microsoft Partner Center once the app name is reserved. They are never guessed here. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop rescap">
+
+  <Identity Name="{{IDENTITY_NAME}}" Publisher="{{PUBLISHER_DN}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Move It</DisplayName>
+    <PublisherDisplayName>{{PUBLISHER_DISPLAY_NAME}}</PublisherDisplayName>
+    <Logo>StoreAssets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
+      <uap:VisualElements
+        DisplayName="Move It"
+        Description="Move your files, apps and settings between PCs and phones, on your own network."
+        BackgroundColor="transparent"
+        Square150x150Logo="StoreAssets\Square150x150Logo.png"
+        Square44x44Logo="StoreAssets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="StoreAssets\Wide310x150Logo.png" Square71x71Logo="StoreAssets\SmallTile.png" Square310x310Logo="StoreAssets\LargeTile.png" />
+        <uap:SplashScreen Image="StoreAssets\SplashScreen.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Start with Windows: replaces the HKCU Run registry value of the direct build. Off until the person turns it on in Move It
+             (StartupReg in src/App/Startup.cs uses this TaskId). -->
+        <desktop:Extension Category="windows.startupTask" Executable="MoveIt.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="MoveItStartup" Enabled="false" DisplayName="Move It" />
+        </desktop:Extension>
+        <!-- Explorer right-click menu ("Send with Move It"): NOT in the Store edition. A packaged menu entry needs a separate shell-extension
+             (IExplorerCommand) component; the direct installer registers the classic menu instead. See docs/store/STORE_EDITION.md. -->
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- internetClient: outgoing connections to the internet (Global Chat through a relay the person runs, Web Chat/Share when the person opens it
+         from outside, and the optional "Report a problem" link opens in the browser, not in the app). No incoming internet connections. -->
+    <Capability Name="internetClient" />
+    <!-- privateNetworkClientServer: talk to the other device on the home / office network and listen for it (transfer 50507, chat 50621, web share). -->
+    <Capability Name="privateNetworkClientServer" />
+    <!-- runFullTrust: Move It is a desktop (WinUI 3) program that reads and writes the folders the person picks, so it runs as a full-trust packaged app.
+         It never asks for administrator permission in the Store edition. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

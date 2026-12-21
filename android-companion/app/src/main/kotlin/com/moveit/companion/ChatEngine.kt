@@ -476,7 +476,7 @@ object ChatEngine {
     // the mode of a conversation (Local / Global / Auto, sealed in ChatRemote). A mode is a preference, never a permission: Global and Auto use the internet only while it is armed and the device allowed.
     private fun modeFor(peer: String): ChatLinkMode = app?.let { ChatRemote.modeOf(it, peer) } ?: ChatLinkMode.Auto
 
-    private fun connect(c: Context, peer: String, cancel: java.util.concurrent.atomic.AtomicBoolean? = null): Session {
+    private fun connect(c: Context, peer: String, cancel: java.util.concurrent.atomic.AtomicBoolean? = null, goal: ChatConnectGoal = ChatConnectGoal.Any): Session {
         val dev = ChatDevices.get(c, peer)
         val devKey: String = if (dev != null && dev.approved) dev.publicKey else (ChatHost.serverPeerKey(c, peer) ?: throw IllegalStateException("This device is not paired."))
         val ips = ChatNet.order(ChatPeers.ips(c, peer)).filter { ChatPairNet.isPrivateIp(it) }   // addresses inside one of our networks first, wired before wireless
@@ -485,11 +485,17 @@ object ChatEngine {
         val relayTo = if (serverRelay != null) ChatRemote.parseRelay(serverRelay) else if (ChatRemote.allows(c, peer)) ChatRemote.parseRelay(ChatRemote.relay(c)) else null   // the relay the person runs (Phase 9C), only when remote access is on AND this device was allowed
         check(ips.isNotEmpty() || remoteTo != null || relayTo != null) { "No address is known for this device yet. Use \"Set address\", or open Messages on the other device and send from there first." }
         val globalOk = ChatRemote.allows(c, peer) || serverRelay != null   // "armed": remote access on and the device allowed (or a server relay)
-        val mode = if (serverRelay != null && !ChatRemote.allows(c, peer)) ChatLinkMode.Auto else modeFor(peer)   // a group server's relay keeps its own rules: a Local mode of the direct chat does not switch it off
+        val mode = if (serverRelay != null && !ChatRemote.allows(c, peer)) ChatLinkMode.Auto else when (goal) { ChatConnectGoal.GlobalOnly -> ChatLinkMode.Global; ChatConnectGoal.LocalOnly -> ChatLinkMode.Local; else -> modeFor(peer) }   // a group server's relay keeps its own rules: a Local mode of the direct chat does not switch it off
         val res = ChatTransportPolicy.resolve(mode, globalOk, globalOk, false)
         val last = (synchronized(lastTransport) { lastTransport[peer] } ?: ChatTransportKind.None).let { if (it == ChatTransportKind.None) ChatRemote.lastTransportOf(c, peer) else it }   // the sealed copy: the transport that worked last time starts first
-        val plan = ChatTransportPolicy.plan(res, ips.isNotEmpty(), remoteTo != null, relayTo != null, last)
-        check(plan.isNotEmpty()) { "Could not reach the device. Chat must be open on it, on the same network." }
+        val plan = ChatTransportPolicy.planForGoal(goal, res, ips.isNotEmpty(), remoteTo != null, relayTo != null, last)
+        check(plan.isNotEmpty()) {
+            when (goal) {
+                ChatConnectGoal.GlobalOnly -> if (!res.allowGlobal) "Global is off for this device. Turn it on first." else "No address or relay is saved for this device."
+                ChatConnectGoal.LocalOnly -> "No local address is known for this device yet."
+                else -> "Could not reach the device. Chat must be open on it, on the same network."
+            }
+        }
         val started = System.currentTimeMillis()
         val won = java.util.concurrent.atomic.AtomicBoolean(false)         // the first authenticated session sets it; later ones are closed
         val stopAll = java.util.concurrent.atomic.AtomicBoolean(false)     // the race is over (or the whole connect ran out of time)
@@ -561,6 +567,8 @@ object ChatEngine {
         for (x in socks) try { x.close() } catch (e: Exception) { }
         while (true) { val r = results.poll() ?: break; r.first?.close() }
         why.get()?.let { throw IllegalStateException(it) }
+        if (goal == ChatConnectGoal.GlobalOnly) throw IllegalStateException("Could not reach the device over Global." + (if (relayProblem.get().isNotEmpty()) " ${relayProblem.get()}" else ""))
+        if (goal == ChatConnectGoal.LocalOnly) throw IllegalStateException("Could not reach the device on the local network.")
         throw IllegalStateException("Could not reach the device. Chat must be open on it, on the same network" + (if (remoteTo != null && res.allowGlobal) ", or at its remote address" else "") + (if (relayTo != null && res.allowGlobal) ", or through the relay. ${relayProblem.get()}" else "."))
     }
 
@@ -1370,13 +1378,15 @@ object ChatEngine {
             ChatRemote.setMode(c, peer, to)
             val live = transportOf(peer)
             if (if (to == ChatLinkMode.Local) live == ChatTransportKind.Local else ChatTransportPolicy.isGlobal(live)) return null   // already there
-            val n = try { connect(c, peer, null) } catch (e: Exception) { ChatRemote.setMode(c, peer, before); return friendly(e) }
+            // The goal makes connect dial ONLY the requested side: GlobalOnly never dials Local (even if Local won last time), LocalOnly never dials Remote or Relay.
+            // So a session of the wrong kind cannot be created, and closing a "wrong" session (which the peer may already have adopted as its live one) never happens.
+            val n = try { connect(c, peer, null, if (to == ChatLinkMode.Local) ChatConnectGoal.LocalOnly else ChatConnectGoal.GlobalOnly) } catch (e: Exception) { ChatRemote.setMode(c, peer, before); return friendly(e) + (if (to == ChatLinkMode.Local) " Staying on Global." else " Staying on Local.") }
             val got = n.kind
-            if (if (to == ChatLinkMode.Local) got != ChatTransportKind.Local else !ChatTransportPolicy.isGlobal(got)) {
-                n.close(); ChatRemote.setMode(c, peer, before)   // the other path answered first (Global keeps Local as its safety net): not what was asked, so nothing changes
+            if (if (to == ChatLinkMode.Local) got != ChatTransportKind.Local else !ChatTransportPolicy.isGlobal(got)) {   // cannot happen with a forced plan; kept as a guard
+                n.close(); ChatRemote.setMode(c, peer, before)
                 return if (to == ChatLinkMode.Local) "Could not reach the device on the local network. Staying on Global." else "Could not reach the device over Global. Staying on Local."
             }
-            if (!replaceSession(c, peer, n)) { n.close(); ChatRemote.setMode(c, peer, before); return "The connection changed. Try again." }
+            if (!replaceSession(c, peer, n)) { n.close(); ChatRemote.setMode(c, peer, before); return "The connection changed. Try again." }   // the old session is closed (and a file interrupted) only inside replaceSession, after this one is authenticated
             return null
         } finally { synchronized(switching) { switching.remove(peer) }; onPresence?.invoke(peer); onChange?.invoke(peer) }
     }

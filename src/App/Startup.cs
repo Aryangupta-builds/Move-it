@@ -5,6 +5,32 @@ namespace MoveIt;
 // Task Manager / Settings > Apps > Startup show it and write their own on/off flag to StartupApproved\Run.
 public static class StartupReg
 {
+#if STORE_BUILD
+    // Store edition: a manifest StartupTask (TaskId must equal the one in Package.appxmanifest). No registry write at all.
+    const string TaskId = "MoveItStartup";
+    static T Wait<T>(Func<Task<T>> f) => Task.Run(f).GetAwaiter().GetResult();   // off the UI thread, so waiting cannot deadlock it
+
+    public static bool IsEnabled()
+    {
+        try { return Wait(async () => { var t = await Windows.ApplicationModel.StartupTask.GetAsync(TaskId); return t.State == Windows.ApplicationModel.StartupTaskState.Enabled || t.State == Windows.ApplicationModel.StartupTaskState.EnabledByPolicy; }); }
+        catch { return false; }
+    }
+
+    public static bool Set(bool on)
+    {
+        try
+        {
+            Wait(async () =>
+            {
+                var t = await Windows.ApplicationModel.StartupTask.GetAsync(TaskId);
+                if (on) await t.RequestEnableAsync(); else t.Disable();
+                return true;
+            });
+            return IsEnabled() == on;
+        }
+        catch { return false; }
+    }
+#else
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     const string Name = "MoveIt";
@@ -48,4 +74,5 @@ public static class StartupReg
         }
         catch { return false; }
     }
+#endif
 }

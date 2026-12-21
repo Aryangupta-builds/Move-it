@@ -11,15 +11,17 @@ namespace MoveIt;
 ///   "sent"      one tick
 ///   "delivered" two overlapping ticks
 ///   "read"      two overlapping ticks in the read colour (Move It does not send read receipts yet, so nothing sets this state today)
-/// The colours are made for the blue bubble of a sent message (#2B6FEA): soft white for sent / delivered, mint for read.
+/// The colours follow the sent bubble: soft grey for sent / delivered, sky blue for read, a little darker on the pale light-theme bubble.
 static class ChatTickShape
 {
-    static readonly Windows.UI.Color Idle = Windows.UI.Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF);
-    static readonly Windows.UI.Color Read = Windows.UI.Color.FromArgb(0xFF, 0x6E, 0xF0, 0xB4);
+    static readonly Windows.UI.Color IdleDark = Windows.UI.Color.FromArgb(0xFF, 0x9F, 0xA1, 0xA1);
+    static readonly Windows.UI.Color IdleLight = Windows.UI.Color.FromArgb(0xFF, 0x66, 0x77, 0x81);
+    static readonly Windows.UI.Color ReadDark = Windows.UI.Color.FromArgb(0xFF, 0x53, 0xBD, 0xEB);
+    static readonly Windows.UI.Color ReadLight = Windows.UI.Color.FromArgb(0xFF, 0x02, 0x70, 0xA3);
 
-    public static FrameworkElement Make(string state)
+    public static FrameworkElement Make(string state, bool dark = true)
     {
-        var brush = new SolidColorBrush(state == "read" ? Read : Idle);
+        var brush = new SolidColorBrush(state == "read" ? (dark ? ReadDark : ReadLight) : (dark ? IdleDark : IdleLight));
         var box = new Canvas { Width = 16, Height = 11, VerticalAlignment = VerticalAlignment.Center };
         void Check(double dx) => box.Children.Add(new Polyline
         {

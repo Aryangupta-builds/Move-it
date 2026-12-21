@@ -534,6 +534,7 @@ try {
 
     public static async Task<PartResult> RunAsync(NewDriveProposal p, bool brand, CancellationToken ct)
     {
+        if (StoreEdition.IsStore) return new(false, "", StoreEdition.Explain(StoreFeature.AdminActions) + " Nothing was changed.", false, false);
         string dir = Path.Combine(Path.GetTempPath(), "MoveIt-newdrive-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         string outFile = Path.Combine(dir, "result.json"), ps1 = Path.Combine(dir, "newdrive.ps1");

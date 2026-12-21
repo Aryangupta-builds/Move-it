@@ -245,6 +245,7 @@ public static class CleanHibernation
     // Windows asks for admin once. Returns false when the prompt was declined or powercfg failed.
     public static async Task<bool> SetAsync(bool on)
     {
+        if (StoreEdition.IsStore) return false;   // Store edition: no administrator actions
         try
         {
             using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "powercfg.exe"), on ? "/hibernate on" : "/hibernate off")

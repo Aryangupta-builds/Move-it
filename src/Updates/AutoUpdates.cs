@@ -69,7 +69,7 @@ public sealed partial class MainWindow
 
     async Task AutoTick(bool force)
     {
-        if (autoBusy) return;
+        if (autoBusy || !StoreEdition.Allows(StoreFeature.AutoUpdates)) return;   // Store edition: no background winget or driver work
         if (!force)
         {
             if (cfg.AutoPaused) { AutoSkip("paused"); return; }

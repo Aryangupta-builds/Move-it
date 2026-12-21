@@ -13,10 +13,73 @@ on:
 permissions:
   contents: write
 jobs:
+  # decides once whether this run is a release (a v* tag, or release_tag given by hand)
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          t=''
+          if [ "$REF_TYPE" = tag ]; then t="$REF_NAME"; elif [ -n "$INPUT_TAG" ]; then t="$INPUT_TAG"; fi
+          case "$t" in ''|v[0-9]*) ;; *) echo "::error::release tag must look like v2.0.0"; exit 1;; esac
+          echo "tag=$t" >> "$GITHUB_OUTPUT"
+          echo "Release tag: '$t'"
+  # releases only: the signed Android app, built by the same run (it is bundled into the Windows app and attached to the release)
+  android:
+    needs: meta
+    if: needs.meta.outputs.tag != ''
+    uses: ./.github/workflows/android-companion.yml
+    with:
+      require_signed: true
+    secrets: inherit
   build:
+    needs: [meta, android, store]
+    # a release also needs the Store edition (build, self-tests, MSIX, WACK) to be green; an ordinary build does not wait for it
+    if: ${{ !cancelled() && needs.meta.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') && (needs.meta.outputs.tag == '' || needs.store.result == 'success') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Release tag
+        id: tag
+        shell: pwsh
+        env:
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          "tag=$env:TAG" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release tag: '$env:TAG'"
+      # Fail fast: a release is never built without the signing certificate (no unsigned release, ever).
+      - name: Require the signing secrets (releases only)
+        if: steps.tag.outputs.tag != ''
+        env:
+          SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        shell: pwsh
+        run: |
+          if (-not $env:SIGNING_CERT_PFX -or -not $env:SIGNING_CERT_PASSWORD) { Write-Host '::error::A release must be signed: SIGNING_CERT_PFX and SIGNING_CERT_PASSWORD are not both set.'; exit 1 }
+      # Fail fast, before anything is built. Every build: the versions agree and the release checks themselves pass their tests.
+      # Release tags only: cloudflared is pinned, the updater's signer is pinned, and CHANGELOG.md has notes for this version.
+      - name: Release checks (versions, pins, signer, notes)
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          python -m unittest discover -s tools -p "test_*.py" -v
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($env:RELEASE_TAG) {
+            python tools/release_checks.py versions --tag $env:RELEASE_TAG; if ($LASTEXITCODE -ne 0) { exit 1 }
+            python tools/release_checks.py pins --require; if ($LASTEXITCODE -ne 0) { exit 1 }
+            python tools/release_checks.py signer; if ($LASTEXITCODE -ne 0) { exit 1 }
+            python tools/release_checks.py notes $env:RELEASE_TAG release-notes.md; if ($LASTEXITCODE -ne 0) { exit 1 }
+          } else {
+            python tools/release_checks.py versions; if ($LASTEXITCODE -ne 0) { exit 1 }
+            python tools/release_checks.py pins; if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
@@ -25,12 +88,29 @@ jobs:
         run: |
           '{ "sdk": { "version": "8.0.100", "rollForward": "latestFeature" } }' | Out-File global.json -Encoding ascii
           dotnet --version
-      - name: Download cloudflared (internet link for Share with a link)
+      - name: Download the signed Android app (releases only)
+        if: steps.tag.outputs.tag != ''
+        uses: actions/download-artifact@v5
+        with:
+          name: MoveIt-Companion-release
+          path: Companion
+      - name: Download cloudflared (pinned in tools/cloudflared.pin, SHA-256 checked; internet link for Share with a link)
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         run: |
+          # Pinned: ONE fixed release and the SHA-256 of cloudflared-windows-amd64.exe from that release. Never "latest". The values live in tools/cloudflared.pin.
+          $pin = @{}; Get-Content tools/cloudflared.pin | Where-Object { $_ -match '^[A-Z0-9_]+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $pin[$k.Trim()] = $v.Trim() }
+          $version = $pin['CLOUDFLARED_VERSION']; $sha256 = $pin['CLOUDFLARED_WINDOWS_AMD64_SHA256']
+          if ($version -notmatch '^\d{4}\.\d+\.\d+$' -or $sha256 -notmatch '^[0-9a-fA-F]{64}$') {
+            if ($env:RELEASE_TAG) { Write-Host '::error::cloudflared is not pinned: set CLOUDFLARED_VERSION and CLOUDFLARED_WINDOWS_AMD64_SHA256 in tools/cloudflared.pin (a release never ships an unpinned download).'; exit 1 }
+            Write-Host '::warning::cloudflared is not pinned yet (tools/cloudflared.pin): this build has no internet share link. A release tag will fail until it is pinned.'; exit 0
+          }
           New-Item -ItemType Directory -Force -Path Companion | Out-Null
-          Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile 'Companion/cloudflared.exe'
-          if ((Get-Item 'Companion/cloudflared.exe').Length -lt 1000000) { Write-Host '::warning::cloudflared download looks too small'; exit 1 }
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/download/$version/cloudflared-windows-amd64.exe" -OutFile 'Companion/cloudflared.exe'
+          $got = (Get-FileHash 'Companion/cloudflared.exe' -Algorithm SHA256).Hash
+          if ($got -ne $sha256.ToUpperInvariant()) { Remove-Item 'Companion/cloudflared.exe' -Force; Write-Host "::error::cloudflared $version does not match the pinned SHA-256 (got $got)."; exit 1 }
+          Write-Host "cloudflared $version verified: $got"
       - name: Relay self-test
         run: node tools/relay/relay-selftest.js
       - name: Publish
@@ -152,34 +232,18 @@ jobs:
           foreach ($f in 'startup.log','crash.log') { $x = Join-Path $dir $f; if (Test-Path $x) { Write-Host "== $f"; Get-Content $x -Tail 40 } }
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           if (-not $ok) { Write-Host '::error::no main window appeared within 30 s'; exit 1 }
-      - name: Sign MoveIt.exe (skipped without the signing secrets)
+      - name: Sign MoveIt.exe (required for releases; other builds skip it without the signing secrets)
         env:
           SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
           SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         shell: pwsh
-        run: ./tools/sign.ps1 publish/MoveIt.exe
+        run: |
+          if ($env:RELEASE_TAG) { ./tools/sign.ps1 publish/MoveIt.exe -Require } else { ./tools/sign.ps1 publish/MoveIt.exe }
       - uses: actions/upload-artifact@v6
         with:
           name: MoveIt-Portable
           path: publish/
-      - name: Work out the release tag
-        id: tag
-        shell: pwsh
-        run: |
-          $t = ''
-          if ('${{ github.ref_type }}' -eq 'tag') { $t = '${{ github.ref_name }}' }
-          elseif ('${{ inputs.release_tag }}' -ne '') { $t = '${{ inputs.release_tag }}' }
-          "tag=$t" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Release tag: '$t'"
-      - name: Check the tag matches the app version
-        if: steps.tag.outputs.tag != ''
-        shell: pwsh
-        run: |
-          $tag = '${{ steps.tag.outputs.tag }}'.TrimStart('v')
-          $proj = (Select-String -Path (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName -Pattern '<Version>([^<]+)</Version>').Matches[0].Groups[1].Value
-          $iss = (Select-String -Path installer/installer.iss -Pattern '#define AppVer "([^"]+)"').Matches[0].Groups[1].Value
-          Write-Host "tag=$tag csproj=$proj installer/installer.iss=$iss"
-          if ($tag -ne $proj -or $tag -ne $iss) { Write-Host "::error::Tag v$tag does not match MoveIt.csproj ($proj) and installer.iss ($iss). Fix the versions or use another tag."; exit 1 }
       - name: Check the winget ids used by the driver updater (warning only, never stops the build)
         continue-on-error: true
         shell: pwsh
@@ -197,7 +261,8 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
           if (-not (Test-Path $iscc)) { Write-Host '::error::ISCC.exe not found after install'; exit 1 }
-          & $iscc "/DPublishDir=$PWD\publish" installer/installer.iss
+          $extra = @(); if ('${{ steps.tag.outputs.tag }}' -ne '') { $extra += '/DSigned=1' }   # releases are signed, so the wizard must not say "unsigned"
+          & $iscc "/DPublishDir=$PWD\publish" @extra installer/installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # this plain Inno exe is NOT shipped: it is embedded in the custom MOVE IT setup window (installer\setup-window\)
           New-Item -ItemType Directory -Force installer/setup-window/inner | Out-Null
@@ -215,6 +280,7 @@ jobs:
         env:
           SIGNING_CERT_PFX: ${{ secrets.SIGNING_CERT_PFX }}
           SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         shell: pwsh
         run: |
           dotnet publish installer/setup-window/MoveItSetup.csproj -c Release -r win-x64 -o setup-out
@@ -230,7 +296,7 @@ jobs:
           # MOVE-IT-Setup.exe + .sha256 are what the in-app updater (Updates.cs) looks for.
           # MoveIt-Setup.exe is the same file under the fixed name the website links to.
           $exe = 'installer-out/MOVE-IT-Setup.exe'
-          ./tools/sign.ps1 $exe   # before the hash: the updater checks the signed file
+          if ($env:RELEASE_TAG) { ./tools/sign.ps1 $exe -Require } else { ./tools/sign.ps1 $exe }   # before the hash: the updater checks the signed file
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           "$hash  MOVE-IT-Setup.exe" | Out-File 'installer-out/MOVE-IT-Setup.exe.sha256' -Encoding ascii
           Copy-Item $exe 'installer-out/MoveIt-Setup.exe'
@@ -266,11 +332,27 @@ jobs:
           path: |
             installer-out/MOVE-IT-Setup.exe
             installer-out/MOVE-IT-Setup.exe.sha256
-      - name: Collect the Android companion for the release
+      # Fail closed: the release is created only when every file is there and the Windows files carry a VALID Authenticode signature.
+      - name: Verify the signatures and the release files
         if: steps.tag.outputs.tag != ''
         shell: pwsh
         run: |
-          if (Test-Path Companion/MoveIt-Companion.apk) { Copy-Item Companion/MoveIt-Companion.apk installer-out/MoveIt-Companion.apk }
+          foreach ($f in 'installer-out/MOVE-IT-Setup.exe', 'publish/MoveIt.exe') {
+            $sig = Get-AuthenticodeSignature $f
+            Write-Host "$f : $($sig.Status) / $($sig.SignerCertificate.Subject) / $($sig.SignerCertificate.Thumbprint)"
+            if ($sig.Status -ne 'Valid') { Write-Host "::error::$f is not validly signed (status: $($sig.Status)). No release is created."; exit 1 }
+          }
+          $pinned = (Select-String -Path src/Updates/Updates.cs -Pattern 'PinnedSignerSubject\s*=\s*"([^"]*)"').Matches[0].Groups[1].Value
+          foreach ($f in 'installer-out/MOVE-IT-Setup.exe', 'publish/MoveIt.exe') {
+            $subj = (Get-AuthenticodeSignature $f).SignerCertificate.Subject
+            if ($subj -ne $pinned) { Write-Host "::error::$f is signed by '$subj' but Updater.PinnedSignerSubject is '$pinned'. The in-app updater would reject this release."; exit 1 }
+          }
+          $listed = ((Get-Content installer-out/MOVE-IT-Setup.exe.sha256 -Raw).Trim() -split '\s+')[0]
+          if ($listed -ne (Get-FileHash installer-out/MOVE-IT-Setup.exe).Hash.ToLower()) { Write-Host '::error::MOVE-IT-Setup.exe.sha256 does not match the signed MOVE-IT-Setup.exe'; exit 1 }
+          if ((Get-FileHash installer-out/MoveIt-Setup.exe).Hash -ne (Get-FileHash installer-out/MOVE-IT-Setup.exe).Hash) { Write-Host '::error::MoveIt-Setup.exe is not the signed MOVE-IT-Setup.exe'; exit 1 }
+          if (-not (Test-Path Companion/MoveIt-Companion.apk)) { Write-Host '::error::the signed Android app is missing'; exit 1 }
+          Copy-Item Companion/MoveIt-Companion.apk installer-out/MoveIt-Companion.apk
+          foreach ($f in 'MoveIt-Setup.exe', 'MOVE-IT-Setup.exe', 'MOVE-IT-Setup.exe.sha256', 'MoveIt-Companion.apk') { if (-not (Test-Path "installer-out/$f")) { Write-Host "::error::missing release file $f"; exit 1 } }
       - name: Create the GitHub Release
         if: steps.tag.outputs.tag != ''
         uses: softprops/action-gh-release@v2
@@ -278,9 +360,109 @@ jobs:
           tag_name: ${{ steps.tag.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: MOVE IT ${{ steps.tag.outputs.tag }}
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
+          fail_on_unmatched_files: true
           files: |
             installer-out/MoveIt-Setup.exe
             installer-out/MOVE-IT-Setup.exe
             installer-out/MOVE-IT-Setup.exe.sha256
             installer-out/MoveIt-Companion.apk
+
+  # The Microsoft Store edition (-p:StoreBuild=true). Branches: gated build + self-tests + smoke test, and a dry-run MSIX (placeholder identity, may fail without
+  # stopping the build). Release tags: the Partner Center values are REQUIRED, the MSIX and the Windows App Certification Kit must pass.
+  store:
+    needs: meta
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+      STORE_PUBLISHER_DN: ${{ vars.STORE_PUBLISHER_DN }}
+      STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Pin SDK 8
+        shell: pwsh
+        run: |
+          '{ "sdk": { "version": "8.0.100", "rollForward": "latestFeature" } }' | Out-File global.json -Encoding ascii
+          dotnet --version
+      - name: Store manifest (releases need the Partner Center values, other builds use a placeholder dry run)
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tools -p "test_*.py"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($env:RELEASE_TAG) { python tools/store_manifest.py --release } else { python tools/store_manifest.py }
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::Set the repository variables STORE_IDENTITY_NAME, STORE_PUBLISHER_DN and STORE_PUBLISHER_DISPLAY_NAME from Partner Center (docs/store/SUBMISSION_CHECKLIST.md).'; exit 1 }
+      # gated but unpackaged, so the exe can be started by CI: proves the STORE_BUILD code paths compile and run
+      - name: Publish the Store edition (gated, unpackaged test copy)
+        shell: pwsh
+        run: |
+          $proj = (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName
+          dotnet publish $proj -c Release -r win-x64 -p:Platform=x64 -p:StoreBuild=true -p:WindowsPackageType=None --self-contained true -o publish-store -bl:msbuild-store.binlog
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '::warning::dotnet publish failed, trying Visual Studio MSBuild'
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+            & $vs $proj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:StoreBuild=true /p:WindowsPackageType=None /p:PublishDir="$PWD\publish-store\" /bl:msbuild-store-vs.binlog /v:m
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: The Store edition ships no helper program and no phone app
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem publish-store -Recurse -File -Include cloudflared.exe, *.apk
+          if ($bad) { $bad | ForEach-Object { Write-Host "::error::not allowed in the Store edition: $($_.FullName)" }; exit 1 }
+          if (-not (Test-Path publish-store/StoreAssets/StoreLogo.png)) { Write-Host '::error::StoreAssets are missing from the Store edition'; exit 1 }
+      - name: Store edition self-tests
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\publish-store\MoveIt.exe" -ArgumentList '--selftest' -PassThru -RedirectStandardOutput selftest.txt -RedirectStandardError selftest-err.txt
+          $null = $p.Handle
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Write-Host '::error::self-test timed out'; exit 1 }
+          Get-Content selftest.txt, selftest-err.txt
+          exit $p.ExitCode
+      - name: Store edition window smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "$PWD\publish-store\MoveIt.exe" -ArgumentList '--smoketest' -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); $code = 99 } else { $code = $p.ExitCode }
+          if ($code -ne 0) { Write-Host "::error::the Store edition window did not open (exit code $code)"; exit 1 }
+      # the real package. Branches: a dry run that may fail (UNVERIFIED until the first green run). Releases: must succeed.
+      - name: Build the MSIX package
+        id: msix
+        continue-on-error: ${{ needs.meta.outputs.tag == '' }}
+        shell: pwsh
+        run: |
+          $proj = (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          & $vs $proj /restore /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:StoreBuild=true /p:GenerateAppxPackageOnBuild=true /p:AppxPackageDir="$PWD\msix\" /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxPackageSigningEnabled=false /bl:msbuild-msix.binlog /v:m
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pkg = Get-ChildItem msix -Recurse -Include *.msix, *.msixbundle | Select-Object -First 1
+          if (-not $pkg) { Write-Host '::error::no .msix was produced'; exit 1 }
+          Write-Host "MSIX: $($pkg.FullName)"
+          "path=$($pkg.FullName)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+      # Windows App Certification Kit: only for a release (it needs the real identity). The report is kept with the package.
+      - name: Windows App Certification Kit (releases)
+        if: env.RELEASE_TAG != ''
+        shell: pwsh
+        run: |
+          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe" | Select-Object -First 1
+          if (-not $kit) { Write-Host '::error::appcert.exe (Windows App Certification Kit) not found on this runner'; exit 1 }
+          & $kit.FullName reset
+          & $kit.FullName test -appxpackagepath "${{ steps.msix.outputs.path }}" -reportoutputpath wack-report.xml
+          if (-not (Test-Path wack-report.xml)) { Write-Host '::error::WACK wrote no report'; exit 1 }
+          $r = (Select-String -Path wack-report.xml -Pattern 'OVERALL_RESULT="([^"]+)"').Matches[0].Groups[1].Value
+          Write-Host "WACK overall result: $r"
+          if ($r -ne 'PASS') { Write-Host '::error::the Windows App Certification Kit did not pass (see wack-report.xml); record the result in docs/store/WACK_RESULTS.md'; exit 1 }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: MoveIt-Store-Edition
+          path: |
+            msix/**
+            wack-report.xml
+            Package.appxmanifest
+            msbuild-msix.binlog
+          if-no-files-found: ignore

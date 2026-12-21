@@ -89,7 +89,7 @@
                 <StackPanel x:Name="Step0" Spacing="8">
                   <Grid Width="116" Height="116" HorizontalAlignment="Center"><Ellipse Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.14"/><Ellipse Width="86" Height="86" Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.12"/><Border Width="72" Height="72" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Center"><Border.Shadow><ThemeShadow/></Border.Shadow><Image Source="ms-appx:///Assets/logo.png"/></Border></Grid>
                   <TextBlock Text="Welcome to Move It" Style="{StaticResource MiTitle}" TextAlignment="Center" HorizontalAlignment="Center" FontSize="32" Margin="0,2,0,0"/>
-                  <TextBlock Text="Move everything to your new laptop over your own WiFi. No cables, no cloud, no account." Style="{StaticResource MiBody}" FontSize="16" Opacity="0.75" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" MaxWidth="520"/>
+                  <TextBlock Text="Move everything to your new laptop over your own WiFi. No cables, no Move It cloud, no account." Style="{StaticResource MiBody}" FontSize="16" Opacity="0.75" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" MaxWidth="520"/>
                   <StackPanel x:Name="S0Host" Spacing="8" Margin="0,8,0,0"/>
                 </StackPanel>
                 <StackPanel x:Name="Step1" Spacing="12" Visibility="Collapsed">
@@ -156,7 +156,7 @@
               <StackPanel VerticalAlignment="Center" Spacing="14">
                 <Image Source="ms-appx:///Assets/logo.png" Width="72" Height="72" HorizontalAlignment="Left"/>
                 <TextBlock Text="Transfer your data" FontSize="40" FontWeight="Bold" TextWrapping="Wrap"/>
-                <TextBlock Text="Move everything that matters between your devices, directly over your own network. No cloud, no account." Style="{StaticResource MiBody}" Opacity="0.7"/>
+                <TextBlock Text="Move everything that matters between your devices, over your own network by default. No Move It cloud, no account." Style="{StaticResource MiBody}" Opacity="0.7"/>
                 <TextBlock Text="Move It also keeps your PC tidy and up to date." Style="{StaticResource MiBody}" Opacity="0.7"/>
                 <Border CornerRadius="16" Padding="12,6" HorizontalAlignment="Left" Background="{ThemeResource GlassBrush}" BorderBrush="{ThemeResource GlassStroke}" BorderThickness="1">
                   <StackPanel Orientation="Horizontal" Spacing="8">
@@ -535,7 +535,7 @@
                   <StackPanel Spacing="14" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="8">
                     <FontIcon Glyph="&#xE71B;" FontSize="64" Foreground="{StaticResource TileBlue}" HorizontalAlignment="Center"/>
                     <TextBlock Text="Share with a link" Style="{StaticResource MiHeading}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                    <TextBlock Text="Anyone can download from any network. Files come straight from this laptop, nothing is uploaded." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock Text="Anyone with the link can download from any network. The link goes through a tunnel service (Cloudflare) that carries the traffic; nothing is stored on a Move It server." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Button>
               </Grid>
@@ -1123,6 +1123,7 @@
       </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="About" Style="{StaticResource SettingPageTitle}"/>
+        <Button Content="Report a problem" Click="ReportProblem_Click" ToolTipService.ToolTip="Nothing is sent until you press Send."/>
         <Border Style="{StaticResource SettingCard}">
           <StackPanel Orientation="Horizontal" Spacing="16">
             <Image Source="ms-appx:///Assets/logo.png" Width="56" Height="56"/>

@@ -274,7 +274,11 @@ begin
   Foot.Width := FactsPage.SurfaceWidth;
   Foot.Height := ScaleY(40);
   Foot.Font.Color := Muted;
+#ifdef Signed
+  Foot.Caption := 'Good to know: this installer is code-signed. Windows shows who published it before you continue. A brand-new release can still get a short SmartScreen notice.';
+#else
   Foot.Caption := 'Good to know: this installer is not code-signed, so Windows SmartScreen may show a warning. Choose "More info", then "Run anyway".';
+#endif
 
   { finish page: link to report a problem }
   ReportLink := TNewStaticText.Create(WizardForm);

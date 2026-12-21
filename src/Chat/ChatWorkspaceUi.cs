@@ -276,10 +276,10 @@ public sealed partial class MainWindow
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var avatar = ChatAvatar(it.Title, 46, it.Group, it.Group ? null : it.Online, it.Platform, it.Group ? null : it.Key);
-        var title = new TextBlock { Text = it.Title, FontSize = 15, FontWeight = it.Unread > 0 ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
-        var time = new TextBlock { Text = ChatSideTime(it.Ts), FontSize = 11, Foreground = it.Unread > 0 ? ChatPAccent : ChatPSub, VerticalAlignment = VerticalAlignment.Center };
-        var sub = new TextBlock { Text = it.Preview, FontSize = 13, Foreground = ChatPSub, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
+        var avatar = ChatAvatar(it.Title, 48, it.Group, it.Group ? null : it.Online, it.Platform, it.Group ? null : it.Key);
+        var title = new TextBlock { Text = it.Title, FontSize = 16, FontWeight = it.Unread > 0 ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
+        var time = new TextBlock { Text = ChatSideTime(it.Ts), FontSize = 11.5, Foreground = it.Unread > 0 ? ChatPAccent : ChatPSub, VerticalAlignment = VerticalAlignment.Center };
+        var sub = new TextBlock { Text = it.Preview, FontSize = 13.5, Foreground = ChatPSub, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetRow(avatar, 0); Grid.SetRowSpan(avatar, 2); Grid.SetColumn(avatar, 0);
         Grid.SetRow(title, 0); Grid.SetColumn(title, 1); Grid.SetRow(time, 0); Grid.SetColumn(time, 2);
         Grid.SetRow(sub, 1); Grid.SetColumn(sub, 1);
@@ -289,7 +289,7 @@ public sealed partial class MainWindow
             var badge = new Border
             {
                 CornerRadius = new CornerRadius(10), MinWidth = 20, Height = 20, Padding = new Thickness(6, 0, 6, 0), Background = ChatPAccent, HorizontalAlignment = HorizontalAlignment.Right,
-                Child = new TextBlock { Text = it.Unread > 99 ? "99+" : it.Unread.ToString(), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = ChatPWhite }
+                Child = new TextBlock { Text = it.Unread > 99 ? "99+" : it.Unread.ToString(), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = chatDarkFlag ? ChatRgb("#0B0C0C") : ChatPWhite }
             };
             Grid.SetRow(badge, 1); Grid.SetColumn(badge, 2); row.Children.Add(badge);
         }

@@ -18,9 +18,9 @@ public sealed partial class MainWindow
     {
         ("Keep things up to date", new[]
         {
-            new UtilItem("\uE895", "Auto updater for apps", "Finds outdated apps on this laptop and updates them with winget.", "TileBlue", "#FF2F80ED", "#FF56CCF2", AppUpdates_Click),
-            new UtilItem("\uE950", "Auto updater for drivers", "Sets up your graphics card, keyboard, mouse and headset apps step by step.", "TileTeal", "#FF11998E", "#FF38EF7D", DriverUpdates_Click),
-            new UtilItem("\uE823", "Automatic updates", "Optional. Updates apps and drivers and cleans junk by itself. Off until you turn it on.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", AutoUpdates_Click),
+            new UtilItem("\uE895", "Auto updater for apps", "Finds outdated apps on this laptop and updates them with winget.", "TileBlue", "#FF2F80ED", "#FF56CCF2", Gate(StoreFeature.AppUpdater, AppUpdates_Click)),
+            new UtilItem("\uE950", "Auto updater for drivers", "Sets up your graphics card, keyboard, mouse and headset apps step by step.", "TileTeal", "#FF11998E", "#FF38EF7D", Gate(StoreFeature.DriverTools, DriverUpdates_Click)),
+            new UtilItem("\uE823", "Automatic updates", "Optional. Updates apps and drivers and cleans junk by itself. Off until you turn it on.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", Gate(StoreFeature.AutoUpdates, AutoUpdates_Click)),
         }),
         ("Tidy up", new[]
         {

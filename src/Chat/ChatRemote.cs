@@ -71,10 +71,23 @@ public static class ChatRemote
         return cache;
     }
 
+    static Action<string>? saveHook;   // tests only (TestSandbox): takes the place of the sealed file, so a selftest never touches the real state
+
     static void Save(State s)
     {
-        ChatVault.WriteText(FilePath, "remote", "state", JsonSerializer.Serialize(s));
+        var json = JsonSerializer.Serialize(s);
+        if (saveHook != null) { saveHook(json); return; }
+        ChatVault.WriteText(FilePath, "remote", "state", json);
     }
+
+    /// tests only: an empty in-memory state whose saves go to [save] (it may throw, to test a failed save). Disposing puts the real state back.
+    internal static IDisposable TestSandbox(Action<string> save)
+    {
+        State? prevCache; Action<string>? prevHook;
+        lock (gate) { prevCache = cache; prevHook = saveHook; cache = new(); saveHook = save; timer?.Dispose(); timer = null; }
+        return new Sandbox(() => { lock (gate) { cache = prevCache; saveHook = prevHook; timer?.Dispose(); timer = null; if (cache != null) Arm(cache); } });
+    }
+    sealed class Sandbox : IDisposable { readonly Action end; public Sandbox(Action e) { end = e; } public void Dispose() => end(); }
 
     // the lock must be held. Ends remote access when its time is over (the allowed devices are kept).
     static State Current(out bool expired)
@@ -290,22 +303,45 @@ public static class ChatRemote
         return GoGlobalResult.Armed;
     }
 
-    /// the compact sheet's Save: arm (when off), allow [peer] with [address] and set [relay] (either may be empty, not both). Throws a readable reason; a failure after arming turns it off again.
-    public static void ArmWith(string peer, string address, string relay, int minutes = 0)
+    /// the compact sheet's Save, ALL OR NOTHING: arm (when off), allow [peer] with [address], set [relay] and apply [remember] in one step, saved once.
+    /// Either may be empty, not both. Throws a readable reason. On ANY failure (a bad value, a locked vault, a save error) the whole state goes back to exactly what it was before the call
+    /// (in memory, and saved again best effort), so Cancel afterwards can never leave Global armed or the device allowed.
+    public static void ArmWithSetup(string peer, string address, string relay, bool remember, int minutes = 0)
     {
         address = (address ?? "").Trim(); relay = (relay ?? "").Trim();
         if (address.Length == 0 && relay.Length == 0) throw new InvalidOperationException("Type an address or a relay first.");
         if (address.Length > 0 && Parse(address) == null) throw new InvalidOperationException("Enter an address like name.example.com:50621 or 203.0.113.5:50621.");
         if (relay.Length > 0 && ParseRelay(relay) == null) throw new InvalidOperationException("Enter a relay like relay.example.com:" + DefaultRelayPort + ".");
         if (minutes <= 0) minutes = ArmMinutes;
-        var armedHere = false;
-        try
+        minutes = Math.Clamp(minutes, 1, 1440);
+        lock (gate)
         {
-            if (!Enabled) { SetEnabled(true, minutes); armedHere = true; }
-            Allow(peer, address);
-            if (relay.Length > 0) SetRelay(relay);
+            var s = Current(out _);
+            var (en, until, files, upnp, last) = (s.Enabled, s.Until, s.Files, s.Upnp, s.LastMinutes);
+            var (peers, saved, rel, savedRel, rem) = (new Dictionary<string, string>(s.Peers), new Dictionary<string, string>(s.Saved), s.Relay, s.SavedRelay, s.Remember);
+            try
+            {
+                if (!s.Enabled) { s.Enabled = true; s.Files = false; s.Upnp = false; s.Until = NowMs + minutes * 60_000L; s.LastMinutes = minutes; }   // files over Global and UPnP start OFF after every arm
+                s.Peers[peer] = address;
+                if (relay.Length > 0) s.Relay = relay;
+                s.Remember = remember;
+                if (remember) { foreach (var kv in s.Peers) if (kv.Value.Length > 0) s.Saved[kv.Key] = kv.Value; if (s.Relay.Length > 0) s.SavedRelay = s.Relay; }
+                else { s.Saved.Clear(); s.SavedRelay = ""; }   // Forget: nothing of the setup stays on this laptop
+                Save(s);
+            }
+            catch
+            {
+                s.Enabled = en; s.Until = until; s.Files = files; s.Upnp = upnp; s.LastMinutes = last;
+                s.Peers.Clear(); foreach (var kv in peers) s.Peers[kv.Key] = kv.Value;
+                s.Saved.Clear(); foreach (var kv in saved) s.Saved[kv.Key] = kv.Value;
+                s.Relay = rel; s.SavedRelay = savedRel; s.Remember = rem;
+                Arm(s);
+                try { Save(s); } catch { }   // best effort: memory is already back, and memory is what decides
+                throw;
+            }
+            Arm(s);
         }
-        catch { if (armedHere) { try { SetEnabled(false); } catch { } } throw; }
+        Changed?.Invoke();
     }
 
     /// after an expiry: arm again for the same duration (peers and the relay were kept). Explicit, one tap; files over remote and UPnP start OFF again.

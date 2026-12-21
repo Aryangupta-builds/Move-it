@@ -1,0 +1,41 @@
+name: Report a problem
+description: Something does not work as expected
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Please do not paste file names, folder paths, device names, IP addresses or keys.
+        Describe them instead (for example "a photo on my phone").
+  - type: input
+    id: version
+    attributes:
+      label: Move It version
+      placeholder: "2.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition
+      options:
+        - Direct installer
+        - Microsoft Store
+        - Android app
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows or Android version
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce

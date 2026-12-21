@@ -9,6 +9,15 @@ package com.moveit.companion
 object Distribution {
     val FULL: Boolean get() = BuildConfig.FULL_MIGRATION
 
+    /**
+     * The screen that asks to leave battery optimisation (so a long transfer is not stopped when the screen is off).
+     * full  = the one-tap system dialog (needs REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).
+     * store = Google Play only allows that permission for apps whose core job needs it, so the store build opens the plain battery settings list (no permission).
+     */
+    fun batteryIntent(pkg: String): android.content.Intent =
+        if (FULL) android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$pkg"))
+        else android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+
     /** one explanation, used everywhere a full-build feature is tapped in the store build */
     fun storeNote(feature: String) =
         "$feature needs the full version of Move It. The Google Play version only moves the files you choose with Android's file chooser, " +

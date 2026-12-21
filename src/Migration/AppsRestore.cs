@@ -254,6 +254,7 @@ public static class Winget
     // code: -1 winget could not start, -2 timeout or cancelled
     public static async Task<(int Code, string Text)> RunAsync(IEnumerable<string> args, TimeSpan timeout, CancellationToken ct)
     {
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) return (-1, "");   // Store edition: winget is never started
         try
         {
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8 };
@@ -294,6 +295,7 @@ public static class Winget
     // oldVersion (optional): try that exact version first; if winget does not have it, the newest version is installed and the note says so.
     public static async Task<(bool Ok, string Note)> InstallAsync(string id, CancellationToken ct, string? oldVersion = null)
     {
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) return (false, StoreEdition.Explain(StoreFeature.WingetInstall));
         var args = new List<string> { "install", "--id", id, "--exact", "--source", "winget", "--silent", "--accept-package-agreements", "--accept-source-agreements" };
         string how = "installed";
         if (oldVersion != null && VerRx.IsMatch(oldVersion))

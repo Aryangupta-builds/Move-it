@@ -12,6 +12,8 @@ namespace MoveIt;
 // Nothing here changes the wire format: the signed handshake, caps list and frames stay as they are.
 public enum ChatLinkMode { Local, Global, Auto }
 public enum ChatTransportKind { None, Local, Remote, Relay }
+// What a connect is FOR. Any = race every allowed path (normal connect). LocalOnly / GlobalOnly = the one-tap swap: only that side is dialled, so a session of the wrong kind can never be created.
+public enum ChatConnectGoal { Any, LocalOnly, GlobalOnly }
 
 public readonly record struct ChatModeResolution(bool AllowLocal, bool AllowGlobal, bool GlobalFirst, string Reason);
 public readonly record struct ChatAttempt(ChatTransportKind Kind, int StartDelayMs, int TimeoutMs);
@@ -68,6 +70,30 @@ public static class ChatTransportPolicy
         if (r.GlobalFirst) order = order.OrderBy(x => x.K == ChatTransportKind.Local ? 1 : 0).ToList();   // Global chosen: the internet paths lead, Local is the safety net
         var li = order.FindIndex(x => x.K == lastUsed);
         if (li > 0) { var x = order[li]; order.RemoveAt(li); order.Insert(0, x); }   // the winner of last time first
+        return Stagger(order);
+    }
+
+    // Plan for a connect with a goal. Any = Plan(). LocalOnly = Local and nothing else. GlobalOnly = Remote and Relay only (never Local), and only if the resolution allows Global; no candidate = empty plan.
+    // lastUsed only reorders what the goal already allows: it never pulls a disallowed transport into a forced plan.
+    public static List<ChatAttempt> PlanForGoal(ChatConnectGoal goal, ChatModeResolution r, bool hasLocal, bool hasRemote, bool hasRelay, ChatTransportKind lastUsed = ChatTransportKind.None)
+    {
+        if (goal == ChatConnectGoal.Any) return Plan(r, hasLocal, hasRemote, hasRelay, lastUsed);
+        var order = new List<(ChatTransportKind K, int T)>();
+        if (goal == ChatConnectGoal.LocalOnly)
+        {
+            if (r.AllowLocal && hasLocal) order.Add((ChatTransportKind.Local, LocalConnectMs));
+            return Stagger(order);
+        }
+        if (!r.AllowGlobal) return new();
+        if (hasRemote) order.Add((ChatTransportKind.Remote, RemoteConnectMs));
+        if (hasRelay) order.Add((ChatTransportKind.Relay, RelayOverallMs));
+        var li = order.FindIndex(x => x.K == lastUsed);
+        if (li > 0) { var x = order[li]; order.RemoveAt(li); order.Insert(0, x); }   // Remote before Relay unless the last winner was the relay
+        return Stagger(order);
+    }
+
+    static List<ChatAttempt> Stagger(List<(ChatTransportKind K, int T)> order)
+    {
         var plan = new List<ChatAttempt>();
         var delay = 0;
         for (var i = 0; i < order.Count; i++)

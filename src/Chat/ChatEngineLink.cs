@@ -112,15 +112,17 @@ public static partial class ChatEngine
             var live = TransportOf(peer);
             if (to == ChatLinkMode.Local ? live == ChatTransportKind.Local : ChatTransportPolicy.IsGlobal(live)) return null;   // already there
             Session n;
-            try { n = await Connect(peer); }
-            catch (Exception ex) { ChatRemote.SetMode(peer, before); return Friendly(ex); }
+            // The goal makes Connect dial ONLY the requested side: GlobalOnly never dials Local (even if Local won last time), LocalOnly never dials Remote or Relay.
+            // So a session of the wrong kind cannot be created, and closing a "wrong" session (which the peer may already have adopted as its live one) never happens.
+            try { n = await Connect(peer, default, to == ChatLinkMode.Local ? ChatConnectGoal.LocalOnly : ChatConnectGoal.GlobalOnly); }
+            catch (Exception ex) { ChatRemote.SetMode(peer, before); return Friendly(ex) + (to == ChatLinkMode.Local ? " Staying on Global." : " Staying on Local."); }
             var got = n.Kind;
-            if (to == ChatLinkMode.Local ? got != ChatTransportKind.Local : !ChatTransportPolicy.IsGlobal(got))
+            if (to == ChatLinkMode.Local ? got != ChatTransportKind.Local : !ChatTransportPolicy.IsGlobal(got))   // cannot happen with a forced plan; kept as a guard
             {
-                n.Close(); ChatRemote.SetMode(peer, before);   // the other path answered first (Global keeps Local as its safety net): not what was asked, so nothing changes
+                n.Close(); ChatRemote.SetMode(peer, before);
                 return to == ChatLinkMode.Local ? "Could not reach the device on the local network. Staying on Global." : "Could not reach the device over Global. Staying on Local.";
             }
-            if (!await ReplaceSession(peer, n)) { n.Close(); ChatRemote.SetMode(peer, before); return "The connection changed. Try again."; }
+            if (!await ReplaceSession(peer, n)) { n.Close(); ChatRemote.SetMode(peer, before); return "The connection changed. Try again."; }   // the old session is closed (and a file interrupted) only inside ReplaceSession, after this one is authenticated
             return null;
         }
         finally { lock (switching) switching.Remove(peer); Presence?.Invoke(peer); Changed?.Invoke(peer); }

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
-    paths: [ 'website/**', 'Companion/**', '.github/workflows/website.yml' ]
+    paths: [ 'website/**', '.github/workflows/website.yml' ]
 permissions:
   contents: read
   pages: write
@@ -19,6 +19,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
+      # ONE privacy policy: website/privacy.html. A second copy would go stale (it did), so the build fails if one comes back.
+      - name: Check there is one privacy policy
+        run: |
+          for f in docs/privacy.html website/public/privacy.html; do
+            if [ -e "$f" ]; then echo "::error::$f is a duplicate of website/privacy.html. Delete it."; exit 1; fi
+          done
+          grep -q 'Global Chat' website/privacy.html || { echo "::error::website/privacy.html must describe Global Chat"; exit 1; }
       - uses: actions/setup-node@v6
         with: { node-version: '24' }
       - name: Build the site
@@ -26,13 +33,17 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
+      # The Android app is a release asset (signed). apk.json describes the newest release's APK; it is skipped when there is no release yet.
       - name: Write apk.json next to the site
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          APK=Companion/MoveIt-Companion.apk
-          VER=$(grep -oP 'versionName = "\K[^"]+' android-companion/app/build.gradle.kts | head -1)
-          if [ -f "$APK" ]; then
-            SIZE=$(stat -c%s "$APK"); SHA=$(sha256sum "$APK" | cut -d' ' -f1)
-            printf '{"version":"%s","size":%s,"built":"%s","sha256":"%s","url":"https://github.com/Aryangupta-builds/Move-it/raw/main/Companion/MoveIt-Companion.apk"}\n' "$VER" "$SIZE" "$(date -u +%Y-%m-%d)" "$SHA" > website/dist/apk.json
+          if gh release view --repo "$GITHUB_REPOSITORY" --json tagName,assets > rel.json 2>/dev/null; then
+            node -e '
+              const r = JSON.parse(require("fs").readFileSync("rel.json","utf8"));
+              const a = (r.assets||[]).find(x => x.name === "MoveIt-Companion.apk");
+              if (a) require("fs").writeFileSync("website/dist/apk.json", JSON.stringify({ version: r.tagName.replace(/^v/,""), size: a.size, built: (a.updatedAt||"").slice(0,10), sha256: (a.digest||"").replace(/^sha256:/,""), url: a.url }) + "\n");
+            '
           fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

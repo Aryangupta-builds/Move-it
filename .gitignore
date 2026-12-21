@@ -1,0 +1,30 @@
+# build output
+bin/
+obj/
+publish/
+setup-out/
+inner-out/
+build/
+
+# IDE / per-user files
+.vs/
+*.user
+
+# Android (Gradle)
+.gradle/
+
+# Node
+node_modules/
+
+# signing keys and Android builds are never committed
+*.jks
+*.keystore
+*.pfx
+Companion/*.apk
+# generated for the Store build (tools/store_manifest.py)
+/Package.appxmanifest
+
+# local check output
+run-check.txt
+__pycache__/
+*.log

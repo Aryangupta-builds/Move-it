@@ -1,0 +1,8 @@
+# The ONE place cloudflared is pinned (read by .github/workflows/build.yml and tools/build-cloudflared-android.sh).
+# UNSET = not pinned yet. A tagged release FAILS while any value is UNSET; ordinary branch builds skip cloudflared with a warning.
+# To pin: open the official release page https://github.com/cloudflare/cloudflared/releases, pick a version, download
+# cloudflared-windows-amd64.exe, run (Get-FileHash <file> -Algorithm SHA256).Hash, compare with the digest GitHub shows for that
+# asset, then set all three values in ONE commit. Update THIRD_PARTY_NOTICES.md in the same commit.
+CLOUDFLARED_VERSION=UNSET
+CLOUDFLARED_WINDOWS_AMD64_SHA256=UNSET
+CLOUDFLARED_ANDROID_COMMIT=UNSET

@@ -75,7 +75,7 @@ public sealed partial class MainWindow
         };
         ToolTipService.SetToolTip(btn, "Scroll to the newest message");
         AutomationProperties.SetName(btn, "Scroll to the newest message");
-        var badgeText = new TextBlock { FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var badgeText = new TextBlock { FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = chatDarkFlag ? ChatRgb("#0B0C0C") : ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var badge = new Border { CornerRadius = new CornerRadius(10), MinWidth = 20, Height = 20, Padding = new Thickness(6, 0, 6, 0), Background = ChatPAccent, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, Child = badgeText, IsHitTestVisible = false };
         var host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 16, 14), Visibility = Visibility.Collapsed };
         host.Children.Add(btn); host.Children.Add(badge);

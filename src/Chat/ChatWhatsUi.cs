@@ -31,26 +31,26 @@ public sealed partial class MainWindow
         var h = hex.TrimStart('#');
         return new SolidColorBrush(Windows.UI.Color.FromArgb(255, Convert.ToByte(h.Substring(0, 2), 16), Convert.ToByte(h.Substring(2, 2), 16), Convert.ToByte(h.Substring(4, 2), 16)));
     }
-    static Brush ChatPPane => ChatRgb(chatDarkFlag ? "#10131A" : "#EEF1F7");     // behind the messages
-    static Brush ChatPBar => ChatRgb(chatDarkFlag ? "#181C26" : "#FFFFFF");      // header, composer, side list, panels
-    static Brush ChatPOther => ChatRgb(chatDarkFlag ? "#252B38" : "#FFFFFF");    // a received bubble
-    static Brush ChatPMine => ChatRgb("#2B6FEA");                                // a sent bubble
-    static Brush ChatPInput => ChatRgb(chatDarkFlag ? "#232937" : "#EEF1F7");    // the text box
-    static Brush ChatPChip => ChatRgb(chatDarkFlag ? "#232937" : "#E1E6F0");     // day chips, the encryption note
-    static Brush ChatPSel => ChatRgb(chatDarkFlag ? "#232937" : "#E4E9F4");      // the selected row in the list
-    static Brush ChatPLine => ChatRgb(chatDarkFlag ? "#2A3040" : "#DADFEA");
-    static Brush ChatPAccent => ChatRgb("#2B7FFF");
-    static Brush ChatPSub => ChatRgb(chatDarkFlag ? "#9AA4B5" : "#5B6578");      // small grey text
+    static Brush ChatPPane => ChatRgb(chatDarkFlag ? "#0F1111" : "#EFEAE2");     // behind the messages
+    static Brush ChatPBar => ChatRgb(chatDarkFlag ? "#161717" : "#FFFFFF");      // header, composer, side list, panels
+    static Brush ChatPOther => ChatRgb(chatDarkFlag ? "#242626" : "#FFFFFF");    // a received bubble
+    static Brush ChatPMine => ChatRgb(chatDarkFlag ? "#144D37" : "#D9FDD3");  // a sent bubble
+    static Brush ChatPInput => ChatRgb(chatDarkFlag ? "#242626" : "#F0F2F5");    // the text box
+    static Brush ChatPChip => ChatRgb(chatDarkFlag ? "#242626" : "#FFFFFF");     // day chips, the encryption note
+    static Brush ChatPSel => ChatRgb(chatDarkFlag ? "#2E2F2F" : "#F0F2F5");      // the selected row in the list
+    static Brush ChatPLine => ChatRgb(chatDarkFlag ? "#2A2C2C" : "#E9EDEF");
+    static Brush ChatPAccent => ChatRgb(chatDarkFlag ? "#21C063" : "#00A884");
+    static Brush ChatPSub => ChatRgb(chatDarkFlag ? "#9FA1A1" : "#54656F");      // small grey text
     static Brush ChatPWhite => new SolidColorBrush(Microsoft.UI.Colors.White);
     static Brush ChatPClear => new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
     static Brush ChatBubbleBrush(bool mine) => mine ? ChatPMine : ChatPOther;
-    static CornerRadius ChatBubbleCorners(bool mine) => mine ? new CornerRadius(16, 16, 4, 16) : new CornerRadius(16, 16, 16, 4);
-    /// text in a blue (sent) bubble is always light, whatever the theme is
-    static ElementTheme ChatBubbleTheme(bool mine) => mine ? ElementTheme.Dark : ElementTheme.Default;
+    static CornerRadius ChatBubbleCorners(bool mine) => mine ? new CornerRadius(18, 18, 6, 18) : new CornerRadius(18, 18, 18, 6);
+    /// the sent bubble is a deep green in dark and a pale green in light, so its text simply follows the theme
+    static ElementTheme ChatBubbleTheme(bool mine) => ElementTheme.Default;
 
     // ---- avatars ----
-    static readonly string[] ChatHues = { "#2B7FFF", "#7A4DFF", "#E0568A", "#F08A24", "#1FA67A", "#D6453D", "#12A5C9", "#8E6B3E" };
+    static readonly string[] ChatHues = { "#2E9BD6", "#E0668A", "#0FAE86", "#D9A441", "#7C8CF0", "#EE7F5C", "#CC6FB8", "#8E6B3E" };
 
     static Brush ChatHue(string name)
     {
@@ -101,7 +101,7 @@ public sealed partial class MainWindow
             g.Children.Add(new FontIcon { Glyph = group ? "\uE716" : ChatDeviceGlyph(own ? "windows" : platform, kind), FontSize = size * 0.46, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         }
         if (online == true)
-            g.Children.Add(new Ellipse { Width = size * 0.27, Height = size * 0.27, Fill = ChatRgb("#2FD07A"), Stroke = ChatPBar, StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
+            g.Children.Add(new Ellipse { Width = size * 0.27, Height = size * 0.27, Fill = ChatRgb(chatDarkFlag ? "#21C063" : "#00A884"), Stroke = ChatPBar, StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom });
         AutomationProperties.SetAccessibilityView(g, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         return g;
     }
@@ -232,7 +232,7 @@ public sealed partial class MainWindow
     {
         var box = new TextBox
         {
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 44, MaxHeight = 140, FontSize = 15, PlaceholderText = placeholder, VerticalAlignment = VerticalAlignment.Center,
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 44, MaxHeight = 140, FontSize = 14.5, PlaceholderText = placeholder, VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(6, 11, 6, 9), Text = chatDraft.TryGetValue(draftKey, out var dr) ? dr : ""
         };
         // flat text box: no frame, no coloured line when it has the focus (the rounded bar around it is the frame)
@@ -244,7 +244,7 @@ public sealed partial class MainWindow
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Hidden);
         AutomationProperties.SetName(box, placeholder);
 
-        var send = new Button { Style = ChatRes("MiPrimaryButton"), Width = 42, Height = 42, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(21), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) };
+        var send = new Button { Style = ChatRes("MiPrimaryButton"), Background = ChatPAccent, Foreground = ChatPWhite, Width = 44, Height = 44, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(22), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) };
         send.Content = new FontIcon { Glyph = "\uE724", FontSize = 16 };
         ToolTipService.SetToolTip(send, "Send (Enter)");
         AutomationProperties.SetName(send, "Send");
@@ -317,24 +317,25 @@ public sealed partial class MainWindow
         // the paperclip: a small pop-up with round icon tiles
         var items = new List<(string Glyph, string Label, string Color, Func<Task> Act)>(attach);
         Func<Task> ovAct = RunOneView;
-        items.Add(("\uE8BD", "One-view message", "#E0568A", ovAct));
+        items.Add(("\uE8BD", "One-view message", "#E5484D", ovAct));
         var attachBtn = ChatIconButton("\uE723", "Attach", () => { }, 42);
         attachBtn.VerticalAlignment = VerticalAlignment.Bottom;
         var fly = new Flyout { Placement = FlyoutPlacementMode.TopEdgeAlignedLeft };
-        var tiles = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
-        const int cols = 3;
-        for (int c = 0; c < cols; c++) tiles.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
-        for (int r = 0; r < (items.Count + cols - 1) / cols; r++) tiles.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        // a short vertical list: a round coloured icon, then the word (the same layout the other chat apps use for their attach card)
+        var tiles = new StackPanel { Spacing = 2, MinWidth = 230 };
         for (int i = 0; i < items.Count; i++)
         {
             var it = items[i];
-            var circle = new Grid { Width = 52, Height = 52, HorizontalAlignment = HorizontalAlignment.Center };
-            circle.Children.Add(new Ellipse { Width = 52, Height = 52, Fill = ChatRgb(it.Color) });
-            circle.Children.Add(new FontIcon { Glyph = it.Glyph, FontSize = 22, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-            var col = new StackPanel { Spacing = 6 };
-            col.Children.Add(circle);
-            col.Children.Add(new TextBlock { Text = it.Label, FontSize = 12, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
-            var tile = new Button { Content = col, Background = ChatPClear, BorderThickness = new Thickness(0), Padding = new Thickness(4, 8, 4, 8), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(12) };
+            var circle = new Grid { Width = 38, Height = 38, VerticalAlignment = VerticalAlignment.Center };
+            circle.Children.Add(new Ellipse { Width = 38, Height = 38, Fill = ChatRgb(it.Color) });
+            circle.Children.Add(new FontIcon { Glyph = it.Glyph, FontSize = 17, Foreground = ChatPWhite, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            var line = new Grid { ColumnSpacing = 14 };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var label = new TextBlock { Text = it.Label, FontSize = 14.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            Grid.SetColumn(circle, 0); Grid.SetColumn(label, 1);
+            line.Children.Add(circle); line.Children.Add(label);
+            var tile = new Button { Content = line, Background = ChatPClear, BorderThickness = new Thickness(0), Padding = new Thickness(10, 7, 14, 7), CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             AutomationProperties.SetName(tile, it.Label);
             var act = it.Act;
             tile.Click += async (_, _) =>
@@ -342,7 +343,6 @@ public sealed partial class MainWindow
                 fly.Hide();
                 try { await act(); } catch (Exception ex) { await Msg("Attach", ex.Message); }
             };
-            Grid.SetColumn(tile, i % cols); Grid.SetRow(tile, i / cols);
             tiles.Children.Add(tile);
         }
         fly.Content = tiles;
@@ -352,7 +352,7 @@ public sealed partial class MainWindow
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var inputFrame = new Border { Background = ChatPInput, MinHeight = 44, CornerRadius = new CornerRadius(22), Padding = new Thickness(4, 0, 12, 0), Child = box, VerticalAlignment = VerticalAlignment.Bottom };
+        var inputFrame = new Border { Background = ChatPInput, MinHeight = 46, CornerRadius = new CornerRadius(30), Padding = new Thickness(6, 0, 14, 0), Child = box, VerticalAlignment = VerticalAlignment.Bottom };
         Grid.SetColumn(attachBtn, 0); Grid.SetColumn(inputFrame, 1); Grid.SetColumn(send, 2);
         bar.Children.Add(attachBtn); bar.Children.Add(inputFrame); bar.Children.Add(send);
 
@@ -418,10 +418,10 @@ public sealed partial class MainWindow
             },
             new List<(string, string, string, Func<Task>)>
             {
-                ("\uE8A5", "Files", "#7A4DFF", () => ChatPickAndSendFiles(d.Id)),
-                ("\uE8B7", "Folder", "#F08A24", () => ChatPickAndSendFolder(d.Id)),
-                ("\uE77F", "Copied files", "#12A5C9", () => OfferChatItems(d.Id, Clipboard.GetContent())),
-                ("\uE91B", "One-view picture", "#1FA67A", () => ChatPickOneViewPicture(d.Id))
+                ("\uE8A5", "Files", "#B84FD8", () => ChatPickAndSendFiles(d.Id)),
+                ("\uE8B7", "Folder", "#E8A33A", () => ChatPickAndSendFolder(d.Id)),
+                ("\uE77F", "Copied files", "#1BA9C9", () => OfferChatItems(d.Id, Clipboard.GetContent())),
+                ("\uE91B", "One-view picture", "#1FA855", () => ChatPickOneViewPicture(d.Id))
             },
             () => chatFromBottom[key] = 0, d.Id);
 

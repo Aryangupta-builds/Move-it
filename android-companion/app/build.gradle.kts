@@ -10,7 +10,8 @@ android {
         applicationId = "com.moveit.companion"
         minSdk = 24
         targetSdk = 34
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1   // grows with every GitHub build, so a new APK can replace the old one
+        // grows with every GitHub build, so a new APK can replace the old one. The 10_000 floor keeps it above every versionCode an earlier workflow ever produced (monotonic: never lower it).
+        versionCode = 10_000 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
         versionName = "2.0.0"
     }
     buildFeatures { buildConfig = true }
@@ -30,11 +31,8 @@ android {
             versionNameSuffix = "-store"
         }
     }
-    // ONE fixed key for every build: without it GitHub makes a new random debug key each time and Android refuses to install the new APK over the old app
+    // No keystore lives in the repository. Debug builds use the machine's own Android debug key (they are for testing only and are never shipped).
     signingConfigs {
-        getByName("debug") {
-            storeFile = file("moveit-debug.jks"); storePassword = "android"; keyAlias = "moveit"; keyPassword = "android"
-        }
         // production key: only from the environment (GitHub Actions secrets), never from the repository
         System.getenv("MOVEIT_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let { path ->
             create("release") {
@@ -46,7 +44,7 @@ android {
         }
     }
     buildTypes {
-        // Signed with the production key when the secrets exist, otherwise left unsigned. Debug builds keep the old fixed key.
+        // Signed with the production key when the secrets exist, otherwise left unsigned (an unsigned release is never published).
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
@@ -62,4 +60,5 @@ android {
 dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.github.mwiede:jsch:0.2.20")   // reverse SSH tunnel for the public share link (localhost.run)
+    testImplementation("junit:junit:4.13.2")           // JVM unit tests of the pure chat policy (ChatTransportPolicyTest)
 }

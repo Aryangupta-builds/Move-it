@@ -308,7 +308,7 @@ class DeviceBackup(private val a: MainActivity) {
             a.showSheet("Keep the backup running",
                 "Battery saving on some phones stops long jobs when the screen is off. Allow Move It to work in the background so the backup is not cut short.",
                 listOf(Triple("Allow, then start", true, {
-                    try { a.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + a.packageName))) }
+                    try { a.startActivity(Distribution.batteryIntent(a.packageName)) }
                     catch (e: Exception) { try { a.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (x: Exception) { } }
                     startNow(title, work)
                 }), Triple("Start anyway", false, { startNow(title, work) }), Triple("Cancel", false, { })))

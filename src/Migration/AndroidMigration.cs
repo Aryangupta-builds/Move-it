@@ -298,6 +298,7 @@ public static class AppMatcher
     static string? Run(string[] args, int ms, CancellationToken ct, out int exit)
     {
         exit = -1;
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) return null;   // Store edition: winget is never started
         try
         {
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
@@ -317,6 +318,7 @@ public static class AppMatcher
     public static async Task InstallAsync(AndroidApp a, CancellationToken ct)
     {
         if (!a.Installable) { a.Result = AppResult.ManualRequired; a.ResultNote = "No official installer source known."; return; }
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) { a.Result = AppResult.ManualRequired; a.ResultNote = StoreEdition.Explain(StoreFeature.WingetInstall); return; }
         try
         {
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false };

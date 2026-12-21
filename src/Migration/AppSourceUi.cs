@@ -37,6 +37,7 @@ public sealed partial class MainWindow
 
     static bool? WingetHas(string name, CancellationToken ct)
     {
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) return null;   // Store edition: winget is never started
         try
         {
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
