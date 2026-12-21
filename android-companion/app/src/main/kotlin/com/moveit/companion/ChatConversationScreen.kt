@@ -74,7 +74,7 @@ class ChatConversationScreen(private val a: MainActivity) {
         a.showPage("Local Chat", { val r = returnTo; leave(); stateFor = null; focusRef = null; if (r != null) r() else a.chat.show() }, a.chat.wide(), a.chat.wide()) {
             fun status(p: String) = if (ChatEngine.isOnline(p)) "Connected, encrypted" else "Offline. Messages wait on this device"
             val pv = a.label(status(deviceId), 13f, Theme.grey)
-            ChatEngine.onPresence = { p -> a.runOnUiThread { if (peer == p) pv.text = status(p) } }
+            ChatEngine.onPresence = { p -> a.runOnUiThread { if (peer == p) { pv.text = status(p); ChatModeUi.refreshPeer(p) } } }
             val ips = ChatPeers.ips(a, deviceId)
             val root = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             val input = EditText(a)
@@ -103,6 +103,7 @@ class ChatConversationScreen(private val a: MainActivity) {
             val who = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             who.addView(a.label(name, 18f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             who.addView(pv)
+            who.addView(ChatModeUi.bar(a, deviceId) { refresh() }.view)   // the live link chip, the one-tap swap and the notice (Phase 11)
             who.setOnClickListener { contactInfo(deviceId) { leave(); search.show(deviceId) { show(deviceId) } } }
             head.addView(who, LinearLayout.LayoutParams(0, -2, 1f))
             fun openSearch() { leave(); search.show(deviceId) { show(deviceId) } }
@@ -396,8 +397,11 @@ class ChatConversationScreen(private val a: MainActivity) {
         if (first > 0) list.addView(a.ghostButton("Load earlier messages") { shown += ChatMessageKit.PAGE; refresh() })
         var lastDay = -1
         var focusCard: View? = null
+        val notes = ChatEngine.transportNotes(deviceId); var ni = 0   // "Switched to Global" / "Switched to Local": drawn in time order, local only, never sent to the device
+        fun note(t: String) = list.addView(chip(t).apply { contentDescription = "$t. Note on this device only." }, centered())
         for (i in first until all.size) {
             val m = all[i]
+            while (ni < notes.size && notes[ni].first <= m.ts) note(notes[ni++].second)
             lastDay = ChatMessageKit.addDay(a, list, m.ts, lastDay)
             val isLong = ChatMessageKit.folded(m.text) != m.text
             val full = !isLong || opened.contains(m.id)
@@ -418,6 +422,7 @@ class ChatConversationScreen(private val a: MainActivity) {
             if (m.id == fr) focusCard = card   // the message opened from a search
             list.addView(card, side(m.mine, all.getOrNull(i - 1)))
         }
+        while (ni < notes.size) note(notes[ni++].second)
         if (fr != null) {
             focusRef = null   // once: a later redraw (a new message arrives) does not jump back
             focusCard?.let { c -> c.post { c.requestRectangleOnScreen(Rect(0, 0, c.width, c.height), true) } }

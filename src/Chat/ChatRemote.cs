@@ -18,6 +18,11 @@ namespace MoveIt;
 //  - A remote connection from a device that is not allowed gets no answer at all (not even a signed hello), so the port does not tell a stranger which devices are paired here.
 //  - Remote handshakes have their own few slots and a short time limit, so they can never use up the slots that local chat needs; at most MaxRemoteSessions remote chats are open at once.
 //  - An address that fails the handshake 5 times in 10 minutes is blocked for 15 minutes. Besides, at most 10 connection tries per minute are taken from one address.
+//
+// One-tap Global (Phase 11): GoGlobal arms remote access AND allows one device in the same step, with the address or relay that is already known (kept after an expiry, or - only when the person
+// chose "Remember this address" - kept in a sealed copy). It never arms without a usable setup: when nothing is known it returns NeedsSetup and the UI shows ONE compact sheet instead.
+// Nothing here weakens the rules above: the duration is bounded, files over remote and UPnP are OFF after every arm, turning Global off is still the revoke (peers and relay forgotten).
+// The per-conversation mode (Local / Global / Auto), the remembered duration, the optional remembered setup and the last transport that worked are saved in the same sealed file (ChatVault).
 public static class ChatRemote
 {
     public const int DefaultPort = 50621;
@@ -34,6 +39,13 @@ public static class ChatRemote
         public bool Upnp { get; set; }   // the router is asked to open the chat port by itself (Phase 9D)
         public string Relay { get; set; } = "";   // the relay server the person runs (host:port), "" = none (Phase 9C)
         public Dictionary<string, string> Peers { get; set; } = new();
+        public string DefaultMode { get; set; } = "auto";   // Phase 11: the mode of a conversation that has none of its own (Local / Global / Auto)
+        public Dictionary<string, string> Modes { get; set; } = new();   // the mode of one conversation (device ID -> "local" / "global" / "auto")
+        public int LastMinutes { get; set; }   // the duration the person picked last (0 = none: 60 minutes); Renew uses it
+        public bool Remember { get; set; }   // "Remember this address": a sealed copy of the setup that survives turning Global off. It only prefills; it allows nothing by itself.
+        public Dictionary<string, string> Saved { get; set; } = new();   // remembered address per device (only while Remember is on)
+        public string SavedRelay { get; set; } = "";   // remembered relay (only while Remember is on)
+        public Dictionary<string, string> Last { get; set; } = new();   // the transport that won last time per device ("local" / "remote" / "relay"): tried first next time
     }
     static readonly object gate = new();
     static State? cache;
@@ -112,8 +124,8 @@ public static class ChatRemote
         lock (gate)
         {
             var s = Load(); s.Enabled = on; s.Files = false; s.Upnp = false;   // files over remote and the automatic router port start OFF every time
-            if (on) s.Until = NowMs + Math.Clamp(minutes, 1, 1440) * 60_000L;
-            else { s.Until = 0; s.Peers.Clear(); s.Relay = ""; }
+            if (on) { s.Until = NowMs + Math.Clamp(minutes, 1, 1440) * 60_000L; s.LastMinutes = Math.Clamp(minutes, 1, 1440); }
+            else { s.Until = 0; s.Peers.Clear(); s.Relay = ""; foreach (var k in s.Last.Where(x => x.Value != "local").Select(x => x.Key).ToList()) s.Last.Remove(k); }   // the revoke: nothing stays allowed (a remembered setup, if the person chose one, is only a prefill)
             try { Save(s); }
             catch
             {
@@ -203,8 +215,9 @@ public static class ChatRemote
         {
             var s = Current(out _);
             if (!s.Enabled) throw new InvalidOperationException("Turn remote access on first.");
-            var before = s.Relay; s.Relay = address;
-            try { Save(s); } catch { if (address.Length > 0) s.Relay = before; throw; }
+            var before = s.Relay; var savedBefore = s.SavedRelay; s.Relay = address;
+            if (s.Remember && address.Length > 0) s.SavedRelay = address;
+            try { Save(s); } catch { if (address.Length > 0) { s.Relay = before; s.SavedRelay = savedBefore; } throw; }
         }
         Changed?.Invoke();
     }
@@ -222,15 +235,134 @@ public static class ChatRemote
             var s = Current(out _);
             if (!s.Enabled) throw new InvalidOperationException("Turn remote access on first.");
             var had = s.Peers.TryGetValue(peer, out var before); s.Peers[peer] = address;
-            try { Save(s); } catch { if (had) s.Peers[peer] = before!; else s.Peers.Remove(peer); throw; }   // a device is not allowed from outside unless that was saved
+            var hadSaved = s.Saved.TryGetValue(peer, out var savedBefore);
+            if (s.Remember && address.Length > 0) s.Saved[peer] = address;   // only when the person chose "Remember this address"
+            try { Save(s); } catch { if (had) s.Peers[peer] = before!; else s.Peers.Remove(peer); if (hadSaved) s.Saved[peer] = savedBefore!; else s.Saved.Remove(peer); throw; }   // a device is not allowed from outside unless that was saved
         }
         Changed?.Invoke();
     }
 
     public static void Stop(string peer)
     {
-        lock (gate) { var s = Load(); if (s.Peers.Remove(peer)) Save(s); }
+        lock (gate) { var s = Load(); var a = s.Peers.Remove(peer); var b = s.Saved.Remove(peer); if (a || b) Save(s); }   // "Stop allowing" also forgets the remembered address of this device
         Changed?.Invoke();
+    }
+
+    // ---- Phase 11: one-tap Global, modes, the optional remembered setup ----
+
+    public enum GoGlobalResult { Armed, NeedsSetup }
+
+    /// the arming state as the pure policy sees it (for the countdown text and the tests)
+    public static ChatArmState ArmState => Read(s => new ChatArmState(s.Enabled, s.Until));
+
+    /// "Global on · 58 min left" or "Global off"
+    public static string CountdownText() => ChatTransportPolicy.CountdownText(ArmState, NowMs);
+
+    /// the duration of the next arm: what the person picked last (the dialog or the strip), 60 minutes until they pick another. The button says it ("Turn on (1 hour)").
+    public static int ArmMinutes => Read(s => s.LastMinutes > 0 ? s.LastMinutes : DefaultMinutes);
+
+    public static string DurationLabel(int minutes) => Durations.Where(x => x.Minutes == minutes).Select(x => x.Label).FirstOrDefault() ?? (minutes % 60 == 0 ? minutes / 60 + (minutes == 60 ? " hour" : " hours") : minutes + " minutes");
+
+    /// the address (or relay) that would be used for [peer] if Global were armed now. address "" + relay "" = nothing is known.
+    public static (string Address, string Relay) KnownSetup(string peer) => Read(s =>
+    {
+        var addr = s.Peers.TryGetValue(peer, out var e) && e.Length > 0 ? e : (s.Remember && s.Saved.TryGetValue(peer, out var sv) ? sv : "");
+        var relay = s.Relay.Length > 0 ? s.Relay : (s.Remember ? s.SavedRelay : "");
+        return (addr, relay);
+    });
+
+    /// ONE tap: arm remote access (when it is off) for [minutes] (0 = the remembered duration) and allow [peer] in the same step, with the address or relay that is already known.
+    /// Nothing is armed unless a usable setup exists: NeedsSetup means "show the compact sheet". A failure after arming turns it off again (never half-open).
+    public static GoGlobalResult GoGlobal(string peer, int minutes = 0)
+    {
+        var (addr, relay) = KnownSetup(peer);
+        if (addr.Length == 0 && relay.Length == 0) return GoGlobalResult.NeedsSetup;
+        if (minutes <= 0) minutes = ArmMinutes;
+        var armedHere = false;
+        try
+        {
+            if (!Enabled) { SetEnabled(true, minutes); armedHere = true; }
+            if (Endpoint(peer) == null) Allow(peer, addr);   // a kept or remembered address; with only a relay the device is allowed without an address
+            else if (addr.Length > 0 && Endpoint(peer)!.Length == 0) Allow(peer, addr);
+            if (Relay.Length == 0 && relay.Length > 0) SetRelay(relay);
+        }
+        catch { if (armedHere) { try { SetEnabled(false); } catch { } } throw; }
+        return GoGlobalResult.Armed;
+    }
+
+    /// the compact sheet's Save: arm (when off), allow [peer] with [address] and set [relay] (either may be empty, not both). Throws a readable reason; a failure after arming turns it off again.
+    public static void ArmWith(string peer, string address, string relay, int minutes = 0)
+    {
+        address = (address ?? "").Trim(); relay = (relay ?? "").Trim();
+        if (address.Length == 0 && relay.Length == 0) throw new InvalidOperationException("Type an address or a relay first.");
+        if (address.Length > 0 && Parse(address) == null) throw new InvalidOperationException("Enter an address like name.example.com:50621 or 203.0.113.5:50621.");
+        if (relay.Length > 0 && ParseRelay(relay) == null) throw new InvalidOperationException("Enter a relay like relay.example.com:" + DefaultRelayPort + ".");
+        if (minutes <= 0) minutes = ArmMinutes;
+        var armedHere = false;
+        try
+        {
+            if (!Enabled) { SetEnabled(true, minutes); armedHere = true; }
+            Allow(peer, address);
+            if (relay.Length > 0) SetRelay(relay);
+        }
+        catch { if (armedHere) { try { SetEnabled(false); } catch { } } throw; }
+    }
+
+    /// after an expiry: arm again for the same duration (peers and the relay were kept). Explicit, one tap; files over remote and UPnP start OFF again.
+    public static void Renew() => SetEnabled(true, ArmMinutes);
+
+    public static ChatLinkMode DefaultMode => Read(s => ChatTransportPolicy.ParseMode(s.DefaultMode));
+    public static ChatLinkMode ModeOf(string peer) => Read(s => ChatTransportPolicy.ParseMode(s.Modes.TryGetValue(peer, out var m) ? m : s.DefaultMode));
+
+    /// a mode is a preference, not a permission: it never arms anything. It stays in memory even when it could not be saved (a locked vault).
+    public static void SetMode(string peer, ChatLinkMode mode)
+    {
+        lock (gate)
+        {
+            var s = Current(out _);
+            if (ChatTransportPolicy.ParseMode(s.Modes.TryGetValue(peer, out var m) ? m : s.DefaultMode) == mode && s.Modes.ContainsKey(peer)) return;
+            s.Modes[peer] = ChatTransportPolicy.ModeName(mode);
+            try { Save(s); } catch { }
+        }
+        Changed?.Invoke();
+    }
+
+    public static void SetDefaultMode(ChatLinkMode mode)
+    {
+        lock (gate) { var s = Current(out _); s.DefaultMode = ChatTransportPolicy.ModeName(mode); try { Save(s); } catch { } }
+        Changed?.Invoke();
+    }
+
+    /// "Remember this address": keeps a sealed copy of the allowed addresses and the relay so that Go Global is one tap even after Global was turned off. OFF by default.
+    public static bool RememberSetup => Read(s => s.Remember);
+
+    public static void SetRemember(bool on)
+    {
+        lock (gate)
+        {
+            var s = Current(out _);
+            s.Remember = on;
+            if (on) { foreach (var kv in s.Peers) if (kv.Value.Length > 0) s.Saved[kv.Key] = kv.Value; if (s.Relay.Length > 0) s.SavedRelay = s.Relay; }
+            else { s.Saved.Clear(); s.SavedRelay = ""; }   // Forget: nothing of the setup stays on this laptop
+            try { Save(s); } catch { if (on) { s.Remember = false; s.Saved.Clear(); s.SavedRelay = ""; } throw; }   // not saved: it is not remembered either
+        }
+        Changed?.Invoke();
+    }
+
+    /// the transport that won last time for [peer] (None = unknown). Sealed with the rest, so it is never plain text.
+    public static ChatTransportKind LastTransportOf(string peer) => Read(s => s.Last.TryGetValue(peer, out var k) ? k switch { "local" => ChatTransportKind.Local, "remote" => ChatTransportKind.Remote, "relay" => ChatTransportKind.Relay, _ => ChatTransportKind.None } : ChatTransportKind.None);
+
+    public static void NoteTransport(string peer, ChatTransportKind kind)
+    {
+        var name = kind switch { ChatTransportKind.Local => "local", ChatTransportKind.Remote => "remote", ChatTransportKind.Relay => "relay", _ => "" };
+        if (name.Length == 0) return;
+        lock (gate)
+        {
+            var s = Current(out _);
+            if (s.Last.TryGetValue(peer, out var old) && old == name) return;   // only a change is written
+            s.Last[peer] = name;
+            try { Save(s); } catch { }   // locked: nothing is written, the engine keeps it in memory
+        }
     }
 
     // ---- who may even start a handshake from outside the private ranges ----

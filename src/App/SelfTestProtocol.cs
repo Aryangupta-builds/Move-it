@@ -27,6 +27,7 @@ public static partial class SelfTest
         await Run("LinkShare password lockout", () => LinkLockout(ct));
         await Run("Web Chat routes, address scope and length limits", () => WebChatCheck(ct));
         await Run("Clipboard sync frames, limits, magic bytes and capability", () => { ClipCheck(); return Task.CompletedTask; });
+        list.AddRange(RunTransportPolicy());
         return list;
     }
 

@@ -100,10 +100,10 @@ public sealed partial class MainWindow
             if (chatTab == "groups") AddChatGroups(root, Render);
             else
             {
+                AddChatGlobalStrip(root, Render);   // Global Chat: Off / On (58 min left), one-tap Turn on / Turn off, Options... (Phase 11)
                 AddChatDeviceList(root, Render);
                 AddChatBackground(root, Render);
                 AddChatLockSwitch(root, Render);
-                AddChatGlobal(root);
             }
             ChatWorkspaceAfter(root);
         }

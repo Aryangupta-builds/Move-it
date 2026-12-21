@@ -120,6 +120,13 @@ object ChatStore {
         sorted(load(c, peer)).filter { it.mine && it.text.isNotEmpty() && it.status != "delivered" && now - it.ts > 10_000 && now - it.ts < 86_400_000 }
     }
 
+    /** Phase 11: what goes out the moment a session is ready. Messages that failed to send (any age under 24 hours) and the IDs in [also] (written to a connection that has since closed and never confirmed) do not wait
+     *  until they are 10 seconds old. A message being sent right now ("sending") is not in it, so this path never sends one twice. Oldest first. The same ID makes a repeat harmless. */
+    fun pendingNow(c: Context, peer: String, also: Set<String> = emptySet()): List<ChatMsg> = synchronized(gate) {
+        val now = System.currentTimeMillis()
+        sorted(load(c, peer)).filter { it.mine && it.text.isNotEmpty() && it.status != "delivered" && now - it.ts < 86_400_000 && (now - it.ts > 10_000 || it.status == "failed" || it.id in also) }
+    }
+
     /** one-view messages opened on this phone whose sender was not told yet */
     fun pendingSeen(c: Context, peer: String): List<String> = synchronized(gate) { load(c, peer).filter { !it.mine && it.view == 2 && it.status == "viewed" }.map { it.id } }
 

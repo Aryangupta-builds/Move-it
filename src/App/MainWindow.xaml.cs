@@ -125,6 +125,7 @@ public sealed partial class MainWindow : Window
         if (page != RxPage) CloseAllowWait();
         // Settings / History are side pages: remember the real page we came from, not each other
         if (current != null && current != page && current != SettingsPage && current != HistoryPage && current != SoftwarePage && current != ToolPage) previous = current;
+        if (current == SettingsPage && page != SettingsPage) LeaveSettingsSearch();   // pages are collapsed, not unloaded, so Unloaded never fires: unhook the search copies here
         current = page;
         foreach (var g in new[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, LinkPage, SharePage, ExplorerPage, NearbyPage, SendIntentPage, SendPickPage, RxRadarPage, ToolPage })
         {

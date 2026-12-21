@@ -42,6 +42,19 @@ public sealed partial class MainWindow
         catch { }
     }
 
+    // ONE gate for both questions (laptop receive and phone pairing): they share the same full-window popup, so only one may be open at a time.
+    // Another question or dialog is open: wait for it (up to ~50 s, or until ct is cancelled) instead of answering No. Everything here runs on the UI thread,
+    // so nothing can slip in between the check and the flag. true = the caller owns the gate and must set pairDialogOpen = false when it is done.
+    async Task<bool> EnterPromptGateAsync(CancellationToken ct = default)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wait.CancelAfter(TimeSpan.FromSeconds(50));
+        try { while (pairDialogOpen || dialogOpen) await Task.Delay(250, wait.Token); }
+        catch (OperationCanceledException) { return false; }
+        pairDialogOpen = true;
+        return true;
+    }
+
     // laptop to laptop: the sender passed the pairing code, now the person here decides (Allow / Deny). Asked once per sender while receiving.
     Task<bool> AskReceiveAsync(string who, int count, long total)
     {
@@ -50,10 +63,7 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(async () =>
         {
             if (IsTrustedSender(who)) { tcs.TrySetResult(true); return; }   // allowed before with "Don't ask again" (Settings > Transfers can forget it)
-            // another question or dialog is open: wait for it (up to ~50 s) instead of answering No; the receiver already asks one device at a time
-            for (int i = 0; i < 200 && (pairDialogOpen || dialogOpen); i++) await Task.Delay(250);
-            if (pairDialogOpen || dialogOpen) { tcs.TrySetResult(false); return; }
-            pairDialogOpen = true;
+            if (!await EnterPromptGateAsync()) { tcs.TrySetResult(false); return; }
             try
             {
                 var remember = new CheckBox { Content = $"Don't ask again for {who}", HorizontalAlignment = HorizontalAlignment.Center };
@@ -73,8 +83,7 @@ public sealed partial class MainWindow
         var tcs = new TaskCompletionSource<bool>();
         DispatcherQueue.TryEnqueue(async () =>
         {
-            if (pairDialogOpen) { tcs.TrySetResult(false); return; }
-            pairDialogOpen = true;
+            if (!await EnterPromptGateAsync()) { tcs.TrySetResult(false); return; }
             try
             {
                 tcs.TrySetResult(await DevicePrompt(false, "Connect this device?", who + " wants to connect to this laptop. Only allow it if it is your phone or tablet.", null));
@@ -86,6 +95,7 @@ public sealed partial class MainWindow
     }
 
     Grid? allowWait;
+    CancellationTokenSource? allowWaitCts;
 
     // After Allow the popup stays as a plain waiting screen until the transfer view is ready, so the QR page never shows through
     void HoldAfterAllow(Grid overlay, StackPanel panel)
@@ -98,11 +108,21 @@ public sealed partial class MainWindow
         var cancel = new Button { Content = "Cancel", Width = 160, Height = 44, HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["MiButton"] };
         cancel.Click += (_, _) => { CloseAllowWait(); StopAll(); RxSessionCancel(); ShowPage(HomePage); };
         panel.Children.Add(cancel);
-        _ = Task.Delay(30000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { if (allowWait == overlay) CloseAllowWait(); }));
+        allowWaitCts = new CancellationTokenSource();
+        _ = AllowWaitTimeoutAsync(overlay, allowWaitCts.Token);
+    }
+
+    // the waiting screen never stays longer than 30 s; closing it earlier cancels this. Runs on the UI thread (started from a click), so no dispatcher hop is needed.
+    async Task AllowWaitTimeoutAsync(Grid overlay, CancellationToken ct)
+    {
+        try { await Task.Delay(30000, ct); }
+        catch (OperationCanceledException) { return; }
+        if (allowWait == overlay) CloseAllowWait();
     }
 
     void CloseAllowWait()
     {
+        allowWaitCts?.Cancel(); allowWaitCts?.Dispose(); allowWaitCts = null;
         if (allowWait != null) RootGrid.Children.Remove(allowWait);
         allowWait = null;
     }

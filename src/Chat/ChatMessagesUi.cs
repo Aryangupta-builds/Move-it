@@ -38,14 +38,16 @@ public sealed partial class MainWindow
         });
         ChatEngine.Changed += chatChanged;
         ChatEngine.EnterPage();
-        chatPresence = peer => DispatcherQueue.TryEnqueue(() => { if (chatPresenceLabels.TryGetValue(peer, out var tb)) tb.Text = tb.Tag as string == "short" ? ChatShortPresence(peer) : ChatPresenceText(peer); ChatSideSoon(); });
+        chatPresence = peer => DispatcherQueue.TryEnqueue(() => { if (chatPresenceLabels.TryGetValue(peer, out var tb)) tb.Text = tb.Tag as string == "short" ? ChatShortPresence(peer) : ChatPresenceText(peer); ChatModeRefreshAll(); ChatSideSoon(); });
         ChatEngine.Presence += chatPresence;
+        ChatModeStart();   // the live link pill, the countdown and an expiry follow by themselves (Phase 11)
         ChatEngine.Start(out var err);
         if (err.Length > 0) DispatcherQueue.TryEnqueue(async () => await Msg("Chat is not listening", err + " You can still send messages, but this laptop cannot receive them."));
     }
 
     void StopChatEngine()
     {
+        ChatModeStop();
         ChatWorkspaceStop();
         if (chatChanged != null) ChatEngine.Changed -= chatChanged;
         if (chatPresence != null) ChatEngine.Presence -= chatPresence;
@@ -55,7 +57,7 @@ public sealed partial class MainWindow
         ChatEngine.LeavePage();   // the listener keeps running when background receiving is on
     }
 
-    static string ChatPresenceText(string peer) => ChatEngine.IsOnline(peer) ? "Connected, encrypted (device identity verified)" + (ChatEngine.LinkOf(peer) is { } via ? " · over " + via : "") : "Not connected (messages wait and are sent when it connects, up to 24 hours)";
+    static string ChatPresenceText(string peer) => ChatEngine.IsOnline(peer) ? "Connected, encrypted (device identity verified) · " + ChatEngine.LinkText(peer) + (ChatEngine.LinkOf(peer) is { } via ? " · over " + via : "") : "Not connected (messages wait and are sent when it connects, up to 24 hours)";
 
     static string ChatStatus(string s) => s switch { "sending" => "sending…", "sent" => "sent", "delivered" => "delivered", "failed" => "not sent", _ => "" };
 
@@ -71,9 +73,11 @@ public sealed partial class MainWindow
         if (msgs.Count == 0) list.Children.Add(new TextBlock { Text = "No messages yet.", Style = ChatRes("MiCaption") });
         if (msgs.Count > shown) list.Children.Add(ChatEarlierButton(d.Id, shown, render));
         long lastDay = -1;
+        var notes = ChatEngine.TransportNotes(d.Id); var ni = 0;   // "Switched to Global" / "Switched to Local": drawn in time order, local only, never sent to the device
         for (int i = msgs.Count - shown; i < msgs.Count; i++)
         {
             var m = msgs[i];
+            while (ni < notes.Count && notes[ni].Ts <= m.Ts) AddChatNote(list, notes[ni++].Text);
             lastDay = AddChatDay(list, m.Ts, lastDay);
             var busy = chatRetrying.Contains(m.Id);
             if (m.Status != "failed") chatFail.Remove(m.Id);
@@ -95,7 +99,16 @@ public sealed partial class MainWindow
             if (m.View != 0) { ChatAddRun(list, ChatViewBubble(d.Id, m, retry, why, render), m.Mine ? "me" : "other"); continue; }   // one-view: the text is never drawn in the list
             ChatAddRun(list, ChatBubble(null, m.Text, ChatTime(m.Ts) + ChatStatusSuffix(m.Mine, m.Status) + ChatDeletes(m), m.Mine, retry, why, m.Id == focusRef, hl, ChatTickOf(m.Mine, m.Status)), m.Mine ? "me" : "other");
         }
+        while (ni < notes.Count) AddChatNote(list, notes[ni++].Text);
         return list;
+    }
+
+    /// a small centred line in the conversation that only this laptop shows (a change of transport). Words, not only colour; it is never sent to the other device.
+    void AddChatNote(StackPanel list, string text)
+    {
+        var tb = new TextBlock { Text = text, FontSize = 12, Foreground = ChatPSub, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center };
+        AutomationProperties.SetName(tb, text + ". Note on this device only.");
+        list.Children.Add(new Border { Tag = "note", Background = ChatPChip, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 3, 12, 3), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 4), Child = tb });
     }
 
     /// one tick = sent, two = delivered, two in the read colour = read (drawn by ChatTickShape); a message that is still sending, or failed, shows the word instead
@@ -120,6 +133,8 @@ public sealed partial class MainWindow
         var ips = ChatPeers.Ips(d.Id);
         card.Children.Add(new TextBlock { Text = ips.Count == 0 ? "Address: not known yet" : "Address: " + string.Join(", ", ips), Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
 
+        card.Children.Add(ChatModeBar(d.Id, render));   // the same live link pill and swap as in the conversation header
+        card.Children.Add(ChatLinkNotice(d.Id, render));
         card.Children.Add(ChatSearchToggle(d.Id, render));
         card.Children.Add(ChatDeviceMessageList(d, render));
 

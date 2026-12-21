@@ -389,6 +389,37 @@ public partial class WebShare
         try { return await t.WaitAsync(TimeSpan.FromSeconds(90)); } catch { return false; }
     }
 
+    // The receive loop of Upload and UploadRange: two pooled blocks, so the network reads the next block while the disk still writes the previous one
+    // (a slow laptop disk no longer stops the Wi-Fi). Starts with `got` bytes already stored and returns when `total` is reached.
+    // write(block, got before this block, token) stores one block; progress(got) is called after each one; netFail() says the break came from the phone, not the disk.
+    static async Task<long> ReceiveBlocks(Stream s, long got, long total, int blk, Func<ReadOnlyMemory<byte>, long, CancellationToken, ValueTask> write,
+        Action<long> progress, Action netFail, CancellationToken ct)
+    {
+        var cur = System.Buffers.ArrayPool<byte>.Shared.Rent(blk); var oth = System.Buffers.ArrayPool<byte>.Shared.Rent(blk);
+        Task pending = Task.CompletedTask;
+        try
+        {
+            while (got < total)
+            {
+                int n;
+                try { n = await s.ReadAsync(cur.AsMemory(0, (int)Math.Min(blk, total - got)), ct); }
+                catch (Exception) when (!ct.IsCancellationRequested) { netFail(); throw; }
+                if (n == 0) { netFail(); throw new IOException("Phone disconnected during upload"); }
+                await pending;   // the previous block is on disk, so the other buffer is free again
+                pending = write(cur.AsMemory(0, n), got, ct).AsTask();
+                got += n; (cur, oth) = (oth, cur);
+                progress(got);
+            }
+            await pending;
+        }
+        finally
+        {
+            try { await pending; } catch { }   // neither the file nor the buffers are released while a write is still running
+            System.Buffers.ArrayPool<byte>.Shared.Return(cur); System.Buffers.ArrayPool<byte>.Shared.Return(oth);
+        }
+        return got;
+    }
+
     async Task Upload(Stream s, byte[] buf, int len, int end, Dictionary<string, string> h, string batchId, string nm, string ua)
     {
         var b = GetBatch(batchId);
@@ -433,31 +464,10 @@ public partial class WebShare
                 long got = 0, lastRaise = 0; int body = len - (end + 4);
                 Report(b, uid, 0, batchTotal, name, idx, count);
                 if (body > 0) { int w = (int)Math.Min(body, total); await fs.WriteAsync(buf.AsMemory(end + 4, w), up.Token); got = w; }
-                // two pooled blocks (no new 512 KB array for every file): the network reads the next block while the disk still writes the previous one
-                const int Blk = 1 << 19;
-                var cur = System.Buffers.ArrayPool<byte>.Shared.Rent(Blk); var oth = System.Buffers.ArrayPool<byte>.Shared.Rent(Blk);
-                Task pending = Task.CompletedTask;
-                try
-                {
-                    while (got < total)
-                    {
-                        int n;
-                        try { n = await s.ReadAsync(cur.AsMemory(0, (int)Math.Min(Blk, total - got)), up.Token); }
-                        catch (Exception) when (!up.IsCancellationRequested) { netFail = true; throw; }
-                        if (n == 0) { netFail = true; throw new IOException("Phone disconnected during upload"); }
-                        await pending;   // the previous block is on disk, so the other buffer is free again
-                        pending = fs.WriteAsync(cur.AsMemory(0, n), up.Token).AsTask();
-                        got += n; (cur, oth) = (oth, cur);
-                        long now = Environment.TickCount64; lastSeen = now;
-                        if (now - lastRaise > 150) { lastRaise = now; Report(b, uid, got, batchTotal, name, idx, count); }
-                    }
-                    await pending;
-                }
-                finally
-                {
-                    try { await pending; } catch { }   // neither the file nor the buffers are released while a write is still running
-                    System.Buffers.ArrayPool<byte>.Shared.Return(cur); System.Buffers.ArrayPool<byte>.Shared.Return(oth);
-                }
+                // blocks of 512 KB, pooled (no new 512 KB array for every file)
+                got = await ReceiveBlocks(s, got, total, 1 << 19, (m, _, t) => fs.WriteAsync(m, t),
+                    g => { long now = Environment.TickCount64; lastSeen = now; if (now - lastRaise > 150) { lastRaise = now; Report(b, uid, g, batchTotal, name, idx, count); } },
+                    () => netFail = true, up.Token);
             }
             File.Move(part, fin); ok = true;
             lock (gate) { b.Files.Add(new(Path.GetFileName(fin), total)); b.Done += total; live.Remove(uid); }
@@ -663,31 +673,10 @@ public partial class WebShare
             }
             Report(b, uid, 0, batchTotal, name, idx, count);
             if (body > 0) { int w = (int)Math.Min(body, total); await RandomAccess.WriteAsync(pf.Handle!, buf.AsMemory(end + 4, w), fileOff, up.Token); got = w; }
-            // two buffers: the network reads the next block while the disk still writes the previous one (a slow laptop disk no longer stops the Wi-Fi)
-            const int Blk = 1 << 20;   // pooled blocks: a big file in 8 parts no longer allocates 16 MB of large arrays for every part
-            byte[] cur = System.Buffers.ArrayPool<byte>.Shared.Rent(Blk), other = System.Buffers.ArrayPool<byte>.Shared.Rent(Blk);
-            Task pending = Task.CompletedTask;
-            try
-            {
-                while (got < total)
-                {
-                    int n;
-                    try { n = await s.ReadAsync(cur.AsMemory(0, (int)Math.Min(Blk, total - got)), up.Token); }
-                    catch (Exception) when (!up.IsCancellationRequested) { netFail = true; throw; }
-                    if (n == 0) { netFail = true; throw new IOException("Phone disconnected during upload"); }
-                    await pending;   // the previous block is on disk, so the other buffer is free again
-                    pending = RandomAccess.WriteAsync(pf.Handle!, cur.AsMemory(0, n), fileOff + got, up.Token).AsTask();
-                    got += n; var swap = cur; cur = other; other = swap;
-                    long now = Environment.TickCount64; lastSeen = now;
-                    if (now - lastRaise > 150) { lastRaise = now; Report(b, uid, got, batchTotal, name, idx, count); }
-                }
-                await pending;
-            }
-            finally
-            {
-                try { await pending; } catch { }   // the buffers go back only when no write uses them any more
-                System.Buffers.ArrayPool<byte>.Shared.Return(cur); System.Buffers.ArrayPool<byte>.Shared.Return(other);
-            }
+            // blocks of 1 MB, pooled: a big file in 8 parts no longer allocates 16 MB of large arrays for every part
+            got = await ReceiveBlocks(s, got, total, 1 << 20, (m, at, t) => RandomAccess.WriteAsync(pf.Handle!, m, fileOff + at, t),
+                g => { long now = Environment.TickCount64; lastSeen = now; if (now - lastRaise > 150) { lastRaise = now; Report(b, uid, g, batchTotal, name, idx, count); } },
+                () => netFail = true, up.Token);
             bool added = false, finish = false;
             lock (pf) { if (pf.DoneOffsets.Add(fileOff)) { pf.DoneBytes += total; added = true; } if (pf.DoneBytes >= pf.Size && !pf.Finished) { pf.Finished = true; finish = true; } }
             lock (gate) { if (added) b.Done += total; live.Remove(uid); }

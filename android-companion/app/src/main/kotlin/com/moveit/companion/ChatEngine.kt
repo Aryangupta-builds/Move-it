@@ -52,7 +52,7 @@ object ChatEngine {
     private val bgLock = Any()
     private var bgUntil = 0L   // 0 = off, Long.MAX_VALUE = until stopped, otherwise the end in milliseconds
     private var bgGen = 0
-    private var pageOpen = false
+    @Volatile private var pageOpen = false
     private val flushing = HashSet<String>()
     private val backoff = HashMap<String, Pair<Int, Long>>()
 
@@ -130,12 +130,14 @@ object ChatEngine {
         stop()
     }
 
-    fun enterPage() { pageOpen = true }
+    private val warmCancel = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.atomic.AtomicBoolean?>(null)   // lives while the chat pages are open: ends every prewarm in flight when they close (or the chat is locked / stopped)
+
+    fun enterPage() { pageOpen = true; warmCancel.compareAndSet(null, java.util.concurrent.atomic.AtomicBoolean(false)) }
 
     val inPages: Boolean get() = pageOpen
 
     /** the chat pages were closed: the listener stops unless background receiving is on */
-    fun leavePage() { pageOpen = false; if (!backgroundActive) stop() }
+    fun leavePage() { pageOpen = false; warmCancel.getAndSet(null)?.set(true); if (!backgroundActive) stop() }   // prewarm stops with the page
 
     /** sends one file frame over the live encrypted session; false = not connected. Not for the main thread. */
     fun sendFileFrame(peer: String, o: JSONObject): Boolean = try {
@@ -166,6 +168,8 @@ object ChatEngine {
     private fun networkChanged() {
         val list = synchronized(sessions) { sessions.values.toList() }
         for (s in list) if (s.localIp.isNotEmpty() && !s.dead && !ChatNet.isLocalAddress(s.localIp)) s.close()
+        warmReset()   // do not wait for the next beat or an old delay: the page connects again over what is there now (Local first; Global only while it is armed)
+        netChanged.set(true)   // a chat on a Global link looks for the Local path again at once (probeTick)
     }
 
     private class Session(val peer: String, val sock: Socket, val inp: InputStream, val relayed: Boolean = false) {
@@ -183,6 +187,9 @@ object ChatEngine {
             if (ia != null && !ia.isSiteLocalAddress && !ia.isLinkLocalAddress) "remote"   // outside the private ranges = reached over the internet (Phase 9B)
             else ChatNet.kindOf(ia?.hostAddress ?: "")
         } catch (e: Exception) { "other" }
+
+        /** which transport this session runs on (Phase 11): a relay, a direct connection from outside the private ranges, or the local network */
+        val kind: ChatTransportKind get() = if (relayed) ChatTransportKind.Relay else if (link == "remote") ChatTransportKind.Remote else ChatTransportKind.Local
 
         private fun put(line: String) {
             val os = sock.getOutputStream()
@@ -242,12 +249,14 @@ object ChatEngine {
     @Synchronized fun stop() {
         try { server?.close() } catch (e: Exception) { }
         server = null
+        warmCancel.getAndSet(null)?.set(true)   // a stopped chat (also: locked) prewarms nothing
         ChatNet.unwatch()
         ChatRemote.onChange = null
         relayRefresh()   // the chat is not running any more: the waiting connections on the relay end
         upnpRefresh()   // ... and the router port is closed again
         val all = synchronized(sessions) { val l = sessions.values.toList(); sessions.clear(); l }
         synchronized(backoff) { backoff.clear() }
+        synchronized(notes) { notes.clear(); lastKind.clear() }   // the local notes about Local / Global changes live only while the chat runs
         all.forEach { it.close() }   // closing the sockets ends every read loop
     }
 
@@ -282,6 +291,7 @@ object ChatEngine {
         val c = app ?: return
         val list = synchronized(sessions) { sessions.values.filter { it.link == "remote" } }
         for (s in list) if (!ChatRemote.allows(c, s.peer) && !(s.relayed && serverRelayFor(c, s.peer) != null)) s.close()
+        warmReset()   // armed, renewed, expired or revoked: connect again over what is allowed now
     }
 
     private fun incoming(sock: Socket, remote: Boolean, relayedIn: BufferedInputStream? = null, expect: String? = null) {
@@ -303,6 +313,7 @@ object ChatEngine {
         }
         if (!register(ses, true)) { ses.close(); return }
         if (!ses.relayed) app?.let { ChatPeers.note(it, ses.peer, sock.inetAddress.hostAddress ?: "") }
+        app?.let { noteKind(it, ses.peer, ses.kind) }
         onChange?.invoke(ses.peer); onPresence?.invoke(ses.peer)
         app?.let { c -> Thread({ ChatHost.sendNotes(c, ses.peer) }, "moveit-chat-host").start() }   // who the host is, when it is not the owner
         app?.let { c -> Thread({ flushPeer(c, ses.peer, true) }, "moveit-chat-flush").start() }   // the device is here: send what was waiting for it
@@ -456,37 +467,143 @@ object ChatEngine {
         } catch (e: Exception) { "The relay could not be used." }
     }
 
-    private fun connect(c: Context, peer: String): Session {
+    // ---- connect: a RACE between the transports (Phase 11: fast start). The numbers and the order come from ChatTransportPolicy (pure; ChatTransportPolicy.cs is the Windows twin):
+    // local addresses start at once, the remote address 300 ms later, the relay 250 ms after that (earlier when everything before it has already failed). The first FULLY AUTHENTICATED
+    // session wins (the signed handshake in handshakeClient is unchanged: a socket that connects but cannot prove who it is never wins); the others are cancelled and closed.
+    // Remote and relay are in the plan only when remote access is ON and this device is allowed (ChatRemote.allows); with it off there is no internet attempt of any kind.
+    private val lastTransport = HashMap<String, ChatTransportKind>()   // which transport won last time, tried first next time. In memory only: nothing is written (a sealed copy comes with the per-conversation mode)
+
+    // the mode of a conversation (Local / Global / Auto, sealed in ChatRemote). A mode is a preference, never a permission: Global and Auto use the internet only while it is armed and the device allowed.
+    private fun modeFor(peer: String): ChatLinkMode = app?.let { ChatRemote.modeOf(it, peer) } ?: ChatLinkMode.Auto
+
+    private fun connect(c: Context, peer: String, cancel: java.util.concurrent.atomic.AtomicBoolean? = null): Session {
         val dev = ChatDevices.get(c, peer)
         val devKey: String = if (dev != null && dev.approved) dev.publicKey else (ChatHost.serverPeerKey(c, peer) ?: throw IllegalStateException("This device is not paired."))
-        val ips = ChatNet.order(ChatPeers.ips(c, peer))   // addresses inside one of our networks first, wired before wireless
+        val ips = ChatNet.order(ChatPeers.ips(c, peer)).filter { ChatPairNet.isPrivateIp(it) }   // addresses inside one of our networks first, wired before wireless
         val remoteTo = if (ChatRemote.allows(c, peer)) ChatRemote.parse(ChatRemote.endpoint(c, peer)) else null   // only when remote access is on AND this device was allowed
         val serverRelay = serverRelayFor(c, peer)
         val relayTo = if (serverRelay != null) ChatRemote.parseRelay(serverRelay) else if (ChatRemote.allows(c, peer)) ChatRemote.parseRelay(ChatRemote.relay(c)) else null   // the relay the person runs (Phase 9C), only when remote access is on AND this device was allowed
         check(ips.isNotEmpty() || remoteTo != null || relayTo != null) { "No address is known for this device yet. Use \"Set address\", or open Messages on the other device and send from there first." }
-        var found: Socket? = null
-        for (ip in ips) {
-            if (!ChatPairNet.isPrivateIp(ip)) continue
-            val s = Socket()
-            try { s.connect(InetSocketAddress(ip, PORT), 3000); found = s; ChatPeers.note(c, peer, ip); break } catch (e: Exception) { try { s.close() } catch (x: Exception) { } }   // the address that worked is tried first next time
-        }
-        if (found == null && remoteTo != null) {   // the local addresses did not answer: the address typed for remote access (the handshake below still proves who it is)
+        val globalOk = ChatRemote.allows(c, peer) || serverRelay != null   // "armed": remote access on and the device allowed (or a server relay)
+        val mode = if (serverRelay != null && !ChatRemote.allows(c, peer)) ChatLinkMode.Auto else modeFor(peer)   // a group server's relay keeps its own rules: a Local mode of the direct chat does not switch it off
+        val res = ChatTransportPolicy.resolve(mode, globalOk, globalOk, false)
+        val last = (synchronized(lastTransport) { lastTransport[peer] } ?: ChatTransportKind.None).let { if (it == ChatTransportKind.None) ChatRemote.lastTransportOf(c, peer) else it }   // the sealed copy: the transport that worked last time starts first
+        val plan = ChatTransportPolicy.plan(res, ips.isNotEmpty(), remoteTo != null, relayTo != null, last)
+        check(plan.isNotEmpty()) { "Could not reach the device. Chat must be open on it, on the same network." }
+        val started = System.currentTimeMillis()
+        val won = java.util.concurrent.atomic.AtomicBoolean(false)         // the first authenticated session sets it; later ones are closed
+        val stopAll = java.util.concurrent.atomic.AtomicBoolean(false)     // the race is over (or the whole connect ran out of time)
+        val abandoned = java.util.concurrent.atomic.AtomicBoolean(false)   // nobody waits for a result any more: a session that still arrives is closed at once
+        val socks = java.util.concurrent.CopyOnWriteArrayList<Socket>()    // every socket of this race, so a loser can be interrupted
+        val done = Array(plan.size) { java.util.concurrent.atomic.AtomicBoolean(false) }
+        val results = java.util.concurrent.LinkedBlockingQueue<Pair<Session?, ChatTransportKind>>()
+        val relayProblem = java.util.concurrent.atomic.AtomicReference("")
+        val why = java.util.concurrent.atomic.AtomicReference<String?>(null)   // the readable reason of a handshake that failed (kept for the message when nothing wins)
+        fun cancelled() = stopAll.get() || cancel?.get() == true
+        for ((i, a) in plan.withIndex()) Thread({
+            var out: Session? = null
             try {
-                for (ia in java.net.InetAddress.getAllByName(remoteTo.first).take(4)) {
-                    val s = Socket()
-                    try { s.connect(InetSocketAddress(ia, remoteTo.second), 5000); found = s; break } catch (e: Exception) { try { s.close() } catch (x: Exception) { } }
+                // the head start: wait for it, but not when everything before this attempt has already failed
+                while (!cancelled() && System.currentTimeMillis() - started < a.startDelayMs && (0 until i).any { !done[it].get() }) Thread.sleep(15)
+                var sock: Socket? = null; var viaRelay: BufferedInputStream? = null
+                if (!cancelled()) when (a.kind) {
+                    ChatTransportKind.Local -> {
+                        val addrs = ips.mapNotNull { try { java.net.InetAddress.getByName(it) } catch (e: Exception) { null } }
+                        val w = connectFirst(addrs, PORT, ChatTransportPolicy.LOCAL_CONNECT_MS, 100, ::cancelled)
+                        if (w != null) { sock = w.first; ChatPeers.note(c, peer, w.second.hostAddress ?: "") }   // the address that worked is tried first next time
+                    }
+                    ChatTransportKind.Remote -> {
+                        // the address typed for remote access (the handshake below still proves who it is). DNS and the connect share a 4 s budget.
+                        val holder = java.util.concurrent.atomic.AtomicReference<Array<java.net.InetAddress>?>(null)
+                        val dns = Thread({ try { holder.set(java.net.InetAddress.getAllByName(remoteTo!!.first)) } catch (e: Exception) { } }, "moveit-chat-dns").apply { isDaemon = true }
+                        dns.start(); dns.join(ChatTransportPolicy.REMOTE_CONNECT_MS.toLong())
+                        val addrs = holder.get()?.take(4) ?: emptyList()
+                        val w = connectFirst(addrs, remoteTo!!.second, ChatTransportPolicy.REMOTE_CONNECT_MS, 250, ::cancelled)
+                        if (w != null) sock = w.first
+                    }
+                    else -> {
+                        // no direct way: through the relay. Both devices connect out to it; the handshake below still proves who it is.
+                        try {
+                            val o = relayOpen(relayTo!!.first, relayTo.second, relayRoom(ChatIdentity.deviceId(), peer), "dial", ChatTransportPolicy.RELAY_OVERALL_MS) { socks.add(it) }
+                            if (o.third == "ok") { sock = o.first; viaRelay = o.second } else { try { o.first.close() } catch (x: Exception) { }; relayProblem.set("The device is not waiting on the relay (is chat open on it, with remote access and the same relay address?).") }
+                        } catch (e: javax.net.ssl.SSLException) { relayProblem.set("The relay's certificate is not trusted.") } catch (e: Exception) { if (relayProblem.get().isEmpty()) relayProblem.set("The relay could not be reached.") }
+                    }
                 }
-            } catch (e: Exception) { }
+                if (sock != null) {
+                    socks.add(sock)
+                    if (cancelled()) { try { sock.close() } catch (x: Exception) { } }
+                    else out = handshakeClient(peer, devKey, sock, viaRelay)   // a session counts only when it is fully authenticated (the connect time is capped by the caller)
+                }
+            } catch (e: IllegalStateException) { why.compareAndSet(null, e.message) } catch (e: Exception) { }
+            if (out != null && !won.compareAndSet(false, true)) { out.close(); out = null }   // another transport was first: this session is closed, its keys zeroed
+            done[i].set(true)
+            results.put(Pair(out, a.kind))
+            if (out != null && abandoned.get()) out.close()   // nobody is waiting any more
+        }, "moveit-chat-dial").apply { isDaemon = true }.start()
+        var win: Pair<Session?, ChatTransportKind>? = null
+        var got = 0
+        val capAt = started + ChatTransportPolicy.CONNECT_CAP_MS   // the whole connect is capped
+        while (got < plan.size && win == null) {
+            val left = capAt - System.currentTimeMillis()
+            if (left <= 0 || cancel?.get() == true) break
+            val r = results.poll(minOf(left, 200L), java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+            got++
+            if (r.first != null) win = r
         }
-        var viaRelay: BufferedInputStream? = null
-        var relayProblem = ""
-        if (found == null && relayTo != null) {   // no direct way: through the relay. Both devices connect out to it; the handshake below still proves who it is.
-            try {
-                val o = relayOpen(relayTo.first, relayTo.second, relayRoom(ChatIdentity.deviceId(), peer), "dial", 12_000) { }
-                if (o.third == "ok") { found = o.first; viaRelay = o.second } else { try { o.first.close() } catch (x: Exception) { }; relayProblem = "The device is not waiting on the relay (is chat open on it, with remote access and the same relay address?)." }
-            } catch (e: javax.net.ssl.SSLException) { relayProblem = "The relay's certificate is not trusted." } catch (e: Exception) { relayProblem = "The relay could not be reached." }
+        stopAll.set(true)   // the losers stop
+        val winner = win?.first
+        if (winner != null) {
+            for (x in socks) if (x !== winner.sock) try { x.close() } catch (e: Exception) { }
+            synchronized(lastTransport) { lastTransport[peer] = win!!.second }
+            return winner
         }
-        val sock = found ?: throw IllegalStateException("Could not reach the device. Chat must be open on it, on the same network" + (if (remoteTo != null) ", or at its remote address" else "") + (if (relayTo != null) ", or through the relay. $relayProblem" else "."))
+        won.set(true); abandoned.set(true)   // nobody can win any more: a session that arrives late is closed
+        for (x in socks) try { x.close() } catch (e: Exception) { }
+        while (true) { val r = results.poll() ?: break; r.first?.close() }
+        why.get()?.let { throw IllegalStateException(it) }
+        throw IllegalStateException("Could not reach the device. Chat must be open on it, on the same network" + (if (remoteTo != null && res.allowGlobal) ", or at its remote address" else "") + (if (relayTo != null && res.allowGlobal) ", or through the relay. ${relayProblem.get()}" else "."))
+    }
+
+    // connects to the first address that answers (the others are cancelled and closed). [staggerMs] between the starts, [timeoutMs] for each. null = none answered (or cancelled).
+    private fun connectFirst(addrs: List<java.net.InetAddress>, port: Int, timeoutMs: Int, staggerMs: Int, cancelled: () -> Boolean): Pair<Socket, java.net.InetAddress>? {
+        if (addrs.isEmpty()) return null
+        val q = java.util.concurrent.LinkedBlockingQueue<Pair<Socket?, java.net.InetAddress>>()
+        val won = java.util.concurrent.atomic.AtomicBoolean(false)
+        val abandoned = java.util.concurrent.atomic.AtomicBoolean(false)
+        val mine = java.util.concurrent.CopyOnWriteArrayList<Socket>()
+        addrs.forEachIndexed { i, ia ->
+            Thread({
+                val s = Socket(); mine.add(s)
+                var ok: Socket? = null
+                try {
+                    if (i > 0) Thread.sleep(i * staggerMs.toLong())
+                    if (!won.get() && !cancelled()) { s.connect(InetSocketAddress(ia, port), timeoutMs); if (won.compareAndSet(false, true)) ok = s }
+                } catch (e: Exception) { }
+                if (ok == null) try { s.close() } catch (e: Exception) { }
+                q.put(Pair(ok, ia))
+                if (ok != null && abandoned.get()) try { ok.close() } catch (e: Exception) { }
+            }, "moveit-chat-dial-ip").apply { isDaemon = true }.start()
+        }
+        var win: Pair<Socket?, java.net.InetAddress>? = null
+        var n = 0
+        while (n < addrs.size && win == null && !cancelled()) {
+            val r = q.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+            n++
+            if (r.first != null) win = r
+        }
+        val sock = win?.first
+        if (sock == null) {
+            won.set(true); abandoned.set(true)
+            for (x in mine) try { x.close() } catch (e: Exception) { }
+            while (true) { val r = q.poll() ?: break; r.first?.close() }
+            return null
+        }
+        for (x in mine) if (x !== sock) try { x.close() } catch (e: Exception) { }
+        return Pair(sock, win!!.second)
+    }
+
+    // the client side of the signed handshake (unchanged from before the race): hello, check the proof of the device, auth, keys, the "ready" frame. Throws unless the session is fully authenticated.
+    private fun handshakeClient(peer: String, devKey: String, sock: Socket, viaRelay: BufferedInputStream?): Session {
         try {
             sock.soTimeout = 10_000
             val inp = viaRelay ?: BufferedInputStream(sock.getInputStream())
@@ -532,9 +649,12 @@ object ChatEngine {
         s.accepted = incoming; sessions[s.peer] = s; return true
     }
 
-    private fun session(c: Context, peer: String): Session {
+    private fun session(c: Context, peer: String, cancel: java.util.concurrent.atomic.AtomicBoolean? = null): Session {
         synchronized(sessions) { sessions[peer]?.let { return it } }
-        val n = connect(c, peer)
+        val announce = firstTry(peer)   // the first try after a drop shows "Connecting..."; the quiet retries after it do not make the label flap
+        dial(peer, 1); if (announce) onPresence?.invoke(peer)
+        val n = try { connect(c, peer, cancel) } catch (e: Exception) { dial(peer, -1); if (announce) onPresence?.invoke(peer); throw e }
+        dial(peer, -1)
         val ok = synchronized(sessions) { registerLocked(n, false) }
         if (!ok) {
             n.close()
@@ -544,7 +664,9 @@ object ChatEngine {
         try { n.write(JSONObject().put("t", "caps").put("f", JSONArray(CAPS))) } catch (e: Exception) { }   // tells the device that accepted us what this version understands (the first frame we send)
         Thread({ loop(n) }, "moveit-chat-conn").start()
         Thread({ ChatHost.sendNotes(c, peer) }, "moveit-chat-host").start()   // who the host is, when it is not the owner
+        noteKind(c, peer, n.kind)   // Local <-> Global: a note in the conversation (local only) and the transport that won is remembered (sealed)
         onChange?.invoke(peer); onPresence?.invoke(peer)
+        Thread({ flushPeer(c, peer, true) }, "moveit-chat-flush-now").start()   // the session is ready: what waits for this device goes out NOW, not at the next tick (a flush already running for it makes this one do nothing)
         return n
     }
 
@@ -657,11 +779,12 @@ object ChatEngine {
                     s.write(JSONObject().put("t", "pong"))
                 } else if (t == "ack") {
                     val id = r.optString("id")
-                    if (id.isNotEmpty()) { ChatStore.setStatus(c, s.peer, id, "delivered"); onChange?.invoke(s.peer) }
+                    if (id.isNotEmpty()) { untrack(id); ChatStore.setStatus(c, s.peer, id, "delivered"); onChange?.invoke(s.peer) }
                 }
             }
         } catch (e: Exception) {
         } finally {
+            orphan(s)   // what was written to this session and never confirmed is sent again at once on the next one
             synchronized(sessions) { if (sessions[s.peer] === s) sessions.remove(s.peer) }
             s.close()
             if (synchronized(sessions) { !sessions.containsKey(s.peer) }) ChatFileTransfer.interrupted(s.peer)
@@ -973,32 +1096,88 @@ object ChatEngine {
         }
     }
 
+    // after a failed connect: wait before the next try. Page open: 1, 2, 4, 8, 15, 30 s (capped, +-10 % jitter); page closed or in the background: 15 s growing to 5 minutes, as before.
+    // The numbers live in ChatTransportPolicy.reconnectDelayMs (pure, tested on Windows). A success removes the entry (the next failure starts at 1 again).
     private fun backoffFail(peer: String) {
+        val open = pageOpen
         synchronized(backoff) {
             val f = (backoff[peer]?.first ?: 0) + 1
-            backoff[peer] = Pair(f, System.currentTimeMillis() + minOf(300_000L, 15_000L shl minOf(f - 1, 5)))
+            backoff[peer] = Pair(f, System.currentTimeMillis() + ChatTransportPolicy.reconnectDelayMs(f, open, Math.random()))
         }
     }
 
     private fun keepalive(s: Session) {
         while (!s.dead) {
-            try { Thread.sleep(20_000) } catch (e: InterruptedException) { break }
+            try { Thread.sleep(ChatTransportPolicy.KEEPALIVE_PING_MS.toLong()) } catch (e: InterruptedException) { break }   // ping about every 12 s (no wire change: ping and pong frames already exist)
             if (s.dead) break
             if (System.currentTimeMillis() - s.started > SESSION_MAX_MS) { s.close(); break }   // session expiry: the next message connects again with new keys
-            if (System.currentTimeMillis() - s.lastRx > 60_000) { s.close(); break }   // silent for a minute: the network changed or the device sleeps. The loop ends, the device shows as not connected.
+            if (System.currentTimeMillis() - s.lastRx > ChatTransportPolicy.DEAD_AFTER_MS) { s.close(); break }   // silent for 30 s: the network changed or the device sleeps. The loop ends, the device shows as not connected.
             try { s.write(JSONObject().put("t", "ping")) } catch (e: Exception) { s.close(); break }
         }
     }
 
+    private fun dueBackoffPeers(): List<String> {
+        val now = System.currentTimeMillis()
+        return synchronized(backoff) { backoff.filter { now >= it.value.second && !flushing.contains(it.key) }.keys.toList() }
+    }
+
+    // ---- Prewarm (Fast Start). While the chat pages are open, an authenticated session to every approved device is opened BEFORE anyone sends, devices seen most recently first,
+    // at most ChatTransportPolicy.PREWARM_PARALLEL at a time. It is the same connect as a send (the same race, the same handshake, the same rules): remote and relay only while Global is armed and
+    // the device allowed, so with remote access off it never touches the internet. A device that does not answer is tried again on the page-open schedule (1 s ... 30 s, jitter), never in a tight loop.
+    // It stops with the pages (leavePage / stop cancel it) and nothing is prewarmed while they are closed or in the background (the conservative schedule stays).
+    private val warm = HashMap<String, Pair<Int, Long>>()
+    private val warming = HashSet<String>()
+    @Volatile private var warmCandidates: List<String> = emptyList()
+
+    private fun warmReset() { synchronized(warm) { warm.clear() }; synchronized(backoff) { backoff.clear() } }   // the network or the remote setup changed: try again now instead of waiting out an old delay
+
+    /** a conversation was opened: connect to that device first (the page-wide prewarm picks up the rest on the next beat) */
+    fun prewarm(c: Context, peer: String) {
+        val cancel = warmCancel.get() ?: return
+        if (!pageOpen) return
+        synchronized(warm) { if (!warming.add(peer)) return; warm.remove(peer) }
+        val ctx = c.applicationContext
+        Thread({ warmOne(ctx, peer, cancel) }, "moveit-chat-warm").apply { isDaemon = true }.start()
+    }
+
+    private fun prewarmTick(c: Context, tick: Int) {
+        val cancel = warmCancel.get() ?: return
+        if (!pageOpen || cancel.get()) return
+        if (tick % 5 == 1 || warmCandidates.isEmpty()) warmCandidates = ChatDevices.all(c).filter { it.approved }.sortedByDescending { it.lastSeen }.map { it.id }
+        val now = System.currentTimeMillis()
+        for (peer in warmCandidates) {
+            if (synchronized(sessions) { sessions.containsKey(peer) }) continue
+            synchronized(warm) {
+                if (warming.size >= ChatTransportPolicy.PREWARM_PARALLEL) return
+                val w = warm[peer]
+                if (warming.contains(peer) || (w != null && now < w.second)) return@synchronized
+                warming.add(peer)
+                Thread({ warmOne(c.applicationContext, peer, cancel) }, "moveit-chat-warm").apply { isDaemon = true }.start()
+            }
+        }
+    }
+
+    private fun warmOne(c: Context, peer: String, cancel: java.util.concurrent.atomic.AtomicBoolean) {
+        try { session(c, peer, cancel); synchronized(warm) { warm.remove(peer) } }
+        catch (e: Exception) { synchronized(warm) { val f = (warm[peer]?.first ?: 0) + 1; warm[peer] = Pair(f, System.currentTimeMillis() + ChatTransportPolicy.reconnectDelayMs(f, true, Math.random())) } }
+        finally { synchronized(warm) { warming.remove(peer) } }
+    }
+
     // Offline queue: a message that could not be delivered (or was never confirmed) is sent again by itself while the chat pages are open: when the device connects,
-    // and otherwise every 15 seconds growing to 5 minutes. Only messages younger than 24 hours; older ones wait for the Retry button. The same ID makes a repeat harmless.
+    // and otherwise on the backoff schedule (page open: 1 s growing to 30 s; page closed: 15 s growing to 5 minutes). Only messages younger than 24 hours; older ones wait for the Retry button. The same ID makes a repeat harmless.
     private fun flushLoop(ss: ServerSocket) {
+        var tick = 0
         while (!ss.isClosed) {
-            try { Thread.sleep(5000) } catch (e: InterruptedException) { break }
+            try { Thread.sleep(1000) } catch (e: InterruptedException) { break }   // a one-second beat: the fast reconnect steps (1 s, 2 s ...) need it. The costly work below still runs every 5 s as before.
+            tick++
             val c = app ?: continue
-            ChatHost.tick(c)   // the host says it is alive (a lease), only over connections that are open
-            ChatGroupPush.tick(c)   // a changed member list is passed on by itself
-            for (peer in ChatStore.peersWithPending(c) + ChatGroupStore.pendingPeers(c) + ChatGroupKeys.pendingPeers(c)) {   // also devices that still wait for a group key
+            try { prewarmTick(c, tick) } catch (e: Exception) { }   // page open: connect to the approved devices before anyone sends (Fast Start)
+            try { probeTick(c) } catch (e: Exception) { }   // page open, on a Global link: is the Local path back? (Local first)
+            if (tick % 5 == 0) {
+                ChatHost.tick(c)   // the host says it is alive (a lease), only over connections that are open
+                ChatGroupPush.tick(c)   // a changed member list is passed on by itself
+            }
+            for (peer in (if (tick % 5 == 0) ChatStore.peersWithPending(c) + ChatGroupStore.pendingPeers(c) + ChatGroupKeys.pendingPeers(c) else dueBackoffPeers())) {   // also devices that still wait for a group key. Between the full looks only the devices whose wait is over (memory only, cheap)
                 if (ss.isClosed) break
                 val dev = ChatDevices.get(c, peer)
                 if ((dev != null && dev.approved) || ChatHost.serverPeerKey(c, peer) != null) flushPeer(c, peer, false)
@@ -1014,13 +1193,11 @@ object ChatEngine {
         }
         try {
             if (!sendKeys(c, peer)) { backoffFail(peer); return }   // group keys first: the messages that follow need them
-            for (m in ChatStore.pending(c, peer)) {   // oldest first: the order stays
+            val again = if (now) takeResend(peer) else emptySet()   // a session is ready: what failed or was left on a closed one goes out NOW (same IDs: a repeat is ignored by the other device)
+            for (m in (if (now) ChatStore.pendingNow(c, peer, again) else ChatStore.pending(c, peer))) {   // oldest first: the order stays
                 val err = retry(c, peer, m.id)
                 if (err != null) {
-                    synchronized(backoff) {
-                        val f = (backoff[peer]?.first ?: 0) + 1
-                        backoff[peer] = Pair(f, System.currentTimeMillis() + minOf(300_000L, 15_000L shl minOf(f - 1, 5)))
-                    }
+                    backoffFail(peer)
                     return
                 }
             }
@@ -1093,6 +1270,7 @@ object ChatEngine {
             if (m.view == 1 && !peerHas(s, "ov1")) { ChatStore.setStatus(c, peer, m.id, "failed"); onChange?.invoke(peer); return OLD_VERSION_TEXT }   // never sent to a version that does not know it
             if (m.view == 1) s.write(JSONObject().put("t", "vmsg").put("id", m.id).put("seq", m.seq).put("ts", m.ts).put("text", m.text))   // never sent as a normal message
             else s.write(JSONObject().put("t", if (m.ttl > 0) "tmsg" else "msg").put("ttl", m.ttl).put("id", m.id).put("seq", m.seq).put("ts", m.ts).put("text", m.text))
+            track(m.id, peer, s)   // written to this session: if it ends before the confirmation comes, the message goes out again at once on the next one
             ChatStore.setStatus(c, peer, m.id, "sent")
             onChange?.invoke(peer)
             null
@@ -1101,5 +1279,159 @@ object ChatEngine {
             onChange?.invoke(peer)
             if (e is IllegalStateException) e.message ?: "Could not send." else if (e is java.net.SocketTimeoutException) "The device did not answer in time." else "The connection broke. Try again."
         }
+    }
+
+    // ---- Phase 11: the live link of a conversation, the one-tap swap between Local and Global, the return to Local, and the local notes about a change ----
+    // Policy and numbers: ChatTransportPolicy. The Windows twin is ChatEngineLink.cs. Nothing here changes the wire format: a swap is a second normal session (the same signed handshake, new keys) that takes over from the first.
+    //  - Global is used only while remote access is ON and the device is allowed (ChatRemote.allows). The mode (Local / Global / Auto) is a preference: it never arms anything.
+    //  - "Connected" is shown only when an authenticated session exists. During a swap the old session keeps carrying messages until the new one is ready (make before break).
+    //  - A message written to a session that ends before its confirmation is sent again at once on the next one, in the same order, with the same ID: the other device ignores a repeat.
+    //  - The notes ("Switched to Global") are kept in memory for this run only and are never sent to the other device.
+    private val switching = HashMap<String, ChatTransportKind>()     // a swap is in progress (peer -> where it is going)
+    private val dialing = HashMap<String, Int>()                     // a connect is in progress (peer -> how many)
+    private val lastKind = HashMap<String, ChatTransportKind>()      // the transport of the previous session of a device (for the note)
+    private val notes = HashMap<String, MutableList<Pair<Long, String>>>()
+    private val inflight = HashMap<String, Pair<String, Session>>()  // message ID -> the session it was written to, until its confirmation arrives
+    private val resend = HashMap<String, MutableSet<String>>()       // peer -> IDs that were left on a closed session
+    private val probing = HashSet<String>()
+    private val probeAt = HashMap<String, Long>()
+    private val netChanged = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** which transport the live chat with [peer] runs on (None = not connected) */
+    fun transportOf(peer: String): ChatTransportKind = synchronized(sessions) { sessions[peer] }?.let { if (it.dead) ChatTransportKind.None else it.kind } ?: ChatTransportKind.None
+
+    /** a connect to [peer] is running right now (shows "Connecting...") */
+    fun isConnecting(peer: String): Boolean = synchronized(dialing) { dialing.containsKey(peer) }
+
+    /** None, or where a swap for [peer] is going */
+    fun switchingTo(peer: String): ChatTransportKind = synchronized(switching) { switching[peer] } ?: ChatTransportKind.None
+
+    /** the text of the mode chip: "Local · Wi-Fi", "Global · via relay", "Connecting...", "Offline", "Switching to Global...". Never "connected" without an authenticated session. */
+    fun linkText(peer: String): String {
+        val sw = switchingTo(peer)
+        if (sw != ChatTransportKind.None) return ChatTransportPolicy.switchText(sw)
+        val s = synchronized(sessions) { sessions[peer] }
+        if (s == null || s.dead) return ChatTransportPolicy.statusText(false, isConnecting(peer), ChatTransportKind.None, "", false)
+        return ChatTransportPolicy.statusText(true, false, s.kind, ChatNet.label(s.link), s.relayed)
+    }
+
+    /** why the chat with [peer] is not on Global right now, in plain words */
+    fun queuedReason(c: Context, peer: String): String {
+        val addr = ChatRemote.endpoint(c, peer) ?: ""
+        return ChatTransportPolicy.queuedReason(ChatRemote.enabled(c), ChatRemote.allows(c, peer), false, addr.isNotEmpty() || ChatRemote.relay(c).isNotEmpty())
+    }
+
+    /** the local notes of one conversation ("Switched to Global"), oldest first. Never sent to the other device. */
+    fun transportNotes(peer: String): List<Pair<Long, String>> = synchronized(notes) { notes[peer]?.toList() ?: emptyList() }
+
+    private fun dial(peer: String, d: Int) { synchronized(dialing) { val n = (dialing[peer] ?: 0) + d; if (n <= 0) dialing.remove(peer) else dialing[peer] = n } }
+
+    private fun firstTry(peer: String): Boolean = !synchronized(warm) { warm.containsKey(peer) } && !synchronized(backoff) { backoff.containsKey(peer) }
+
+    // a new session: when its transport differs from the one before (Local <-> Global) a note is added to the conversation, and the transport that won is remembered (sealed, by ChatRemote)
+    private fun noteKind(c: Context, peer: String, now: ChatTransportKind) {
+        val before = synchronized(notes) { val b = lastKind[peer] ?: ChatTransportKind.None; lastKind[peer] = now; b }
+        synchronized(lastTransport) { lastTransport[peer] = now }
+        try { ChatRemote.noteTransport(c, peer, now) } catch (e: Exception) { }
+        val text = ChatTransportPolicy.changeNote(before, now) ?: return
+        synchronized(notes) { val l = notes.getOrPut(peer) { ArrayList() }; l.add(Pair(System.currentTimeMillis(), text)); if (l.size > 30) l.removeAt(0) }
+        onChange?.invoke(peer)
+    }
+
+    private fun track(id: String, peer: String, s: Session) { synchronized(inflight) { if (inflight.size > 500) inflight.clear(); inflight[id] = Pair(peer, s) } }
+    private fun untrack(id: String) { synchronized(inflight) { inflight.remove(id) } }
+
+    // a session ended: what was written to it and never confirmed goes into the "send again at once" set of its device
+    private fun orphan(s: Session) {
+        val mine = synchronized(inflight) {
+            val l = inflight.filter { it.value.second === s }.map { Pair(it.key, it.value.first) }
+            for (x in l) inflight.remove(x.first)
+            l
+        }
+        synchronized(resend) { for ((id, peer) in mine) resend.getOrPut(peer) { HashSet() }.add(id) }
+    }
+
+    private fun takeResend(peer: String): Set<String> = synchronized(resend) { resend.remove(peer) } ?: emptySet()
+
+    /**
+     * ONE-TAP SWAP, Local <-> Global for one conversation. Call from a background thread. null = done, otherwise a readable reason (the chat stays on what it had and the mode goes back).
+     * Global must be armed and the device allowed first (ChatRemote.goGlobal): a swap never arms anything. Auto only sets the preference.
+     * Make before break: the new session is opened first and takes over; messages written to the old one that were not confirmed go out again on the new one at once.
+     */
+    fun swapTo(c: Context, peer: String, to: ChatLinkMode): String? {
+        app = c.applicationContext
+        if (to == ChatLinkMode.Auto) { ChatRemote.setMode(c, peer, ChatLinkMode.Auto); warmReset(); prewarm(c, peer); return null }
+        val want = if (to == ChatLinkMode.Local) ChatTransportKind.Local else ChatTransportKind.Remote
+        synchronized(switching) { if (switching.containsKey(peer)) return null; switching[peer] = want }
+        onPresence?.invoke(peer)
+        val before = ChatRemote.modeOf(c, peer)
+        try {
+            if (to == ChatLinkMode.Global && !ChatRemote.allows(c, peer)) return "Global is off for this device. Turn it on first."
+            ChatRemote.setMode(c, peer, to)
+            val live = transportOf(peer)
+            if (if (to == ChatLinkMode.Local) live == ChatTransportKind.Local else ChatTransportPolicy.isGlobal(live)) return null   // already there
+            val n = try { connect(c, peer, null) } catch (e: Exception) { ChatRemote.setMode(c, peer, before); return friendly(e) }
+            val got = n.kind
+            if (if (to == ChatLinkMode.Local) got != ChatTransportKind.Local else !ChatTransportPolicy.isGlobal(got)) {
+                n.close(); ChatRemote.setMode(c, peer, before)   // the other path answered first (Global keeps Local as its safety net): not what was asked, so nothing changes
+                return if (to == ChatLinkMode.Local) "Could not reach the device on the local network. Staying on Global." else "Could not reach the device over Global. Staying on Local."
+            }
+            if (!replaceSession(c, peer, n)) { n.close(); ChatRemote.setMode(c, peer, before); return "The connection changed. Try again." }
+            return null
+        } finally { synchronized(switching) { switching.remove(peer) }; onPresence?.invoke(peer); onChange?.invoke(peer) }
+    }
+
+    // the new session takes over from the old one: registered and started first, the old one closed after
+    private fun replaceSession(c: Context, peer: String, n: Session): Boolean {
+        var old: Session? = null
+        synchronized(sessions) {
+            if (server == null) return false   // the chat was stopped meanwhile
+            old = sessions[peer]
+            if (old == null && sessions.size >= MAX_SESSIONS) return false
+            sessions[peer] = n
+        }
+        try { n.write(JSONObject().put("t", "caps").put("f", JSONArray(CAPS))) } catch (e: Exception) { }   // the first frame we send, as in session()
+        Thread({ loop(n) }, "moveit-chat-conn").start()
+        Thread({ ChatHost.sendNotes(c, peer) }, "moveit-chat-host").start()
+        val o = old
+        if (o != null) { orphan(o); o.close(); ChatFileTransfer.interrupted(peer) }   // a file in flight on the old session is interrupted, as after any reconnect
+        noteKind(c, peer, n.kind)
+        onChange?.invoke(peer); onPresence?.invoke(peer)
+        Thread({ flushPeer(c, peer, true) }, "moveit-chat-flush-now").start()
+        return true
+    }
+
+    // ---- Local first: while on a Global link, look for the Local path again ----
+    // page open only (nothing is probed in the background): every RETURN_PROBE_MS and at once after a network change. Only mode Auto or Local goes back; Global stays Global.
+    private fun probeTick(c: Context) {
+        val just = netChanged.getAndSet(false)
+        val cancel = warmCancel.get() ?: return
+        if (!pageOpen || cancel.get()) return
+        val list = synchronized(sessions) { sessions.values.filter { !it.dead && ChatTransportPolicy.isGlobal(it.kind) }.map { Pair(it.peer, it.kind) } }
+        val now = System.currentTimeMillis()
+        for ((peer, kind) in list) {
+            if (switchingTo(peer) != ChatTransportKind.None) continue
+            val last = synchronized(probing) { probeAt[peer] } ?: 0L
+            if (!ChatTransportPolicy.shouldProbeLocal(ChatRemote.modeOf(c, peer), kind, now - last, just)) continue
+            val go = synchronized(probing) { if (probing.add(peer)) { probeAt[peer] = now; true } else false }
+            if (!go) continue
+            val ctx = c.applicationContext
+            Thread({ probeLocal(ctx, peer, cancel) }, "moveit-chat-probe").apply { isDaemon = true }.start()
+        }
+    }
+
+    private fun probeLocal(c: Context, peer: String, cancel: java.util.concurrent.atomic.AtomicBoolean) {
+        try {
+            val dev = ChatDevices.get(c, peer)
+            val devKey = if (dev != null && dev.approved) dev.publicKey else return
+            val addrs = ChatNet.order(ChatPeers.ips(c, peer)).filter { ChatPairNet.isPrivateIp(it) }.mapNotNull { try { java.net.InetAddress.getByName(it) } catch (e: Exception) { null } }
+            if (addrs.isEmpty()) return
+            val w = connectFirst(addrs, PORT, ChatTransportPolicy.LOCAL_CONNECT_MS, 100) { cancel.get() } ?: return
+            val s = try { handshakeClient(peer, devKey, w.first, null) } catch (e: Exception) { return }   // fully authenticated, or it throws
+            val still = ChatTransportPolicy.isGlobal(transportOf(peer)) && switchingTo(peer) == ChatTransportKind.None && ChatRemote.modeOf(c, peer) != ChatLinkMode.Global
+            if (still && replaceSession(c, peer, s)) return
+            s.close()
+        } catch (e: Exception) {
+        } finally { synchronized(probing) { probing.remove(peer) } }
     }
 }

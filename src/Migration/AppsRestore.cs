@@ -271,17 +271,22 @@ public static class Winget
 
     static bool Has(string t, string x) => t.Contains(x, StringComparison.OrdinalIgnoreCase);
 
+    // winget's own exit codes: the same on every Windows language, unlike its messages ("No applicable installer" is translated)
+    const int NoApplicableInstaller = unchecked((int)0x8A150010), NoApplicationsFound = unchecked((int)0x8A150014);
+
     // Is it installed here? If not, does winget have an installer that fits THIS laptop?
     // winget itself leaves out installers for another CPU type or for a newer minimum Windows version, so "no applicable installer" is its answer for this laptop.
     public static async Task<WgState> CheckAsync(string id, CancellationToken ct)
     {
         var l = await RunAsync(new[] { "list", "--id", id, "--exact", "--accept-source-agreements" }, TimeSpan.FromSeconds(45), ct);
         if (l.Code == -1 || l.Code == -2) return WgState.Unknown;
-        if (l.Code == 0 && !Has(l.Text, "No installed package")) return WgState.Installed;
+        if (l.Code == 0 && Has(l.Text, id)) return WgState.Installed;   // a match is a table row that holds the package id; "nothing found" never repeats it (and older winget answers 0 for it, in the local language)
         var s = await RunAsync(new[] { "show", "--id", id, "--exact", "--source", "winget", "--accept-source-agreements" }, TimeSpan.FromSeconds(45), ct);
         if (s.Code == 0) return WgState.Installable;
-        if (Has(s.Text, "No applicable installer") || s.Code == unchecked((int)0x8A150010)) return WgState.NoInstaller;
-        if (Has(s.Text, "No package found") || s.Code == unchecked((int)0x8A150014)) return WgState.NotFound;
+        if (s.Code == NoApplicableInstaller) return WgState.NoInstaller;
+        if (s.Code == NoApplicationsFound) return WgState.NotFound;
+        if (Has(s.Text, "No applicable installer")) return WgState.NoInstaller;   // only for an older winget that exits with another code (English text)
+        if (Has(s.Text, "No package found")) return WgState.NotFound;
         return WgState.Unknown;
     }
 
@@ -302,7 +307,7 @@ public static class Winget
         if (r.Code == 0) return (await CheckAsync(id, ct) == WgState.Installed, how);
         if (r.Code == -1) return (false, "winget could not start");
         if (r.Code == -2) return (false, "took too long or was stopped");
-        if (Has(r.Text, "No applicable installer")) return (false, "no installer for this laptop");
+        if (r.Code == NoApplicableInstaller || Has(r.Text, "No applicable installer")) return (false, "no installer for this laptop");
         return (false, "not installed (winget code 0x" + r.Code.ToString("X8") + ")");
     }
 

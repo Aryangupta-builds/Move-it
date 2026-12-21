@@ -41,6 +41,9 @@ class ChatScreen(private val a: MainActivity) {
         box.postDelayed({ inboxPending = false; if (open && inbox === box) ChatInbox.fill(a, box) { openConversation(it) } }, 500)
     }
 
+    /** opens the conversation with one device (used by "Use for this chat" on the Global Chat page) */
+    internal fun openPeer(deviceId: String) { conversation.show(deviceId) }
+
     internal fun openConversation(it: ChatListItem) {
         open = false; ChatPairNet.stop(); closeDialogs(); inbox = null
         ChatEngine.onPresence = null

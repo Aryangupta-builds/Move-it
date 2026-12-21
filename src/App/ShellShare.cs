@@ -13,6 +13,7 @@ namespace MoveIt;
 static class ShellShare
 {
     public const string ShareSwitch = "--share";
+    public const string WakeSwitch = "--wake";   // a second start without files: "bring your window forward" (it may be hidden in the tray, where no window can be found by title)
     public const string LocalSwitch = "--local", GlobalSwitch = "--global";   // "Share with MOVE IT > Locally / Globally": which link to make straight away
     public static string Mode(string[] args) => args.Contains(GlobalSwitch) ? "global" : args.Contains(LocalSwitch) ? "local" : "";
     static string PipeName => "MoveIt.Share." + Process.GetCurrentProcess().SessionId;
@@ -21,19 +22,28 @@ static class ShellShare
     static readonly object gate = new();
     static readonly List<(string[] Paths, bool Share, string Mode)> early = new();
     static MainWindow? window;
+    static bool earlyWake;   // a wake that arrived before the window existed
 
     public static string[] Paths(string[] args) =>
         args.Skip(1).Where(a => Path.IsPathFullyQualified(a) && !a.StartsWith(@"\\.\") && (File.Exists(a) || Directory.Exists(a))).ToArray();
 
-    public static void Forward(string[] paths, bool share, string mode = "")
+    // true when the running Move It got the message (it then brings its own window forward)
+    public static bool Forward(string[] paths, bool share, string mode = "") =>
+        Send(share ? paths.Prepend(mode == "global" ? GlobalSwitch : mode == "local" ? LocalSwitch : ShareSwitch).Prepend(ShareSwitch).ToArray() : paths, 20000);   // many selected items queue here one after the other
+
+    // a plain second start: ask the running Move It to show its window (also when it sits in the tray)
+    public static bool Wake() => Send(new[] { WakeSwitch }, 5000);
+
+    static bool Send(string[] message, int waitMs)
     {
         try
         {
             using var p = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-            p.Connect(20000);   // many selected items queue here one after the other
-            JsonSerializer.Serialize(p, share ? paths.Prepend(mode == "global" ? GlobalSwitch : mode == "local" ? LocalSwitch : ShareSwitch).Prepend(ShareSwitch).ToArray() : paths);
+            p.Connect(waitMs);
+            JsonSerializer.Serialize(p, message);
+            return true;
         }
-        catch { }   // the window is still brought to the front; the person can drag the files in
+        catch { return false; }
     }
 
     // starts as soon as this process owns the single-instance lock, before the window is built
@@ -47,6 +57,7 @@ static class ShellShare
                 await p.WaitForConnectionAsync();
                 using var limit = new CancellationTokenSource(5000);
                 var got = await JsonSerializer.DeserializeAsync<string[]>(p, cancellationToken: limit.Token) ?? Array.Empty<string>();
+                if (got.Contains(WakeSwitch)) { ShowRunning(); continue; }
                 bool share = got.Contains(ShareSwitch);
                 var paths = Paths(got.Prepend("").ToArray());
                 if (paths.Length > 0 || share) Deliver(paths, share, Mode(got));
@@ -54,6 +65,16 @@ static class ShellShare
             catch { await Task.Delay(500); }
         }
     });
+
+    // runs in the listener: show the window now, or when it exists
+    static void ShowRunning()
+    {
+        lock (gate)
+        {
+            if (window == null) earlyWake = true;
+            else { var w = window; w.DispatcherQueue.TryEnqueue(() => w.WakeUp()); }
+        }
+    }
 
     static void Deliver(string[] paths, bool share, string mode)
     {
@@ -69,6 +90,7 @@ static class ShellShare
         lock (gate)
         {
             window = w;
+            if (earlyWake) { earlyWake = false; w.DispatcherQueue.TryEnqueue(() => w.WakeUp()); }
             foreach (var (paths, share, mode) in early) Post(w, paths, share, mode);
             early.Clear();
         }
@@ -80,6 +102,13 @@ static class ShellShare
 
 public sealed partial class MainWindow
 {
+    // a second start of Move It asked this one to come forward: leave the tray, un-minimize, activate
+    public void WakeUp()
+    {
+        try { if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter op && op.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized) op.Restore(); } catch { }
+        ShowFromTray();
+    }
+
     readonly List<string> sharedPaths = new();
     bool askingShared;
     Action<IReadOnlyList<string>>? phoneAdd;   // set while the PC to Phone page is open

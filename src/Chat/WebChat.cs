@@ -27,6 +27,9 @@ static class WebChat
     // ---------- encryption: the key travels only in the link / QR code. Blob = iv(16) | data XOR HMAC-SHA256 counter stream | HMAC tag(32) ----------
     static byte[] key = RandomNumberGenerator.GetBytes(32);
     static readonly HashSet<string> used = new();   // request ivs already seen: a recorded request cannot be sent again
+    // Only a holder of the key can add to this set (the tag is checked first) and it is emptied on every Start / Stop, but it is still capped. It is NOT
+    // purged by age: the sealed bodies carry no timestamp, so forgetting an iv after Life would let a recorded request be sent again. At the cap, new sealed requests are refused.
+    const int MaxUsed = 50_000;
 
     static byte[] Mix(byte[] iv, byte[] data)
     {
@@ -57,7 +60,7 @@ static class WebChat
         if (blob.Length < 48) return null;
         var head = blob[..^32];
         if (!CryptographicOperations.FixedTimeEquals(Tag(label, head), blob[^32..])) return null;
-        if (once) lock (used) { if (!used.Add(Convert.ToHexString(head, 0, 16))) return null; }
+        if (once) lock (used) { if (used.Count >= MaxUsed || !used.Add(Convert.ToHexString(head, 0, 16))) return null; }
         return Mix(head[..16], head[16..]);
     }
 
@@ -172,7 +175,7 @@ static class WebChat
             asker = ""; globalFail = ""; denied = false;
             var owner = server; var token = new Uri(url).AbsolutePath.Trim('/');
             var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); loop = l;
-            _ = Task.Run(async () => { try { while (true) { var c = await l.AcceptTcpClientAsync(); _ = Serve(c, token, owner, true); } } catch { } });
+            _ = Task.Run(() => AcceptLoop(l, c => Serve(c, token, owner, true), "internet"));
             var t = new QuickTunnel();
             t.Ready = u => { lock (gate) if (tunnel == t) publicUrl = u; };
             t.Failed = why => { lock (gate) if (tunnel == t) { globalFail = why; t.Dispose(); l.Stop(); tunnel = null; publicUrl = ""; } };
@@ -181,6 +184,16 @@ static class WebChat
             l.Stop(); tunnel = null; return false;
         }
     }
+
+    // Accepts connections until the listener is stopped (the normal end). Anything else is written to the start-up trace instead of vanishing.
+    static async Task AcceptLoop(TcpListener l, Func<TcpClient, Task> serve, string what)
+    {
+        try { while (true) { var c = await l.AcceptTcpClientAsync(); _ = Watch(serve(c), what); } }
+        catch (ObjectDisposedException) { }
+        catch (SocketException) { }
+        catch (Exception e) { Boot.Write("WebChat (" + what + ") stopped accepting: " + e.Message); }
+    }
+    static async Task Watch(Task t, string what) { try { await t; } catch (Exception e) { Boot.Write("WebChat (" + what + ") request failed: " + e.Message); } }
 
     // the page sends a random 8-32 hex id so it can tell its own messages from the others; anything else is ignored
     static string CleanCid(string v) { v = v.Trim(); return v.Length is >= 8 and <= 32 && v.All(Uri.IsHexDigit) ? v.ToLowerInvariant() : ""; }
@@ -203,7 +216,7 @@ static class WebChat
             HostName = Anon();
             server = s;
             url = $"http://{ip}:{((IPEndPoint)s.LocalEndpoint).Port}/{token}";
-            _ = Task.Run(async () => { try { while (true) { var c = await s.AcceptTcpClientAsync(); _ = Serve(c, token, s); } } catch { } });
+            _ = Task.Run(() => AcceptLoop(s, c => Serve(c, token, s), "local"));
             return url;
         }
     }
@@ -278,7 +291,6 @@ static class WebChat
                 if (first.Length >= 2 && first[0] == "POST" && first[1] == "/" + token + "/f")
                 {
                     var nh = lines.FirstOrDefault(x => x.StartsWith("X-Name:", StringComparison.OrdinalIgnoreCase));
-                    var sh = lines.FirstOrDefault(x => x.StartsWith("X-From:", StringComparison.OrdinalIgnoreCase));
                     var lh = lines.FirstOrDefault(x => x.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
                     if (!ReferenceEquals(server, owner) || lh == null || !int.TryParse(lh[15..].Trim(), out var size) || size <= 0 || size > MaxFile + 48) { await Refuse("413 Payload Too Large"); return; }
                     var body = new byte[size];
@@ -287,12 +299,13 @@ static class WebChat
                     using var slow = new CancellationTokenSource(60_000);
                     while (got < size) { int x = await st.ReadAsync(body.AsMemory(got), slow.Token); if (x == 0) return; got += x; }
                     byte[]? plain = Open("f>", body), nameBytes = null;
-                    try { nameBytes = Open("n>", Convert.FromBase64String(nh?[7..].Trim() ?? ""), false); } catch (FormatException) { }
-                    if (plain == null || nameBytes == null) { await Send("403 Forbidden", "text/plain", "Wrong key"); return; }
-                    var mark = Keep(Encoding.UTF8.GetString(nameBytes), plain);
+                    try { nameBytes = Open("n>", Convert.FromBase64String(nh?[7..].Trim() ?? "")); } catch (FormatException) { }   // sender and file name are ONE sealed, use-once header: "from\nfile name"
+                    var np = nameBytes == null ? Array.Empty<string>() : Encoding.UTF8.GetString(nameBytes).Split('\n', 2);
+                    if (plain == null || np.Length != 2) { await Send("403 Forbidden", "text/plain", "Wrong key"); return; }
+                    var mark = Keep(np[1], plain);
                     if (mark == null || !ReferenceEquals(server, owner)) { await Send("413 Payload Too Large", "text/plain", "No room for this file"); return; }
                     if (viaTunnel || !IsOwn(from.Address)) Touch(cid);
-                    lock (msgs) Add(Cut(Uri.UnescapeDataString(sh?[7..].Trim() ?? "Guest"), MaxName), mark, cid);
+                    lock (msgs) Add(Cut(np[0].Trim().Length > 0 ? np[0].Trim() : "Guest", MaxName), mark, cid);
                     await Send("200 OK", "text/plain", "OK");
                     return;
                 }
@@ -491,7 +504,7 @@ document.addEventListener('click',e=>{const m=document.getElementById('am');if(m
 function copyMsg(t){const a=el('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';a.readOnly=true;document.body.append(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch{}a.remove();const n=el('div','toast',ok?'Message copied':'Could not copy');document.body.append(n);setTimeout(()=>n.remove(),1500)}
 function hold(d,t){let at=0,x=0,y=0,held=false;d.onpointerdown=e=>{at=Date.now();x=e.clientX;y=e.clientY;held=false};d.onpointermove=e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>10)at=0};const up=()=>{if(at&&!held&&Date.now()-at>=500){held=true;copyMsg(t)}at=0};d.onpointerup=up;d.ontouchend=up;d.oncontextmenu=e=>{e.preventDefault();if(!held){held=true;copyMsg(t)}};d.onclick=e=>{if(held)e.preventDefault()}}
 function bubble(t){if(t[0]!=='\u0001'){const d=el('div','b');t.split(/(https?:\/\/[^\s<>"]+)/).forEach((s,i)=>{if(i%2){const a=el('a','url',s);a.href=s;a.target='_blank';a.rel='noopener noreferrer';d.append(a)}else if(s)d.append(s)});const c=el('button','cp','Copy');c.type='button';c.onclick=e=>{e.stopPropagation();copyMsg(t)};c.onpointerdown=c.onpointerup=e=>e.stopPropagation();d.append(c);hold(d,t);return d}const k=t.indexOf(':'),n=t.slice(k+1),a=el('a','b','\ud83d\udcce '+n);a.href=location.hash;a.onclick=e=>{e.preventDefault();download(t.slice(1,k),n)};return a}
-async function upload(f){if(!f)return;if(f.size>10485760||!f.size){alert('Choose a file up to 10 MB.');return}$('s').disabled=$('a').disabled=true;try{const r=await fetch(location.pathname+'/f',{method:'POST',headers:{'X-Cid':cid,'X-Name':b64(seal('n>',te(f.name))),'X-From':encodeURIComponent(name||'Guest')},body:seal('f>',new Uint8Array(await f.arrayBuffer()))});if(!r.ok)throw 0;load()}catch{alert('The file could not be sent.')}$('s').disabled=$('a').disabled=false}
+async function upload(f){if(!f)return;if(f.size>10485760||!f.size){alert('Choose a file up to 10 MB.');return}$('s').disabled=$('a').disabled=true;try{const r=await fetch(location.pathname+'/f',{method:'POST',headers:{'X-Cid':cid,'X-Name':b64(seal('n>',te((name||'Guest').replace(/[\r\n]+/g,' ')+'\n'+f.name)))},body:seal('f>',new Uint8Array(await f.arrayBuffer()))});if(!r.ok)throw 0;load()}catch{alert('The file could not be sent.')}$('s').disabled=$('a').disabled=false}
 const seenM=new Set();
 function render(force){
 const l=$('l'),near=l.scrollHeight-l.scrollTop-l.clientHeight<80;

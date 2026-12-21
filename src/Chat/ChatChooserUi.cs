@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace MoveIt;
 
-// Chat: the same two choices as the Android app (Local Chat, Web Chat). Global Chat is not a card any more: it is the "Global Chat (internet)" button inside Local Chat (AddChatGlobal).
+// Chat: the same two choices as the Android app (Local Chat, Web Chat). Global Chat is not a card any more: it is a strip at the top of the Local Chat devices page (AddChatGlobalStrip in ChatModeUi.cs); AddChatGlobal is the old button, kept for the detailed options.
 public sealed partial class MainWindow
 {
     FrameworkElement BuildChatChooser(string? start = null)
@@ -41,24 +41,7 @@ public sealed partial class MainWindow
     {
         var b = new Button { Content = "Global Chat (internet)", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetName(b, "Global Chat over the internet");
-        b.Click += async (_, _) =>
-        {
-            ChatDevice? pick = null;
-            ContentDialog? dlg = null;
-            var list = new StackPanel { Spacing = 8 };
-            list.Children.Add(new TextBlock { Text = "Chat with a paired device over the internet, only while you allow it.", TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
-            var paired = ChatDevices.All().Where(d => d.Approved).ToList();
-            if (paired.Count == 0) list.Children.Add(new TextBlock { Text = "No paired devices yet. Pair one first.", TextWrapping = TextWrapping.Wrap });
-            foreach (var d in paired)
-            {
-                var x = new Button { Content = ChatProfiles.NameOf(d) + ": remote access", HorizontalAlignment = HorizontalAlignment.Stretch };
-                x.Click += (_, _) => { pick = d; dlg?.Hide(); };
-                list.Children.Add(x);
-            }
-            dlg = new ContentDialog { Title = "Global Chat (internet)", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 360 }, CloseButtonText = "Close", XamlRoot = Content.XamlRoot };
-            try { await dlg.ShowAsync(); } catch { }
-            if (pick != null) await ChatRemoteDialog(pick);
-        };
+        b.Click += async (_, _) => await ChatGlobalOptions();   // the detailed options (ChatModeUi.cs); the visible way is the strip on the devices page
         root.Children.Add(b);
     }
 

@@ -6,14 +6,11 @@ public partial class App : Application
 {
     MainWindow? w;
     static Mutex? single;   // held for the whole run: a second launch finds it and just brings the first window forward
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string? cls, string title);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBoxW(IntPtr h, string text, string caption, uint type);
 
     static readonly string LogPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "crash.log");
     static bool smoke;   // "--smoketest": open the real window, check it, exit. No message boxes (a CI machine has nobody to click them).
+    static bool quiet;   // no message boxes at all: --smoketest, --selftest, or a process nobody can click (service / scheduled task)
 
     // Writes the error to %LOCALAPPDATA%\MoveIt\crash.log (a WinUI app that fails at start-up otherwise closes silently)
     static void Log(string where, Exception? ex)
@@ -30,8 +27,8 @@ public partial class App : Application
     // A box the person can see. Nothing in start-up may end the program without saying why.
     static void Say(string text, uint icon = 0x10)
     {
-        Boot.Write("SAID: " + text.Replace("\r", " ").Replace("\n", " "));
-        if (smoke) return;
+        Boot.Write("SAID: " + text.Replace("\r", " ").Replace("\n", " "));   // always in startup.log first, whether or not a box can be shown
+        if (quiet || !Environment.UserInteractive) return;
         try { MessageBoxW(IntPtr.Zero, text, "Move It", icon); } catch { }
     }
 
@@ -44,6 +41,7 @@ public partial class App : Application
     public App()
     {
         smoke = Environment.GetCommandLineArgs().Contains("--smoketest");
+        quiet = smoke || Environment.GetCommandLineArgs().Contains("--selftest");
         Boot.Write("App() constructor");
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
@@ -92,10 +90,10 @@ public partial class App : Application
     void RunSmokeTest()
     {
         string result = Path.Combine(Boot.Dir, "smoke.txt");
-        bool done = false;
+        int done = 0;   // the 90 s timeout (thread pool) and the 8 s tick (UI thread) race to finish: only the first one may write the result and exit
         void Finish(int code, string msg)
         {
-            if (done) return; done = true;
+            if (Interlocked.Exchange(ref done, 1) != 0) return;
             Boot.Write("smoketest: " + msg);
             try { File.WriteAllText(result, (code == 0 ? "OK " : "FAIL ") + msg + "\r\n"); } catch { }
             Environment.Exit(code);
@@ -144,12 +142,12 @@ public partial class App : Application
         var args = Environment.GetCommandLineArgs();
         var paths = ShellShare.Paths(args);
         bool share = args.Contains(ShellShare.ShareSwitch);
-        if (paths.Length > 0 || share) ShellShare.Forward(paths, share, ShellShare.Mode(args));   // the running window takes the files
-        var h = FindWindowW(null, "MoveIt");
-        if (h == IntPtr.Zero) { Thread.Sleep(1500); h = FindWindowW(null, "MoveIt"); }
-        if (h != IntPtr.Zero) { ShowWindow(h, 5); ShowWindow(h, 9); SetForegroundWindow(h); Environment.Exit(0); return; }   // 5 = SW_SHOW (a window hidden in the tray), 9 = SW_RESTORE
-        // a copy is running but has no window: before this fix the start ended here without a word, which looks like "the exe does nothing"
-        Say("Move It is already running, but its window could not be found (it may be stuck, or it is still starting).\n\nOpen Task Manager > Details, end every MoveIt.exe, then start Move It again.", 0x40);
+        // The running Move It takes the files and brings its own window forward (also from the tray). It is asked over the pipe, not by looking for
+        // a window titled "MoveIt": a window hidden in the tray, or one that is still being built, is not found that way.
+        bool reached = paths.Length > 0 || share ? ShellShare.Forward(paths, share, ShellShare.Mode(args)) : ShellShare.Wake();
+        if (reached) { Environment.Exit(0); return; }
+        // a copy is running but does not answer: before this fix the start ended here without a word, which looks like "the exe does nothing"
+        Say("Move It is already running, but it did not answer (it may be stuck, or it is still starting).\n\nOpen Task Manager > Details, end every MoveIt.exe, then start Move It again.", 0x40);
         Environment.Exit(0);
     }
 

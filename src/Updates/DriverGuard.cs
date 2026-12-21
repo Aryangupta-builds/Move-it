@@ -33,7 +33,8 @@ public static class DriverGuard
     static readonly object HistoryGate = new();
     const int KeepBackups = 5, KeepHistory = 200;
 
-    static string Encode(string script) => Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+    static string Encode(string script) => ElevatedPs.Encode(script);
+    static readonly Regex SafeInfName = new(@"^[A-Za-z0-9_.\-]{1,64}\.inf$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     // ---------- risk ----------
 
@@ -152,9 +153,9 @@ ConvertTo-Json -InputObject $o -Compress
 
     // ---------- install ----------
 
-    static string BuildInstallScript(IEnumerable<string> ids, string outFile, string progFile, string backupDir, bool restorePoint, bool backup)
+    static string BuildInstallScript(IEnumerable<string> ids, string outFile, string progFile, string backupDir, bool restorePoint, bool backup, string userSid, IEnumerable<string> prune)
     {
-        string Q(string s) => "'" + s.Replace("'", "''") + "'";
+        string Q(string s) => ElevatedPs.Q(s);
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference='Stop'");
         sb.AppendLine("$out=" + Q(outFile) + "; $prog=" + Q(progFile) + "; $bak=" + Q(backupDir) + "; $doBackup=" + (backup ? "$true" : "$false"));
@@ -163,6 +164,22 @@ ConvertTo-Json -InputObject $o -Compress
         sb.AppendLine("try {");
         sb.AppendLine("$ids=@(" + string.Join(",", ids.Select(Q)) + ")");
         if (restorePoint) sb.AppendLine("try { Enable-ComputerRestore -Drive \"$env:SystemDrive\\\"; Checkpoint-Computer -Description 'Move It: before driver update' -RestorePointType MODIFY_SETTINGS } catch {}");
+        if (backup)
+        {
+            // The backup folder is made administrator-owned: only administrators and SYSTEM may write, the person may read. RestoreBackupAsync later installs
+            // from it with administrator rights, so a normal process must not be able to put its own INF there. Old backups are pruned here too, because
+            // the person can no longer delete them.
+            sb.AppendLine("$sid=" + Q(userSid) + "; $prune=@(" + string.Join(",", prune.Select(Q)) + ")");
+            sb.AppendLine(@"
+try {
+  $root=Split-Path -Parent $bak
+  New-Item -ItemType Directory -Force -Path $root | Out-Null
+  & icacls.exe $root /setowner '*S-1-5-32-544' /T /C | Out-Null
+  & icacls.exe $root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' ('*'+$sid+':(OI)(CI)RX') | Out-Null
+  & icacls.exe (Join-Path $root '*') /reset /T /C | Out-Null
+  foreach($n in $prune){ if($n -match '^\d{8}-\d{6}$'){ Remove-Item -LiteralPath (Join-Path $root $n) -Recurse -Force -ErrorAction SilentlyContinue } }
+} catch {}");
+        }
         sb.AppendLine(@"
 $s=New-Object -ComObject Microsoft.Update.Session
 $r=$s.CreateUpdateSearcher().Search('IsInstalled=0 and Type=''Driver'' and IsHidden=0')
@@ -217,17 +234,15 @@ foreach($u in $list){
         string backupDir = Path.Combine(BackupRoot, stamp);
         string dir = Path.Combine(Path.GetTempPath(), "MoveIt-drv-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        string outFile = Path.Combine(dir, "result.json"), progFile = Path.Combine(dir, "progress.txt"), ps1 = Path.Combine(dir, "install.ps1");
+        string outFile = Path.Combine(dir, "result.json"), progFile = Path.Combine(dir, "progress.txt");   // output only: the script itself goes in the command line (ElevatedPs)
         await File.WriteAllTextAsync(progFile, "", ct);
-        await File.WriteAllTextAsync(ps1, BuildInstallScript(good, outFile, progFile, backupDir, opt.RestorePoint, opt.Backup), new UTF8Encoding(true), ct);
+        string script = BuildInstallScript(good, outFile, progFile, backupDir, opt.RestorePoint, opt.Backup, CurrentUserSid(), PrunableBackups(stamp));
         using var stop = new CancellationTokenSource();
         Task? poll = null;
         try
         {
-            var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
-            psi.Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{ps1}\"";   // plain string: ShellExecute (runas) does not use ArgumentList
             Process? p;
-            try { p = Process.Start(psi); }
+            try { p = Process.Start(ElevatedPs.Start(script)); }
             catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return new(false, false, 0, 0, "You did not allow Move It to make changes (Windows question was cancelled).", new()); }
             if (p == null) return new(false, false, 0, 0, "The installer could not be started.", new());
             if (progress != null) poll = Task.Run(() => PollProgress(progFile, progress, stop.Token));
@@ -261,6 +276,23 @@ foreach($u in $list){
             return new(true, reboot, inst, fail, "", lines);
         }
         finally { stop.Cancel(); try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    static string CurrentUserSid()
+    {
+        try { var s = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? ""; if (Regex.IsMatch(s, @"^S-1-\d+(-\d+)+$")) return s; } catch { }
+        return "S-1-5-32-544";   // unknown: administrators only
+    }
+
+    static List<string> PrunableBackups(string newStamp)
+    {
+        try
+        {
+            var names = Directory.Exists(BackupRoot) ? Directory.GetDirectories(BackupRoot).Select(d => Path.GetFileName(d)!).ToList() : new List<string>();
+            names.Add(newStamp);
+            return BackupsToDelete(names, DateTime.Now).Where(n => n != newStamp).ToList();
+        }
+        catch { return new(); }
     }
 
     static async Task PollProgress(string file, IProgress<DriverProgress> progress, CancellationToken ct)
@@ -329,27 +361,71 @@ foreach($u in $list){
         catch { }
     }
 
+    // Checks a backup folder BEFORE anything is installed from it. The folder is under %LocalAppData%, so it is only as trustworthy as the person's own
+    // account; the elevated script therefore also copies it to an administrator-only folder and checks the catalog signatures there.
+    // Returns "" when the folder looks like what DriverGuard saved: only real files and folders (no links), safe INF names, at least one INF and one catalog.
+    internal static string ValidateBackup(string full)
+    {
+        try
+        {
+            string rootFull = Path.GetFullPath(BackupRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(full)) return "That backup is not in Move It's backup folder any more.";
+            for (var d = new DirectoryInfo(full); d != null && (d.FullName.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).Length >= rootFull.Length; d = d.Parent)
+                if ((d.Attributes & FileAttributes.ReparsePoint) != 0) return "That backup folder is a link, so it was not used.";
+            int infs = 0, cats = 0, count = 0;
+            var eo = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
+            foreach (var e in new DirectoryInfo(full).EnumerateFileSystemInfos("*", eo))
+            {
+                if (++count > 5000) return "That backup holds too many files to be a driver package.";
+                if ((e.Attributes & FileAttributes.ReparsePoint) != 0) return "That backup contains a link, so it was not used.";
+                if (e is FileInfo)
+                {
+                    if (e.Extension.Equals(".inf", StringComparison.OrdinalIgnoreCase)) { if (!SafeInfName.IsMatch(e.Name)) return "That backup contains an INF file with an unusual name, so it was not used."; infs++; }
+                    else if (e.Extension.Equals(".cat", StringComparison.OrdinalIgnoreCase)) cats++;
+                }
+            }
+            if (infs == 0) return "That backup holds no driver (INF) file.";
+            if (cats == 0) return "That backup holds no signed driver catalog, so it was not used.";
+            return "";
+        }
+        catch (Exception ex) { return "The backup could not be checked: " + ex.Message; }
+    }
+
     // Puts a saved driver back (the folder from DriverHistoryEntry.BackupDir). Administrator question once. Returns "" when it worked, else one sentence.
     public static async Task<string> RestoreBackupAsync(string folder, CancellationToken ct)
     {
         try
         {
             string full = Path.GetFullPath(folder);
-            if (!full.StartsWith(Path.GetFullPath(BackupRoot) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(full))
-                return "That backup is not in Move It's backup folder any more.";
+            string bad = ValidateBackup(full);
+            if (bad.Length > 0) return bad;
             string dir = Path.Combine(Path.GetTempPath(), "MoveIt-drv-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try
             {
-                string ps1 = Path.Combine(dir, "restore.ps1"), res = Path.Combine(dir, "res.txt");
-                string q(string s) => "'" + s.Replace("'", "''") + "'";
-                await File.WriteAllTextAsync(ps1,
-                    "$ErrorActionPreference='Stop'\r\ntry { & pnputil.exe /add-driver (Join-Path " + q(full) + " '*.inf') /install /subdirs | Out-Null; if($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010){ 'OK' | Set-Content -Path " + q(res) + " } else { 'FAIL' | Set-Content -Path " + q(res) + " } } catch { 'FAIL' | Set-Content -Path " + q(res) + " }",
-                    new UTF8Encoding(true), ct);
-                var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
-                psi.Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{ps1}\"";
+                string res = Path.Combine(dir, "res.txt");   // output only; the script travels in the command line (ElevatedPs)
+                string q(string s) => ElevatedPs.Q(s);
+                // Inside the elevated process: copy to a folder only administrators can write, check again for links, require a VALID signature on every
+                // catalog, and only then let pnputil install from the copy (never from the user-writable original).
+                string script = @"
+$ErrorActionPreference='Stop'
+$src=" + q(full) + "; $res=" + q(res) + @"; $st=''; $ok=$false
+try {
+  $st=Join-Path $env:ProgramData ('MoveIt-restore-'+[guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $st | Out-Null
+  & icacls.exe $st /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
+  Copy-Item -Path (Join-Path $src '*') -Destination $st -Recurse
+  foreach($f in Get-ChildItem -Path $st -Recurse -Force){ if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){ throw 'link' } }
+  $inf=@(Get-ChildItem -Path $st -Filter *.inf -Recurse -File); $cat=@(Get-ChildItem -Path $st -Filter *.cat -Recurse -File)
+  if($inf.Count -eq 0 -or $cat.Count -eq 0){ throw 'incomplete' }
+  foreach($c in $cat){ if((Get-AuthenticodeSignature -FilePath $c.FullName).Status -ne 'Valid'){ throw 'signature' } }
+  & pnputil.exe /add-driver (Join-Path $st '*.inf') /install /subdirs | Out-Null
+  if($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010){ $ok=$true }
+} catch {}
+finally { if($st){ Remove-Item -LiteralPath $st -Recurse -Force -ErrorAction SilentlyContinue } }
+if($ok){ 'OK' | Set-Content -Path $res } else { 'FAIL' | Set-Content -Path $res }";
                 Process? p;
-                try { p = Process.Start(psi); }
+                try { p = Process.Start(ElevatedPs.Start(script)); }
                 catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return "You did not allow Move It to make changes."; }
                 if (p == null) return "The restore could not be started.";
                 using (p) { try { await p.WaitForExitAsync(ct); } catch (OperationCanceledException) { try { p.Kill(true); } catch { } throw; } }

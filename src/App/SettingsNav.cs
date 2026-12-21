@@ -148,10 +148,27 @@ public sealed partial class MainWindow
         if (first != null) GoToSetting(first);
     }
 
-    void RunSettingsSearch(string text)
+    bool searchHooked;
+
+    // Unsubscribes the Toggled / SelectionChanged handlers that the result cards put on the REAL settings controls (they would otherwise keep every card alive
+    // and keep running for as long as the window lives).
+    void ClearSearchHooks()
     {
         foreach (var c in searchCleanup) { try { c(); } catch { } }
         searchCleanup.Clear(); searchEnter = null; lastHits = new();
+    }
+
+    // called when the person leaves the Settings page with words still in the search box: the results go, the open section comes back
+    void LeaveSettingsSearch()
+    {
+        ClearSearchHooks();
+        if (SetSearch.Text.Length > 0) SetSearch.Text = "";   // RunSettingsSearch("") restores the open section
+    }
+
+    void RunSettingsSearch(string text)
+    {
+        if (!searchHooked) { searchHooked = true; SettingsPage.Unloaded += (_, _) => ClearSearchHooks(); }   // the page being torn down (window closing) is a leave too
+        ClearSearchHooks();
         SetResults.Children.Clear();
         var q = SearchText.Parse(text);
         if (q.Hard.Length == 0 || text.Trim().Length < 2)
@@ -292,7 +309,7 @@ public sealed partial class MainWindow
         {
             var label = act is ActionRow ? "Open" : act.Content as string ?? "Open";
             var btn = new Button { Content = label, Style = (Style)res["MiButton"], IsEnabled = act.IsEnabled };
-            btn.Click += (_, _) => { try { new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(act).Invoke(); } catch { } };
+            btn.Click += (_, _) => InvokeSettingAction(act);
             right.Children.Add(btn);
         }
         else
@@ -302,6 +319,19 @@ public sealed partial class MainWindow
             right.Children.Add(show);
         }
         return card;
+    }
+
+    // Runs what the real button does. A bound command is executed directly. A Click handler cannot be called from code, and the UI Automation peer of
+    // an element inside a Collapsed section (all of them while the results are shown) does not run it, so the owning section is shown for the length of the call only.
+    void InvokeSettingAction(Button act)
+    {
+        if (act.Command is { } cmd) { try { if (cmd.CanExecute(act.CommandParameter)) cmd.Execute(act.CommandParameter); } catch { } return; }
+        StackPanel? sec = null;
+        for (DependencyObject? d = act; d != null && sec == null; d = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(d)) sec = Array.Find(SettingsSections(), s => ReferenceEquals(s, d));
+        var was = sec?.Visibility ?? Visibility.Visible;
+        try { if (sec != null) sec.Visibility = Visibility.Visible; new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(act).Invoke(); }
+        catch { }
+        finally { if (sec != null) sec.Visibility = was; }
     }
 
     // typed "dark": next to the theme choice a button "Set to Dark" (Enter does the same for the first result)

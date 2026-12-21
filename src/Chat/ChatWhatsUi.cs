@@ -106,7 +106,7 @@ public sealed partial class MainWindow
         return g;
     }
 
-    static string ChatShortPresence(string peer) => ChatEngine.IsOnline(peer) ? "Online  •  encrypted" : "Offline";
+    static string ChatShortPresence(string peer) => (ChatEngine.IsOnline(peer) ? "Online  •  encrypted" : "Offline") + (ChatRemote.Allows(peer) ? "  •  " + ChatRemote.CountdownText() : "");
 
     static string ChatTimerLabel(long s) => s switch
     {
@@ -388,6 +388,7 @@ public sealed partial class MainWindow
         var status = new TextBlock { Text = ChatShortPresence(d.Id), Tag = "short", FontSize = 12, Foreground = ChatPSub, TextTrimming = TextTrimming.CharacterEllipsis };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);   // a screen reader says when the device connects or goes away
         chatPresenceLabels[d.Id] = status;
+        chatModeRefresh["status:" + d.Id] = () => status.Text = ChatShortPresence(d.Id);   // the countdown ("Global on · 58 min left") counts down while the chat stays open
 
         var messages = new StackPanel { Spacing = 0, Margin = new Thickness(16, 8, 16, 10) };
         messages.Children.Add(ChatEncryptionChip(() => new List<ChatInfoSection>
@@ -620,6 +621,7 @@ public sealed partial class MainWindow
         int o = chatWide ? 0 : 1;   // narrow window: the conversation replaces the list, so the header starts with a Back arrow
         if (o == 1) head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        if (isDevice) head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // the live link pill and the one-tap swap (Phase 11)
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var who = new Grid { ColumnSpacing = 12 };
@@ -637,14 +639,18 @@ public sealed partial class MainWindow
         var searchBtn = ChatIconButton("\uE721", "Search in chat", () => ChatToggleSearch(key, render));
         var moreBtn = ChatIconButton("\uE712", "More", () => { });
         moreBtn.Flyout = more;
-        Grid.SetColumn(whoBtn, o); Grid.SetColumn(searchBtn, o + 1); Grid.SetColumn(moreBtn, o + 2);
+        int pc = isDevice ? 1 : 0;
+        Grid.SetColumn(whoBtn, o); Grid.SetColumn(searchBtn, o + 1 + pc); Grid.SetColumn(moreBtn, o + 2 + pc);
         head.Children.Add(whoBtn); head.Children.Add(searchBtn); head.Children.Add(moreBtn);
+        if (isDevice) { var modeBar = ChatModeBar(key, render); Grid.SetColumn(modeBar, o + 1); head.Children.Add(modeBar); }
         if (o == 1)
         {
             var back = ChatIconButton("\uE72B", "Back to the chats", () => ChatSelect(null));
             Grid.SetColumn(back, 0); head.Children.Add(back);
         }
-        var headFrame = new Border { BorderBrush = ChatPLine, BorderThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(13, 13, 0, 0), Background = ChatPBar, Child = head };
+        FrameworkElement headChild = head;
+        if (isDevice) { var headStack = new StackPanel { Spacing = 0 }; headStack.Children.Add(head); headStack.Children.Add(ChatLinkNotice(key, render)); headChild = headStack; }   // a line under the header only when something needs a word or a tap
+        var headFrame = new Border { BorderBrush = ChatPLine, BorderThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(13, 13, 0, 0), Background = ChatPBar, Child = headChild };
         Grid.SetRow(headFrame, 0);
         grid.Children.Add(headFrame);
 

@@ -113,12 +113,13 @@ public static partial class ChatEngine
         }
     }
 
-    public static void EnterPage() { lock (gate) pageOpen = true; }
+    static CancellationTokenSource? warmCts;   // lives while the chat page is open: ends every prewarm in flight when the page closes (or the chat is locked / stopped)
+    public static void EnterPage() { lock (gate) { pageOpen = true; warmCts ??= new CancellationTokenSource(); } }
 
     /// the chat page was closed: the listener stops unless background receiving is on
     public static void LeavePage()
     {
-        lock (gate) pageOpen = false;
+        lock (gate) { pageOpen = false; try { warmCts?.Cancel(); } catch { } warmCts = null; }   // prewarm stops with the page
         if (!BackgroundActive) Stop();
     }
 
@@ -146,6 +147,8 @@ public static partial class ChatEngine
             var mine = s.LocalIp;
             if (mine != null && !s.Dead && !ChatNet.IsLocalAddress(mine)) s.Close();
         }
+        WarmReset();   // do not wait for the next beat or an old delay: the page connects again over what is there now (Local first; Global only while it is armed)
+        Interlocked.Exchange(ref netChanged, 1);   // a chat on a Global link looks for the Local path again at once (ProbeTick)
     }
 
     sealed class Session
@@ -164,6 +167,8 @@ public static partial class ChatEngine
         string? link, localIp;
         /// the kind of network link this chat runs on (Phase 9A): ethernet, usb, wifi, wifidirect, other, virtual or routed. Worked out once.
         public string Link { get { if (link == null) { if (Relayed) link = "remote"; else { try { link = C.Client.RemoteEndPoint is IPEndPoint ep ? ChatNet.KindOf(ep.Address) : "other"; } catch { link = "other"; } } } return link; } }
+        /// which transport this session runs on (Phase 11): a relay, a direct connection from outside the private ranges, or the local network
+        public ChatTransportKind Kind => Relayed ? ChatTransportKind.Relay : Link == "remote" ? ChatTransportKind.Remote : ChatTransportKind.Local;
         /// the address of THIS laptop that the connection uses (null when it cannot be read any more)
         public string? LocalIp { get { if (localIp == null) { try { localIp = (C.Client.LocalEndPoint as IPEndPoint)?.Address.ToString(); } catch { } } return localIp; } }
         public void Close() { Dead = true; try { C.Close(); } catch { } try { Ch?.Wipe(); } catch { } }   // the keys of an ended session are zeroed (Phase 10A+)
@@ -217,6 +222,7 @@ public static partial class ChatEngine
         lock (gate)
         {
             try { cts?.Cancel(); } catch { }
+            try { warmCts?.Cancel(); } catch { }   // a stopped chat (also: locked) prewarms nothing
             try { listener?.Stop(); } catch { }
             if (listener != null) { ChatNet.Changed -= NetworkChanged; ChatNet.Changed -= RelayRestart; ChatNet.Changed -= UpnpRestart; ChatNet.Unwatch(); ChatRemote.Changed -= RemoteChanged; ChatRemote.Changed -= RelayRefresh; ChatRemote.Changed -= UpnpRefresh; }
             listener = null; cts = null;
@@ -225,6 +231,7 @@ public static partial class ChatEngine
         RelayRefresh();   // the chat is not running any more: the waiting connections on the relay end
         UpnpRefresh();   // ... and the router port is closed again
         lock (backoff) backoff.Clear();
+        lock (notes) { notes.Clear(); lastKind.Clear(); }   // the local notes about Local / Global changes live only while the chat runs
         foreach (var s in all) s.Close();   // closing the sockets ends every read loop
     }
 
@@ -261,6 +268,7 @@ public static partial class ChatEngine
         List<Session> list;
         lock (gate) list = sessions.Values.Where(x => x.Link == "remote").ToList();
         foreach (var s in list) if (!ChatRemote.Allows(s.Peer) && !(s.Relayed && ServerRelayFor(s.Peer) != null)) s.Close();
+        WarmReset();   // armed, renewed, expired or revoked: connect again over what is allowed now
     }
 
     sealed class Hs { public volatile bool Spoke; public bool Relayed; public string? Expect; }   // the other side sent something (so a failed handshake is a real failure, not a connection that was only opened and closed)
@@ -280,6 +288,7 @@ public static partial class ChatEngine
         }
         if (!Register(s, true)) { s.Close(); return; }
         if (!hs.Relayed) ChatPeers.Note(s.Peer, ip);
+        NoteKind(s.Peer, s.Kind);
         Changed?.Invoke(s.Peer); Presence?.Invoke(s.Peer);
         _ = FlushPeer(s.Peer, true);   // the device is here: send what was waiting for it
         _ = Task.Run(() => ChatHost.OnSession(s.Peer));
@@ -321,53 +330,128 @@ public static partial class ChatEngine
         return s;
     }
 
-    static async Task<Session> Connect(string peer)
+    // ---- Connect: a RACE between the transports (Phase 11: fast start). The numbers and the order come from ChatTransportPolicy (pure, tested; ChatTransportPolicy.kt is the Android twin):
+    // local candidates start at once, the remote address 300 ms later, the relay 250 ms after that (earlier when everything before it has already failed). The first FULLY AUTHENTICATED
+    // session wins (the signed handshake below is unchanged: a socket that connects but cannot prove who it is never wins), the others are cancelled and closed.
+    // Remote and relay are in the plan only when remote access is ON and this device is allowed (ChatRemote.Allows); with it off there is no internet attempt of any kind.
+    static readonly Dictionary<string, ChatTransportKind> lastTransport = new();   // which transport won last time, tried first next time. In memory only: nothing is written (a sealed copy comes with the per-conversation mode)
+
+    // the mode of a conversation (Local / Global / Auto, sealed in ChatRemote; a global default for the rest). A mode is a preference, never a permission: Global and Auto use the internet only while it is armed and the device allowed.
+    static ChatLinkMode ModeFor(string peer) => ChatRemote.ModeOf(peer);
+
+    static async Task<Session> Connect(string peer, CancellationToken ct = default)
     {
         var dev = ChatDevices.Get(peer);
         var devKey = (dev is { Approved: true } ? dev.PublicKey : ChatHost.ServerPeerKey(peer)) ?? throw new InvalidOperationException("This device is not paired.");
-        var ips = ChatNet.Order(ChatPeers.Ips(peer));   // addresses inside one of our networks first, wired before wireless
+        var ips = ChatNet.Order(ChatPeers.Ips(peer)).Select(x => IPAddress.TryParse(x, out var ip) && ChatPairNet.IsPrivate(ip) ? ip : null).OfType<IPAddress>().ToList();   // addresses inside one of our networks first, wired before wireless
         var remote = ChatRemote.Allows(peer) ? ChatRemote.Endpoint(peer) : null;   // only when remote access is on AND this device was allowed
         var remoteTo = remote is { Length: > 0 } ? ChatRemote.Parse(remote) : null;
         var serverRelay = ServerRelayFor(peer);
-        var relayTo = serverRelay != null ? ChatRemote.ParseRelay(serverRelay) : ChatRemote.Allows(peer) ? ChatRemote.ParseRelay(ChatRemote.Relay) : null;   // the relay the person runs (Phase 9C), only when remote access is on AND this device was allowed
+        var relayTo = serverRelay != null ? ChatRemote.ParseRelay(serverRelay) : ChatRemote.Allows(peer) ? ChatRemote.ParseRelay(ChatRemote.Relay) : null;   // the relay the person runs (Phase 9C), only when remote access is on and the device allowed (a group server's relay has its own rules)
         if (ips.Count == 0 && remoteTo == null && relayTo == null) throw new InvalidOperationException("No address is known for this device yet. Use \"Set address\", or open Messages on the other device and send from there first.");
-        TcpClient? found = null; IPAddress? usedIp = null; Stream? relayStream = null; string? relayProblem = null;
-        foreach (var s in ips)
+        var globalOk = ChatRemote.Allows(peer) || serverRelay != null;   // "armed": remote access on and the device allowed (or a server relay)
+        var mode = serverRelay != null && !ChatRemote.Allows(peer) ? ChatLinkMode.Auto : ModeFor(peer);   // a group server's relay keeps its own rules: a Local mode of the direct chat does not switch it off
+        var res = ChatTransportPolicy.Resolve(mode, globalOk, globalOk, false);
+        ChatTransportKind last; lock (lastTransport) lastTransport.TryGetValue(peer, out last);
+        if (last == ChatTransportKind.None) last = ChatRemote.LastTransportOf(peer);   // the sealed copy: the transport that worked last time starts first
+        var plan = ChatTransportPolicy.Plan(res, ips.Count > 0, remoteTo != null, relayTo != null, last);
+        if (plan.Count == 0) throw new InvalidOperationException("Could not reach the device. Chat must be open on it, on the same network.");
+        string? relayProblem = null, why = null;   // why = the readable reason of a handshake that failed (kept for the message when nothing wins)
+        var all = CancellationTokenSource.CreateLinkedTokenSource(ct); all.CancelAfter(ChatTransportPolicy.ConnectCapMs);   // the whole connect is capped
+        var tasks = new Task<(Session? S, ChatTransportKind K)>[plan.Count];
+        for (var i = 0; i < plan.Count; i++)
         {
-            if (!IPAddress.TryParse(s, out var ip) || !ChatPairNet.IsPrivate(ip)) continue;
-            var c = new TcpClient(ip.AddressFamily);
-            try { using var t = new CancellationTokenSource(3000); await c.ConnectAsync(ip, Port, t.Token); found = c; usedIp = ip; break; }
-            catch { c.Dispose(); }
+            var a = plan[i]; var prior = tasks.Take(i).ToArray();
+            tasks[i] = Attempt(a, prior);
         }
-        if (found == null && remoteTo != null)   // the local addresses did not answer: the address typed for remote access (the handshake below still proves who it is)
+        async Task<(Session? S, ChatTransportKind K)> Attempt(ChatAttempt a, Task[] before)
         {
             try
             {
-                using var t = new CancellationTokenSource(6000);
-                var addrs = IPAddress.TryParse(remoteTo.Value.Host, out var lit) ? new[] { lit } : await Dns.GetHostAddressesAsync(remoteTo.Value.Host, t.Token);
-                foreach (var ip in addrs.Take(4))
+                if (a.StartDelayMs > 0 && before.Length > 0)   // wait for the head start, but not when everything before has already failed
+                    await Task.WhenAny(Task.Delay(a.StartDelayMs, all.Token), Task.WhenAll(before.Select(x => x.ContinueWith(_ => { }))));
+                if (all.IsCancellationRequested) return (null, a.Kind);
+                using var own = CancellationTokenSource.CreateLinkedTokenSource(all.Token); own.CancelAfter(a.TimeoutMs);
+                TcpClient? found = null; IPAddress? usedIp = null; Stream? relayStream = null;
+                if (a.Kind == ChatTransportKind.Local)
                 {
-                    var c = new TcpClient(ip.AddressFamily);
-                    try { using var t2 = new CancellationTokenSource(5000); await c.ConnectAsync(ip, remoteTo.Value.Port, t2.Token); found = c; usedIp = ip; break; }
-                    catch { c.Dispose(); }
+                    var w = await ConnectFirst(ips, Port, ChatTransportPolicy.LocalConnectMs, 100, own.Token);
+                    if (w == null) return (null, a.Kind);
+                    found = w.Value.C; usedIp = w.Value.Ip;
                 }
+                else if (a.Kind == ChatTransportKind.Remote)
+                {
+                    // the address typed for remote access (the handshake below still proves who it is). DNS and the connect share one 4 s budget.
+                    var addrs = IPAddress.TryParse(remoteTo!.Value.Host, out var lit) ? new[] { lit } : await Dns.GetHostAddressesAsync(remoteTo.Value.Host, own.Token);
+                    var w = await ConnectFirst(addrs.Take(4).ToList(), remoteTo.Value.Port, ChatTransportPolicy.RemoteConnectMs, 250, own.Token);
+                    if (w == null) return (null, a.Kind);
+                    found = w.Value.C; usedIp = w.Value.Ip;
+                }
+                else
+                {
+                    // no direct way: through the relay. Both devices connect out to it; the handshake below still proves who it is.
+                    try
+                    {
+                        var o = await RelayOpen(relayTo!.Value.Host, relayTo.Value.Port, RelayRoom(ChatId.DeviceId(), peer), "dial", ChatTransportPolicy.RelayOverallMs, own.Token);
+                        if (o.Answer == "ok") { found = o.C; relayStream = o.S; } else { o.C.Close(); relayProblem = "The device is not waiting on the relay (is chat open on it, with remote access and the same relay address?)."; return (null, a.Kind); }
+                    }
+                    catch (AuthenticationException) { relayProblem = "The relay's certificate is not trusted."; return (null, a.Kind); }
+                    catch { relayProblem ??= "The relay could not be reached."; return (null, a.Kind); }
+                }
+                // the 1500 ms / 4000 ms are for REACHING the device; the handshake that follows has the whole-connect cap (10 s). The relay's 8000 ms cover everything, handshake included.
+                var s = await HandshakeClient(peer, devKey, found, relayStream, usedIp, a.Kind == ChatTransportKind.Relay ? own.Token : all.Token);   // a session counts only when it is fully authenticated
+                return (s, a.Kind);
             }
-            catch { }
+            catch (InvalidOperationException ex) { why ??= ex.Message; return (null, a.Kind); }   // e.g. the device could not prove who it is: the reason is kept
+            catch { return (null, a.Kind); }
         }
-        if (found == null && relayTo != null)   // no direct way: through the relay. Both devices connect out to it; the handshake below still proves who it is.
+        var pending = tasks.ToList();
+        (Session? S, ChatTransportKind K) win = (null, ChatTransportKind.None);
+        while (pending.Count > 0 && win.S == null)
         {
+            var d = await Task.WhenAny(pending); pending.Remove(d);
+            var r = await d;   // an attempt never throws: it returns no session instead
+            if (r.S != null) win = r;
+        }
+        all.Cancel();   // the losers stop; one that still finishes its handshake is closed (its keys zeroed) as soon as it is done
+        foreach (var p in pending) _ = p.ContinueWith(x => { if (x.Status == TaskStatus.RanToCompletion) x.Result.S?.Close(); });
+        if (win.S != null) { lock (lastTransport) lastTransport[peer] = win.K; return win.S; }
+        if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
+        if (why != null) throw new InvalidOperationException(why);
+        throw new InvalidOperationException("Could not reach the device. Chat must be open on it, on the same network" + (remoteTo != null && res.AllowGlobal ? ", or at its remote address" : "") + (relayTo != null && res.AllowGlobal ? ", or through the relay. " + relayProblem : "."));
+    }
+
+    // connects to the first address that answers (the others are cancelled and closed). [staggerMs] between the starts, [timeoutMs] for each.
+    static async Task<(TcpClient C, IPAddress Ip)?> ConnectFirst(List<IPAddress> ips, int port, int timeoutMs, int staggerMs, CancellationToken ct)
+    {
+        if (ips.Count == 0) return null;
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        async Task<(TcpClient C, IPAddress Ip)?> One(IPAddress ip, int delay)
+        {
+            var c = new TcpClient(ip.AddressFamily);
             try
             {
-                var o = await RelayOpen(relayTo.Value.Host, relayTo.Value.Port, RelayRoom(ChatId.DeviceId(), peer), "dial", 12_000, CancellationToken.None);
-                if (o.Answer == "ok") { found = o.C; relayStream = o.S; } else { o.C.Close(); relayProblem = "The device is not waiting on the relay (is chat open on it, with remote access and the same relay address?)."; }
+                if (delay > 0) await Task.Delay(delay, stop.Token);
+                using var t = CancellationTokenSource.CreateLinkedTokenSource(stop.Token); t.CancelAfter(timeoutMs);
+                await c.ConnectAsync(ip, port, t.Token);
+                return (c, ip);
             }
-            catch (AuthenticationException) { relayProblem = "The relay's certificate is not trusted."; }
-            catch { relayProblem = "The relay could not be reached."; }
+            catch { c.Dispose(); return null; }
         }
-        if (found == null) throw new InvalidOperationException("Could not reach the device. Chat must be open on it, on the same network" + (remoteTo != null ? ", or at its remote address" : "") + (relayTo != null ? ", or through the relay. " + relayProblem : "."));
+        var pending = ips.Select((ip, i) => One(ip, i * staggerMs)).ToList();
+        (TcpClient C, IPAddress Ip)? win = null;
+        while (pending.Count > 0 && win == null) { var d = await Task.WhenAny(pending); pending.Remove(d); win = await d; }
+        stop.Cancel();
+        foreach (var p in pending) _ = p.ContinueWith(x => { if (x.Status == TaskStatus.RanToCompletion && x.Result is { } r) r.C.Dispose(); });
+        return win;
+    }
+
+    // the client side of the signed handshake (unchanged from before the race): hello, check the proof of the device, auth, keys, the "ready" frame. Throws unless the session is fully authenticated.
+    static async Task<Session> HandshakeClient(string peer, string devKey, TcpClient found, Stream? relayStream, IPAddress? usedIp, CancellationToken ct)
+    {
         try
         {
-            using var t2 = new CancellationTokenSource(10_000);
+            using var t2 = CancellationTokenSource.CreateLinkedTokenSource(ct); t2.CancelAfter(10_000);   // the race below also cancels it when another transport won
             var ns = relayStream ?? found.GetStream();
             var me = ChatId.DeviceId();
             var n1 = ChatId.B64(RandomNumberGenerator.GetBytes(16));
@@ -413,10 +497,15 @@ public static partial class ChatEngine
         sessions[s.Peer] = s; return true;
     }
 
-    static async Task<Session> GetSession(string peer)
+    static async Task<Session> GetSession(string peer, CancellationToken ct = default)
     {
         lock (gate) { if (sessions.TryGetValue(peer, out var alive)) return alive; }
-        var n = await Connect(peer);
+        var announce = FirstTry(peer);   // the first try after a drop shows "Connecting..."; the quiet retries after it do not make the label flap
+        Dial(peer, 1); if (announce) Presence?.Invoke(peer);
+        Session n;
+        try { n = await Connect(peer, ct); }
+        catch { Dial(peer, -1); if (announce) Presence?.Invoke(peer); throw; }
+        Dial(peer, -1);
         bool ok; lock (gate) ok = RegisterLocked(n, false);
         if (!ok)
         {
@@ -427,7 +516,9 @@ public static partial class ChatEngine
         try { await Send(n, new { t = "caps", f = Caps }); } catch { }   // tells the device that accepted us what this version understands (the first frame we send)
         _ = Task.Run(() => Loop(n));
         _ = Task.Run(() => ChatHost.OnSession(peer));
+        NoteKind(peer, n.Kind);   // Local <-> Global: a note in the conversation (local only) and the transport that won is remembered (sealed)
         Changed?.Invoke(peer); Presence?.Invoke(peer);
+        _ = Task.Run(() => FlushPeer(peer, true));   // the session is ready: what waits for this device goes out NOW, not at the next tick (a flush already running for it makes this one do nothing)
         return n;
     }
 
@@ -646,7 +737,7 @@ public static partial class ChatEngine
                     case "ack":
                     {
                         var id = r.GetProperty("id").GetString();
-                        if (!string.IsNullOrEmpty(id)) { ChatStore.SetStatus(s.Peer, id, "delivered"); Changed?.Invoke(s.Peer); }
+                        if (!string.IsNullOrEmpty(id)) { Untrack(id); ChatStore.SetStatus(s.Peer, id, "delivered"); Changed?.Invoke(s.Peer); }
                         break;
                     }
                 }
@@ -655,6 +746,7 @@ public static partial class ChatEngine
         catch { }
         finally
         {
+            Orphan(s);   // what was written to this session and never confirmed is sent again at once on the next one
             lock (gate) { if (sessions.TryGetValue(s.Peer, out var cur) && ReferenceEquals(cur, s)) sessions.Remove(s.Peer); }
             s.Close();
             if (Live(s.Peer) == null) FilesInterrupted(s.Peer);
@@ -817,34 +909,91 @@ public static partial class ChatEngine
         foreach (var kv in m.Rcpt.ToList()) if (!(m.Fwd?.Contains(kv.Key) ?? false)) await SendReceipt(from, gid, from, id, kv.Key, kv.Value);
     }
 
+    // after a failed connect: wait before the next try. Page open: 1, 2, 4, 8, 15, 30 s (capped, +-10 % jitter); page closed or in the background: 15 s growing to 5 minutes, as before.
+    // The numbers live in ChatTransportPolicy.ReconnectDelayMs (pure, tested). A success removes the entry (the next failure starts at 1 again).
     static void BackoffFail(string peer)
     {
-        lock (backoff) { var f = (backoff.TryGetValue(peer, out var o) ? o.Fails : 0) + 1; backoff[peer] = (f, Environment.TickCount64 + Math.Min(300_000L, 15_000L << Math.Min(f - 1, 5))); }
+        bool open; lock (gate) open = pageOpen;
+        lock (backoff) { var f = (backoff.TryGetValue(peer, out var o) ? o.Fails : 0) + 1; backoff[peer] = (f, Environment.TickCount64 + ChatTransportPolicy.ReconnectDelayMs(f, open, Random.Shared.NextDouble())); }
     }
 
     static async Task Keepalive(Session s)
     {
         while (!s.Dead)
         {
-            await Task.Delay(20_000);
+            await Task.Delay(ChatTransportPolicy.KeepalivePingMs);   // ping about every 12 s (no wire change: ping and pong frames already exist)
             if (s.Dead) break;
             if (Environment.TickCount64 - s.Started > SessionMaxMs) { s.Close(); break; }   // session expiry: the next message connects again with new keys
-            if (Environment.TickCount64 - s.LastRx > 60_000) { s.Close(); break; }   // silent for a minute: the network changed or the device sleeps. The loop ends, the device shows as not connected.
+            if (Environment.TickCount64 - s.LastRx > ChatTransportPolicy.DeadAfterMs) { s.Close(); break; }   // silent for 30 s: the network changed or the device sleeps. The loop ends, the device shows as not connected (and the page, if open, connects again by itself).
             try { await Send(s, new { t = "ping" }); } catch { s.Close(); break; }
         }
     }
 
+    static List<string> DueBackoffPeers()
+    {
+        var now = Environment.TickCount64;
+        lock (backoff) return backoff.Where(kv => now >= kv.Value.Next && !flushing.Contains(kv.Key)).Select(kv => kv.Key).ToList();
+    }
+
+    // ---- Prewarm (Fast Start). While the chat page is open, an authenticated session to every approved device is opened BEFORE anyone sends, visible devices (seen most recently) first,
+    // at most ChatTransportPolicy.PrewarmParallel at a time. It is the same Connect as a send (the same race, the same handshake, the same rules): remote and relay only while Global is armed and
+    // the device allowed, so with remote access off it never touches the internet. A device that does not answer is tried again on the page-open schedule (1 s ... 30 s, jitter), never in a tight loop.
+    // It stops with the page (LeavePage / Stop cancel the token) and nothing is prewarmed while the page is closed or backgrounded (the conservative schedule stays).
+    static readonly Dictionary<string, (int Fails, long Next)> warm = new();
+    static readonly HashSet<string> warming = new();
+    static List<string> warmCandidates = new();
+
+    static void WarmReset() { lock (warm) warm.Clear(); lock (backoff) backoff.Clear(); }   // the network or the remote setup changed: try again now instead of waiting out an old delay
+
+    /// a conversation was opened: connect to that device first (the page-wide prewarm picks up the rest on the next beat)
+    public static void Prewarm(string peer)
+    {
+        CancellationToken tok; lock (gate) { if (!pageOpen || cts == null || warmCts == null) return; tok = warmCts.Token; }
+        lock (warm) { if (!warming.Add(peer)) return; warm.Remove(peer); }
+        _ = Task.Run(() => Warm(peer, tok));
+    }
+
+    static void PrewarmTick(int tick, CancellationToken ct)
+    {
+        CancellationToken tok; lock (gate) { if (!pageOpen || warmCts == null) return; tok = warmCts.Token; }
+        if (ct.IsCancellationRequested || tok.IsCancellationRequested) return;
+        if (tick % 5 == 1 || warmCandidates.Count == 0) warmCandidates = ChatDevices.All().Where(d => d.Approved).OrderByDescending(d => d.LastSeen).Select(d => d.Id).ToList();
+        var now = Environment.TickCount64;
+        foreach (var peer in warmCandidates)
+        {
+            lock (gate) { if (sessions.ContainsKey(peer)) continue; }
+            lock (warm)
+            {
+                if (warming.Count >= ChatTransportPolicy.PrewarmParallel) return;
+                if (warming.Contains(peer) || (warm.TryGetValue(peer, out var w) && now < w.Next)) continue;
+                warming.Add(peer);
+            }
+            var p = peer;
+            _ = Task.Run(() => Warm(p, tok));
+        }
+    }
+
+    static async Task Warm(string peer, CancellationToken ct)
+    {
+        try { await GetSession(peer, ct); lock (warm) warm.Remove(peer); }
+        catch { lock (warm) { var f = (warm.TryGetValue(peer, out var o) ? o.Fails : 0) + 1; warm[peer] = (f, Environment.TickCount64 + ChatTransportPolicy.ReconnectDelayMs(f, true, Random.Shared.NextDouble())); } }
+        finally { lock (warm) warming.Remove(peer); }
+    }
+
     // Offline queue: a message that could not be delivered (or was never confirmed) is sent again by itself while the chat page is open: when the device connects,
-    // and otherwise every 15 seconds growing to 5 minutes. Only messages younger than 24 hours; older ones wait for the Retry button. The same ID makes a repeat harmless.
+    // and otherwise on the backoff schedule (page open: 1 s growing to 30 s; page closed: 15 s growing to 5 minutes). Only messages younger than 24 hours; older ones wait for the Retry button. The same ID makes a repeat harmless.
     static async Task FlushLoop(CancellationToken ct)
     {
         var tick = 0;
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(5000, ct); } catch { break; }
-            if (++tick % 2 == 0) try { NetworkChanged(); } catch { }   // every 10 seconds: a second check, in case Windows did not report a network change
-            await ChatHost.Tick();
-            foreach (var peer in ChatStore.PeersWithPending().Union(ChatGroupStore.PendingPeers()).Union(ChatGroupKeys.PendingPeers()).ToList())   // also devices that still wait for a group key
+            try { await Task.Delay(1000, ct); } catch { break; }   // a one-second beat: the fast reconnect steps (1 s, 2 s ...) need it. The costly work below still runs every 5 s / 10 s as before.
+            tick++;
+            if (tick % 10 == 0) try { NetworkChanged(); } catch { }   // every 10 seconds: a second check, in case Windows did not report a network change
+            try { PrewarmTick(tick, ct); } catch { }   // page open: connect to the approved devices before anyone sends (Fast Start)
+            try { ProbeTick(); } catch { }   // page open, on a Global link: is the Local path back? (Local first)
+            if (tick % 5 == 0) await ChatHost.Tick();
+            foreach (var peer in (tick % 5 == 0 ? ChatStore.PeersWithPending().Union(ChatGroupStore.PendingPeers()).Union(ChatGroupKeys.PendingPeers()).ToList() : DueBackoffPeers()))   // also devices that still wait for a group key. Between the full looks only the devices whose wait is over (memory only, cheap)
             {
                 if (ct.IsCancellationRequested) break;
                 var dev = ChatDevices.Get(peer);
@@ -888,12 +1037,13 @@ public static partial class ChatEngine
         try
         {
             if (!await SendKeys(peer)) { BackoffFail(peer); return; }   // group keys first: the messages that follow need them
-            foreach (var m in ChatStore.Pending(peer))   // oldest first: the order stays
+            var again = now ? TakeResend(peer) : Array.Empty<string>();   // a session is ready: what failed or was left on a closed one goes out NOW (same IDs: a repeat is ignored by the other device)
+            foreach (var m in now ? ChatStore.PendingNow(peer, again) : ChatStore.Pending(peer))   // oldest first: the order stays
             {
                 var err = await Retry(peer, m.Id);
                 if (err != null)
                 {
-                    lock (backoff) { var f = (backoff.TryGetValue(peer, out var o) ? o.Fails : 0) + 1; backoff[peer] = (f, Environment.TickCount64 + Math.Min(300_000L, 15_000L << Math.Min(f - 1, 5))); }
+                    BackoffFail(peer);
                     return;
                 }
             }
@@ -976,6 +1126,7 @@ public static partial class ChatEngine
             if (m.View == 1 && !await PeerHas(s, "ov1")) { ChatStore.SetStatus(peer, m.Id, "failed"); Changed?.Invoke(peer); return OldVersionText; }   // never sent to a version that does not know it
             if (m.View == 1) await Send(s, new { t = "vmsg", id = m.Id, seq = m.Seq, ts = m.Ts, text = m.Text });   // never sent as a normal message
             else await Send(s, new { t = m.Ttl > 0 ? "tmsg" : "msg", id = m.Id, seq = m.Seq, ts = m.Ts, text = m.Text, ttl = m.Ttl });
+            Track(m.Id, peer, s);   // written to this session: if it ends before the confirmation comes, the message goes out again at once on the next one
             ChatStore.SetStatus(peer, m.Id, "sent");
             Changed?.Invoke(peer);
             return null;

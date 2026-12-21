@@ -37,6 +37,16 @@ Driver Version:     01/01/2023 3.0.0";
         var raw = DriverStale.ParseEnum(text);
         if (raw.Count != 5) return "the driver list was read as " + raw.Count + " packages, expected 5";
         if (raw[1].Version != "1.2.0.0") return "version not read: " + raw[1].Version;
+        // a German Windows: every field NAME is translated, the order and the values are not (Windows 11 24H2 also prints date and version in one field)
+        var de = DriverStale.ParseEnum(@"Veröffentlichter Name:  oem9.inf
+Originalname:           netwtw10.inf
+Treiberpaketanbieter:   Intel Corporation
+Klassenname:            Net
+Klassen-GUID:           {4d36e972-e325-11ce-bfc1-08002be10318}
+Treiberdatum und -version: 03/04/2024 23.5.0.7
+Signaturgeber:          Microsoft Windows Hardware Compatibility Publisher");
+        if (de.Count != 1 || de[0].Published != "oem9.inf" || de[0].Original != "netwtw10.inf" || de[0].Provider != "Intel Corporation" || de[0].Class != "Net" || de[0].Version != "23.5.0.7")
+            return "a driver list in another language was not read";
         if (DriverStale.Compare("10.0.1", "9.0.2") <= 0) return "10.0.1 must be newer than 9.0.2";
         if (DriverStale.Compare("1.0", "1.0.0") != 0) return "1.0 and 1.0.0 must be equal";
         // oem2 is bound to a device, oem1 is the same driver and older -> old. oem3 is another maker (same INF name) -> kept. oem4/oem5 are unbound (a VPN adapter): kept.

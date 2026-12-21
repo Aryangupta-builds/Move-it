@@ -37,6 +37,9 @@ object WebChat {
     private val msgs = ArrayList<Msg>()
     private val files = HashMap<String, Pair<ByteArray, Long>>()
     private val used = HashSet<String>()
+    // Capped, not purged by age: the sealed bodies carry no timestamp, so forgetting an iv after LIFE_MS would let a recorded request be sent again.
+    // Only a holder of the key can add to it (the tag is checked first) and it is cleared whenever the chat starts or stops.
+    private const val MAX_USED = 50_000
     private var next = 1L
     private var server: ServerSocket? = null
     private var token = ""
@@ -93,7 +96,7 @@ object WebChat {
         if (blob.size < 48) return null
         val head = blob.copyOf(blob.size - 32)
         if (!MessageDigest.isEqual(tag(label, head), blob.copyOfRange(blob.size - 32, blob.size))) return null
-        if (once && !used.add(hex(head.copyOf(16)))) return null
+        if (once && (used.size >= MAX_USED || !used.add(hex(head.copyOf(16))))) return null
         return mix(head.copyOf(16), head.copyOfRange(16, head.size))
     }
 
@@ -269,10 +272,11 @@ object WebChat {
                     add(p[0], p[1], cid); list()
                 } else if (req[0] == "POST" && rest == "/f") {
                     val data = body(MAX_FILE + 48)?.let { open("f>", it) }
-                    val name = try { open("n>", Base64.decode(head["x-name"].orEmpty(), Base64.DEFAULT), false) } catch (e: IllegalArgumentException) { null }
-                    val mark = if (data == null || name == null) null else keep(String(name), data)
+                    // sender and file name are ONE sealed, use-once header: "from\nfile name" (the old unsealed X-From is ignored)
+                    val np = (try { open("n>", Base64.decode(head["x-name"].orEmpty(), Base64.DEFAULT)) } catch (e: IllegalArgumentException) { null })?.let { String(it).split('\n', limit = 2) }
+                    val mark = if (data == null || np == null || np.size != 2) null else keep(np[1], data)
                     if (mark == null) return reply(c, "413 Payload Too Large", "text/plain", "No room for this file")
-                    add(Uri.decode(head["x-from"].orEmpty()), mark, cid)
+                    add(np!![0].trim().ifEmpty { "Guest" }, mark, cid)
                     reply(c, "200 OK", "text/plain", "OK")
                 } else if (req[0] == "GET" && rest.startsWith("/f/")) {
                     val id = rest.removePrefix("/f/")

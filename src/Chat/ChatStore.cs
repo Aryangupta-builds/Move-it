@@ -127,6 +127,17 @@ public static class ChatStore
         }
     }
 
+    /// Phase 11: what goes out the moment a session is ready. Messages that failed to send (any age under 24 hours) and the IDs in [also] (written to a connection that has since closed and never confirmed) do not wait
+    /// until they are 10 seconds old. A message that is being sent right now ("sending") is not in it, so this path never sends one twice. Oldest first: the order stays. The same ID makes a repeat harmless.
+    public static List<ChatMsg> PendingNow(string peer, ICollection<string>? also = null)
+    {
+        lock (gate)
+        {
+            var now = Ms();
+            return Sorted(Load(peer)).Where(m => m.Mine && m.Text.Length > 0 && m.Status != "delivered" && now - m.Ts < 86_400_000 && (now - m.Ts > 10_000 || m.Status == "failed" || (also != null && also.Contains(m.Id)))).ToList();
+        }
+    }
+
     /// one-view messages opened on this laptop whose sender was not told yet
     public static List<string> PendingSeen(string peer) { lock (gate) return Load(peer).Where(m => !m.Mine && m.View == 2 && m.Status == "viewed").Select(m => m.Id).ToList(); }
 

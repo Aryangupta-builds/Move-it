@@ -37,12 +37,13 @@ public static class DriverStale
         var res = new List<RawDriver>();
         foreach (var block in Regex.Split(text.Replace("\r\n", "\n"), @"\n\s*\n"))
         {
-            var f = new Dictionary<string, string>();
+            var f = new Dictionary<string, string>(); var vals = new List<string>();
             foreach (var line in block.Trim().Split('\n'))
             {
-                var m = Regex.Match(line, @"^\s*(.+?)\s*:\s+(.+)$");
-                if (m.Success) f[m.Groups[1].Value.Trim().ToLowerInvariant()] = m.Groups[2].Value.Trim();
+                var m = Regex.Match(line, @"^\s*(.+?)\s*[:：]\s+(.+)$");   // ':' or the full-width colon of Chinese / Japanese Windows
+                if (m.Success) { f[m.Groups[1].Value.Trim().ToLowerInvariant()] = m.Groups[2].Value.Trim(); vals.Add(m.Groups[2].Value.Trim()); }
             }
+            if (!f.ContainsKey("published name") && !f.ContainsKey("oem inf")) LocalizedFields(vals, f);   // field names are translated: read the fields by what they contain
             string G(params string[] keys) { foreach (var k in keys) if (f.TryGetValue(k, out var v) && v.Length > 0) return v; return ""; }
             var pub = G("published name", "oem inf");
             if (pub.Length == 0 || !pub.StartsWith("oem", StringComparison.OrdinalIgnoreCase)) continue;
@@ -61,6 +62,23 @@ public static class DriverStale
             res.Add(new RawDriver(pub, orig, prov, cls, ver, date, G("signer name", "signer")));
         }
         return res;
+    }
+
+    // pnputil translates the names in front of the values ("Published Name" is "Veröffentlichter Name" in German), but the ORDER of the fields and the
+    // shape of the values are the same everywhere: oemNN.inf, original INF, provider, class, class GUID, version (with or without date), signer.
+    // Fills the English names that ParseEnum looks for, so one code path reads every language.
+    static void LocalizedFields(List<string> v, Dictionary<string, string> f)
+    {
+        int pub = v.FindIndex(x => OemName.IsMatch(x));
+        if (pub < 0) return;
+        f["published name"] = v[pub];
+        if (pub + 1 < v.Count && v[pub + 1].EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) f["original name"] = v[pub + 1];
+        int guid = v.FindIndex(pub + 1, x => Regex.IsMatch(x, @"^\{?[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}?$"));
+        if (guid < 0) return;
+        if (guid - 1 > pub) f["class name"] = v[guid - 1];
+        if (guid - 2 > pub + 1) f["driver package provider"] = v[guid - 2];
+        if (guid + 1 < v.Count) f["driver version"] = v[guid + 1];
+        if (guid + 2 < v.Count) f["signer name"] = v[guid + 2];
     }
 
     public static bool Comparable(string v) => Regex.IsMatch(v.Trim(), @"^\d+(\.\d+)*$");
@@ -134,7 +152,9 @@ public static class DriverStale
         catch (OperationCanceledException) { throw; }
         catch
         {
-            try { var txt = await Run("pnputil.exe", new[] { "/enum-devices", "/connected" }, ct, 60); foreach (Match m in Regex.Matches(txt, @"Driver Name:\s*(oem\d+\.inf)", RegexOptions.IgnoreCase)) res.Add(m.Groups[1].Value.ToLowerInvariant()); }
+            // No "/connected": that leaves out unplugged devices (printer, dock, phone), and their drivers would then look unused and be offered for removal.
+            // The label before the name is translated on a non-English Windows, so only the oemNN.inf name itself is matched.
+            try { var txt = await Run("pnputil.exe", new[] { "/enum-devices" }, ct, 60); foreach (Match m in Regex.Matches(txt, @"\b(oem\d+\.inf)\b", RegexOptions.IgnoreCase)) res.Add(m.Groups[1].Value.ToLowerInvariant()); }
             catch (OperationCanceledException) { throw; }
             catch { }
         }
@@ -198,12 +218,12 @@ public static class DriverStale
         var good = names.Where(n => OemName.IsMatch(n)).Select(n => n.ToLowerInvariant()).Distinct().ToList();   // only oemNN.inf ever reaches the script
         if (good.Count == 0) return new(false, 0, 0, 0, "Nothing to remove.", new());
         var sizes = FolderMap().ToDictionary(kv => kv.Key.ToLowerInvariant(), kv => DirSize(Path.Combine(StoreRoot, kv.Value)));
-        string dir = Path.Combine(Path.GetTempPath(), "MoveIt-drvstore-" + System.Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "MoveIt-drvstore-" + System.Guid.NewGuid().ToString("N"));   // only the RESULT is read from here; no script is ever run from it
         Directory.CreateDirectory(dir);
-        string outFile = Path.Combine(dir, "result.json"), ps1 = Path.Combine(dir, "clean.ps1");
+        string outFile = Path.Combine(dir, "result.json");
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference='Stop'");
-        sb.AppendLine("$out='" + outFile.Replace("'", "''") + "'");
+        sb.AppendLine("$out=" + ElevatedPs.Q(outFile));
         sb.AppendLine("try {");
         sb.AppendLine("$names=@(" + string.Join(",", good.Select(g => "'" + g + "'")) + ")");
         if (restorePoint) sb.AppendLine("try { Enable-ComputerRestore -Drive \"$env:SystemDrive\\\"; Checkpoint-Computer -Description 'Move It: before driver cleanup' -RestorePointType MODIFY_SETTINGS } catch {}");
@@ -219,12 +239,10 @@ foreach($n in $names){
 }
 [pscustomobject]@{ Ok=$true; Items=$items } | ConvertTo-Json -Depth 4 -Compress | Set-Content -Path $out -Encoding UTF8
 } catch { [pscustomobject]@{ Ok=$false; Error=[string]$_.Exception.Message } | ConvertTo-Json -Compress | Set-Content -Path $out -Encoding UTF8 }");
-        await File.WriteAllTextAsync(ps1, sb.ToString(), new UTF8Encoding(true), ct);
         try
         {
-            var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{ps1}\"" };
             Process? p;
-            try { p = Process.Start(psi); }
+            try { p = Process.Start(ElevatedPs.Start(sb.ToString())); }
             catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return new(false, 0, 0, 0, "You did not allow Move It to make changes (Windows question was cancelled).", new()); }
             if (p == null) return new(false, 0, 0, 0, "The cleaner could not be started.", new());
             using (p) { try { await p.WaitForExitAsync(ct); } catch (OperationCanceledException) { try { p.Kill(true); } catch { } throw; } }

@@ -9,7 +9,6 @@ namespace MoveIt;
 // name, progress, speed, files, and its own Cancel button. One device cancelling, failing or finishing never touches the others.
 // The old single-transfer controls (RxProgCard, the File / Format / Size grid, "Cancel transfer") are only used for the phone / browser receive (phoneMode).
 // Files: with a staging folder every transfer writes into its own sub folder (stage\s1, stage\s2), and each one is moved to the save folder when ITS transfer ends.
-// Written, NOT compiled, NOT tested on real devices.
 public sealed partial class MainWindow
 {
     sealed class RxSess
@@ -228,14 +227,19 @@ public sealed partial class MainWindow
         rxEnded = ok == 0;
         if (ok == 0 && last.State == RxState.Cancelled)   // show the reason for a moment, then Home (never back to the scan / radar page)
         {
-            int g0 = rxGen;
-            _ = Task.Delay(3000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
-            {
-                if (g0 != rxGen || !rxEnded || rxReceiving || rxConnected || current != RxPage) return;
-                StopAll(); RxSessionCancel(); ShowPage(HomePage);
-            }));
+            _ = HomeAfterCancelAsync(rxGen);
         }
         RxMultiFinalize();
+    }
+
+    async Task HomeAfterCancelAsync(int gen)
+    {
+        await Task.Delay(3000);   // Task.Delay cannot fail here: there is no token
+        DispatcherQueue.TryEnqueue(() =>   // back on the UI thread whatever thread this resumed on
+        {
+            if (gen != rxGen || !rxEnded || rxReceiving || rxConnected || current != RxPage) return;
+            StopAll(); RxSessionCancel(); ShowPage(HomePage);
+        });
     }
 
     async Task RxMultiSave(RxSess ss, RxEvent ev, int gen)

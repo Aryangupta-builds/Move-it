@@ -17,6 +17,11 @@ import org.json.JSONObject
  *  - A remote connection from a device that is not allowed gets no answer at all, so the open port does not tell a stranger which devices are paired here.
  *  - Remote handshakes have their own few slots and a short time limit; at most MAX_REMOTE_SESSIONS remote chats are open at once.
  *  - An address that fails the handshake 5 times in 10 minutes is blocked for 15 minutes; at most 10 connection tries per minute are taken from one address.
+ *
+ * One-tap Global (Phase 11, same rules as ChatRemote.cs): goGlobal arms remote access AND allows one device in the same step, with the address or relay that is already known (kept after an expiry, or - only when
+ * the person chose "Remember this address" - kept in a sealed copy). It never arms without a usable setup: with nothing known it returns NeedsSetup and the UI shows ONE compact sheet. The duration is bounded,
+ * files over remote and UPnP are OFF after every arm, turning Global off is still the revoke. The per-conversation mode, the remembered duration, the optional remembered setup and the last transport that worked
+ * are one sealed record (ChatVault), never plain text.
  */
 internal object ChatRemote {
     const val DEFAULT_PORT = 50621
@@ -87,8 +92,9 @@ internal object ChatRemote {
     fun setEnabled(c: Context, on: Boolean, minutes: Int = DEFAULT_MINUTES) {
         val e = prefs(c).edit().putBoolean("enabled", on).putBoolean("files", false).putBoolean("upnp", false)   // files over remote and the automatic router port start OFF every time
         if (on) e.putLong("until", System.currentTimeMillis() + minutes.coerceIn(1, 1440) * 60_000L)
-        else e.putLong("until", 0L).putString("peers", "{}").putString("relay", "")
+        else e.putLong("until", 0L).putString("peers", "{}").putString("relay", "")   // the revoke needs no key; a remembered setup (only if the person chose it) is just a prefill and allows nothing
         e.commit()
+        if (on) try { val o = p11(c); o.put("lastMinutes", minutes.coerceIn(1, 1440)); putP11(c, o) } catch (x: Exception) { }   // the duration is remembered: Renew uses it
         arm(c)
         onChange?.invoke()
     }
@@ -146,8 +152,10 @@ internal object ChatRemote {
     // ---- relay (Phase 9C): a server the person runs (tools/relay/moveit-relay.js). Both devices connect OUT to it; it only copies encrypted bytes. Works only while remote access is on. ----
 
     /** the relay address typed by the person ("" = none, or remote access is off) */
-    fun relay(c: Context): String {
-        if (!enabled(c)) return ""
+    fun relay(c: Context): String = if (!enabled(c)) "" else relayStored(c)
+
+    /** the relay address as saved, whether remote access is on or not (kept after an expiry) */
+    private fun relayStored(c: Context): String {
         val raw = prefs(c).getString("relay", "") ?: ""
         if (raw.isEmpty()) return ""
         return try {
@@ -165,6 +173,7 @@ internal object ChatRemote {
         require(a.isEmpty() || parseRelay(a) != null) { "Enter an address like relay.example.com:$DEFAULT_RELAY_PORT." }
         check(enabled(c)) { "Turn remote access on first." }
         prefs(c).edit().putString("relay", if (a.isEmpty()) "" else ChatVault.sealToText("remote", "relay", a)).commit()   // clearing it never needs the key
+        if (a.isNotEmpty()) try { val o = p11(c); if (o.optBoolean("remember")) { o.put("savedRelay", a); putP11(c, o) } } catch (x: Exception) { }
         onChange?.invoke()
     }
 
@@ -177,13 +186,126 @@ internal object ChatRemote {
         require(a.isEmpty() || parse(a) != null) { "Enter an address like name.example.com:50621 or 203.0.113.5:50621." }
         check(enabled(c)) { "Turn remote access on first." }
         putPeers(c, peers(c).put(peer, a))   // throws (and writes nothing) when the key is locked: a device is not allowed from outside unless that was saved sealed
+        if (a.isNotEmpty()) try { val o = p11(c); if (o.optBoolean("remember")) { o.put("saved", (o.optJSONObject("saved") ?: JSONObject()).put(peer, a)); putP11(c, o) } } catch (x: Exception) { }   // only when "Remember this address" is on
         onChange?.invoke()
     }
 
     fun stop(c: Context, peer: String) {
         val o = peers(c).also { it.remove(peer) }
         try { putPeers(c, o) } catch (e: ChatVaultLockedException) { prefs(c).edit().putString("peers", "{}").commit() }   // locked: nothing could be read, so nothing stays allowed (never fail open)
+        try { val q = p11(c); if (q.optJSONObject("saved")?.has(peer) == true) { q.getJSONObject("saved").remove(peer); putP11(c, q) } } catch (x: Exception) { }   // "Stop allowing" also forgets the remembered address of this device
         onChange?.invoke()
+    }
+
+    // ---- Phase 11: one-tap Global, modes, the optional remembered setup (the same rules and words as ChatRemote.cs) ----
+
+    // one sealed record: {defaultMode, modes{peer}, lastMinutes, remember, saved{peer}, savedRelay, last{peer}}. Locked, changed or damaged: it counts as empty and nothing is written over it.
+    private fun p11(c: Context): JSONObject = try {
+        val raw = prefs(c).getString("p11", null)
+        if (raw == null) JSONObject() else JSONObject(ChatVault.openFromText("remote", "p11", raw, BooleanArray(1)))
+    } catch (e: Exception) { JSONObject() }
+
+    private fun putP11(c: Context, o: JSONObject) { prefs(c).edit().putString("p11", ChatVault.sealToText("remote", "p11", o.toString())).commit() }
+
+    private val modeMem = java.util.concurrent.ConcurrentHashMap<String, ChatLinkMode>()   // the modes in use (a preference, kept in memory too, so a locked key never loses a tap)
+    private val lastMem = java.util.concurrent.ConcurrentHashMap<String, ChatTransportKind>()
+
+    enum class GoGlobalResult { Armed, NeedsSetup }
+
+    /** the duration of the next arm: what the person picked last, 60 minutes until they pick another (the button says it) */
+    fun armMinutes(c: Context): Int = p11(c).optInt("lastMinutes", 0).let { if (it > 0) it else DEFAULT_MINUTES }
+
+    /** the duration of the next arm, picked by the person (it does not turn anything on) */
+    fun setArmMinutes(c: Context, minutes: Int) { val o = p11(c); o.put("lastMinutes", minutes.coerceIn(1, 1440)); putP11(c, o) }
+
+    fun durationLabel(minutes: Int): String = DURATIONS.firstOrNull { it.second == minutes }?.first ?: (if (minutes % 60 == 0) (minutes / 60).toString() + (if (minutes == 60) " hour" else " hours") else "$minutes minutes")
+
+    /** "Global on · 58 min left" or "Global off" */
+    fun countdownText(c: Context): String = ChatTransportPolicy.countdownText(ChatArmState(enabled(c), prefs(c).getLong("until", 0L)), System.currentTimeMillis())
+
+    /** the address (or relay) that would be used for [peer] if Global were armed now; "" + "" = nothing is known */
+    fun knownSetup(c: Context, peer: String): Pair<String, String> {
+        val o = p11(c); val remember = o.optBoolean("remember")
+        val ep = endpoint(c, peer) ?: ""
+        val addr = if (ep.isNotEmpty()) ep else if (remember) (o.optJSONObject("saved")?.optString(peer, "") ?: "") else ""
+        val rel = relayStored(c).ifEmpty { if (remember) o.optString("savedRelay", "") else "" }
+        return Pair(addr, rel)
+    }
+
+    /** ONE tap: arm (when off) for [minutes] (0 = the remembered duration) and allow [peer] with what is already known. Nothing is armed unless a usable setup exists (NeedsSetup = show the compact sheet). A failure after arming turns it off again. */
+    fun goGlobal(c: Context, peer: String, minutes: Int = 0): GoGlobalResult {
+        val (addr, rel) = knownSetup(c, peer)
+        if (addr.isEmpty() && rel.isEmpty()) return GoGlobalResult.NeedsSetup
+        val m = if (minutes > 0) minutes else armMinutes(c)
+        var armedHere = false
+        try {
+            if (!enabled(c)) { setEnabled(c, true, m); armedHere = true }
+            val ep = endpoint(c, peer)
+            if (ep == null || (ep.isEmpty() && addr.isNotEmpty())) allow(c, peer, addr)   // a kept or remembered address; with only a relay the device is allowed without one
+            if (relay(c).isEmpty() && rel.isNotEmpty()) setRelay(c, rel)
+        } catch (e: Exception) { if (armedHere) try { setEnabled(c, false) } catch (x: Exception) { }; throw e }
+        return GoGlobalResult.Armed
+    }
+
+    /** the compact sheet's Save: arm (when off), allow [peer] with [address] and set [relay] (either may be empty, not both). Throws a readable reason. */
+    fun armWith(c: Context, peer: String, address: String, relay: String, minutes: Int = 0) {
+        val a = address.trim(); val r = relay.trim()
+        check(a.isNotEmpty() || r.isNotEmpty()) { "Type an address or a relay first." }
+        require(a.isEmpty() || parse(a) != null) { "Enter an address like name.example.com:50621 or 203.0.113.5:50621." }
+        require(r.isEmpty() || parseRelay(r) != null) { "Enter a relay like relay.example.com:$DEFAULT_RELAY_PORT." }
+        val m = if (minutes > 0) minutes else armMinutes(c)
+        var armedHere = false
+        try {
+            if (!enabled(c)) { setEnabled(c, true, m); armedHere = true }
+            allow(c, peer, a)
+            if (r.isNotEmpty()) setRelay(c, r)
+        } catch (e: Exception) { if (armedHere) try { setEnabled(c, false) } catch (x: Exception) { }; throw e }
+    }
+
+    /** after an expiry: arm again for the same duration (peers and the relay were kept). Explicit, one tap; files over remote and UPnP start OFF again. */
+    fun renew(c: Context) = setEnabled(c, true, armMinutes(c))
+
+    fun modeOf(c: Context, peer: String): ChatLinkMode {
+        modeMem[peer]?.let { return it }
+        val o = p11(c)
+        val m = ChatTransportPolicy.parseMode(o.optJSONObject("modes")?.optString(peer, "").orEmpty().ifEmpty { o.optString("defaultMode", "auto") })
+        modeMem[peer] = m
+        return m
+    }
+
+    /** a mode is a preference, not a permission: it never arms anything. It stays in memory even when it could not be saved (a locked key). */
+    fun setMode(c: Context, peer: String, mode: ChatLinkMode) {
+        modeMem[peer] = mode
+        try { val o = p11(c); o.put("modes", (o.optJSONObject("modes") ?: JSONObject()).put(peer, ChatTransportPolicy.modeName(mode))); putP11(c, o) } catch (e: Exception) { }
+        onChange?.invoke()
+    }
+
+    /** "Remember this address": a sealed copy of the allowed addresses and the relay, so Go Global is one tap even after Global was turned off. OFF by default; false = Forget. */
+    fun rememberSetup(c: Context): Boolean = p11(c).optBoolean("remember")
+
+    fun setRemember(c: Context, on: Boolean) {
+        val o = p11(c)
+        o.put("remember", on)
+        if (on) {
+            val saved = JSONObject(); val pe = peers(c)
+            for (k in pe.keys()) { val v = pe.optString(k, ""); if (v.isNotEmpty()) saved.put(k, v) }
+            o.put("saved", saved); o.put("savedRelay", relayStored(c))
+        } else { o.remove("saved"); o.remove("savedRelay") }   // Forget: nothing of the setup stays on this phone
+        putP11(c, o)   // throws (nothing changes) when the key is locked
+    }
+
+    /** the transport that won last time for [peer] (None = unknown). Sealed with the rest. */
+    fun lastTransportOf(c: Context, peer: String): ChatTransportKind {
+        lastMem[peer]?.let { return it }
+        val k = when (p11(c).optJSONObject("last")?.optString(peer, "")) { "local" -> ChatTransportKind.Local; "remote" -> ChatTransportKind.Remote; "relay" -> ChatTransportKind.Relay; else -> ChatTransportKind.None }
+        if (k != ChatTransportKind.None) lastMem[peer] = k
+        return k
+    }
+
+    fun noteTransport(c: Context, peer: String, kind: ChatTransportKind) {
+        val name = when (kind) { ChatTransportKind.Local -> "local"; ChatTransportKind.Remote -> "remote"; ChatTransportKind.Relay -> "relay"; else -> return }
+        if (lastMem.put(peer, kind) == kind) return   // only a change is written
+        try { val o = p11(c); o.put("last", (o.optJSONObject("last") ?: JSONObject()).put(peer, name)); putP11(c, o) } catch (e: Exception) { }   // locked: nothing is written
     }
 
     // ---- who may even start a handshake from outside the private ranges ----
@@ -306,6 +428,15 @@ internal object ChatRemoteUi {
         ChatSheet.Builder(a).setTitle("Turn on remote access for how long?")
             .setSingleChoiceItems(ChatRemote.DURATIONS.map { it.first }.toTypedArray(), sel) { _, i -> sel = i }
             .setPositiveButton("Turn on") { _, _ -> ChatRemote.setEnabled(a, true, ChatRemote.DURATIONS[sel].second); done() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** only chooses the duration that the next "Turn on" uses (it turns nothing on) */
+    internal fun pickMinutes(a: MainActivity, done: () -> Unit = {}) {
+        var sel = ChatRemote.DURATIONS.indexOfFirst { it.second == ChatRemote.armMinutes(a) }.coerceAtLeast(0)
+        ChatSheet.Builder(a).setTitle("How long should Global Chat stay on?")
+            .setSingleChoiceItems(ChatRemote.DURATIONS.map { it.first }.toTypedArray(), sel) { _, i -> sel = i }
+            .setPositiveButton("Save") { _, _ -> try { ChatRemote.setArmMinutes(a, ChatRemote.DURATIONS[sel].second) } catch (e: Exception) { }; done() }
             .setNegativeButton("Cancel", null).show()
     }
 

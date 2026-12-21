@@ -103,6 +103,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(msg, (isOpen ? "Close messages with " : "Messages with ") + label);
             msg.Click += (_, _) => { openChatPeer = isOpen ? null : d.Id; render(); };
             actions.Children.Add(msg);
+            if (ChatRemote.Enabled) actions.Children.Add(ChatUseGlobalButton(d, render));   // Global is on: one tap makes this chat use it
 
             var more = ChatIconButton("\uE712", "More actions for " + label, () => { }, 36);
             var fly = new MenuFlyout();
