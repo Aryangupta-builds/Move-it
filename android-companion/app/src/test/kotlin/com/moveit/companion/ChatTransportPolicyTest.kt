@@ -187,7 +187,9 @@ class ChatTransportPolicyTest {
         assumeTrue("Windows source not next to the Android project", cs != null)
         val text = cs!!.readText()
         assertNotNull(text)
-        for ((_, want) in wording) assertTrue("missing in ChatTransportPolicy.cs: $want", text.contains(want))
+        // "Local · <link>" is put together at run time, so only its two parts are in the source
+        for ((_, want) in wording) if (!want.startsWith("Local · ")) assertTrue("missing in ChatTransportPolicy.cs: $want", text.contains(want))
+        for (part in listOf("\"Local · \"", "\"network\"")) assertTrue("missing in ChatTransportPolicy.cs: $part", text.contains(part))
         for (m in listOf("Local only.", "Global.", "Local first, Global as a fallback.", "Local only: Global is off.")) assertTrue(text.contains(m))
         // the same numbers
         for (n in listOf("1500", "4000", "8000", "10_000", "300", "250", "12_000", "30_000", "60")) assertTrue("number $n", text.contains(n))

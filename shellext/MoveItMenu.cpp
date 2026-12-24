@@ -26,7 +26,7 @@ static void Start(const std::wstring& exe, std::wstring line)
 {
     STARTUPINFOW si{ sizeof(si) };
     PROCESS_INFORMATION pi{};
-    if (CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))
+    if (CreateProcessW(exe.c_str(), &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))
     {
         AllowSetForegroundWindow(pi.dwProcessId);
         CloseHandle(pi.hThread);

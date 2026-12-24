@@ -19,7 +19,7 @@ public sealed record AppUpdateRow(string Name, string Id, string Version, string
     public VersionOrder Order => AppVersion.Compare(Version, Available);
 }
 
-public sealed record ScanResult(ScanReading Reading, List<AppUpdateRow> Rows, int Dropped, int UnknownVersionApps);
+public sealed record AppScanResult(ScanReading Reading, List<AppUpdateRow> Rows, int Dropped, int UnknownVersionApps);
 
 public static class AppVersion
 {
@@ -68,7 +68,7 @@ public static class AppUpdateScan
     static string Cut(string l, int a, int b) { int end = (b < 0 || b > l.Length) ? l.Length : b; return a >= end ? "" : l.Substring(a, end - a).Trim(); }
 
     /// pure (testable): the table of "winget upgrade". Rows whose id could not be read (cut off with "…") are counted in Dropped, never silently lost.
-    public static ScanResult Parse(string? output)
+    public static AppScanResult Parse(string? output)
     {
         output ??= "";
         var rows = new List<AppUpdateRow>(); int dropped = 0, unknown = 0;

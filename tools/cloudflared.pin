@@ -3,6 +3,6 @@
 # To pin: open the official release page https://github.com/cloudflare/cloudflared/releases, pick a version, download
 # cloudflared-windows-amd64.exe, run (Get-FileHash <file> -Algorithm SHA256).Hash, compare with the digest GitHub shows for that
 # asset, then set all three values in ONE commit. Update THIRD_PARTY_NOTICES.md in the same commit.
-CLOUDFLARED_VERSION=UNSET
-CLOUDFLARED_WINDOWS_AMD64_SHA256=UNSET
-CLOUDFLARED_ANDROID_COMMIT=UNSET
+CLOUDFLARED_VERSION=2026.10.7
+CLOUDFLARED_WINDOWS_AMD64_SHA256=2493dbc168923bb3e59e5e7716f71deced92992eea9acd6e9d74f84ac7751343
+CLOUDFLARED_ANDROID_COMMIT=872b241f94871665c1c157adefcf90c11f0ead96

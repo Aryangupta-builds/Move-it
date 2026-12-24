@@ -38,7 +38,7 @@ public sealed class AndroidCategory
 public enum AppWin { Unchecked, Checking, WingetAvailable, StoreAvailable, NotFound, Unknown }
 public enum AppResult { None, Installed, AlreadyInstalled, Skipped, ManualRequired, NoVersion, Failed }
 
-public sealed class AndroidApp
+public sealed class AndroidAppItem
 {
     public string Name = "", Package = "", Version = "", Publisher = "";
     public AppWin Win = AppWin.Unchecked; public string WinId = "", WinSource = "";
@@ -73,7 +73,7 @@ public sealed class AndroidScan
 {
     public string DeviceName = "", Model = "", AndroidVersion = "";
     public List<AndroidCategory> Cats = Capabilities.NewCategories();
-    public List<AndroidApp> Apps = new();
+    public List<AndroidAppItem> Apps = new();
     public List<AndroidAccount> Accounts = new();
     public bool Companion;   // false = browser connection: nothing can be scanned
     public AndroidCategory Cat(AndroidCat c) => Cats.First(x => x.Id == c);
@@ -194,7 +194,7 @@ public static class AndroidPlanner
                 foreach (var e in ap.EnumerateArray().Take(1000))
                 {
                     var n = Trunc(Str(e, "name"), 120); if (n == "") continue;
-                    s.Apps.Add(new AndroidApp { Name = n, Package = Trunc(Str(e, "package"), 200), Version = Trunc(Str(e, "version"), 40), Publisher = Trunc(Str(e, "publisher"), 120) });
+                    s.Apps.Add(new AndroidAppItem { Name = n, Package = Trunc(Str(e, "package"), 200), Version = Trunc(Str(e, "version"), 40), Publisher = Trunc(Str(e, "publisher"), 120) });
                 }
             if (r.TryGetProperty("accounts", out var ac) && ac.ValueKind == JsonValueKind.Array)
                 foreach (var e in ac.EnumerateArray().Take(50))
@@ -247,7 +247,7 @@ public static class AccountSetup
 // - exact name found => available; both sources answered "none" => No Windows version found (exact-name check only!); winget silent => Unknown.
 public static class AppMatcher
 {
-    public static async Task CheckAsync(IList<AndroidApp> apps, IProgress<(int Done, int Total, string Name)>? progress, CancellationToken ct)
+    public static async Task CheckAsync(IList<AndroidAppItem> apps, IProgress<(int Done, int Total, string Name)>? progress, CancellationToken ct)
     {
         int n = 0;
         foreach (var a in apps)

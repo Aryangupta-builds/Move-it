@@ -298,7 +298,7 @@ public sealed partial class MainWindow
         finally { dialogOpen = false; }
         if (r == ContentDialogResult.Secondary) return false;   // stay on the app list
         if (r != ContentDialogResult.Primary) { foreach (var a in pick) { a.Result = AppResult.Skipped; a.ResultNote = "Skipped for now."; } return true; }
-        var jobs = new List<(AndroidApp App, BulkJob Job)>();
+        var jobs = new List<(AndroidAppItem App, BulkJob Job)>();
         foreach (var a in pick)
         {
             if (Winget.ValidId(a.WinId) && a.WinSource is "winget" or "msstore") jobs.Add((a, new BulkJob { Id = a.WinId, Name = a.Name, Source = a.WinSource }));
@@ -722,7 +722,7 @@ public sealed partial class MainWindow
         AndroidBody.Children.Add(ATb("Permissions: the phone asks you for each one when it is needed. Denied permissions only skip that category.", "MiCaption", 0.8));
     }
 
-    static string AppResultText(AndroidApp a) => a.Result switch
+    static string AppResultText(AndroidAppItem a) => a.Result switch
     {
         AppResult.Installed => "Successfully installed", AppResult.AlreadyInstalled => "Already installed", AppResult.Skipped => "Installation skipped",
         AppResult.ManualRequired => "Manual installation required", AppResult.NoVersion => "No compatible Windows version found", AppResult.Failed => "Installation failed" + (a.ResultNote != "" ? " (" + a.ResultNote + ")" : ""), _ => "–"

@@ -515,7 +515,7 @@ public sealed partial class MainWindow
             ShowResults(AppUpdateScan.Parse(output), output);
         }
 
-        void ShowResults(ScanResult scan, string raw)
+        void ShowResults(AppScanResult scan, string raw)
         {
             var list = scan.Rows.Select(r => new AppUpd(r.Name, r.Id, r.Version, r.Available)).ToList();
             var p = new StackPanel { Spacing = 10, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Center };
