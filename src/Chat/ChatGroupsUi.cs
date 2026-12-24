@@ -30,7 +30,7 @@ public sealed partial class MainWindow
         try
         {
             var tb = new TextBox { Text = value, MaxLength = 40, PlaceholderText = placeholder };
-            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = title, Content = tb, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = title, Content = tb, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             return r == ContentDialogResult.Primary ? tb.Text.Trim() : null;
         }
         finally { dialogOpen = false; }
@@ -51,7 +51,7 @@ public sealed partial class MainWindow
                 var cb = new CheckBox { Content = GroupTtl.Labels[i], IsChecked = mask == 0 || (mask & (1 << i)) != 0 };
                 boxes.Add(cb); panel.Children.Add(cb);
             }
-            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Allowed timers", Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Allowed timers", Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             if (r != ContentDialogResult.Primary) return -1;
             int m = 0;
             for (int i = 0; i < boxes.Count; i++) if (boxes[i].IsChecked == true) m |= 1 << i;
@@ -65,7 +65,7 @@ public sealed partial class MainWindow
     async void ChatGroupDo(Action change, Action render)
     {
         try { change(); }
-        catch (Exception ex) { await Msg("Could not change the group", ex.Message); }
+        catch (Exception ex) { await Msg("Could not change the group", Plain.Why(ex)); }
         render();
     }
 
@@ -79,7 +79,7 @@ public sealed partial class MainWindow
             var n = await AskChatText("Group name", "", "My Devices");
             if (string.IsNullOrWhiteSpace(n)) return;
             try { openChatGroup = ChatGroups.Create(n, DeviceName).Id; }
-            catch (Exception ex) { await Msg("Could not create the group", ex.Message); }
+            catch (Exception ex) { await Msg("Could not create the group", Plain.Why(ex)); }
             render();
         }
 
@@ -211,7 +211,7 @@ public sealed partial class MainWindow
         if (mine)
         {
             var add = new Button { Content = "Add a paired device", Style = ChatRes("MiButton"), HorizontalAlignment = HorizontalAlignment.Left };
-            var fly = new MenuFlyout();
+            var fly = new MiMenu();
             var candidates = ChatDevices.All().Where(d => d.Approved && !g.Members.Any(m => m.Id == d.Id)).ToList();
             foreach (var d in candidates)
             {
@@ -331,7 +331,7 @@ public sealed partial class MainWindow
         var info = new TextBlock { Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap };
         string? link;
         try { link = ChatGroupSync.Host(groupId, _ => DispatcherQueue.TryEnqueue(() => info.Text = "A device received the group update.")); }
-        catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
+        catch (Exception ex) { await Msg("Could not start", Plain.Why(ex)); return; }
         if (link == null) { await Msg("No network", "Join Wi-Fi, plug in a cable or turn on USB tethering first."); return; }
 
         panel.Children.Add(new TextBlock { Text = "On the other devices of this group open Local Chat, choose \"Get a group update\" (or scan on a phone) and use this code. It works for 5 minutes. A device that was removed gets it too, so it learns about the removal.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
@@ -370,7 +370,7 @@ public sealed partial class MainWindow
                 _ => "\"" + name + "\" was already up to date."
             };
         }
-        catch (Exception ex) { title = "Could not get the update"; text = ex.Message; }
+        catch (Exception ex) { title = "Could not get the update"; text = Plain.Why(ex); }
         status.Visibility = Visibility.Collapsed;
         await Msg(title, text);
         render();

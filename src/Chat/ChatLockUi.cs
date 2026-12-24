@@ -72,7 +72,7 @@ public sealed partial class MainWindow
         b.Click += async (_, _) =>
         {
             if (!await ChatVerify()) return;
-            try { ChatVault.WriteText(ChatLockFile, "lock", "on", on ? "0" : "1"); } catch (Exception ex) { await Msg("Not saved", ex.Message); }
+            try { ChatVault.WriteText(ChatLockFile, "lock", "on", on ? "0" : "1"); } catch (Exception ex) { await Msg("Not saved", Plain.Why(ex)); }
             render();
         };
         root.Children.Add(b);

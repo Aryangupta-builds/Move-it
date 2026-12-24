@@ -304,6 +304,7 @@ public static class AppMatcher
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
             foreach (var a in args) psi.ArgumentList.Add(a);
             psi.ArgumentList.Add("--disable-interactivity");
+            if (StoreEdition.IsStore && StoreEdition.WingetConsented) psi.ArgumentList.Add("--accept-source-agreements");
             using var p = Process.Start(psi); if (p == null) return null;
             p.StandardInput.Close();
             var read = p.StandardOutput.ReadToEndAsync();
@@ -311,25 +312,5 @@ public static class AppMatcher
             var o = read.GetAwaiter().GetResult(); exit = p.ExitCode; return o;
         }
         catch { return null; }
-    }
-
-    // Installs ONE app after the user agreed in the dialog. winget runs in its own window; package/source agreements are NOT auto-accepted.
-    // Exit codes: 0 = installed. 0x8A150061 (package already installed) is treated as AlreadyInstalled; this code is from memory and still has to be verified on a real PC.
-    public static async Task InstallAsync(AndroidApp a, CancellationToken ct)
-    {
-        if (!a.Installable) { a.Result = AppResult.ManualRequired; a.ResultNote = "No official installer source known."; return; }
-        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) { a.Result = AppResult.ManualRequired; a.ResultNote = StoreEdition.Explain(StoreFeature.WingetInstall); return; }
-        try
-        {
-            var psi = new ProcessStartInfo("winget") { UseShellExecute = false };
-            foreach (var x in new[] { "install", "--id", a.WinId, "--exact", "--source", a.WinSource }) psi.ArgumentList.Add(x);
-            using var p = Process.Start(psi);
-            if (p == null) { a.Result = AppResult.Failed; a.ResultNote = "winget could not be started."; return; }
-            await p.WaitForExitAsync(ct);
-            a.Result = p.ExitCode == 0 ? AppResult.Installed : p.ExitCode == unchecked((int)0x8A150061) ? AppResult.AlreadyInstalled : AppResult.Failed;
-            a.ResultNote = a.Result == AppResult.Failed ? $"winget exit code 0x{p.ExitCode:X8}. It may need administrator approval, or you closed the window." : "";
-        }
-        catch (OperationCanceledException) { a.Result = AppResult.Skipped; a.ResultNote = "Cancelled."; }
-        catch (Exception e) { a.Result = AppResult.Failed; a.ResultNote = e.Message; }
     }
 }

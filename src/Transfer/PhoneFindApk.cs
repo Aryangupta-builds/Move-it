@@ -23,8 +23,7 @@ public sealed partial class MainWindow
         try { started = srv.Start(); } catch { started = false; }
         if (!started)
         {
-            PfApkDone.Text = "The app file is not inside this copy of Move It. Install the app from the Move It website instead.";
-            PfApkDone.Visibility = Visibility.Visible;
+            await ShowPfApkPage();   // no app file in this copy (always so in the Store edition): the official download page, opened on the phone
             return;
         }
         pfApk = srv;
@@ -48,6 +47,26 @@ public sealed partial class MainWindow
             PfApkPanel.Visibility = Visibility.Visible;
         }
         catch { StopPfApk(); }
+    }
+
+    // the QR code of Move It's official download page + the Android install help. No server starts: the phone downloads from the official page itself.
+    async Task ShowPfApkPage()
+    {
+        PfApkUrl.Text = AndroidApp.PageUrl.Replace("https://", "");
+        PfApkNote.Text = AndroidApp.PageNote + "\n\n" + AndroidApp.InstallHelp;
+        try
+        {
+            var png = LogoQr.Png(AndroidApp.PageUrl, 8);
+            var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
+            var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
+            PfApkQr.Source = bi;
+            PfApkPanel.Visibility = Visibility.Visible;
+        }
+        catch
+        {
+            PfApkDone.Text = "Open " + AndroidApp.PageUrl.Replace("https://", "") + " on the phone to download the Move It app.";
+            PfApkDone.Visibility = Visibility.Visible;
+        }
     }
 
     void StopPfApk()

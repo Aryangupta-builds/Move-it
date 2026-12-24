@@ -12,6 +12,11 @@ internal static class ElevatedPs
     // ShellExecute hands the command line to Windows as one string (limit about 32 000 characters). Our scripts are far below that.
     const int MaxCommandChars = 30000;
 
+    // Phase 15: the full path inside System32 (only administrators can change it). A bare "powershell.exe" is looked for by Windows in several folders,
+    // and a program started as administrator must never be found by a search.
+    public static string PowerShellPath => Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+
+    // Only AdminGate.Start (AdminGate.cs) starts this: every administrator step goes through that one door.
     public static string Encode(string script) => Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
     // single-quoted PowerShell string; refuses control characters so a value can never end the string or the line
@@ -21,10 +26,15 @@ internal static class ElevatedPs
         return "'" + s.Replace("'", "''") + "'";
     }
 
+    const string Prefix = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ";
+
+    /// pure (testable): does this script fit in one command line? Start() refuses a script that does not.
+    public static bool Fits(string script) => (Prefix + Encode(script)).Length <= MaxCommandChars;
+
     public static ProcessStartInfo Start(string script)
     {
-        string args = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + Encode(script);   // plain string: ShellExecute (runas) does not use ArgumentList
+        string args = Prefix + Encode(script);   // plain string: ShellExecute (runas) does not use ArgumentList
         if (args.Length > MaxCommandChars) throw new InvalidOperationException("The elevated script is too long.");
-        return new ProcessStartInfo("powershell.exe") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, Arguments = args };
+        return new ProcessStartInfo(PowerShellPath) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, Arguments = args };
     }
 }

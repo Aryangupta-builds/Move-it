@@ -52,6 +52,6 @@ public sealed partial class MainWindow
         if (list.Count == 0) return;
         if (rxReceiving || Sending) { Toasts.Notify("Move It", "A transfer is running. Updates wait until it is finished."); return; }
         askPending = new();
-        await RunBackground("Updating", list.Select(a => new BgJob(a.Name, a.Id, false)).ToList());
+        await RunBackground("Updating", list.Select(a => new BgJob(a.Name, a.Id, false, a.Available)).ToList());
     }
 }

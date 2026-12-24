@@ -233,7 +233,7 @@ public static class Net
         if (e is IOException && (code == 0x70 || code == 0x27)) return "not enough free space";   // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
         if (e is UnauthorizedAccessException) return "no permission to write there";
         if (e is PathTooLongException) return "path too long";
-        return e.Message;
+        return Plain.Why(e);
     }
 
     // Waits for a write that is still running (its result does not matter any more) so that the file is never closed under it.
@@ -820,32 +820,20 @@ public static class Sender
     public static async Task<List<string>> ExportApps()
     {
         var tmp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "MoveIt_" + Guid.NewGuid().ToString("N"))).FullName;
-        var res = new List<string>(); var rows = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (hive, path) in new[] {
-            (Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (Registry.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall") })
-        {
-            using var k = hive.OpenSubKey(path); if (k == null) continue;
-            foreach (var n in k.GetSubKeyNames())
-            {
-                using var sk = k.OpenSubKey(n);
-                if (sk?.GetValue("DisplayName") is string name && name.Trim() != "")
-                    rows.Add($"{name}  |  {sk.GetValue("DisplayVersion")}  |  {sk.GetValue("Publisher")}");
-            }
-        }
+        var res = new List<string>();
+        var rows = AppInventory.Read(includeSystemComponents: true).Select(AppInventory.Line).ToList();
         var txt = Path.Combine(tmp, "installed_apps.txt"); File.WriteAllLines(txt, rows); res.Add(txt);
         var js = Path.Combine(tmp, "apps.json");
-        try
+        try   // only reads the app list; the Store edition exports it too, so a direct-download laptop can reinstall
         {
             var psi = new ProcessStartInfo("winget", $"export -o \"{js}\" --include-versions --accept-source-agreements") { CreateNoWindow = true, UseShellExecute = false };
             using var pr = Process.Start(psi)!;
             await pr.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
         }
         catch { }
-        if (File.Exists(js))
+        if (File.Exists(js)) res.Add(js);
+        if (File.Exists(js) && !StoreEdition.IsStore)   // the script accepts terms by itself: never made by the Store edition
         {
-            res.Add(js);
             var bat = Path.Combine(tmp, "restore_apps.bat");
             File.WriteAllText(bat, "@echo off\r\nwinget import -i \"%~dp0apps.json\" --accept-package-agreements --accept-source-agreements --ignore-unavailable\r\npause\r\n");
             res.Add(bat);
@@ -872,10 +860,10 @@ public static class Sender
     }
     static async Task<SendReport> SendCore(string host, string code, string deviceName, List<(string p, string rel)> files, IProgress<Prog> prog, CancellationToken ct, IReadOnlyList<string>? emptyDirs = null, bool migration = false)
     {
-        var problems = new List<string>(); int unreadable = 0, changed = 0, forcedBad = 0;   // forcedBad: files this sender itself made the receiver discard (source changed while it was sent)
+        var problems = new List<string>(); var badPaths = new List<string>(); int unreadable = 0, changed = 0, forcedBad = 0;   // forcedBad: files this sender itself made the receiver discard (source changed while it was sent)
         var sized = new List<(string p, string rel, long len)>();
         // thousands of files: the sizes are read on a worker thread, never on the window's thread
-        await Task.Run(() => { foreach (var (p, rel) in files) { try { sized.Add((p, rel, new FileInfo(p).Length)); } catch (Exception ex) { unreadable++; problems.Add("Cannot read: " + Path.GetFileName(p) + " (" + Net.Why(ex) + ")"); } } }, ct);
+        await Task.Run(() => { foreach (var (p, rel) in files) { try { sized.Add((p, rel, new FileInfo(p).Length)); } catch (Exception ex) { unreadable++; badPaths.Add(p); problems.Add("Cannot read: " + Path.GetFileName(p) + " (" + Net.Why(ex) + ")"); } } }, ct);
         long total = sized.Sum(x => x.len), done = 0, last = 0, credited = 0;
         var (c, s0, secure) = await Net.OpenAsync(host, code, ct); using var cDispose = c;
         using var ati = Adaptive.Begin("send", c.Client, sized.Count > 0 ? sized[0].p : null);   // the drive of the first file tells the engine whether the source is a spinning disk   // adaptive session of this send: reads real speed, disk and network waits
@@ -977,13 +965,13 @@ public static class Sender
                         done = doneBefore + len; credited = creditedBefore + len - Math.Min(pres.Wire, len);
                         if (czDec != null) czSavedAll += Math.Max(0, pOrigEnd - pres.Wire);
                         if (pres.Outcome == PcTxOutcome.Sent) ati.FileDone();
-                        else if (pres.Outcome == PcTxOutcome.Changed) { changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel)); }
+                        else if (pres.Outcome == PcTxOutcome.Changed) { changed++; badPaths.Add(p); problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel)); }
                         continue;   // Failed: the receiver counts it and reports it in its summary
                     }
                 }
                 FileStream? f;
                 try { f = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, len > Net.SmallFile ? FileOptions.SequentialScan | FileOptions.Asynchronous : FileOptions.SequentialScan); }   // we read 1 MB at a time ourselves, so no extra buffer; a small file is read directly
-                catch (Exception exo) { unreadable++; problems.Add("Cannot read: " + Path.GetFileName(p) + " (" + Net.Why(exo) + ")"); done += len; credited += len; continue; }
+                catch (Exception exo) { unreadable++; badPaths.Add(p); problems.Add("Cannot read: " + Path.GetFileName(p) + " (" + Net.Why(exo) + ")"); done += len; credited += len; continue; }
                 bool rsFile = rsOk && len >= Net.ResumeMin; long off = 0;
                 if (rsFile)
                 {
@@ -1013,7 +1001,7 @@ public static class Sender
                         if (tooShort)
                         {
                             BinaryPrimitives.WriteInt32BigEndian(fh, -2); await s.WriteAsync(fh, CancellationToken.None);
-                            done += len; credited += len; abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
+                            done += len; credited += len; abandoned = true; changed++; badPaths.Add(p); problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
                         }
                         else { sent = off; done += off; credited += off; }
                     }
@@ -1027,7 +1015,7 @@ public static class Sender
                             if (sw.ElapsedMilliseconds - last > ati.Tuning.UiMs) { last = sw.ElapsedMilliseconds; prog.Report(new(done, total, (done - credited) / Math.Max(sw.Elapsed.TotalSeconds, .1), czName, czIdx, sized.Count, len, done - credited, (done - credited + czPrev + (czO - czW)) / Math.Max(sw.Elapsed.TotalSeconds, .1))); }
                         }, linked.Token);
                         done = czBase + (len - off); credited = czCredBase + (len - off) - czRes.Wire; czSavedAll = czPrev + ((len - off) - czRes.Wire);
-                        if (czRes.Abandoned) { abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel)); }
+                        if (czRes.Abandoned) { abandoned = true; changed++; badPaths.Add(p); problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel)); }
                         if (czRes.VerifyFailed) problems.Add("Warning: " + czName + ": the compression self-check failed, so the rest of this file was sent without compression");
                         if (czDec.Gate is { Decided: true, MeasuredBps: > 0.0 } cg2) { czProbeBps = cg2.MeasuredBps; czProbeAt = Environment.TickCount64; }
                     }
@@ -1049,7 +1037,7 @@ public static class Sender
                             if (!v2) throw new IOException("A file changed while it was being sent: " + Path.GetFileName(rel));
                             BinaryPrimitives.WriteInt32BigEndian(fh, -2);   // tell the receiver to drop this file, then carry on with the next one
                             await s.WriteAsync(fh, CancellationToken.None);
-                            done += len - sent; credited += len - sent; abandoned = true; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
+                            done += len - sent; credited += len - sent; abandoned = true; changed++; badPaths.Add(p); problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
                             break;
                         }
                         long after = sent + r;
@@ -1073,7 +1061,7 @@ public static class Sender
                 { try { var fiEnd = new FileInfo(p); srcChanged = fiEnd.Length != len || fiEnd.LastWriteTimeUtc != srcMt; } catch { srcChanged = true; } }
                 if (srcChanged)   // the receiver gets a checksum that cannot match, so it discards the file (the protocol has no other way to take data back); counted once, as "changed"
                 {
-                    hash.GetHashAndReset(); forcedBad++; changed++; problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
+                    hash.GetHashAndReset(); forcedBad++; changed++; badPaths.Add(p); problems.Add("Changed while sending (not copied): " + Path.GetFileName(rel));
                     await Net.SendMsg(s, new Dictionary<string, object>(abtOk ? new[] { new KeyValuePair<string, object>("src", "changed") } : Array.Empty<KeyValuePair<string, object>>()) { ["t"] = "sum", ["sha256"] = new string('0', 64) }   /* "src" only for a receiver that announced "abt" */, CancellationToken.None);
                 }
                 else if (v2 && !abandoned) await Net.SendMsg(s, new { t = "sum", sha256 = Convert.ToHexString(hash.GetHashAndReset()) }, CancellationToken.None);
@@ -1090,7 +1078,7 @@ public static class Sender
             if (rSkip > 0) problems.Add($"{rSkip} file(s) could not be saved on the other laptop (disk full or no permission)");
             if (rFail > 0) problems.Add($"{rFail} file(s) failed the integrity check and were discarded");
             prog.Report(new(total, total, 0, "", sized.Count, sized.Count));
-            return new SendReport(sized.Count - changed - rSkip - rFail, unreadable, changed, rSkip, rFail, dirs, v2, peerBat, peerFree, problems) { Encrypted = secure };
+            return new SendReport(sized.Count - changed - rSkip - rFail, unreadable, changed, rSkip, rFail, dirs, v2, peerBat, peerFree, problems) { Encrypted = secure, BadPaths = badPaths };
         }
         catch (Exception) when (remoteCancel) { throw new RemoteCancelledException(); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1195,6 +1183,7 @@ public static class Sender
 public record SendReport(int Sent, int Unreadable, int Changed, int PeerSkipped, int PeerFailed, int EmptyFolders, bool Checked, int PeerBattery, long PeerFree, List<string> Problems)
 {
     public bool Encrypted { get; init; }
+    public IReadOnlyList<string> BadPaths { get; init; } = Array.Empty<string>();   // files this laptop knows were not sent
     public int NotSent => Unreadable + Changed + PeerSkipped + PeerFailed;
     public bool Clean => NotSent == 0;
 }

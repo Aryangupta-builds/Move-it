@@ -47,6 +47,8 @@ public class AppSettings
     public bool AutoNotify { get; set; } = true;       // show a Windows notification for what was updated, found or cleaned
     public bool AskUpdatesOn { get; set; } = true;     // a notification asks "Update / Skip / Always update" when an app (or a maker app) has a new version. "Always update" turns AutoAppsOn on.
     public DateTime AskLast { get; set; } = DateTime.MinValue;
+    public DateTime StoreUpdateLast { get; set; } = DateTime.MinValue;   // Store edition: when Move It last asked the Microsoft Store about its own update (once a day, only while Move It runs)
+    public string StoreUpdateTold { get; set; } = "";                   // Store edition: the version the person was already notified about (a version is announced once)
     public List<string> SkippedUpdates { get; set; } = new();   // "<winget id>|<available version>": a skipped version is not asked about again, a newer one is
     public bool KeepBgUpdates { get; set; } = false;   // "Keep updating in the background": an update started from the app or driver updater page goes on after the page is closed
     public DateTime AutoLastApps { get; set; } = DateTime.MinValue;

@@ -7,7 +7,10 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap desktop rescap">
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  IgnorableNamespaces="uap desktop desktop4 desktop5 com rescap">
 
   <Identity Name="{{IDENTITY_NAME}}" Publisher="{{PUBLISHER_DN}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
 
@@ -42,20 +45,47 @@
         <desktop:Extension Category="windows.startupTask" Executable="MoveIt.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="MoveItStartup" Enabled="false" DisplayName="Move It" />
         </desktop:Extension>
-        <!-- Explorer right-click menu ("Send with Move It"): NOT in the Store edition. A packaged menu entry needs a separate shell-extension
-             (IExplorerCommand) component; the direct installer registers the classic menu instead. See docs/store/STORE_EDITION.md. -->
+        <!-- Explorer right-click menu "Share with MOVE IT" (Locally / Globally / Send to a device / Organize this folder): a small DLL (shellext/MoveItMenu.cpp) that only starts MoveIt.exe with the chosen paths. -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="Move It menu">
+              <com:Class Id="7C1B6E2A-5D3F-4B8E-9A41-2F6D8C0E5B17" Path="MoveItMenu.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop4:ItemType Type="*">
+              <desktop4:Verb Id="MoveItShare" Clsid="7C1B6E2A-5D3F-4B8E-9A41-2F6D8C0E5B17" />
+            </desktop4:ItemType>
+            <desktop5:ItemType Type="Directory">
+              <desktop5:Verb Id="MoveItShare" Clsid="7C1B6E2A-5D3F-4B8E-9A41-2F6D8C0E5B17" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+        <!-- Windows Share (the Share button in File Explorer and in other apps): Move It receives the shared files and folders and asks which device gets them.
+             This is the Store edition's "Send to > Move It": a packaged app cannot add a real Send to shortcut (new files under AppData are redirected into the package).
+             Files and folders only (StorageItems): no text, no pictures-in-memory. Nothing is sent until the person picks a device. -->
+        <uap:Extension Category="windows.shareTarget">
+          <uap:ShareTarget Description="Send with Move It">
+            <uap:SupportedFileTypes>
+              <uap:SupportsAnyFileType />
+            </uap:SupportedFileTypes>
+            <uap:DataFormat>StorageItems</uap:DataFormat>
+          </uap:ShareTarget>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>
 
   <Capabilities>
     <!-- internetClient: outgoing connections to the internet (Global Chat through a relay the person runs, Web Chat/Share when the person opens it
-         from outside, and the optional "Report a problem" link opens in the browser, not in the app). No incoming internet connections. -->
+         from outside, "Share globally" through the bundled cloudflared, winget, and the optional "Report a problem" link opens in the browser, not in the app). No incoming internet connections. -->
     <Capability Name="internetClient" />
     <!-- privateNetworkClientServer: talk to the other device on the home / office network and listen for it (transfer 50507, chat 50621, web share). -->
     <Capability Name="privateNetworkClientServer" />
     <!-- runFullTrust: Move It is a desktop (WinUI 3) program that reads and writes the folders the person picks, so it runs as a full-trust packaged app.
-         It never asks for administrator permission in the Store edition. -->
+         The app never runs elevated by itself; drive, hibernation and firewall changes show a preview, then Windows asks for permission once. -->
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
 </Package>

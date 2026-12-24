@@ -94,12 +94,12 @@ public sealed partial class MainWindow
         pick.Click += async (_, _) =>
         {
             try { var pk = Init(new FileOpenPicker()); pk.FileTypeFilter.Add("*"); var got = await pk.PickMultipleFilesAsync(); if (got == null) return; foreach (var f in got) if (!string.IsNullOrEmpty(f.Path)) Add(f.Path, ""); Refresh(); }
-            catch (Exception ex) { status.Text = "Could not read the files: " + ex.Message; }
+            catch (Exception ex) { status.Text = "Could not read the files: " + Plain.Why(ex); }
         };
         folder.Click += async (_, _) =>
         {
             try { var d = await PickDir(); if (d == null) return; status.Text = "Reading the folder..."; await Task.Run(() => AddFolder(d)); status.Text = files.Count >= Max ? "Only the first files are listed (limit reached)." : ""; Refresh(); }
-            catch (Exception ex) { status.Text = "Could not read the folder: " + ex.Message; }
+            catch (Exception ex) { status.Text = "Could not read the folder: " + Plain.Why(ex); }
         };
         clear.Click += (_, _) => { files.Clear(); subs.Clear(); Refresh(); };
         go.Click += (_, _) => { tcs.TrySetResult(files.ToList()); CloseToolPage(); };
@@ -120,7 +120,7 @@ public sealed partial class MainWindow
                 }
                 status.Text = ""; Refresh();
             }
-            catch (Exception ex) { status.Text = "Could not read what you dropped: " + ex.Message; }
+            catch (Exception ex) { status.Text = "Could not read what you dropped: " + Plain.Why(ex); }
             finally { def.Complete(); }
         };
         panel.Children.Add(FilesToDriveAnim());
@@ -141,7 +141,7 @@ public sealed partial class MainWindow
                 }
                 status.Text = ""; Refresh();
             }
-            catch (Exception ex) { status.Text = "Could not read what you pasted: " + ex.Message; }
+            catch (Exception ex) { status.Text = "Could not read what you pasted: " + Plain.Why(ex); }
         }
         var page = ShowToolPage("Back up files", panel, () => toolPaste = PasteItems, () => tcs.TrySetResult(null));
         var res = await tcs.Task; await page; return res;

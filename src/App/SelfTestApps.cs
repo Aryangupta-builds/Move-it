@@ -21,6 +21,16 @@ public static partial class SelfTest
         if (g == null) return "the Git settings file was not found";
         if (g.Skip == null || !g.Skip.Contains("password")) return "a .gitconfig with a password must be left out, reason: " + g.Skip;
         if (!AppLimits.Build(new List<AppEntry> { new("NordVPN", "1", "x") }).Any(x => x.Title.StartsWith("VPN"))) return "VPN app was not listed as 'cannot move'";
+        // app inventory: type and source, the longer list line, and no false "older" between a Store package and a desktop install
+        if (AppInventory.Classify("Steam App 10", false, false) != (AppInventory.Win32, "Steam")) return "a Steam game was not recognised";
+        if (AppInventory.Classify("x", true, false) != (AppInventory.Portable, "winget")) return "a winget portable app was not recognised";
+        var list = Path.Combine(tmp, "apps-list-test.txt");
+        File.WriteAllLines(list, new[] { AppInventory.Line(new("A", "2.0", "P", AppInventory.Msix, "Microsoft Store")), "B  |  1.0  |  Q" });
+        var read = SoftwareInventory.ParseExport(list);
+        if (read.Count != 2 || read[0].Source != "Microsoft Store" || read[1].Kind != "") return "installed_apps.txt was not read back";
+        var cmp = SoftwareInventory.Compare(new() { read[0] }, new() { new("A", "1.0", "P", AppInventory.Win32) });
+        if (cmp[0].Status != AppStatus.AlreadyInstalled) return "different package types were compared by version";
+        if (!Winget.PersonStopped(unchecked((int)0x8A150041)) || Winget.PersonStopped(unchecked((int)0x8A150014))) return "a refused install was not told apart from a missing version";
         return null;
     }
 }

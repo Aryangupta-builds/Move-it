@@ -49,7 +49,7 @@ public sealed partial class MainWindow
         ScheduledJob? run = null;
         var list = new StackPanel { Spacing = 8 };
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Jobs run once. Move It must be open; it never wakes a sleeping laptop. You connect and press Send yourself." };
-        var dlg = new ContentDialog { Title = "Scheduled transfers", CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
+        var dlg = new MiDialog { Title = "Scheduled transfers", CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
         void Build()
         {
             list.Children.Clear();

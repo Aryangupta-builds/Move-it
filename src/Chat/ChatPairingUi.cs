@@ -388,7 +388,7 @@ public sealed partial class MainWindow
         f.Mode = "host"; f.Step = 2; f.Error = ""; f.Qr = null; f.Link = ""; ChatPairDraw();
         string? link;
         try { link = ChatPairNet.Host(DeviceName, ChatPairAsk(f), ChatPairApproved(f), () => ChatPairFail(f, ChatPairIncomplete), null); }
-        catch (Exception ex) { ChatPairFail(f, ex.Message); return; }
+        catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); return; }
         if (link == null) { ChatPairFail(f, ChatPairNoNetwork); return; }
         f.Link = link; _ = ChatPairTimeout(f); f.Qr = await ChatPairQr(link);
         if (chatPair == f && f.Step == 2) ChatPairDraw();
@@ -399,7 +399,7 @@ public sealed partial class MainWindow
         f.Mode = "offer"; f.Step = 2; f.Error = ""; f.Qr = null; f.Link = ""; ChatPairDraw();
         string? link;
         try { link = ChatOffer.Host(invite => DispatcherQueue.TryEnqueue(async () => await ChatPairAccept(f, invite))); }
-        catch (Exception ex) { ChatPairFail(f, ex.Message); return; }
+        catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); return; }
         if (link == null) { ChatPairFail(f, ChatPairNoNetwork); return; }
         f.Link = link; _ = ChatPairTimeout(f); f.Qr = await ChatPairQr(link);
         if (chatPair == f && f.Step == 2) ChatPairDraw();
@@ -428,7 +428,7 @@ public sealed partial class MainWindow
             if (!invite.Contains("pair#2.")) DispatcherQueue.TryEnqueue(() => ChatPairDone(f, dev, null));
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { ChatPairFail(f, ex.Message); }
+        catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); }
     }
 
     async Task ChatPairFromCode(ChatPairFlow f, string text)
@@ -448,7 +448,7 @@ public sealed partial class MainWindow
                 if (chatPair == f && f.Step == 3 && f.Approval == null) { f.Info = "Sent. When the other device shows a code, compare it with the one here and approve."; ChatPairDraw(); }
             }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { ChatPairFail(f, ex.Message); }
+            catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); }
             return;
         }
         await ChatPairJoin(f, link);

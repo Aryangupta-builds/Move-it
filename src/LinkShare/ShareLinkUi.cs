@@ -224,7 +224,7 @@ public sealed partial class MainWindow
         ht.Children.Add(ATb("Files go straight from this laptop. Nothing is uploaded to a cloud.", "MiBody", 0.85, true));
         var hi = ATile("\uE71B", "TileBlue", 40); Grid.SetColumn(ht, 1); hdr.Children.Add(hi); hdr.Children.Add(ht);
         shareBody.Children.Add(ShareCard(hdr));
-        if (!QuickTunnel.Available) { var w = ATb("The internet tunnel program is not inside this copy of Move It, so \"Share globally\" is not available. \"Share locally\" still works.", "MiCaption", 1, true); w.Foreground = Res("WarnBrush"); shareBody.Children.Add(w); }
+        if (!QuickTunnel.Available) { var w = ATb(QuickTunnel.UnavailableReason + " \"Share globally\" is not available. \"Share locally\" still works.", "MiCaption", 1, true); w.Foreground = Res("WarnBrush"); shareBody.Children.Add(w); }
         if (lsNote != "") shareBody.Children.Add(ATb(lsNote, "MiCaption", 1, true));
 
         // files card
@@ -397,7 +397,7 @@ public sealed partial class MainWindow
         Add(0, LinkLogo(false, "#0078D4", 76), "Share locally", "Only people on the same Wi-Fi or network as this laptop can open it. No internet needed, fast.",
             "Not encrypted (plain http). Use it at home or in the office.", true, () => ShareBegin(true));
         Add(1, ShareGlobeLogo("#3DDC84", 76), "Share globally", "Works from anywhere, over the internet, with a secure https link.",
-            QuickTunnel.Available ? "" : "The internet tunnel program is not inside this copy of Move It.", QuickTunnel.Available, () => ShareBegin(false));
+            QuickTunnel.Available ? "" : QuickTunnel.UnavailableReason, QuickTunnel.Available, () => ShareBegin(false));
         shareBody.Children.Add(g);
         var back = ABtn("Back", () => RenderSharePick()); back.HorizontalAlignment = HorizontalAlignment.Center; back.MinWidth = 140;
         shareBody.Children.Add(back);
@@ -440,7 +440,7 @@ public sealed partial class MainWindow
             }
             ShareStop();
             var s = new LinkShare(items, DeviceName, lsPw, TimeSpan.FromHours(lsHours)) { StopWhenDone = lsStopWhenDone, KeepAfterDone = TimeSpan.FromMinutes(lsKeepMin), LanAddress = lan };
-            try { s.Start(); } catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
+            try { s.Start(); } catch (Exception ex) { await Msg("Could not start", Plain.Why(ex)); return; }
             lsRoute = null;
             lshare = s; lsLocal = local; lsUrl = ""; lsDirect = ""; lsQr = null; lsChoosing = false;
             s.Ended = () => DispatcherQueue.TryEnqueue(() => { if (lshare != s) return; ShareClose("Sharing finished. The link has expired."); });
@@ -570,7 +570,7 @@ public sealed partial class MainWindow
             var lw = ATb("Local link: works only on this Wi-Fi or network, and it is NOT encrypted (plain http).", "MiCaption", 0.85, true); lw.Foreground = Res("WarnBrush"); rt.Children.Add(lw);
             var fwText = new TextBlock { Text = "Phone cannot open it? Allow Move It in Windows Firewall", TextWrapping = TextWrapping.Wrap, FontSize = 12 };   // wraps, so a long line is never cut
             var fw = new HyperlinkButton { Content = fwText, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left };
-            fw.Click += async (_, _) => fwText.Text = await AllowCableFirewall() ? "Allowed for the local network. Try the link again." : "Firewall rule was not added. Try again";
+            fw.Click += async (_, _) => { var fr = await FirewallAllowFlow(); if (fr != null) fwText.Text = fr.Ok ? "Allowed for the local network. Try the link again." : fr.Message; };
             rt.Children.Add(fw);
         }
         lg.Children.Add(rt);

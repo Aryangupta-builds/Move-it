@@ -8,7 +8,7 @@ namespace MoveIt;
 // Only one background job runs at a time. It never changes anything by itself: the person pressed Update first and said Continue to the winget terms.
 public sealed partial class MainWindow
 {
-    sealed record BgJob(string Name, string Id, bool Install);
+    sealed record BgJob(string Name, string Id, bool Install, string? Available = null);
     sealed record BgResult(BgJob Job, bool Ok, bool Cancelled, string Message);
 
     static bool bgBusy;
@@ -43,7 +43,7 @@ public sealed partial class MainWindow
                         bgStatus = $"{job.Name}: {text}";
                         Toasts.Progress(title, frac ?? 0, frac is double pf ? (int)Math.Round(pf * 100) + "%" : "", text);
                         try { mirror?.Invoke(job, text, frac); } catch { }
-                    }, job.Install);
+                    }, job.Install, job.Available);
                     res = new BgResult(job, r.Ok, false, r.Message);
                 }
                 catch (OperationCanceledException) { res = new BgResult(job, false, true, "Cancelled"); }

@@ -58,6 +58,7 @@ ConvertTo-Json -InputObject @($o) -Compress
     // Throws with a readable message when Windows Update cannot be asked.
     public static async Task<DriverScan> ScanAllAsync(CancellationToken ct)
     {
+        if (StoreEdition.IsStore) return await DriverWuaNative.ScanAllAsync(ct);   // Store edition: the Windows Update Agent is asked directly (read only), no PowerShell
         if (await DriverPolicy.UpdatesDisabledAsync(ct)) return new(new(), new(), true);
         var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8 };
         foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Encode(ScanScript) }) psi.ArgumentList.Add(a);
@@ -93,7 +94,7 @@ ConvertTo-Json -InputObject @($o) -Compress
         if (good.Count == 0) return new(false, false, 0, 0, "Nothing to install.", new());
         string dir = Path.Combine(Path.GetTempPath(), "MoveIt-drv-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        string outFile = Path.Combine(dir, "result.json"), ps1 = Path.Combine(dir, "install.ps1");
+        string outFile = Path.Combine(dir, "result.json");   // output only: the script itself goes in the command line (ElevatedPs), never into a file in %TEMP%
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference='Stop'");
         sb.AppendLine("$out='" + outFile.Replace("'", "''") + "'");
@@ -111,13 +112,10 @@ $i=$s.CreateUpdateInstaller(); $i.Updates=$col; $res=$i.Install()
 $items=@(); for($k=0;$k -lt $col.Count;$k++){ $items+=[pscustomobject]@{ Title=[string]$col.Item($k).Title; Code=[int]$res.GetUpdateResult($k).ResultCode } }
 [pscustomobject]@{ Ok=$true; Reboot=[bool]$res.RebootRequired; Items=$items } | ConvertTo-Json -Depth 4 -Compress | Set-Content -Path $out -Encoding UTF8
 } catch { [pscustomobject]@{ Ok=$false; Error=[string]$_.Exception.Message } | ConvertTo-Json -Compress | Set-Content -Path $out -Encoding UTF8 }");
-        await File.WriteAllTextAsync(ps1, sb.ToString(), new UTF8Encoding(true), ct);
         try
         {
-            var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
-            psi.Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{ps1}\"";   // plain string: ShellExecute (runas) does not use ArgumentList
             Process? p;
-            try { p = Process.Start(psi); }
+            try { p = AdminGate.Start(AdminOp.DriverInstall, sb.ToString()); }
             catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return new(false, false, 0, 0, "You did not allow Move It to make changes (Windows question was cancelled).", new()); }
             if (p == null) return new(false, false, 0, 0, "The installer could not be started.", new());
             using (p)

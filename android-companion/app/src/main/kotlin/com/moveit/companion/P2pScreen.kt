@@ -567,7 +567,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         host.addView(text("The receiving device is ready.", 13f, Theme.grey).apply { setPadding(a.dp(2), 0, 0, a.dp(12)) })
         val row = AdaptiveRow(a, 640, 24, if (a.tablet) 364 else 260, if (a.tablet) 240 else 172)
         row.addView(a.winBigCard(a.tileIcon("upload", Theme.TILE_GREEN), 56, "Selected files", "Choose individual files or a folder to send.") { fromShare = false; selectBack = null; showSendFiles() })
-        if (Distribution.FULL) row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Complete migration", "Photos, videos, files, contacts, call history, calendar and apps.") { showOldPhone() })
+        row.addView(a.winBigCard(a.tileIcon("sync", Theme.TILE_BLUE), 56, "Complete migration", "Photos, videos, files, contacts, call history, calendar and apps.") { showOldPhone() })
         host.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = a.dp(8); it.bottomMargin = a.dp(12) })
         a.popIn(List(row.childCount) { row.getChildAt(it) })
         backButton()
@@ -650,7 +650,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         host.addView(stopBtn)
         var permsShown = false
         fun revealMigrationPerms() {
-            if (permsShown || fromPc || !Distribution.FULL) return
+            if (permsShown || fromPc) return
             closeRadar()
             permsShown = true
             host.removeView(stopBtn)
@@ -669,9 +669,8 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val receiver = P2pReceiver(a.applicationContext, deviceName,
             onRequest = { r, decide -> ui.post { if (g == gen) { if (standbyUi) rebuildReceiveScreen(); incoming(r, decide) } else decide(false) } },
             refusal = { r ->
-                if (r.migrate && Distribution.FULL) ui.post { if (g == gen) revealMigrationPerms() }   // a complete migration was asked for: only now the permission panel appears
-                if (r.migrate && !Distribution.FULL) "This phone has the Google Play version of Move It, which cannot receive a full migration. Install the full version, or send only files."
-                else if (r.migrate && !P2pData.hasFiles(a.applicationContext)) "Allow \"All files access\" on the new phone, then send again."
+                if (r.migrate) ui.post { if (g == gen) revealMigrationPerms() }   // a complete migration was asked for: only now the permission panel appears
+                if (r.migrate && !P2pData.hasFiles(a.applicationContext)) "Allow \"All files access\" on the new phone, then send again."
                 else if (!r.migrate && P2p.freeBytes() in 0 until r.bytes) "Not enough free space on the receiving phone."
                 else null
             },
@@ -851,7 +850,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         try { dialog?.dismiss() } catch (e: Exception) { }
         val dlg = android.app.Dialog(a)
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        val rad = a.dp(28).toFloat()
+        val rad = a.dp(ChatSheet.RADIUS_DP).toFloat()
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(10), a.dp(20), a.dp(22))
             background = GradientDrawable().apply { cornerRadius = rad; setColor(Theme.card); setStroke(a.dp(1), Theme.line) }
@@ -1012,6 +1011,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         // this runs 4 seconds after the tick, by itself: an error here used to close the whole app, so it can never leave this block
         val r = Runnable { doneReturn = null; try { stopAll() } catch (t: Throwable) { P2pDiag.add("auto return stop: " + t.javaClass.simpleName + " " + t.message) }; try { a.showHome() } catch (t: Throwable) { P2pDiag.add("auto return home: " + t.javaClass.simpleName + " " + t.message) } }
         doneReturn = r; ui.postDelayed(r, 4000L)
+    }
+
+    /** some files were not saved and the phones do not say which, so the whole list stays for another try */
+    private fun keptListLine() {
+        host.addView(text("Some files were not saved. Your list is kept, so you can try again.", 13f, Theme.grey))
     }
 
     private fun showDone(res: P2pResult, sending: Boolean, full: Boolean, device: String) {
@@ -1252,9 +1256,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val app = a.applicationContext
         TransferService.finished(app, if (bad.isEmpty()) "Transfer completed" else "Transfer stopped", "Sent to ${all.size - bad.size} of ${all.size} devices")
         if (bad.isEmpty()) {
-            picked.clear()
+            val failed = all.sumOf { it.res?.failed ?: 0 }
+            if (failed == 0) picked.clear()
             val agg = P2pResult(1, "", all.sumOf { it.res?.saved ?: 0 }, all.sumOf { it.res?.skipped ?: 0 }, 0, all.sumOf { it.res?.bytes ?: 0L })
             showDone(agg, true, false, "${all.size} devices")
+            if (failed > 0) keptListLine()
             return
         }
         // some phones did not get it: this screen stays (the rows say why) and offers to try those again
@@ -1465,19 +1471,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     // ---------------- old phone: full migration ----------------
-    /** store build: the full-migration screens are replaced by one clear explanation plus the file chooser */
-    private fun showFullBuildOnly() {
-        migrate = false; pcDone = null
-        screen("Full migration") { showSendFiles() }
-        card("Full migration is in the full version", Distribution.storeNote("Full migration")) {
-            addView(a.primaryButton("Choose files instead") { showSendFiles() })
-            addView(a.ghostButton("Get the full version") { a.openReleases() })
-        }
-        backButton()
-    }
-
     private fun showOldPhone() {
-        if (!Distribution.FULL) { showFullBuildOnly(); return }
         migrate = true; cancel = AtomicBoolean(false); pcDone = null
         screen("Old phone") { showMenu() }
         permCard("Allow what you want to move", listOf(
@@ -1747,7 +1741,11 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
                     setRunning(false)
                     record(null, res, true, f.name, full)
                     TransferService.finished(app, if (res.kind == 1) "Transfer completed" else "Transfer stopped", "${res.saved} item(s) sent")
-                    if (res.kind == 1) { if (!full) picked.clear(); showDone(res, true, full, f.name) }
+                    if (res.kind == 1) {
+                        if (!full && res.failed == 0) picked.clear()
+                        showDone(res, true, full, f.name)
+                        if (!full && res.failed > 0) keptListLine()
+                    }
                     else {
                         bar?.visibility = View.GONE; fileLine?.text = ""; codeLine?.visibility = View.GONE
                         status?.text = friendlyFail(res, f.name)

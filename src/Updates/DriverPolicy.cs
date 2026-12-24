@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Microsoft.Win32;
 using System.Text.Json;
 
 namespace MoveIt;
@@ -13,6 +14,14 @@ namespace MoveIt;
 public static class DriverPolicy
 {
     static string Encode(string script) => Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+
+    // Same two checks as below, read straight from the registry (read only, no PowerShell). Used by the Store edition. Unknown = false.
+    public static bool UpdatesDisabledNative()
+    {
+        try { if (Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate", "ExcludeWUDriversInQualityUpdate", null) is int a && a == 1) return true; } catch { }
+        try { if (Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching", "SearchOrderConfig", null) is int b && b == 0) return true; } catch { }
+        return false;
+    }
 
     // true = Windows is set to leave drivers out of Windows Update. Unknown (policy cannot be read) = false, so the old behaviour stays.
     public static async Task<bool> UpdatesDisabledAsync(CancellationToken ct)
@@ -71,6 +80,7 @@ public static class DriverIgnore
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(id, @"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")) return "Not a Windows Update id.";
         Set(id, ignored);
+        if (StoreEdition.IsStore) return "Done inside Move It. The Microsoft Store edition does not change Windows Update itself.";
         if (!DriverEngine.IsAdmin()) return "Done inside Move It. Move It does not run as administrator, so Windows Update itself was not changed.";
         string script = @"
 $ErrorActionPreference='Stop'

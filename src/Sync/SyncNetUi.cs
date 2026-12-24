@@ -32,7 +32,7 @@ public sealed partial class MainWindow
         var two = new CheckBox { Content = "Two-way (also copy changes from the other laptop back). Default: one-way" };
         var panel = new StackPanel { Spacing = 10 }; panel.Children.Add(pick); panel.Children.Add(code); panel.Children.Add(two);
         if (dialogOpen) return; dialogOpen = true; ContentDialogResult r;
-        try { r = await new ContentDialog { Title = "Connect", Content = panel, PrimaryButtonText = "Choose folder", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); } finally { dialogOpen = false; }
+        try { r = await new MiDialog { Title = "Connect", Content = panel, PrimaryButtonText = "Choose folder", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); } finally { dialogOpen = false; }
         if (r != ContentDialogResult.Primary || pick.SelectedIndex < 0 || code.Text.Length != 6) return;
         var host = found[pick.SelectedIndex].Ip; bool twoWay = two.IsChecked == true;
         await Msg("Local folder", "Choose the folder on THIS laptop."); var a = await PickDir(); if (a == null) return;
@@ -46,7 +46,7 @@ public sealed partial class MainWindow
             await RunSyncSides(local, rm, a, key, twoWay, remote.Encrypted);
             if (!SyncPairStore.Exists(a, key) && await Confirm("Add to the Folder Sync dashboard?", "Saves the two folders and the other laptop's name (never the pairing code). You can run Sync now from the dashboard later; it never syncs by itself.", "Save pair", "Don't save")) { SyncPairStore.Add(a, key, twoWay, remote.PeerName, remote.RootName); FolderIcons.AutoSyncIcon(a); }
         }
-        catch (Exception ex) { await Msg("Folder Sync stopped", ex.Message + "\n\nNothing was deleted. Finished files are kept; run Sync again to continue."); }
+        catch (Exception ex) { await Msg("Folder Sync stopped", Plain.Why(ex) + "\n\nNothing was deleted. Finished files are kept; run Sync again to continue."); }
     });
 
     // Preview -> per-file deletion choice -> apply (old versions archived) -> conflict choices -> state saved after everything.
@@ -77,7 +77,7 @@ public sealed partial class MainWindow
             if (choice.EndsWith("*")) { all = true; allChoice = choice.TrimEnd('*'); choice = allChoice; }
             if (choice == "" || choice == "leave") continue;
             try { var sig = await FolderSync.ResolveAsync(a, b, c, choice, CancellationToken.None); if (sig != null) state.Files[c.Rel] = sig; resolved++; }
-            catch (Exception ex) { errors.Add($"{c.Rel}: {ex.Message}"); }
+            catch (Exception ex) { errors.Add($"{c.Rel}: {Plain.Why(ex)}"); }
         }
         FolderSync.SaveState(keyA, keyB, state);   // saved AFTER conflicts so resolved files are remembered
         try { Directory.CreateDirectory(ReportStore.Folder); File.AppendAllText(Path.Combine(ReportStore.Folder, "folder-sync-history.txt"), $"{DateTime.Now:g} | {a.Label} <-> {b.Label} | {(two ? "two-way" : "one-way")} | copied {copied}, deletions approved {approved.Count}, conflicts {plan.Conflicts.Count} (resolved {resolved}), errors {errors.Count}\n"); } catch { }
@@ -96,7 +96,7 @@ public sealed partial class MainWindow
         panel.Children.Add(new TextBlock { Text = $"{dels.Count} file(s) were deleted on one side. Tick the ones whose remaining copy may be moved to .moveit-sync-trash (not erased). Unticked files are kept.{(dels.Count > 500 ? " Only the first 500 are listed; the rest are kept." : "")}", TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(all); panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 280, Content = list });
         dialogOpen = true; ContentDialogResult r;
-        try { r = await new ContentDialog { Title = "Review deletions", Content = panel, PrimaryButtonText = "Move ticked files to trash", CloseButtonText = "Keep all files", DefaultButton = ContentDialogButton.Close, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); } finally { dialogOpen = false; }
+        try { r = await new MiDialog { Title = "Review deletions", Content = panel, PrimaryButtonText = "Move ticked files to trash", CloseButtonText = "Keep all files", DefaultButton = ContentDialogButton.Close, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); } finally { dialogOpen = false; }
         if (r == ContentDialogResult.Primary) foreach (var (b, rel) in boxes) if (b.IsChecked == true) res.Add(rel);
         return res;
     }
@@ -115,7 +115,7 @@ public sealed partial class MainWindow
         panel.Children.Add(new TextBlock { Text = $"Source ({a.Label}): {Info(sa)}\nDestination ({b.Label}): {Info(sb)}\n\nKeep source/destination replaces the other version. Keep both saves the destination version as a \"conflict copy\". Review manually changes nothing.", TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(row); panel.Children.Add(all);
         while (dialogOpen) await Task.Delay(100);
-        dlg = new ContentDialog { Title = "Conflict: " + c.Rel, Content = panel, CloseButtonText = "Leave", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
+        dlg = new MiDialog { Title = "Conflict: " + c.Rel, Content = panel, CloseButtonText = "Leave", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
         dialogOpen = true; try { await dlg.ShowAsync(); } finally { dialogOpen = false; }
         return pick == "" ? "leave" : pick + (all.IsChecked == true && pick != "leave" ? "*" : "");
     }
@@ -129,7 +129,7 @@ public sealed partial class MainWindow
         if (!Directory.Exists(p.A)) { await Msg("Folder missing", "The local folder is not available: " + p.A); return; }
         var code = new TextBox { Header = $"Pairing code shown on {p.RemoteName}", MaxLength = 6 };
         if (dialogOpen) return; dialogOpen = true; ContentDialogResult r;
-        try { r = await new ContentDialog { Title = "Sync now", Content = code, PrimaryButtonText = "Connect", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); } finally { dialogOpen = false; }
+        try { r = await new MiDialog { Title = "Sync now", Content = code, PrimaryButtonText = "Connect", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); } finally { dialogOpen = false; }
         if (r != ContentDialogResult.Primary || code.Text.Length != 6) return;
         try
         {
@@ -138,6 +138,6 @@ public sealed partial class MainWindow
             await RunSyncSides(local, rm, p.A, p.B, p.TwoWay, rm.Encrypted);
             SyncPairStore.Touch(p.A, p.B, p.TwoWay, "Finished", 0);
         }
-        catch (Exception ex) { await Msg("Folder Sync stopped", ex.Message + "\n\nNothing was deleted. Run Sync again to continue."); }
+        catch (Exception ex) { await Msg("Folder Sync stopped", Plain.Why(ex) + "\n\nNothing was deleted. Run Sync again to continue."); }
     }
 }

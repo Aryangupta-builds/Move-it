@@ -6,7 +6,7 @@ namespace MoveIt;
 // "Your devices": lists the graphics card, keyboard, mouse, sound, network and other parts with their driver version, and says where the
 // newer driver really comes from. A GPU driver (NVIDIA, AMD, Intel) comes from the GPU maker, not from Windows Update.
 // MOVE IT only reads the list and opens the official page. It never downloads or installs a driver from here.
-public sealed record DeviceDriver(string Name, string Maker, string Version, string Date, string Class);
+public sealed record DeviceDriver(string Name, string Maker, string Version, string Date, string Class, string Provider = "", string[]? HardwareIds = null, uint Problem = 0, string InstanceId = "");
 public sealed record DriverSource(string Label, string Url);
 
 public static class DriverDevices
@@ -31,7 +31,18 @@ public static class DriverDevices
     }
     static string S(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? "") : "";
 
-    public static Task<List<DeviceDriver>> ReadAsync(CancellationToken ct) => Task.Run(() =>
+    // Direct build: PowerShell (unchanged). Store edition: the native SetupAPI reader (DriverInventory.cs), which starts no other program.
+    public static Task<List<DeviceDriver>> ReadAsync(CancellationToken ct) => StoreEdition.IsStore ? ReadNativeAsync(ct) : ReadPowerShellAsync(ct);
+
+    static Task<List<DeviceDriver>> ReadNativeAsync(CancellationToken ct) => Task.Run(() =>
+    {
+        Pc = DriverInventory.PcName();
+        return Shape(DriverInventory.Read(ct)
+            .Where(h => h.DriverVersion.Length > 0 || h.ProblemCode != 0)   // a device with no driver and no problem is nothing to show
+            .Select(h => new DeviceDriver(h.Name, h.Maker, h.DriverVersion, h.DriverDate, h.Class, h.DriverProvider, h.HardwareIds, h.ProblemCode, h.InstanceId)));
+    }, ct);
+
+    static Task<List<DeviceDriver>> ReadPowerShellAsync(CancellationToken ct) => Task.Run(() =>
     {
         try { var cs = Items(Ps("Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model | ConvertTo-Json -Compress")).FirstOrDefault(); if (cs.ValueKind == JsonValueKind.Object) Pc = (S(cs, "Manufacturer") + " " + S(cs, "Model")).Trim(); } catch { }
         var res = new List<DeviceDriver>();
@@ -39,12 +50,17 @@ public static class DriverDevices
         ct.ThrowIfCancellationRequested();
         foreach (var e in Items(json))
             res.Add(new DeviceDriver(S(e, "DeviceName"), S(e, "Manufacturer"), S(e, "DriverVersion"), S(e, "D"), S(e, "DeviceClass")));
-        // one row per device name; graphics card first, then keyboard / mouse, then the rest. Microsoft's own generic parts (hubs, virtual adapters) are hidden.
+        return Shape(res);
+    }, ct);
+
+    /// pure (testable): the one list both readers feed. One row per device name; graphics card first, then keyboard / mouse, then the rest. Microsoft's own generic parts (hubs, virtual adapters) are hidden.
+    public static List<DeviceDriver> Shape(IEnumerable<DeviceDriver> res)
+    {
         string[] order = { "DISPLAY", "KEYBOARD", "MOUSE", "HIDCLASS", "MEDIA", "NET", "BLUETOOTH", "CAMERA", "IMAGE", "SYSTEM" };
-        return res.Where(x => !x.Name.Contains("Virtual", StringComparison.OrdinalIgnoreCase) && !x.Name.StartsWith("Microsoft ", StringComparison.OrdinalIgnoreCase) && !x.Name.Contains("Generic", StringComparison.OrdinalIgnoreCase))
+        return res.Where(x => DriverFacts.ShownClasses.Contains(x.Class) && x.Name.Length > 0).Where(x => !x.Name.Contains("Virtual", StringComparison.OrdinalIgnoreCase) && !x.Name.StartsWith("Microsoft ", StringComparison.OrdinalIgnoreCase) && !x.Name.Contains("Generic", StringComparison.OrdinalIgnoreCase))
                   .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
                   .OrderBy(x => { var i = Array.IndexOf(order, x.Class.ToUpperInvariant()); return i < 0 ? 99 : i; }).ThenBy(x => x.Name).Take(40).ToList();
-    }, ct);
+    }
 
     static string Maker(string text)
     {

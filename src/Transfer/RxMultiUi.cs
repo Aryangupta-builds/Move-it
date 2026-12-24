@@ -260,7 +260,7 @@ public sealed partial class MainWindow
                 }
                 catch (Exception ex)
                 {
-                    if (gen == rxGen) ss.StatTb.Text = "Could not save the files: " + ex.Message + (ss.Stage != "" ? ". They are still in: " + ss.Stage : "");
+                    if (gen == rxGen) ss.StatTb.Text = "Could not save the files: " + Plain.Why(ex) + (ss.Stage != "" ? ". They are still in: " + ss.Stage : "");
                 }
             });
         }

@@ -13,8 +13,8 @@ Install the package from CI (artifact `MoveIt-Store-Edition`) using a signed tes
 | 6 | Loopback `HttpListener` (local share link, Web Chat) | Works. If it is blocked by loopback isolation, the cause and fix are written here | not run |
 | 7 | UPnP port mapping | Works or fails with the normal friendly message | not run |
 | 8 | Device discovery on the LAN | The other PC and the phone are found | not run |
-| 9 | Explorer right-click menu | Not present in the Store edition (by design) | not run |
-| 10 | Left-out tools | Drivers, app updater, automatic updates, global link, firewall step: each explains itself; none starts winget, netsh, powershell or cloudflared (check Process Monitor) | not run |
+| 9 | Explorer right-click menu | "Share with MOVE IT" with Locally, Globally, Send to a device, and Organize this folder (one folder only) | not run |
+| 10 | Left-out tools | Driver install and automatic updates are not offered; winget runs only after the person agrees; cloudflared only after "Share globally"; administrator steps only after a preview | not run |
 | 11 | Updates tab / "Check for updates" | Says the Microsoft Store updates Move It; no network request to GitHub | not run |
 | 12 | Upgrade from an older MSIX | Settings, history, pairing and vault are kept | not run |
 | 13 | Uninstall | Package data is removed; nothing is left behind in the registry or start-up | not run |

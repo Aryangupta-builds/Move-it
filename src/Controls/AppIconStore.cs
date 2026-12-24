@@ -124,7 +124,7 @@ static class AppIconStore
             var web = await BestWeb(key, urls.Distinct().Take(10));
             Log(web != null ? "web: OK " + web.Path + " (" + web.Px + " px)" : "web: nothing usable in " + urls.Count + " address(es)");
             if (web != null) return web;
-            try { File.WriteAllText(miss, DateTime.UtcNow.ToString("o")); } catch { }
+            if (!StoreEdition.IsStore || StoreEdition.WingetConsented) { try { File.WriteAllText(miss, DateTime.UtcNow.ToString("o")); } catch { } }   // no lasting "no icon" while winget was not allowed yet
             return null;
         }
         catch { return null; }
@@ -200,6 +200,7 @@ static class AppIconStore
     static async Task<List<string>> WingetHomes(string id)
     {
         var homes = new List<string>();
+        if (StoreEdition.IsStore && !StoreEdition.WingetConsented) return homes;   // Store edition: winget is not asked before the person agreed
         try
         {
             if (!Regex.IsMatch(id ?? "", @"^[A-Za-z0-9][A-Za-z0-9._+\-]*$")) return homes;

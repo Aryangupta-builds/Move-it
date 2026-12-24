@@ -242,7 +242,7 @@ foreach($n in $names){
         try
         {
             Process? p;
-            try { p = Process.Start(ElevatedPs.Start(sb.ToString())); }
+            try { p = AdminGate.Start(AdminOp.DriverCleanup, sb.ToString()); }
             catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return new(false, 0, 0, 0, "You did not allow Move It to make changes (Windows question was cancelled).", new()); }
             if (p == null) return new(false, 0, 0, 0, "The cleaner could not be started.", new());
             using (p) { try { await p.WaitForExitAsync(ct); } catch (OperationCanceledException) { try { p.Kill(true); } catch { } throw; } }

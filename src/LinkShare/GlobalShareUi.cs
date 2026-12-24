@@ -46,7 +46,7 @@ public sealed partial class MainWindow
             ShareStop(); lsNote = msg; if (current == SharePage) RenderSharePick();
         });
         t.Lost = msg => DispatcherQueue.TryEnqueue(() => { if (Current()) ShareTunnelLost(s, msg); });
-        if (!t.Start(s.Port)) t.Failed?.Invoke("The tunnel program is not inside this copy of Move It.");
+        if (!t.Start(s.Port)) t.Failed?.Invoke(QuickTunnel.UnavailableReason);
     }
 
     // the tunnel ended while the link was live: the public address is dead. The old link is revoked too (a new tunnel gets a new address anyway)
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
     {
         var s = lshare;
         if (s == null || s.Stopped || s.IsExpired || lsLocal || !lsTunnelLost) return;
-        if (!QuickTunnel.Available) { lsTunnelWhy = "The tunnel program is not inside this copy of Move It."; RenderShareLive(); return; }
+        if (!QuickTunnel.Available) { lsTunnelWhy = QuickTunnel.UnavailableReason; RenderShareLive(); return; }
         lsTunnelLost = false; lsUrl = ""; lsDirect = ""; lsQr = null;
         StartShareTunnel(s, true);
         if (current == SharePage) RenderShareLive();   // the waiting screen

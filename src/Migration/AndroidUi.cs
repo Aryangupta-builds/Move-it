@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     DispatcherTimer? aTimer;
     long aDone, aTotal; string aFileName = "", aCatKey = ""; int aIdx, aCount; bool aApkViaSite; DateTime aStart, aLastT; long aLastDone; double aSpeedAvg; string aEndMsg = "";
     BitmapImage? aQr, aQrApp, aQrApk;
-    const string AppSiteUrl = "https://aryangupta-builds.github.io/Move-it/";   // the download page of the Android app (docs/ folder on GitHub Pages)
+    const string AppSiteUrl = AndroidApp.PageUrl;   // the download page of the Android app (docs/ folder on GitHub Pages)
     ProgressRing? aBar; TextBlock? aT1, aT2, aT3;
     readonly Dictionary<string, (ProgressBar Bar, TextBlock Cnt, FontIcon Tick, int Total)> aCatRows = new();   // one row per category on the progress screen
     (int Done, int Total, string Name) aAppProg;
@@ -266,6 +266,8 @@ public sealed partial class MainWindow
     async Task CheckApps()
     {
         if (aChecking || aScan.Apps.Count == 0) return;
+        if (!await WingetConsent(askAgain: false)) return;
+        if (aChecking) return;
         aChecking = true; aCts?.Cancel(); aCts = new CancellationTokenSource(); var ct = aCts.Token;
         var todo = aScan.Apps.Where(a => a.Win == AppWin.Unchecked || a.Win == AppWin.Checking).ToList();
         var pr = new Progress<(int Done, int Total, string Name)>(v => { aAppProg = v; if (aStep == AStep.Apps) RenderAndroid(); });
@@ -280,14 +282,15 @@ public sealed partial class MainWindow
         foreach (var a in aScan.Apps.Where(a => a.Selected && a.AlreadyHere)) a.Result = AppResult.AlreadyInstalled;
         foreach (var a in aScan.Apps.Where(a => !a.Selected && a.Result == AppResult.None)) a.Result = a.Installable ? AppResult.Skipped : a.Win == AppWin.NotFound ? AppResult.NoVersion : AppResult.ManualRequired;
         if (pick.Count == 0) return true;
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) { foreach (var a in pick) { a.Result = AppResult.ManualRequired; a.ResultNote = "Get this app from the Microsoft Store or its maker."; } return true; }
         if (dialogOpen) return false;
         dialogOpen = true; ContentDialogResult r;
         try
         {
-            r = await new ContentDialog
+            r = await new MiDialog
             {
                 Title = "Install compatible Windows applications?",
-                Content = new TextBlock { Text = $"Move It found Windows versions of {pick.Count} application(s) installed on your Android device.\n\nWould you like to install them on this PC?\n\nInstallation uses winget (official sources) in a separate window. You see and accept every agreement yourself. Some apps may ask for administrator approval. You can skip any app.", TextWrapping = TextWrapping.Wrap },
+                Content = new TextBlock { Text = $"Move It found Windows versions of {pick.Count} application(s) installed on your Android device.\n\nWould you like to install them on this PC?\n\nYou confirm the list and the terms once, then winget installs them one after the other.", TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = "Install Selected Apps", SecondaryButtonText = "Review Applications", CloseButtonText = "Skip for Now", DefaultButton = ContentDialogButton.Secondary,
                 XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
             }.ShowAsync();
@@ -295,13 +298,26 @@ public sealed partial class MainWindow
         finally { dialogOpen = false; }
         if (r == ContentDialogResult.Secondary) return false;   // stay on the app list
         if (r != ContentDialogResult.Primary) { foreach (var a in pick) { a.Result = AppResult.Skipped; a.ResultNote = "Skipped for now."; } return true; }
-        aCts?.Cancel(); aCts = new CancellationTokenSource(); int n = 0;
+        var jobs = new List<(AndroidApp App, BulkJob Job)>();
         foreach (var a in pick)
         {
-            ShowToolStatus($"Installing {a.Name} ({++n}/{pick.Count})…", (n - 1) * 100.0 / pick.Count);
-            await AppMatcher.InstallAsync(a, aCts.Token);
+            if (Winget.ValidId(a.WinId) && a.WinSource is "winget" or "msstore") jobs.Add((a, new BulkJob { Id = a.WinId, Name = a.Name, Source = a.WinSource }));
+            else { a.Result = AppResult.ManualRequired; a.ResultNote = "No official installer source known."; }
         }
-        HideToolStatus(); return true;
+        if (jobs.Count > 0 && !await BulkInstallFlow(jobs.Select(x => x.Job).ToList())) return false;
+        foreach (var (a, j) in jobs)
+        {
+            a.Result = j.State switch
+            {
+                BulkState.Installed or BulkState.Restart => AppResult.Installed,
+                BulkState.Already => AppResult.AlreadyInstalled,
+                BulkState.NeedsManual or BulkState.NeedsAdmin => AppResult.ManualRequired,
+                BulkState.Failed => AppResult.Failed,
+                _ => AppResult.Skipped
+            };
+            a.ResultNote = j.Note;
+        }
+        return true;
     }
 
     // ---------- small UI helpers ----------
@@ -408,7 +424,7 @@ public sealed partial class MainWindow
         left.Children.Add(new TextBlock { Text = "The app scans the phone and sends your data to this laptop. A phone browser alone cannot do a complete migration.", FontSize = 15, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
         var right = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
         right.Children.Add(ChoiceRow("", "Yes, it is installed", "Continue and connect with a code.", () => { aStep = AStep.Connect; RenderAndroid(); }, true));
-        right.Children.Add(ChoiceRow("", "No, I need the app", "Get it with a QR code, no internet needed.", () => { aStep = AStep.GetApp; RenderAndroid(); }, false));
+        right.Children.Add(ChoiceRow("", "No, I need the app", AndroidApp.ChoiceText(AndroidApp.Current()), () => { aStep = AStep.GetApp; RenderAndroid(); }, false));
         Grid.SetColumn(left, 0); Grid.SetColumn(right, 1); g.Children.Add(left); g.Children.Add(right);
         AndroidBody.Children.Add(g);
     }
@@ -425,7 +441,7 @@ public sealed partial class MainWindow
         bool useSite = aQrApk == null || (aApkViaSite && aQrApp != null);
         var left = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center };
         left.Children.Add(StepHead("1", "Install the app"));
-        left.Children.Add(Cap("Scan this code with the phone's camera, download the app and open the downloaded file. Android may ask you to allow installs from this source."));
+        left.Children.Add(Cap(AndroidApp.InstallHelp));
         var img = useSite ? aQrApp : aQrApk;
         if (img != null)
         {

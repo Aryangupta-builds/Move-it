@@ -16,21 +16,6 @@ android {
     }
     buildFeatures { buildConfig = true }
     packaging { jniLibs { useLegacyPackaging = true } }   // libcloudflared.so must be unpacked on disk to be run
-    // Two ways to ship the same app (same package ID and the same signing keys):
-    //   full  = the sideloaded APK from GitHub: every migration feature (texts, call log, app list, all-files access, app install)
-    //   store = the Google Play build: none of Play's restricted permissions (see src/store/AndroidManifest.xml); file pickers only
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("full") {
-            dimension = "distribution"
-            buildConfigField("boolean", "FULL_MIGRATION", "true")
-        }
-        create("store") {
-            dimension = "distribution"
-            buildConfigField("boolean", "FULL_MIGRATION", "false")
-            versionNameSuffix = "-store"
-        }
-    }
     // No keystore lives in the repository. Debug builds use the machine's own Android debug key (they are for testing only and are never shipped).
     signingConfigs {
         // production key: only from the environment (GitHub Actions secrets), never from the repository

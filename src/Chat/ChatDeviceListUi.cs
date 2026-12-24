@@ -106,12 +106,12 @@ public sealed partial class MainWindow
             if (ChatRemote.Enabled) actions.Children.Add(ChatUseGlobalButton(d, render));   // Global is on: one tap makes this chat use it
 
             var more = ChatIconButton("\uE712", "More actions for " + label, () => { }, 36);
-            var fly = new MenuFlyout();
+            var fly = new MiMenu();
             void Item(string text, Func<Task> act, bool danger = false)
             {
                 var mi = new MenuFlyoutItem { Text = text };
                 if (danger) mi.Foreground = ChatRgb("#EF4444");
-                mi.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", ex.Message); } };
+                mi.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", Plain.Why(ex)); } };
                 fly.Items.Add(mi);
             }
             Item(isOpen ? "Close messages" : "Messages", () => { openChatPeer = isOpen ? null : d.Id; render(); return Task.CompletedTask; });

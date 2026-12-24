@@ -93,6 +93,11 @@ Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\she
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Globally (anywhere)"
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --share --global ""%1"""
+; right-click a folder > "Organize this folder with MOVE IT" (Phase 10): opens the Folder Organizer with that folder chosen. One folder only. Nothing is moved until the person previews and presses "Sort now". Uninstall removes it.
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Organize this folder with MOVE IT"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\MoveIt.exe,0"
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --organize ""%1"""
 
 [Run]
 ; keep TCP 50507 for Move It: Windows (Hyper-V / WSL) can otherwise reserve it. Does nothing if it is already taken.

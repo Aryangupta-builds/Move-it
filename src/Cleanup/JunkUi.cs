@@ -114,7 +114,7 @@ public sealed partial class MainWindow
                     });
                 }
                 catch (OperationCanceledException) { busy = false; if (!cts.IsCancellationRequested) Idle("Scan stopped"); return; }
-                catch (Exception ex) { err = ex.Message; }
+                catch (Exception ex) { err = Plain.Why(ex); }
                 busy = false;
                 if (cts.IsCancellationRequested) return;
                 if (err != null) await ClnNote("Scan problem", err);
@@ -206,10 +206,11 @@ public sealed partial class MainWindow
                         hb.Click += async (_, _) =>
                         {
                             if (busy) return;
-                            if (!await AskOnToolPage("Turn off hibernation?", "Windows asks for administrator permission once. Hibernate and Fast Startup stop working and the file is removed. You can turn it on again later with \"powercfg /hibernate on\".", "Turn off", "Cancel")) return;
+                            if (!await AdminReady(StoreFeature.Hibernation)) return;
+                            if (!await AskOnToolPage("Turn off hibernation?", "Windows asks for administrator permission once. Hibernate and Fast Startup stop working and the file is removed. You can turn it on again later in More features > Hibernation.", "Turn off", "Cancel")) return;
                             hb.IsEnabled = false;
-                            bool ok = await CleanHibernation.SetAsync(false);
-                            if (!ok) { hb.IsEnabled = true; await ClnNote("Hibernation", "Nothing was changed (permission was not given, or Windows said no)."); return; }
+                            var hr = await CleanHibernation.SetWithResultAsync(false);
+                            if (!hr.Ok) { hb.IsEnabled = true; await ClnNote("Hibernation", hr.Message); return; }
                             await ScanAll();
                         };
                         details.Children.Add(hb);
@@ -333,7 +334,7 @@ public sealed partial class MainWindow
                     r = await Task.Run(() => CleanRunner.Run(jobs, prog, toBin, tok));
                 }
                 catch (OperationCanceledException) { busy = false; if (!cts.IsCancellationRequested) Idle("Cleaning stopped. What was already cleaned stays cleaned."); return; }
-                catch (Exception ex) { err = ex.Message; }
+                catch (Exception ex) { err = Plain.Why(ex); }
                 busy = false;
                 if (cts.IsCancellationRequested) return;
                 if (err != null) await ClnNote("Cleaning stopped", err);

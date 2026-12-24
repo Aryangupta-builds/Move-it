@@ -16,6 +16,7 @@ public sealed partial class MainWindow
         var todo = rows.Where(r => r.Status == AppStatus.ReinstallRequired).Take(20).ToList();
         if (todo.Count == 0) { await Msg("Apps", SoftwareInventory.Summary(rows)); return; }
         if (!await Confirm("Check official source?", $"Move It will ask winget (official source only) about {todo.Count} app(s) that are not installed here. Nothing is installed. This can take about a minute.", "Check", "Cancel")) return;
+        if (!await WingetConsent()) return;
         var found = new List<string>(); var manual = new List<string>(); var unknown = new List<string>();
         using var total = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         int n = 0;

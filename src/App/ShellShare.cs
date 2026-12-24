@@ -9,13 +9,17 @@ namespace MoveIt;
 // File Explorer starts MoveIt.exe with the chosen paths, in one of two ways:
 //   "Send to > Move It"    all paths in one start -> the question "which device?" (QueueShared)
 //   "Share with MOVE IT"   the right-click entry (installer.iss): --share and ONE path, one start per selected item -> the sharing panel (QueueShare)
+//   "Organize this folder" (Phase 10) --organize and ONE folder -> the Folder Organizer with that folder already chosen (QueueOrganize). Nothing is moved until the person previews and presses "Sort now".
+//   Windows Share (Store edition, ShareTargetIntake.cs): the shared files arrive as paths; they are treated exactly like "Send to > Move It".
 // If Move It already runs, the new process hands the paths to it over a pipe that only this Windows user can open. Nothing is sent by itself.
 static class ShellShare
 {
     public const string ShareSwitch = "--share";
     public const string WakeSwitch = "--wake";   // a second start without files: "bring your window forward" (it may be hidden in the tray, where no window can be found by title)
+    public const string OrganizeSwitch = "--organize";   // "Organize this folder": one folder, opens the Folder Organizer on it
+    public static string[] Injected = Array.Empty<string>();   // paths that did not come on the command line (Windows Share, Store edition)
     public const string LocalSwitch = "--local", GlobalSwitch = "--global";   // "Share with MOVE IT > Locally / Globally": which link to make straight away
-    public static string Mode(string[] args) => args.Contains(GlobalSwitch) ? "global" : args.Contains(LocalSwitch) ? "local" : "";
+    public static string Mode(string[] args) => args.Contains(OrganizeSwitch) ? "organize" : args.Contains(GlobalSwitch) ? "global" : args.Contains(LocalSwitch) ? "local" : "";
     static string PipeName => "MoveIt.Share." + Process.GetCurrentProcess().SessionId;
 
     // what arrived before the window existed (several items right-clicked while Move It was closed)
@@ -29,7 +33,7 @@ static class ShellShare
 
     // true when the running Move It got the message (it then brings its own window forward)
     public static bool Forward(string[] paths, bool share, string mode = "") =>
-        Send(share ? paths.Prepend(mode == "global" ? GlobalSwitch : mode == "local" ? LocalSwitch : ShareSwitch).Prepend(ShareSwitch).ToArray() : paths, 20000);   // many selected items queue here one after the other
+        Send(mode == "organize" ? paths.Prepend(OrganizeSwitch).ToArray() : share ? paths.Prepend(mode == "global" ? GlobalSwitch : mode == "local" ? LocalSwitch : ShareSwitch).Prepend(ShareSwitch).ToArray() : paths, 20000);   // many selected items queue here one after the other
 
     // a plain second start: ask the running Move It to show its window (also when it sits in the tray)
     public static bool Wake() => Send(new[] { WakeSwitch }, 5000);
@@ -58,6 +62,12 @@ static class ShellShare
                 using var limit = new CancellationTokenSource(5000);
                 var got = await JsonSerializer.DeserializeAsync<string[]>(p, cancellationToken: limit.Token) ?? Array.Empty<string>();
                 if (got.Contains(WakeSwitch)) { ShowRunning(); continue; }
+                if (got.Contains(OrganizeSwitch))   // one existing folder only: anything else is ignored
+                {
+                    var one = Paths(got.Prepend("").ToArray()).Where(Directory.Exists).Take(1).ToArray();
+                    if (one.Length > 0) Deliver(one, false, "organize");
+                    continue;
+                }
                 bool share = got.Contains(ShareSwitch);
                 var paths = Paths(got.Prepend("").ToArray());
                 if (paths.Length > 0 || share) Deliver(paths, share, Mode(got));
@@ -97,7 +107,7 @@ static class ShellShare
     }
 
     static void Post(MainWindow w, string[] paths, bool share, string mode) =>
-        w.DispatcherQueue.TryEnqueue(() => { if (share) w.QueueShare(paths, mode); else w.QueueShared(paths); });
+        w.DispatcherQueue.TryEnqueue(() => { if (mode == "organize") w.QueueOrganize(paths); else if (share) w.QueueShare(paths, mode); else w.QueueShared(paths); });
 }
 
 public sealed partial class MainWindow
@@ -128,12 +138,12 @@ public sealed partial class MainWindow
             if (dialogOpen)   // another Move It page or question is in the way
             {
                 sharedPaths.Clear();
-                await new ContentDialog { Title = "Close the current page first", Content = "Then use Send to > Move It again.", CloseButtonText = "OK", XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                await new MiDialog { Title = "Close the current page first", Content = "Then use Send to > Move It again.", CloseButtonText = "OK", XamlRoot = RootGrid.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                 return;
             }
             dialogOpen = true;
             ContentDialogResult answer;
-            try { answer = await new ContentDialog
+            try { answer = await new MiDialog
             {
                 Title = $"Send {sharedPaths.Count} item(s)", Content = "Which device receives them?",
                 PrimaryButtonText = "Windows laptop", SecondaryButtonText = "Android phone", CloseButtonText = "Cancel",
@@ -154,6 +164,31 @@ public sealed partial class MainWindow
         }
         catch (Exception) { sharedPaths.Clear(); await Msg("Could not add the files", "Close the open message and try again, or drag the files into Move It."); }
         finally { askingShared = false; }
+    }
+
+    string? organizeStart;   // the folder "Organize this folder" came with; the Folder Organizer takes it once when it opens (FolderToolsUi.cs)
+
+    // "Organize this folder": opens the Folder Organizer with that folder chosen. Choosing is all that happens: the person still previews and presses "Sort now".
+    public async void QueueOrganize(IReadOnlyList<string> paths)
+    {
+        try
+        {
+            ShowFromTray();
+            for (int i = 0; i < 100 && RootGrid.XamlRoot == null; i++) await Task.Delay(100);   // first launch: the window is still loading
+            var folder = paths.FirstOrDefault(Directory.Exists);
+            if (folder == null) { Toasts.Notify("Could not open the folder", "It was moved or deleted, or it is not a folder."); return; }
+            if (Sending || dialogOpen || toolBusy) { Toasts.Notify("Close the current page first", "Then use Organize this folder again."); return; }
+            organizeStart = folder;
+            FolderTools_Click(this, new RoutedEventArgs());
+        }
+        catch (Exception) { organizeStart = null; Toasts.Notify("Could not open the Folder Organizer", "Open it from Settings > Tools and choose the folder there."); }
+    }
+
+    // Windows Share gave Move It items that are not real files on this PC (a cloud-only or virtual item): say so instead of silently dropping them
+    public async void TellShareSkipped(int n)
+    {
+        for (int i = 0; i < 100 && RootGrid.XamlRoot == null; i++) await Task.Delay(100);
+        await Msg("Some items could not be added", n + " shared item(s) are not files or folders on this PC (for example cloud-only items), so Move It cannot send them. Make them available offline first, then share them again.");
     }
 
     readonly List<string> explorerPaths = new();

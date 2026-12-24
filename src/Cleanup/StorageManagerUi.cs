@@ -103,7 +103,7 @@ public sealed partial class MainWindow
     static Button SmMore(params (string glyph, string text, Action act)[] items)
     {
         var b = SmIconButton("\uE712", "More actions");
-        var fly = new MenuFlyout();
+        var fly = new MiMenu();
         foreach (var (g, tx, act) in items)
         {
             var mi = new MenuFlyoutItem { Text = tx, Icon = new FontIcon { Glyph = g } };
@@ -248,7 +248,7 @@ public sealed partial class MainWindow
                 timer = t; t.Start();
                 SpaceNode? node = null; string? err = null;
                 try { node = await Task.Run(() => sc.Scan(path, tok)); }
-                catch (Exception ex) { if (!tok.IsCancellationRequested) err = ex.Message; }
+                catch (Exception ex) { if (!tok.IsCancellationRequested) err = Plain.Why(ex); }
                 t.Stop(); if (timer == t) timer = null;
                 busy = false; if (run == mine) run = null; mine.Dispose();
                 if (cts.IsCancellationRequested) return;
@@ -281,7 +281,7 @@ public sealed partial class MainWindow
                     }
                     await ClnNote("Report saved", f.Path);
                 }
-                catch (Exception ex) { await ClnNote("Report problem", ex.Message); }
+                catch (Exception ex) { await ClnNote("Report problem", Plain.Why(ex)); }
             }
 
             // the detailed report walks the disk again. It runs inside a card in the left column (no pop-up), so the page stays usable.
@@ -360,7 +360,7 @@ public sealed partial class MainWindow
                 {
                     repCts = null; repPicking = false;
                     if (cts.IsCancellationRequested) return;
-                    repShown = true; RepEnd("Report failed", ex.Message, null); RepSync();
+                    repShown = true; RepEnd("Report failed", Plain.Why(ex), null); RepSync();
                 }
             }
 
@@ -434,7 +434,7 @@ public sealed partial class MainWindow
                     return b;
                 }
                 var export = Act("Export report", "\uE74E", () => Task.CompletedTask);
-                var choose = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom };
+                var choose = new MiMenu { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom };
                 var brief = new MenuFlyoutItem { Text = "Summary report (Excel or text)" }; brief.Click += async (_, _) => await Export();
                 var full = new MenuFlyoutItem { Text = "Detailed report (for AI)" }; full.Click += async (_, _) => await ExportDetailed();
                 choose.Items.Add(brief); choose.Items.Add(full); export.Flyout = choose;

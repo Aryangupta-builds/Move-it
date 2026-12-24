@@ -1,39 +1,29 @@
 #!/usr/bin/env python3
 """Pure, testable Android release checks used by CI (python tools/android_checks.py <command>).
 
-  manifests STORE_MANIFEST FULL_MIGRATION_MANIFEST
-        the Google Play ("store") merged manifest has no Play-restricted permission or component,
-        the sideload ("full") merged manifest still has every one of them
+  manifest FILE
+        FILE is the merged manifest of the one Android build: it must still have every migration permission
   apksigner FILE
         FILE holds the output of `apksigner verify --print-certs`: it must verify, list a certificate
         and must not be signed with the Android DEBUG key
   versioncode
-        build.gradle.kts keeps the monotonic versionCode floor (never lower it: Play and Android refuse a lower versionCode)
-  targetsdk [--require]
-        build.gradle.kts targetSdk meets Google Play's current minimum (a warning, or an error with --require)
-Exit code 0 = ok, 1 = problem (messages start with ::error:: / ::warning:: so GitHub shows them)."""
+        build.gradle.kts keeps the monotonic versionCode floor (never lower it: Android refuses a lower versionCode)
+Exit code 0 = ok, 1 = problem (messages start with ::error:: / ::warning:: so GitHub shows them).
+
+Move It for Android is published only as an APK on GitHub Releases, so there is one build and no Google Play rules."""
 import re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GRADLE = "android-companion/app/build.gradle.kts"
 
-# Permissions and components Google Play restricts or reviews specially. Kept in ONE place: the store manifest removes them, CI proves it.
-RESTRICTED_PERMISSIONS = [
+# Every permission the migration features and the whole-phone backup need. The one APK must keep all of them.
+MIGRATION_PERMISSIONS = [
     "MANAGE_EXTERNAL_STORAGE", "QUERY_ALL_PACKAGES", "READ_SMS", "RECEIVE_SMS", "SEND_SMS", "RECEIVE_MMS",
     "RECEIVE_WAP_PUSH", "READ_CALL_LOG", "WRITE_CALL_LOG", "REQUEST_INSTALL_PACKAGES",
-    # battery-optimisation exemption: Play only allows it for apps whose core function needs it; the store build uses the plain settings screen instead
-    "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+    "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "WRITE_CONTACTS", "READ_CALENDAR", "WRITE_CALENDAR",
 ]
-RESTRICTED_COMPONENTS = ["SmsComposeActivity", "SmsDeliverReceiver", "MmsDeliverReceiver", "RespondViaMessageService", "InstallReceiver"]
-
-# Not restricted by Play, but only the sideloaded "full" build uses them (phone-to-phone migration, whole-phone backup):
-# the store build must not declare a permission it never uses (Play compares it with the Data safety form).
-# READ_CONTACTS and GET_ACCOUNTS stay in the store build: "Scan this phone" sends contacts to a PC and shows masked account names.
-STORE_UNUSED_PERMISSIONS = ["WRITE_CONTACTS", "READ_CALENDAR", "WRITE_CALENDAR"]
-
-# Google Play: new apps and updates must target this API level from 2026-08-31 (Android 16).
-PLAY_MIN_TARGET_SDK = 36
+MIGRATION_COMPONENTS = ["SmsComposeActivity", "SmsDeliverReceiver", "MmsDeliverReceiver", "RespondViaMessageService", "InstallReceiver"]
 VERSION_CODE_FLOOR = 10_000
 
 
@@ -45,16 +35,11 @@ def _component_present(manifest, comp):
     return re.search(rf'android:name="[^"]*{comp}"', manifest) is not None
 
 
-def check_store_manifest(manifest):
-    errs = [f"store manifest still has the restricted permission {p}" for p in RESTRICTED_PERMISSIONS if _perm_present(manifest, p)]
-    errs += [f"store manifest still declares {p}, which only the full build uses" for p in STORE_UNUSED_PERMISSIONS if _perm_present(manifest, p)]
-    errs += [f"store manifest still has the restricted component {c}" for c in RESTRICTED_COMPONENTS if _component_present(manifest, c)]
+def check_manifest(manifest):
+    """The one build keeps every migration permission and component."""
+    errs = [f"manifest lost the permission {p}" for p in MIGRATION_PERMISSIONS if not _perm_present(manifest, p)]
+    errs += [f"manifest lost the component {c}" for c in MIGRATION_COMPONENTS if not _component_present(manifest, c)]
     return errs
-
-
-def check_full_manifest(manifest):
-    """The sideload build keeps every migration permission (the only one it may drop is none of them)."""
-    return [f"full manifest lost the permission {p}" for p in RESTRICTED_PERMISSIONS + STORE_UNUSED_PERMISSIONS if not _perm_present(manifest, p)]
 
 
 def check_apksigner_output(text):
@@ -80,13 +65,9 @@ def check_version_code(gradle):
     return []
 
 
-def check_target_sdk(gradle):
-    m = re.search(r"targetSdk\s*=\s*(\d+)", gradle)
-    if not m:
-        return ["targetSdk not found in build.gradle.kts"]
-    if int(m.group(1)) < PLAY_MIN_TARGET_SDK:
-        return [f"targetSdk is {m.group(1)}; Google Play needs {PLAY_MIN_TARGET_SDK} or higher for new apps and updates"]
-    return []
+def check_one_build(gradle):
+    """No product flavors: the app is one build."""
+    return ["build.gradle.kts has product flavors again; Move It for Android is one build"] if "productFlavors" in gradle else []
 
 
 def _read(p):
@@ -95,19 +76,15 @@ def _read(p):
 
 def main(argv):
     cmd, rest = (argv[0] if argv else ""), argv[1:]
-    errs, warns = [], []
-    if cmd == "manifests" and len(rest) == 2:
-        errs = check_store_manifest(_read(rest[0])) + check_full_manifest(_read(rest[1]))
+    errs = []
+    if cmd == "manifest" and len(rest) == 1:
+        errs = check_manifest(_read(rest[0]))
     elif cmd == "apksigner" and len(rest) == 1:
         errs = check_apksigner_output(_read(rest[0]))
     elif cmd == "versioncode":
-        errs = check_version_code(_read(ROOT / GRADLE))
-    elif cmd == "targetsdk":
-        found = check_target_sdk(_read(ROOT / GRADLE))
-        (errs if "--require" in rest else warns).extend(found)
+        errs = check_version_code(_read(ROOT / GRADLE)) + check_one_build(_read(ROOT / GRADLE))
     else:
         print(__doc__); return 2
-    for w in warns: print(f"::warning::{w}")
     for e in errs: print(f"::error::{e}")
     print("ok" if not errs else "FAILED")
     return 1 if errs else 0

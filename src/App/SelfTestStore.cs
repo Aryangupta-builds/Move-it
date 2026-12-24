@@ -7,13 +7,42 @@ public static partial class SelfTest
 {
     static void StoreAndSignerCheck(string tmp)
     {
-        // direct build keeps every feature; the Store edition leaves out every listed one, each with an explanation
+        // direct build keeps every feature and never asks here; the Store edition keeps the read-only scans, the global link and the firewall rule
         foreach (var f in Enum.GetValues<StoreFeature>())
         {
             Need(StoreEdition.Allows(f, false), "direct build lost " + f);
-            Need(!StoreEdition.Allows(f, true), "Store edition still allows " + f);
+            Need(StoreEdition.Allows(f, true) == (f is StoreFeature.AppScan or StoreFeature.AppUpdater or StoreFeature.WingetInstall or StoreFeature.DiskInfo or StoreFeature.DiskChange or StoreFeature.Hibernation or StoreFeature.GlobalLink or StoreFeature.StoreSelfUpdate or StoreFeature.AndroidApp or StoreFeature.ExplorerShare or StoreFeature.ExplorerSend or StoreFeature.ExplorerOrganize or StoreFeature.FirewallRule or StoreFeature.DriverScan), "wrong Store gate for " + f);
+            Need(StoreEdition.State(f, false) != FeatureState.NotSupported, "direct state missing for " + f);
+            Need(!StoreEdition.NeedsAdmin(f, false, false) && !StoreEdition.NeedsAdmin(f, true, true), "administrator asked when not needed: " + f);
             Need(StoreEdition.Explain(f).Length > 40 && !StoreEdition.Explain(f).Contains("error", StringComparison.OrdinalIgnoreCase), "no friendly explanation for " + f);
         }
+        // Phase 12: backup safety rules (a backup never copies a backup, a full drive stops the run)
+        Need(BackupGuard.Check() == null, BackupGuard.Check() ?? "");
+        // Phase 11: the Store edition has no APK file, so the official page is the source; the direct build with the file serves it from the laptop
+        Need(AndroidApp.Pick(true, true) == AndroidApp.Source.OfficialPage && AndroidApp.Pick(true, false) == AndroidApp.Source.OfficialPage, "the Store edition must always use the official page");
+        Need(AndroidApp.Pick(false, true) == AndroidApp.Source.LaptopFile && AndroidApp.Pick(false, false) == AndroidApp.Source.OfficialPage, "the direct build source is wrong");
+        Need(!AndroidApp.ChoiceText(AndroidApp.Source.OfficialPage).Contains("no internet", StringComparison.OrdinalIgnoreCase), "the page route must not promise \"no internet\"");
+        Need(StoreEdition.State(StoreFeature.AndroidApp, true) == FeatureState.Partial && StoreEdition.State(StoreFeature.AndroidApp, false) == FeatureState.Full, "Android app gate is wrong");
+        // Phase 10: Explorer integration. Share and Organize work fully in both editions; "Send to" is partial in the Store edition (Share target + menu entry) and says so.
+        Need(StoreEdition.State(StoreFeature.ExplorerShare, true) == FeatureState.Full && StoreEdition.State(StoreFeature.ExplorerOrganize, true) == FeatureState.Full, "Store Explorer menu gate is wrong");
+        Need(StoreEdition.State(StoreFeature.ExplorerSend, true) == FeatureState.Partial && StoreEdition.State(StoreFeature.ExplorerSend, false) == FeatureState.Full, "Send to gate is wrong");
+        Need(ExplorerIntegration.Check() == null, ExplorerIntegration.Check() ?? "");
+        // Phase 13: the bundled tunnel program starts only when this edition allows it, the file is there and it is the pinned file (fail closed)
+        const string h1 = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+        Need(GlobalLinkSupport.Evaluate(true, true, h1, h1.ToLowerInvariant(), false) == GlobalLinkStatus.Ready, "the pinned file was refused");
+        Need(GlobalLinkSupport.Evaluate(true, true, h1, h1.Replace('0', '1'), false) == GlobalLinkStatus.HashMismatch, "a changed tunnel file was accepted");
+        Need(GlobalLinkSupport.Evaluate(true, true, "", h1, false) == GlobalLinkStatus.NotPinned && GlobalLinkSupport.Evaluate(true, true, "UNSET", h1, false) == GlobalLinkStatus.NotPinned, "an unpinned tunnel file was accepted in a release build");
+        Need(GlobalLinkSupport.Evaluate(true, false, h1, null, false) == GlobalLinkStatus.NotBundled && GlobalLinkSupport.Evaluate(false, true, h1, h1, false) == GlobalLinkStatus.NotInEdition, "missing file or edition not handled");
+        foreach (var gs in Enum.GetValues<GlobalLinkStatus>()) Need((gs == GlobalLinkStatus.Ready) == (GlobalLinkSupport.Reason(gs) == ""), "tunnel reason text is wrong for " + gs);
+        // Phase 14: Move It's own Store update (once a day, told once per version, an unknown answer is never "up to date") and the startup rules
+        Need(StoreSelfUpdate.Due(DateTime.MinValue, DateTime.Now) && !StoreSelfUpdate.Due(DateTime.Now.AddMinutes(-5), DateTime.Now) && !StoreSelfUpdate.Due(DateTime.Now.Date.AddHours(-1), DateTime.Now.Date.AddHours(1)), "the daily Store update check rule is wrong");
+        Need(StoreSelfUpdate.ShouldNotify(StoreUpdateState.Available, "2.0.1.0", "") && !StoreSelfUpdate.ShouldNotify(StoreUpdateState.Available, "2.0.1.0", "2.0.1.0") && !StoreSelfUpdate.ShouldNotify(StoreUpdateState.Unknown, "2.0.1.0", "") && !StoreSelfUpdate.ShouldNotify(StoreUpdateState.UpToDate, "", ""), "update notification rule is wrong");
+        Need(!StoreSelfUpdate.Say(StoreUpdateState.Unknown, "", "2.0.0").Contains("latest") && StoreSelfUpdate.Say(StoreUpdateState.UpToDate, "", "2.0.0").Contains("2.0.0"), "an unknown answer was reported as up to date");
+        Need(StartupActivation.FromArgs(new[] { "--startup" }) && !StartupActivation.FromArgs(new[] { "--share" }), "startup argument is wrong");
+        foreach (var ss in Enum.GetValues<StartupState>()) Need(StartupReg.Explain(ss).Length > 20, "no startup sentence for " + ss);
+        Need(!StoreEdition.NeedsAdmin(StoreFeature.FirewallRule, true, false) && !StoreEdition.NeedsAdmin(StoreFeature.GlobalLink, true, false), "administrator list is wrong");
+        Need(Plain.Winget(unchecked((int)0x8A150105)).Contains("disk is full") && !Plain.Winget(1).Contains("0x"), "install reasons are not in plain words");
+        Need(!Plain.Why(new ArgumentException("Value does not fall within 0x80070057")).Contains("0x"), "a code reached the person");
         // publisher pin: exact match only; an empty pin never matches (fail closed)
         const string pin = "CN=Example Publisher, O=Example, C=US";
         Need(Authenticode.SignerMatches("CN=Example Publisher, O=Example, C=US", pin), "exact subject rejected");

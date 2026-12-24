@@ -14,7 +14,7 @@ Thanks for helping. Small, focused pull requests are easiest to review.
 python -m unittest discover -s tools -p "test_*.py"
 node tools/relay/relay-selftest.js
 ```
-On Windows also run `MoveIt.exe --selftest` and `--smoketest`; for Android `gradle testFullDebugUnitTest testStoreDebugUnitTest`.
+On Windows also run `MoveIt.exe --selftest` and `--smoketest`; for Android `gradle testDebugUnitTest`.
 
 ## Commits
 One logical change per commit, in the form `feat(store): ...`, `fix(ci): ...`, `docs: ...`. Add a line to `CHANGELOG.md` for anything a person using Move It would notice.

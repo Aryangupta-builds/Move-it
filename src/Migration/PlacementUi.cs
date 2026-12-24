@@ -24,7 +24,7 @@ public sealed partial class MainWindow
 
     async Task PlaceMsg(string title, string text)
     {
-        await new ContentDialog { Title = title, Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 360, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } }, CloseButtonText = "OK", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+        await new MiDialog { Title = title, Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 360, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } }, CloseButtonText = "OK", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
     }
 
     async Task<PlacementPlan?> PlacementFlow(MigrationOffer o)
@@ -58,9 +58,9 @@ public sealed partial class MainWindow
 
                 // b) one new drive
                 var rbB = Radio($"One new drive named \"{PlacementEngine.DriveLabel(o.FromName)}\"", false, props.Count > 0);
-                panel.Children.Add(rbB);
+                if (StoreEdition.Allows(StoreFeature.DiskChange)) panel.Children.Add(rbB);   // hidden only where an edition cannot change drives (Phase 7: the Store edition can, after the same preview and the Windows question)
                 var combo = new ComboBox { Margin = new Thickness(32, 2, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
-                if (props.Count > 0)
+                if (props.Count > 0 && StoreEdition.Allows(StoreFeature.DiskChange))
                 {
                     foreach (var p in props) combo.Items.Add($"{p.Letter}:  {Fmt(p.NewSize)}  -  {p.Where}");
                     combo.SelectedIndex = 0; panel.Children.Add(combo);
@@ -75,7 +75,7 @@ public sealed partial class MainWindow
                 panel.Children.Add(Note($"Everything goes into <folder>\\{PlacementEngine.FolderName(o.FromName)}\\ (for example on an external disk)."));
                 if (planA == null && props.Count == 0) panel.Children.Add(Note("Choose this when there is not enough room on a drive of this laptop.", Res("WarnBrush")));
 
-                var dlg = new ContentDialog
+                var dlg = new MiDialog
                 {
                     Title = "Where should the data go?", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 520, Content = panel },
                     PrimaryButtonText = "Continue", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary,
@@ -115,7 +115,7 @@ public sealed partial class MainWindow
                 var t = Path.Combine(plan.Base!, ".moveit-write-test-" + Guid.NewGuid().ToString("N")[..6]);
                 File.WriteAllText(t, "x"); File.Delete(t); return (string?)null;
             }
-            catch (Exception ex) { return ex.Message; }
+            catch (Exception ex) { return Plain.Why(ex); }
         });
         if (err != null) { await PlaceMsg("Move It cannot write to this folder", err + "\nChoose another folder."); return null; }
         return plan;
@@ -137,7 +137,7 @@ public sealed partial class MainWindow
         T("BACKUP WARNING: changing the layout of a disk is normally safe, but a power cut or a disk error during the change can cost data. Back up anything you cannot lose first.", true, Res("WarnBrush"));
         var ok = new CheckBox { Content = "I have a backup of anything important and I want Move It to change the disk." };
         panel.Children.Add(ok);
-        var dlg = new ContentDialog
+        var dlg = new MiDialog
         {
             Title = "Make a new drive?", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 480, Content = panel },
             PrimaryButtonText = "Make the drive", CloseButtonText = "Back", DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false,
@@ -147,7 +147,7 @@ public sealed partial class MainWindow
         ok.Unchecked += (_, _) => dlg.IsPrimaryButtonEnabled = false;
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return null;
 
-        var wait = new ContentDialog
+        var wait = new MiDialog
         {
             Title = "Making the new drive…",
             Content = new StackPanel { Spacing = 12, Children = { new ProgressRing { IsActive = true, Width = 48, Height = 48 }, new TextBlock { Text = "This can take a few minutes. Do not close Move It or switch the laptop off.", TextWrapping = TextWrapping.Wrap } } },
@@ -156,7 +156,7 @@ public sealed partial class MainWindow
         var shown = wait.ShowAsync();   // not awaited: it stays open while the disk step runs
         PartResult r;
         try { r = await PartitionRunner.RunAsync(p, brand, CancellationToken.None); }
-        catch (Exception ex) { r = new PartResult(false, "", "The disk step failed: " + ex.Message, false, false); }
+        catch (Exception ex) { r = new PartResult(false, "", "The disk step failed: " + Plain.Why(ex), false, false); }
         finally { wait.Hide(); }
         try { await shown; } catch { }
         if (!r.Ok) { await PlaceMsg("The new drive was not made", r.Message); return null; }

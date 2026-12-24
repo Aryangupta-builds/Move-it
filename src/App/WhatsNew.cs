@@ -16,7 +16,15 @@ public static class ReleaseNotes
             "Automatic resume keeps going while a transfer makes progress, so a shaky link no longer stops a big transfer after 5 drops.",
             "Sending to a phone now shows the time left, based on the speed of the last few seconds.",
             "When another laptop asks to send you files you can tick \"Don't ask again\". Settings > Transfers can forget them.",
-            "Settings > About has What's new and Send feedback."
+            "Settings > About has What's new and Send feedback.",
+            "The send list now clears after a finished transfer. If something was not sent, it stays so you can try again.",
+            "When something does not work, Move It now says why in everyday words.",
+            "The Microsoft Store edition now has Share with MOVE IT in the right-click menu too.",
+            "Install and restore apps has a one-tap Automatic choice next to picking apps yourself.",
+            "Complete migration is simpler: everything is already ticked and there is one summary before it starts.",
+            "Every pop-up and drop-down menu has the same rounded look and follows your theme.",
+            "Settings > About: Report a problem is one box, and the GitHub page has its own button, Open on GitHub.",
+            "Go Global is one tap. When Move It does not know a way to reach the device yet, it tells you in one sentence and the address box is behind Options..."
         })
     };
 
@@ -52,7 +60,7 @@ public sealed partial class MainWindow
         {
             var list = new StackPanel { Spacing = 8 };
             foreach (var item in note.Items) list.Children.Add(new TextBlock { Text = "\u2022  " + item, TextWrapping = TextWrapping.Wrap });
-            await new ContentDialog
+            await new MiDialog
             {
                 Title = "What's new in Move It " + note.Version, Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 360 }, CloseButtonText = "OK",
                 XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme

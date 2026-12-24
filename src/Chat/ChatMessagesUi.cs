@@ -271,7 +271,7 @@ public sealed partial class MainWindow
         {
             var note = explain;
             if (!protectedNow) note += "\n\nWindows could not block screenshots and screen recording of this window here. Anyone can capture or photograph the screen. Open it only if you accept that.";
-            var ask = await new ContentDialog
+            var ask = await new MiDialog
             { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                 Title = "Open this one-view message?",
                 Content = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap },
@@ -296,7 +296,7 @@ public sealed partial class MainWindow
                         Text = protectedNow ? "Screenshots and screen recording of this window are blocked while it is open. Someone can still photograph the screen." : "Windows could not block screenshots here. Anyone can still capture or photograph the screen.",
                         Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap
                     });
-                    await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "One-view message", Content = body, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                    await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "One-view message", Content = body, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                 }
                 finally { shown.Text = ""; }   // the text is dropped from the screen element at once; a managed string cannot be wiped from memory (see the notes)
             }
@@ -317,7 +317,7 @@ public sealed partial class MainWindow
         {
             var note = "You can see this picture only once. When it opens, the sealed copy is erased from this laptop, so nobody can open it again in Move It. It is shown from memory only: nothing is saved as a file.";
             if (!protectedNow) note += "\n\nWindows could not block screenshots and screen recording of this window here. Anyone can capture or photograph the screen. Open it only if you accept that.";
-            var ask = await new ContentDialog
+            var ask = await new MiDialog
             { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                 Title = "Open this one-view picture?",
                 Content = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap },
@@ -348,7 +348,7 @@ public sealed partial class MainWindow
                             Text = protectedNow ? "Screenshots and screen recording of this window are blocked while it is open. Someone can still photograph the screen." : "Windows could not block screenshots here. Anyone can still capture or photograph the screen.",
                             Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap
                         });
-                        await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "One-view picture", Content = body, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                        await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "One-view picture", Content = body, CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { problem = "The picture could not be shown. It has been erased from this laptop, so ask the sender to send it again."; }
                     finally { img.Source = null; ras?.Dispose(); Array.Clear(bytes); }
@@ -452,7 +452,7 @@ public sealed partial class MainWindow
             try
             {
                 var combo = new ComboBox { ItemsSource = new[] { "15 minutes", "30 minutes", "1 hour", "2 hours", "Until I stop it" }, SelectedIndex = LastChatDuration(), HorizontalAlignment = HorizontalAlignment.Stretch };
-                var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "How long should this laptop keep receiving?", Content = combo, PrimaryButtonText = "Start", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                var r = await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "How long should this laptop keep receiving?", Content = combo, PrimaryButtonText = "Start", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                 if (r != ContentDialogResult.Primary) return;
                 var minutes = new[] { 15, 30, 60, 120, 0 }[Math.Max(0, combo.SelectedIndex)];
                 try { File.WriteAllText(ChatDurationFile, combo.SelectedIndex.ToString()); } catch { }
@@ -488,7 +488,7 @@ public sealed partial class MainWindow
     // the right-click / touch-and-hold menu. What is selected is read when the menu opens (opening it must not lose it).
     static MenuFlyout ChatMenu(TextBlock tb, string text)
     {
-        var menu = new MenuFlyout();
+        var menu = new MiMenu();
         var sel = "";
         var copy = new MenuFlyoutItem { Text = "Copy message", Icon = new SymbolIcon(Symbol.Copy) };
         var all = new MenuFlyoutItem { Text = "Copy whole message", Visibility = Visibility.Collapsed };

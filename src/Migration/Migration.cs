@@ -169,36 +169,15 @@ public static class MigrationCatalog
 }
 
 // ---------- installed software: compare the old laptop's list with this laptop ----------
-public record AppEntry(string Name, string Version, string Publisher);
+public record AppEntry(string Name, string Version, string Publisher, string Kind = "", string Source = "");
 public enum AppStatus { AlreadyInstalled, OlderVersionHere, ReinstallRequired, SystemComponent, Incompatible, ManualSetup }
 public record AppRow(AppEntry App, AppStatus Status, string Here);
 
 public static class SoftwareInventory
 {
-    public static List<AppEntry> ReadLocal()
-    {
-        var rows = new Dictionary<string, AppEntry>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (hive, path) in new[] {
-            (Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (Microsoft.Win32.Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
-            (Microsoft.Win32.Registry.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall") })
-        {
-            try
-            {
-                using var k = hive.OpenSubKey(path); if (k == null) continue;
-                foreach (var n in k.GetSubKeyNames())
-                {
-                    using var sk = k.OpenSubKey(n);
-                    if (sk?.GetValue("DisplayName") is string name && name.Trim() != "" && !(sk.GetValue("SystemComponent") is int sc && sc == 1))
-                        rows[name.Trim()] = new AppEntry(name.Trim(), sk.GetValue("DisplayVersion") as string ?? "", sk.GetValue("Publisher") as string ?? "");
-                }
-            }
-            catch { }
-        }
-        return rows.Values.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
-    }
+    public static List<AppEntry> ReadLocal() => AppInventory.Read();
 
-    // installed_apps.txt written by the sender: "name  |  version  |  publisher"
+    // installed_apps.txt written by the sender: "name  |  version  |  publisher  |  type  |  source" (lists from older versions have three)
     public static List<AppEntry> ParseExport(string file)
     {
         var l = new List<AppEntry>();
@@ -207,7 +186,7 @@ public static class SoftwareInventory
             foreach (var line in File.ReadAllLines(file))
             {
                 var p = line.Split('|').Select(x => x.Trim()).ToArray();
-                if (p.Length >= 1 && p[0] != "") l.Add(new AppEntry(p[0], p.Length > 1 ? p[1] : "", p.Length > 2 ? p[2] : ""));
+                if (p.Length >= 1 && p[0] != "") l.Add(new AppEntry(p[0], p.Length > 1 ? p[1] : "", p.Length > 2 ? p[2] : "", p.Length > 3 ? p[3] : "", p.Length > 4 ? p[4] : ""));
             }
         }
         catch { }
@@ -236,7 +215,9 @@ public static class SoftwareInventory
             if (IsSystem(a)) { res.Add(new(a, AppStatus.SystemComponent, "")); continue; }
             if (!map.TryGetValue(a.Name, out var h)) { res.Add(new(a, IncompatibleHere(a) ? AppStatus.Incompatible : AppStatus.ReinstallRequired, "")); continue; }
             var vo = V(a.Version); var vh = V(h.Version);
-            res.Add(new(a, vo != null && vh != null && vh < vo ? AppStatus.OlderVersionHere : AppStatus.AlreadyInstalled, h.Version));
+            // a Store package and a desktop install of one app number their versions differently: never call that "older"
+            bool comparable = (a.Kind == AppInventory.Msix) == (h.Kind == AppInventory.Msix);
+            res.Add(new(a, comparable && vo != null && vh != null && vh < vo ? AppStatus.OlderVersionHere : AppStatus.AlreadyInstalled, h.Version));
         }
         return res;
     }

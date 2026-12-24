@@ -50,7 +50,7 @@ public sealed partial class MainWindow
                 stage.Content = wait;
                 List<SelfTest.Result> res;
                 try { res = await Task.Run(() => SelfTest.RunAll(CancellationToken.None)); }
-                catch (Exception ex) { stage.Content = new TextBlock { Text = "The self-check could not run: " + ex.Message, TextWrapping = TextWrapping.Wrap }; return; }
+                catch (Exception ex) { stage.Content = new TextBlock { Text = "The self-check could not run: " + Plain.Why(ex), TextWrapping = TextWrapping.Wrap }; return; }
                 if (closed) return;
                 string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "Reports");
                 try { Directory.CreateDirectory(dir); await File.WriteAllTextAsync(System.IO.Path.Combine(dir, $"self-check-{DateTime.Now:yyyyMMdd-HHmmss}.txt"), SelfTest.Format(res)); } catch { }

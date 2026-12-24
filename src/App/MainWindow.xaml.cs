@@ -52,6 +52,8 @@ public sealed partial class MainWindow : Window
         ItemList.ItemsSource = items;
         items.CollectionChanged += (_, _) => RefreshItemsUi();
         AboutVersion.Text = "Version " + AppInfo.Version + " (pre-release)";   // the first public release will be Move It 2; until then this is a working version
+        AboutEdition.Text = StoreEdition.IsStore ? "Store edition: several features are limited because of Microsoft Store policies." : "Full version";
+        if (StoreEdition.IsStore && StoreEdition.ShowFullVersionLink) { AboutFullLink.NavigateUri = new Uri(StoreEdition.FullVersionUrl); AboutFullLink.Visibility = Visibility.Visible; }
         InitSchedule();
         rxTimer = DispatcherQueue.CreateTimer(); rxTimer.Interval = TimeSpan.FromMilliseconds(120); rxTimer.Tick += (_, _) => RxTick();
         rxPanelTimer = DispatcherQueue.CreateTimer(); rxPanelTimer.Interval = TimeSpan.FromSeconds(4);
@@ -166,7 +168,7 @@ public sealed partial class MainWindow : Window
         dialogOpen = true;
         try
         {
-            var r = await new ContentDialog
+            var r = await new MiDialog
             {
                 Title = title, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
                 PrimaryButtonText = yes, CloseButtonText = no, DefaultButton = ContentDialogButton.Close,
@@ -181,7 +183,7 @@ public sealed partial class MainWindow : Window
     {
         if (dialogOpen) return;
         dialogOpen = true;
-        try { await new ContentDialog { Title = title, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, CloseButtonText = "OK", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); }
+        try { await new MiDialog { Title = title, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, CloseButtonText = "OK", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); }
         finally { dialogOpen = false; }
     }
 
@@ -411,6 +413,7 @@ public sealed partial class MainWindow : Window
     void ApplyTheme(string t)
     {
         RootGrid.RequestedTheme = t == "Light" ? ElementTheme.Light : t == "Dark" ? ElementTheme.Dark : ElementTheme.Default;
+        MiUi.Theme = RootGrid.RequestedTheme;
         UpdateCaptionButtons();
     }
 
@@ -470,7 +473,18 @@ public sealed partial class MainWindow : Window
     async void UpdateCheck_Click(object s, RoutedEventArgs e)
     {
         UpdateGetBtn.Visibility = Visibility.Collapsed; pendingUpdate = null;
-        if (StoreEdition.IsStore) { UpdateText.Text = StoreEdition.Explain(StoreFeature.GitHubUpdater); return; }   // the Store updates the app; no installer is ever downloaded here
+        if (StoreEdition.IsStore)   // Phase 14: the Store updates the app; Move It only asks the Store and says what it answered. No installer is ever downloaded here
+        {
+            UpdateCheckBtn.IsEnabled = false; UpdateText.Text = "Asking the Microsoft Store…";
+            try
+            {
+                var r = await StoreSelfUpdate.CheckAsync(WinRT.Interop.WindowNative.GetWindowHandle(this));
+                UpdateText.Text = r.Text;
+                if (r.State == StoreUpdateState.Available) { UpdateGetBtn.Content = "Update from Microsoft Store"; UpdateGetBtn.Visibility = Visibility.Visible; }
+            }
+            finally { UpdateCheckBtn.IsEnabled = true; }
+            return;
+        }
         UpdateCheckBtn.IsEnabled = false; UpdateText.Text = "Checking…";
         try
         {
@@ -478,12 +492,13 @@ public sealed partial class MainWindow : Window
             if (u == null) UpdateText.Text = $"You have the latest version ({AppInfo.Version}).";
             else { pendingUpdate = u; UpdateText.Text = $"Version {u.Version} is available (you have {AppInfo.Version}).\n{u.Notes}"; UpdateGetBtn.Visibility = Visibility.Visible; }
         }
-        catch (Exception ex) { UpdateText.Text = ex is InvalidOperationException ? ex.Message : "Could not check for updates: " + ex.Message; }
+        catch (Exception ex) { UpdateText.Text = ex is InvalidOperationException ? Plain.Why(ex) : "Could not check for updates: " + Plain.Why(ex); }
         finally { UpdateCheckBtn.IsEnabled = true; }
     }
 
     async void UpdateGet_Click(object s, RoutedEventArgs e)
     {
+        if (StoreEdition.IsStore) { await StoreUpdateInstall(); return; }
         var u = pendingUpdate; if (u == null || StoreEdition.IsStore) return;
         if (rxReceiving || Sending) { await Msg("Transfer in progress", "Finish or cancel the transfer before updating."); return; }
         if (!await Confirm("Install Move It " + u.Version + "?", "The installer will be downloaded and checked first. Move It closes while it updates. Your settings and history are kept.", "Download", "Not now")) return;
@@ -496,7 +511,22 @@ public sealed partial class MainWindow : Window
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
             closeConfirmed = true; Close();
         }
-        catch (Exception ex) { UpdateText.Text = "Update failed: " + ex.Message; }
+        catch (Exception ex) { UpdateText.Text = "Update failed: " + Plain.Why(ex); }
+        finally { UpdateGetBtn.IsEnabled = true; }
+    }
+
+    // Store edition: the person pressed "Update from Microsoft Store". The Store downloads and installs; Windows may close Move It to finish.
+    async Task StoreUpdateInstall()
+    {
+        if (rxReceiving || Sending) { await Msg("Transfer in progress", "Finish or cancel the transfer before updating."); return; }
+        if (!await Confirm("Update Move It?", "The Microsoft Store will download and install the update. Move It may close and restart while Windows finishes it. Your settings and history are kept.", "Update", "Not now")) return;
+        UpdateGetBtn.IsEnabled = false; UpdateText.Text = "Updating through the Microsoft Store…";
+        try
+        {
+            var r = await StoreSelfUpdate.InstallAsync(WinRT.Interop.WindowNative.GetWindowHandle(this), new Progress<double>(p => UpdateText.Text = $"Updating through the Microsoft Store… {p:0}%"));
+            UpdateText.Text = r.Text;
+            if (r.State == StoreUpdateState.Done) UpdateGetBtn.Visibility = Visibility.Collapsed;
+        }
         finally { UpdateGetBtn.IsEnabled = true; }
     }
 
@@ -505,9 +535,16 @@ public sealed partial class MainWindow : Window
         if (loadingSettings) return;
         bool want = StartupSwitch.IsOn;
         if (StartupReg.Set(want)) return;
-        // could not change it (policy / permissions): show the real state, do not pretend
+        // could not change it (policy / permissions / switched off in Windows): show the real state and say why, do not pretend
         loadingSettings = true; StartupSwitch.IsOn = StartupReg.IsEnabled(); loadingSettings = false;
-        await Msg("Startup setting", "Windows did not allow this change. If Move It is switched off in Task Manager > Startup apps, turn it on there too.");
+        var st = StartupReg.State();
+        if (st == StartupState.BlockedByUser && want)
+        {
+            // only Windows can undo a switch-off made in Settings; Move It opens that Settings page, the person flips the switch
+            if (await Confirm("Startup setting", StartupReg.Explain(st), "Open Settings", "Not now")) { try { await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:startupapps")); } catch { } }
+            return;
+        }
+        await Msg("Startup setting", StartupReg.Explain(st));
     }
     void Mobile_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.MobileShare = MobileSwitch.IsOn; SaveSettings(); }
 
@@ -587,7 +624,7 @@ public sealed partial class MainWindow : Window
         var code = new TextBox { Header = "Pairing code (shown on the receiving laptop)", MaxLength = 6, PlaceholderText = "000000" };
         var ip = new TextBox { Header = "IP address (optional, leave empty to find automatically)", PlaceholderText = "e.g. 192.168.1.5" };
         var panel = new StackPanel { Spacing = 12 }; panel.Children.Add(code); panel.Children.Add(ip);
-        var dlg = new ContentDialog
+        var dlg = new MiDialog
         {
             Title = "Connect manually", Content = panel, PrimaryButtonText = "Connect", CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
@@ -606,7 +643,7 @@ public sealed partial class MainWindow : Window
     async void ChooseTarget(string ip, string name)
     {
         var box = new TextBox { Header = "6-digit code shown on the receiving laptop", MaxLength = 6, PlaceholderText = "000000" };
-        var dlg = new ContentDialog
+        var dlg = new MiDialog
         {
             Title = $"Connect to {name}", Content = box, PrimaryButtonText = "Connect", CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
@@ -758,7 +795,7 @@ public sealed partial class MainWindow : Window
     void InfoMode_Changed(object s, SelectionChangedEventArgs e) { if (loadingSettings || InfoModeBox.SelectedIndex < 0) return; SetInfoMode(InfoModeBox.SelectedIndex == 1); }
     void ShowInfoMenu(FrameworkElement anchor)
     {
-        var m = new MenuFlyout();
+        var m = new MiMenu();
         var b = new RadioMenuFlyoutItem { Text = "Basic: speed and time left", GroupName = "info", IsChecked = !InfoAdv };
         var a = new RadioMenuFlyoutItem { Text = "Advanced: all details", GroupName = "info", IsChecked = InfoAdv };
         b.Click += (_, _) => SetInfoMode(false); a.Click += (_, _) => SetInfoMode(true);
@@ -856,6 +893,17 @@ public sealed partial class MainWindow : Window
     void TxChangeDevice_Click(object s, RoutedEventArgs e) { ResetSendView(); ShowPage(ScanPage); StartScan(); }
     void Done_Click(object s, RoutedEventArgs e) { StopAll(); items.Clear(); ResetSendView(); ShowPage(HomePage); }
 
+    // After a send that reached the end: what was sent leaves every send list, the rest stays for another try.
+    string TrimSendList(IReadOnlyList<string> chosen, IReadOnlyCollection<string> badFiles, int unknownFailures)
+    {
+        var keep = SendListPolicy.Keep(chosen, badFiles, unknownFailures);
+        var sent = new HashSet<string>(chosen.Except(keep, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        foreach (var it in items.Where(i => sent.Contains(i.FullPath)).ToList()) items.Remove(it);   // the list redraws its size and count line by itself
+        spPaths.RemoveAll(sent.Contains);
+        if (unknownFailures > 0) return "Your list is kept, because the other device did not say which files were not saved.";
+        return keep.Count > 0 ? "Only the items that were not sent stay in your list." : "";
+    }
+
     // Spec 23: only reports what is known on this laptop; unknown values say so.
     static string MigrationSummary(MigPlan plan, bool clean)
     {
@@ -922,7 +970,7 @@ public sealed partial class MainWindow : Window
             }
             HideScanOverlay();
             int deselected = 0;
-            if (files.Count > 0 && await Confirm("Choose individual files?", $"{files.Count} file(s) found.", "Choose files", "Use all"))
+            if (files.Count > 0 && CbPickFiles.IsChecked == true)
             {
                 var pick = await ChooseFiles(files, scans.SelectMany(x => x.EmptyDirs).ToList()); if (pick == null) return null;
                 deselected = files.Count - pick.Value.Files.Count; files = pick.Value.Files; bytes = pick.Value.Bytes;
@@ -931,9 +979,7 @@ public sealed partial class MainWindow : Window
             if (roomThere >= 0 && bytes > roomThere)
             { await Msg("Not enough space on the other laptop", $"You selected {Fmt(bytes)} but the other laptop has {Fmt(roomThere)} free{(peer.Placement ? " on all its drives together" : " on its system drive")}. Free some space or select less."); return null; }
 
-            var empties = scans.SelectMany(x => x.EmptyDirs).ToList(); bool includeEmpty = false;
-            if (empties.Count > 0)
-                includeEmpty = await Confirm("Empty folders found", $"{empties.Count} empty folder(s) were found. Do you also want to migrate empty folders?", "Include empty folders", "Exclude empty folders");
+            var empties = scans.SelectMany(x => x.EmptyDirs).ToList(); bool includeEmpty = empties.Count > 0;   // empty folders come along, the review says so
 
             var red = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 239, 68, 68));
             var panel = new StackPanel { Spacing = 4 };
@@ -950,7 +996,7 @@ public sealed partial class MainWindow : Window
                 Line($"✓ {sc.Root.Name}: {sc.Files.Count} file(s), {Fmt(sc.Bytes)}");
                 if (!included.Contains(sc.Root.Category)) included.Add(sc.Root.Category);
             }
-            if (apps) { Line("✓ Installed apps list + reinstall script"); included.Add("App list"); }
+            if (apps) { Line(!StoreEdition.IsStore ? "✓ Installed apps list + reinstall script" : "✓ Installed apps list"); included.Add("App list"); }
             foreach (var sc in scans.Where(x => !x.Exists)) Line($"Not found on this laptop: {sc.Root.Name}");
             if (notSelected.Count > 0) Line("Not selected: " + string.Join(", ", notSelected));
             if (empties.Count > 0)
@@ -973,10 +1019,10 @@ public sealed partial class MainWindow : Window
             dialogOpen = true; bool go;
             try
             {
-                go = await new ContentDialog
+                go = await new MiDialog
                 {
                     Title = "Review before migration", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 380, Content = panel },
-                    PrimaryButtonText = "Start migration", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close,
+                    PrimaryButtonText = "Start migration", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary,
                     XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
                 }.ShowAsync() == ContentDialogResult.Primary;
             }
@@ -984,7 +1030,7 @@ public sealed partial class MainWindow : Window
             if (!go) return null;
             PeerInfo latest;
             try { using var again = new CancellationTokenSource(TimeSpan.FromSeconds(8)); latest = await Sender.Probe(targetIp, targetCode, again.Token); }
-            catch (Exception ex) { await Msg("Cannot check the other laptop", ex.Message); return null; }
+            catch (Exception ex) { await Msg("Cannot check the other laptop", Plain.Why(ex)); return null; }
             var recheck = MigrationGate.Check(Battery.Read(), latest, targetName);
             if (recheck.Result == GateResult.Blocked) { await Msg("Battery too low", recheck.Message); return null; }
             return new MigPlan(files, includeEmpty ? empties : new List<string>(), blocked, bytes, included, notSelected);
@@ -1077,7 +1123,7 @@ public sealed partial class MainWindow : Window
                 TxStat.Text = $"Final check: comparing every file with {targetName}…";
                 try { (finalOk, repaired, stillMissing) = await FinalCheckAndRepair(files, prog, token); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch (Exception ex) { finalOk = -1; TxStat.Text = "The final check could not finish: " + ex.Message; }
+                catch (Exception ex) { finalOk = -1; TxStat.Text = "The final check could not finish: " + Plain.Why(ex); }
             }
             TxBar.Value = 100; TxPercent.Text = "100%"; SendParticle.Complete();
             bool clean = finalOk >= 0 ? stillMissing.Count == 0 : rep.Clean; status = clean ? "Completed" : "Partial";
@@ -1085,6 +1131,7 @@ public sealed partial class MainWindow : Window
             if (clean) session.Complete(); else session.Fail(SessionErrorKind.Other, "Some items were not sent.");
             if (clean) PendingStore.Clear();   // otherwise the manifest stays so the rest can be resumed
             if (clean && !full) MarkScheduledDone(snapshot.Select(x => x.path));
+            string listNote = !full && !resuming ? TrimSendList(snapshot.Select(x => x.path).ToList(), rep.BadPaths, rep.PeerSkipped + rep.PeerFailed) : "";
             var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0));
             string details = $"Files confirmed by the other laptop: {rep.Sent}\nTotal size: {Fmt(txTotal)}"
                 + (rep.EmptyFolders > 0 ? $"\nEmpty folders created: {rep.EmptyFolders}" : "")
@@ -1095,6 +1142,7 @@ public sealed partial class MainWindow : Window
                 + (clean ? "" : $"\n\nNOT sent ({rep.NotSent}):\n - " + string.Join("\n - ", rep.Problems.Take(8)) + (rep.Problems.Count > 8 ? $"\n - … and {rep.Problems.Count - 8} more (see the report)" : ""))
                 + (plan != null && plan.Blocked > 0 ? $"\n\n{plan.Blocked} item(s) were left out for safety (passwords, keys, tokens)." : "")
                                 + (full && plan != null ? MigrationSummary(plan, clean) : "")
+                + (listNote != "" ? "\n\n" + listNote : "")
                 + (saved != null ? "\n\nReport saved: " + saved : "");
             ShowTxResult(clean ? "\uE73E" : "\uE7BA", clean ? Res("OkBrush") : Res("WarnBrush"), clean ? "Transfer Complete" : "Completed with problems",
                 clean ? $"Sent to {targetName}" : $"{Math.Max(rep.NotSent, stillMissing.Count)} item(s) were not sent", details, !clean);
@@ -1105,17 +1153,17 @@ public sealed partial class MainWindow : Window
         catch (RemoteCancelledException)
         {
             status = "Cancelled"; SendParticle.Error(); session.Cancel();
-            ShowTxResult("\uE711", Res("WarnBrush"), "Cancelled", "Cancelled by receiver", "The receiver stopped the transfer. Files that already finished are kept on the receiving laptop.", true);
+            ShowTxResult("\uE711", Res("WarnBrush"), "Cancelled", "Cancelled by receiver", "The receiver stopped the transfer. Files that already finished are kept on the receiving laptop. Your list is kept, so you can try again.", true);
         }
         catch (OperationCanceledException)
         {
             status = "Cancelled"; SendParticle.Error(); session.Cancel();
-            ShowTxResult("\uE711", Res("WarnBrush"), "Cancelled", "You cancelled the transfer", "Files that already finished are kept on the receiving laptop. The file in progress was discarded.", true);
+            ShowTxResult("\uE711", Res("WarnBrush"), "Cancelled", "You cancelled the transfer", "Files that already finished are kept on the receiving laptop. The file in progress was discarded. Your list is kept, so you can try again.", true);
         }
         catch (Exception ex)
         {
             SendParticle.Error(); session.Fail(ex);
-            ShowTxResult("\uE7BA", Res("ErrBrush"), "Transfer failed", ex.Message, ex.Message.Contains("pairing code") ? "Go back and enter the code shown on the receiving laptop." : useCable ? "Check that the cable is still connected and the receiving laptop is still on the Receive screen." : "Check that both laptops are on the same WiFi and the receiving laptop is still on the Receive screen.", true);
+            ShowTxResult("\uE7BA", Res("ErrBrush"), "Transfer failed", Plain.Why(ex), ex.Message.Contains("pairing code") ? "Go back and enter the code shown on the receiving laptop." : useCable ? "Check that the cable is still connected and the receiving laptop is still on the Receive screen." : "Check that both laptops are on the same WiFi and the receiving laptop is still on the Receive screen.", true);
             StartReconnectWatch();
         }
         finally
@@ -1492,7 +1540,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            if (gen == rxGen) RxResDetails.Text = "Could not save the files: " + ex.Message + (stageDir != "" ? "\nThey are still in: " + stageDir : "");
+            if (gen == rxGen) RxResDetails.Text = "Could not save the files: " + Plain.Why(ex) + (stageDir != "" ? "\nThey are still in: " + stageDir : "");
         }
     }
 
@@ -1591,17 +1639,10 @@ public sealed partial class MainWindow : Window
     // ---------- setup (first run) ----------
     async void Firewall_Click(object s, RoutedEventArgs e)
     {
-        if (StoreEdition.IsStore) { await Msg("Firewall", StoreEdition.Explain(StoreFeature.FirewallRule)); return; }
-        try
-        {
-            var psi = new System.Diagnostics.ProcessStartInfo("netsh",
-                $"advfirewall firewall add rule name=\"MoveIt\" dir=in action=allow program=\"{Environment.ProcessPath}\" profile=private,public enable=yes")
-            { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden };
-            using var p = System.Diagnostics.Process.Start(psi)!;
-            await p.WaitForExitAsync();
-            FwStatus.Text = p.ExitCode == 0 ? "✓ Allowed. You're all set, tap Continue." : "Could not set it. You can also tap Allow when Windows asks.";
-        }
-        catch { FwStatus.Text = "Cancelled. You can also tap Allow when Windows asks the first time."; }
+        if (!await AdminReady(StoreFeature.FirewallRule)) return;
+        var r = await FirewallAllowFlow();   // Phase 9: preview, one Windows question, read back; the rule is for the local network only
+        if (r == null) { FwStatus.Text = "Nothing was changed. You can also tap Allow when Windows asks the first time."; return; }
+        FwStatus.Text = r.Ok ? "✓ " + r.Message + " Tap Continue." : r.Message + " You can also tap Allow when Windows asks the first time.";
     }
 
 

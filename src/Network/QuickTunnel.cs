@@ -31,7 +31,9 @@ public sealed class QuickTunnel : IDisposable
         return null;
     }
 
-    public static bool Available => StoreEdition.Allows(StoreFeature.GlobalLink) && ExePath() != null;   // the Store edition never starts a downloaded helper program
+    // Phase 13: available = this edition allows it AND the shipped file is there AND it is the pinned file (GlobalLinkSupport). Only that copy is ever started, nothing is downloaded.
+    public static bool Available => GlobalLinkSupport.Check(out _) == GlobalLinkStatus.Ready;
+    public static string UnavailableReason { get { var st = GlobalLinkSupport.Check(out _); return GlobalLinkSupport.Reason(st); } }
 
     // a cloudflared left over from a crash of an earlier MOVE IT run (same file path only) is closed, so no old link stays alive
     public static void KillStale()
@@ -50,13 +52,17 @@ public sealed class QuickTunnel : IDisposable
 
     public bool Start(int localPort)
     {
-        var exe = ExePath(); if (exe == null) return false;
+        // the file is hashed again right before it starts (it may have changed since the screen checked it)
+        if (GlobalLinkSupport.Check(out var exe, force: true) != GlobalLinkStatus.Ready || exe == null) return false;
         State = TunnelState.Starting;
         KillStale();
         var psi = new ProcessStartInfo(exe, $"tunnel --no-autoupdate --protocol http2 --edge-ip-version 4 --url http://127.0.0.1:{localPort}")
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
+        // a quick tunnel never uses an account: no tunnel token, certificate or settings handed down from this person's environment (TUNNEL_*) can reach it
+        foreach (var k in psi.Environment.Keys.ToList()) if (k.StartsWith("TUNNEL_", StringComparison.OrdinalIgnoreCase)) psi.Environment.Remove(k);
         p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        var rx = new Regex(@"https://[a-z0-9-]+\.trycloudflare\.com", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // "api.trycloudflare.com" is the address cloudflared asks for a tunnel (it appears in its error lines); it is never the share address
+        var rx = new Regex(@"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         // cloudflared prints the address a few seconds BEFORE the tunnel works (a QR scanned at once gives Cloudflare error 1033 or "expired").
         // So the address is given out when it says "Registered tunnel connection", or after 12 s at the latest.
         var reg = new Regex("Registered tunnel connection", RegexOptions.IgnoreCase | RegexOptions.Compiled);

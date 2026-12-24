@@ -251,14 +251,31 @@ public static class Winget
         return d;
     }
 
+    /// pure (testable): winget is never asked for its interactive mode (a setup wizard per app) by Move It, in any edition.
+    public static bool IsNoninteractive(IEnumerable<string> args) => !args.Any(a => a.Equals("--interactive", StringComparison.OrdinalIgnoreCase) || a == "-i");
+
+    /// The launch policy of the install paths: hidden, no shell (arguments one by one), output read by Move It, never interactive. Does not start anything.
+    public static ProcessStartInfo HiddenStart(string exe, IEnumerable<string> args)
+    {
+        var list = args.ToList();
+        if (!IsNoninteractive(list)) throw new ArgumentException("winget is never started in interactive mode.");
+        var psi = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+        };
+        foreach (var a in list) psi.ArgumentList.Add(a);
+        return psi;
+    }
+
     // code: -1 winget could not start, -2 timeout or cancelled
     public static async Task<(int Code, string Text)> RunAsync(IEnumerable<string> args, TimeSpan timeout, CancellationToken ct)
     {
         if (!StoreEdition.Allows(StoreFeature.WingetInstall)) return (-1, "");   // Store edition: winget is never started
         try
         {
-            var psi = new ProcessStartInfo("winget") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8 };
-            foreach (var a in args) psi.ArgumentList.Add(a);
+            var psi = HiddenStart("winget", args);
             using var p = Process.Start(psi); if (p == null) return (-1, "");
             p.StandardInput.Close();
             var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
@@ -269,6 +286,9 @@ public static class Winget
         }
         catch (Exception ex) { return (-1, ex.Message); }
     }
+
+    /// pure (testable): the person refused, cancelled or closed the window
+    public static bool PersonStopped(int code) => unchecked((uint)code) is 0x8A150041 or 0x8A150042 or 0x8A150046 or 0x8A15010C or 0x800704C7 or 0xC000013A;
 
     static bool Has(string t, string x) => t.Contains(x, StringComparison.OrdinalIgnoreCase);
 
@@ -289,28 +309,6 @@ public static class Winget
         if (Has(s.Text, "No applicable installer")) return WgState.NoInstaller;   // only for an older winget that exits with another code (English text)
         if (Has(s.Text, "No package found")) return WgState.NotFound;
         return WgState.Unknown;
-    }
-
-    // Installs the NEWEST version winget offers (the old version number is not kept). The installer may ask for administrator permission.
-    // oldVersion (optional): try that exact version first; if winget does not have it, the newest version is installed and the note says so.
-    public static async Task<(bool Ok, string Note)> InstallAsync(string id, CancellationToken ct, string? oldVersion = null)
-    {
-        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) return (false, StoreEdition.Explain(StoreFeature.WingetInstall));
-        var args = new List<string> { "install", "--id", id, "--exact", "--source", "winget", "--silent", "--accept-package-agreements", "--accept-source-agreements" };
-        string how = "installed";
-        if (oldVersion != null && VerRx.IsMatch(oldVersion))
-        {
-            var rv = await RunAsync(args.Concat(new[] { "--version", oldVersion }), TimeSpan.FromMinutes(25), ct);
-            if (rv.Code == 0) return (await CheckAsync(id, ct) == WgState.Installed, "installed, version " + oldVersion);
-            if (rv.Code == -2) return (false, "took too long or was stopped");
-            how = "old version " + oldVersion + " not available, newest installed";
-        }
-        var r = await RunAsync(args, TimeSpan.FromMinutes(25), ct);
-        if (r.Code == 0) return (await CheckAsync(id, ct) == WgState.Installed, how);
-        if (r.Code == -1) return (false, "winget could not start");
-        if (r.Code == -2) return (false, "took too long or was stopped");
-        if (r.Code == NoApplicableInstaller || Has(r.Text, "No applicable installer")) return (false, "no installer for this laptop");
-        return (false, "not installed (winget code 0x" + r.Code.ToString("X8") + ")");
     }
 
     public static string Label(WgState s) => s switch

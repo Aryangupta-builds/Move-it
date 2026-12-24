@@ -215,7 +215,7 @@ class DeviceRadarView(private val a: MainActivity) : FrameLayout(a) {
         val list = overflow
         if (list.isEmpty()) return
         val names = list.map { it.name + "  (" + it.detail.substringBefore('\n') + ")" }.toTypedArray()
-        android.app.AlertDialog.Builder(a).setTitle("Nearby devices")
+        ChatSheet.Builder(a).setTitle("Nearby devices")
             .setItems(names) { _, i -> list.getOrNull(i)?.let { onChosen?.invoke(it.key) } }
             .setNegativeButton("Close", null).show()
     }

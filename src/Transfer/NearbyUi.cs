@@ -79,7 +79,7 @@ public sealed partial class MainWindow
             DispatcherQueue.TryEnqueue(() =>
             {
                 if (stop.IsCancellationRequested) return;
-                nbNote.Text = (channel == DiscoveryChannel.LaptopReceiver ? "Laptop search problem: " : "Phone search problem: ") + ex.Message;
+                nbNote.Text = (channel == DiscoveryChannel.LaptopReceiver ? "Laptop search problem: " : "Phone search problem: ") + Plain.Why(ex);
                 nbNote.Visibility = Visibility.Visible;
             }));
         nbTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };

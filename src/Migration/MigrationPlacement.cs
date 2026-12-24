@@ -106,17 +106,19 @@ public static class PlacementWire
 }
 
 // ---------- this laptop's drives and disks ----------
-public sealed record VolumeInfo(string Letter, string Label, string Fs, long Total, long Free, DriveType Type, bool Ready, bool IsSystem, int Disk, string PartKind, BitLockerState Bl, long MinSize, string DiskStyle, int DiskParts)
+public sealed record VolumeInfo(string Letter, string Label, string Fs, long Total, long Free, DriveType Type, bool Ready, bool IsSystem, int Disk, string PartKind, BitLockerState Bl, long MinSize, string DiskStyle, int DiskParts, string Health = "")
 {
     public string Root => Letter + ":\\";
 }
 
-public sealed record DiskInfo(int Number, string Name, long Size, long LargestFree, string Style, int Parts, bool IsSystem, bool Offline, bool ReadOnly);
+// Kind (SSD / HDD), Bus (NVMe / SATA / USB) and Health are filled by the Store edition's native reader (DiskInventory.cs); empty = Windows did not say.
+public sealed record DiskInfo(int Number, string Name, long Size, long LargestFree, string Style, int Parts, bool IsSystem, bool Offline, bool ReadOnly, string Kind = "", string Bus = "", string Health = "");
 
 public sealed class DiskLayout
 {
     public List<VolumeInfo> Volumes { get; } = new();
     public List<DiskInfo> Disks { get; } = new();
+    public List<PartInfo> Partitions { get; } = new();   // every partition, also those without a drive letter (EFI, recovery, reserved): Store edition reader only
     public HashSet<char> UsedLetters { get; } = new();
     public bool Detailed;          // false = only the basic drive list was available (the disk tool did not answer): no new drive can be offered
     public string Note = "";
@@ -151,7 +153,7 @@ public sealed record PlaceEnv(string SysLetter, Func<string, string?> KnownFolde
 
 public static class DiskProbe
 {
-    // The basic drive list always works. The disk tool (PowerShell Storage module, read only, no administrator rights) adds disk numbers, partition kinds,
+    // The basic drive list always works. The disk tool (Setup edition: PowerShell Storage module; Store edition: the same Windows storage provider read directly; read only, no administrator rights) adds disk numbers, partition kinds,
     // the smallest size Windows allows and the BitLocker state. If it does not answer, Detailed stays false and Move It offers no new drive.
     public static DiskLayout Read()
     {
@@ -171,7 +173,8 @@ public static class DiskProbe
             if (k != null) foreach (var n in k.GetSubKeyNames()) if (n.Length == 1 && char.IsLetter(n[0])) lay.UsedLetters.Add(char.ToUpperInvariant(n[0]));
         }
         catch { }
-        try { Enrich(lay); } catch (Exception ex) { lay.Note = "Disk details could not be read: " + ex.Message; }
+        // Store edition: Windows' own storage provider, read directly (DiskInventory.cs), no PowerShell. Setup edition: the PowerShell reader below, unchanged.
+        try { if (StoreEdition.IsStore) DiskNative.Enrich(lay); else Enrich(lay); } catch (Exception ex) { lay.Note = "Disk details could not be read: " + ex.Message; }
         return lay;
     }
 
@@ -458,17 +461,19 @@ public static class PartitionRunner
     static readonly Regex SidRx = new(@"^S-1-[0-9\-]{5,80}$");
 
     // Everything that reaches the script is a number, one letter, a checked label or a SID: nothing from the other laptop and nothing free-form.
-    public static string BuildScript(NewDriveProposal p, string outFile, bool brand, string icoPath, string ownerSid, long keepFreeAfter)
+    public static string BuildScript(NewDriveProposal p, string pipeName, bool brand, string icoPath, string ownerSid, long keepFreeAfter)
     {
         if (p.ShrinkLetter != null && !(p.ShrinkLetter.Length == 1 && p.ShrinkLetter[0] is >= 'A' and <= 'Z')) throw new ArgumentException("bad drive letter");
         if (!(p.Letter.Length == 1 && p.Letter[0] is >= 'D' and <= 'Z')) throw new ArgumentException("bad new drive letter");
         if (!Regex.IsMatch(p.Label, @"^[A-Za-z0-9 _\-]{1,32}$")) throw new ArgumentException("bad label");
         if (ownerSid.Length > 0 && !SidRx.IsMatch(ownerSid)) throw new ArgumentException("bad SID");
+        if (!DiskElevated.PipeRx.IsMatch(pipeName)) throw new ArgumentException("bad pipe name");
         if (p.Disk < 0 || p.NewSize < (1L << 30)) throw new ArgumentException("bad size");
         string q(string s) => s.Replace("'", "''");
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference='Stop'");
-        sb.AppendLine("$out='" + q(outFile) + "'");
+        sb.AppendLine("$pipe='" + pipeName + "'");
+        sb.AppendLine(DiskElevated.SendFunction);
         sb.AppendLine("$disk=" + p.Disk + "; $src='" + (p.ShrinkLetter ?? "") + "'; $shrink=" + p.ShrinkBytes + "; $size=" + p.NewSize + "; $want='" + p.Letter + "'; $label='" + p.Label + "'; $sid='" + ownerSid + "'");
         sb.AppendLine("$brand=" + (brand ? "$true" : "$false") + "; $ico='" + q(icoPath) + "'; $keepAfter=" + keepFreeAfter);
         sb.AppendLine(@"
@@ -523,34 +528,28 @@ try {
     } catch {}
   }
   $final=$L
-  [pscustomobject]@{ Ok=$true; Letter=$L; Shrunk=$shrunk; Rolled=$false; Error='' } | ConvertTo-Json -Compress | Set-Content -Path $out -Encoding UTF8
+  Send ([pscustomobject]@{ Ok=$true; Letter=$L; Shrunk=$shrunk; Rolled=$false; Error='' })
 } catch {
   $msg=[string]$_.Exception.Message
   if ($shrunk -and -not $np) { try { $s2=Get-PartitionSupportedSize -DriveLetter $src; Resize-Partition -DriveLetter $src -Size $s2.SizeMax; $rolled=$true } catch {} }
-  [pscustomobject]@{ Ok=$false; Letter=''; Shrunk=$shrunk; Rolled=$rolled; Error=($msg + ' (step: ' + $step + ')') } | ConvertTo-Json -Compress | Set-Content -Path $out -Encoding UTF8
+  Send ([pscustomobject]@{ Ok=$false; Letter=''; Shrunk=$shrunk; Rolled=$rolled; Error=($msg + ' (step: ' + $step + ')') })
 }");
         return sb.ToString();
     }
 
     public static async Task<PartResult> RunAsync(NewDriveProposal p, bool brand, CancellationToken ct)
     {
-        if (StoreEdition.IsStore) return new(false, "", StoreEdition.Explain(StoreFeature.AdminActions) + " Nothing was changed.", false, false);
-        string dir = Path.Combine(Path.GetTempPath(), "MoveIt-newdrive-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        string outFile = Path.Combine(dir, "result.json"), ps1 = Path.Combine(dir, "newdrive.ps1");
+        if (!StoreEdition.Allows(StoreFeature.DiskChange)) return new(false, "", StoreEdition.Explain(StoreFeature.DiskChange) + " Nothing was changed.", false, false);
+        ct.ThrowIfCancellationRequested();   // only before the step starts: once it runs, a half-finished shrink must be able to finish or roll back
+        string ico = Path.Combine(AppContext.BaseDirectory, "Assets", "logo.ico");
+        string sid = ""; try { sid = WindowsIdentity.GetCurrent().User?.Value ?? ""; } catch { }
+        // Phase 7: the script goes to the administrator process in the command line and the answer comes back through a pipe (DiskRun.cs), no files in %TEMP%
+        string pipe = DiskElevated.NewPipeName();
+        var (json, error) = await DiskElevated.RunAsync(AdminOp.DiskNewDrive, BuildScript(p, pipe, brand, ico, sid, p.KeepFree), pipe);
+        if (json == null) return new(false, "", error, false, false);
         try
         {
-            string ico = Path.Combine(AppContext.BaseDirectory, "Assets", "logo.ico");
-            string sid = ""; try { sid = WindowsIdentity.GetCurrent().User?.Value ?? ""; } catch { }
-            await File.WriteAllTextAsync(ps1, BuildScript(p, outFile, brand, ico, sid, p.KeepFree), new UTF8Encoding(true), ct);
-            var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{ps1}\"" };
-            Process? pr;
-            try { pr = Process.Start(psi); }
-            catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return new(false, "", "You did not allow Move It to make changes (the Windows question was cancelled). Nothing was changed.", false, false); }
-            if (pr == null) return new(false, "", "The disk step could not be started. Nothing was changed.", false, false);
-            using (pr) await pr.WaitForExitAsync(ct);   // not cancellable once it runs: a half-finished shrink must be able to finish or roll back
-            if (!File.Exists(outFile)) return new(false, "", "Windows did not report a result. Open Disk Management to see what state the disk is in.", false, false);
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(outFile, CancellationToken.None)); var r = doc.RootElement;
+            using var doc = JsonDocument.Parse(json); var r = doc.RootElement;
             bool ok = r.GetProperty("Ok").GetBoolean(); bool shr = r.GetProperty("Shrunk").GetBoolean(), rolled = r.GetProperty("Rolled").GetBoolean();
             string err = r.TryGetProperty("Error", out var e) ? e.GetString() ?? "" : "", letter = r.TryGetProperty("Letter", out var l) ? l.GetString() ?? "" : "";
             if (ok) return new(true, letter, "", shr, false);
@@ -558,6 +557,6 @@ try {
             else if (shr) err += $" The drive {p.ShrinkLetter}: was made smaller by {AppInfo.Fmt(p.ShrinkBytes)}; that space is unallocated. Use Disk Management > Extend Volume to take it back, or finish the new drive there.";
             return new(false, "", err, shr, rolled);
         }
-        finally { try { Directory.Delete(dir, true); } catch { } }
+        catch (Exception) { return new(false, "", "Windows did not report a readable result. Open Disk Management to see what state the disk is in.", false, false); }
     }
 }

@@ -81,13 +81,16 @@ public static partial class SelfTest
 
         // the elevated script: only checked values get in, and it never deletes or wipes anything
         var good = new NewDriveProposal(1, "C", 100 * G, 100 * G, 100 * G, "E", "OLD-PC", "x", false, 20 * G);
-        var script = PartitionRunner.BuildScript(good, @"C:\t\r.json", true, @"C:\app\Assets\logo.ico", "S-1-5-21-1-2-3-1001", 20 * G);
+        const string pipe = "moveit-disk-0123456789abcdef0123456789abcdef";
+        var script = PartitionRunner.BuildScript(good, pipe, true, @"C:\app\Assets\logo.ico", "S-1-5-21-1-2-3-1001", 20 * G);
+        if (script.Contains("Set-Content") || script.Contains("$out=") || !script.Contains("NamedPipeClientStream")) return "the disk script does not answer through the pipe";
         foreach (var banned in new[] { "Remove-Partition", "Clear-Disk", "Initialize-Disk", "diskpart", "-Force:$true", "Format-Volume -Partition" }) if (script.Contains(banned)) return "the disk script contains " + banned;
         if (System.Text.RegularExpressions.Regex.Matches(script, "Format-Volume").Count != 1) return "the disk script must format exactly one thing: the new partition";
         if (!script.Contains("Safety stop: the new partition is not new") || !script.Contains("BitLocker")) return "the disk script lost a safety check";
         foreach (var bad in new[] { good with { Label = "A'B" }, good with { Letter = "C" }, good with { ShrinkLetter = "C:" }, good with { NewSize = 1000 } })
-        { try { PartitionRunner.BuildScript(bad, "x", false, "i", "", 0); return "a bad value reached the disk script: " + bad; } catch (ArgumentException) { } }
-        try { PartitionRunner.BuildScript(good, "x", false, "i", "S-1-5; calc", 0); return "a bad SID reached the disk script"; } catch (ArgumentException) { }
+        { try { PartitionRunner.BuildScript(bad, pipe, false, "i", "", 0); return "a bad value reached the disk script: " + bad; } catch (ArgumentException) { } }
+        try { PartitionRunner.BuildScript(good, @"C:\t\r.json", false, "i", "", 0); return "a file path was accepted as the answer channel"; } catch (ArgumentException) { }
+        try { PartitionRunner.BuildScript(good, pipe, false, "i", "S-1-5; calc", 0); return "a bad SID reached the disk script"; } catch (ArgumentException) { }
         return null;
     }
 }

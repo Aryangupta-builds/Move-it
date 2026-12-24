@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     {
         if (autoTimer != null) return;   // started once (from the constructor, so it also runs when Move It starts hidden in the tray)
         autoTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(Lean.LowRam ? 3 : 1) };   // first look one minute after start, then every 10 minutes
-        autoTimer.Tick += async (_, _) => { autoTimer!.Interval = TimeSpan.FromMinutes(10); await AutoTick(false); };
+        autoTimer.Tick += async (_, _) => { autoTimer!.Interval = TimeSpan.FromMinutes(10); await AutoTick(false); await StoreUpdateTick(); };
         autoTimer.Start();
         // the first line of update-log.txt after every start: proves the scheduler runs and shows the settings it works with
         string wg = WingetExe(); bool wgFound = wg == "winget" || File.Exists(wg);
@@ -37,6 +37,30 @@ public sealed partial class MainWindow
         }
         catch { }
         return "winget";
+    }
+
+    // Phase 14 (Store edition): once a day, while Move It runs, ask the Microsoft Store about Move It's own update and tell the person once per version.
+    // Nothing is downloaded or installed here (that needs the button in About). Follows the same switches as the other automatic work: notifications on, not paused, no transfer, allowed network.
+    bool storeUpdBusy;
+    async Task StoreUpdateTick()
+    {
+        if (!StoreEdition.IsStore || !StoreEdition.Allows(StoreFeature.StoreSelfUpdate) || storeUpdBusy) return;
+        if (!cfg.AutoNotify || cfg.AutoPaused || rxReceiving || Sending) return;
+        if (!StoreSelfUpdate.Due(cfg.StoreUpdateLast, DateTime.Now) || !NetworkAllowed(cfg.AutoNet)) return;
+        storeUpdBusy = true;
+        try
+        {
+            cfg.StoreUpdateLast = DateTime.Now; SaveSettings();
+            var r = await StoreSelfUpdate.CheckAsync(WinRT.Interop.WindowNative.GetWindowHandle(this));
+            UpdLog("store update check: " + r.State + (r.Version.Length > 0 ? " " + r.Version : ""));
+            if (StoreSelfUpdate.ShouldNotify(r.State, r.Version, cfg.StoreUpdateTold))
+            {
+                cfg.StoreUpdateTold = r.Version; SaveSettings();
+                Toasts.Notify("Move It update available", "Open Move It > About > Check for updates to install it from the Microsoft Store.");
+            }
+        }
+        catch { }
+        finally { storeUpdBusy = false; }
     }
 
     string autoLastSkip = "";
@@ -104,7 +128,9 @@ public sealed partial class MainWindow
                 try
                 {
                     var raw = await RunWinget(ct, "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity");
-                    var list = ParseWinget(raw);
+                    // only a CLEAR update (the new version number is higher) is installed by itself; unclear rows are left for the person
+                    var all = ParseWinget(raw); var list = all.Where(x => x.Order == VersionOrder.Newer).ToList();
+                    if (all.Count > list.Count) UpdLog($"auto: {all.Count - list.Count} app(s) listed by winget were left alone (version numbers not clearly newer)");
                     total = list.Count;
                     UpdLog($"auto: winget upgrade listed {total} app(s)" + (total == 0 ? ". winget said: " + (raw.Length > 300 ? raw[^300..] : raw).Replace("\r", " ").Replace("\n", " | ") : ""));
                     foreach (var a in list)
@@ -151,7 +177,7 @@ public sealed partial class MainWindow
                     autoStatus = "Looking for newer maker apps...";
                     var outdated = ParseWinget(await RunWinget(ct, "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"));
                     var mine = GearCatalog.WingetIds();
-                    var gearUp = outdated.Where(a => mine.Contains(a.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+                    var gearUp = outdated.Where(a => mine.Contains(a.Id, StringComparer.OrdinalIgnoreCase) && a.Order == VersionOrder.Newer).ToList();
                     int gok = 0;
                     foreach (var a in gearUp)
                     {
@@ -221,7 +247,12 @@ public sealed partial class MainWindow
 
     static string AutoWhen(DateTime d) => d == DateTime.MinValue ? "never" : d.Date == DateTime.Now.Date ? "today " + d.ToString("HH:mm") : d.ToString("d MMM, HH:mm");
 
-    async void AutoUpdates_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
+    async void AutoUpdates_Click(object s, RoutedEventArgs e)
+    {
+        if (await AdminReady(StoreFeature.AutoUpdates)) AutoUpdatesOpen(s, e);
+    }
+
+    async void AutoUpdatesOpen(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         if (dialogOpen) return;
         dialogOpen = true;

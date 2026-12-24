@@ -12,14 +12,25 @@ public sealed partial class MainWindow
     sealed record UtilItem(string Glyph, string Title, string Line, string Tile, string C1, string C2, RoutedEventHandler Open);
 
     /// the tools of More features and of the first-run step; Local Chat is left out while it is turned off in Settings
-    List<(string head, UtilItem[] items)> UtilCatalog() => UtilCatalogAll().Where(c => c.head != "Local Chat" || cfg.ChatEnabled).ToList();
+    List<(string head, UtilItem[] items)> UtilCatalog() => UtilCatalogAll()
+        .Select(c => (c.head, items: c.items.Where(i => ToolShown(i.Title)).ToArray()))
+        .Where(c => c.items.Length > 0 && (c.head != "Local Chat" || cfg.ChatEnabled)).ToList();
+
+    // tools that are left out of the Store edition are not shown at all
+    static bool ToolShown(string title) => title switch
+    {
+        "Auto updater for apps" => StoreEdition.Allows(StoreFeature.AppUpdater),
+        "Auto updater for drivers" => StoreEdition.Allows(StoreFeature.DriverScan),
+        "Automatic updates" => StoreEdition.Allows(StoreFeature.AutoUpdates),
+        _ => true
+    };
 
     List<(string head, UtilItem[] items)> UtilCatalogAll() => new()
     {
         ("Keep things up to date", new[]
         {
             new UtilItem("\uE895", "Auto updater for apps", "Finds outdated apps on this laptop and updates them with winget.", "TileBlue", "#FF2F80ED", "#FF56CCF2", Gate(StoreFeature.AppUpdater, AppUpdates_Click)),
-            new UtilItem("\uE950", "Auto updater for drivers", "Sets up your graphics card, keyboard, mouse and headset apps step by step.", "TileTeal", "#FF11998E", "#FF38EF7D", Gate(StoreFeature.DriverTools, DriverUpdates_Click)),
+            new UtilItem("\uE950", "Auto updater for drivers", StoreEdition.IsStore ? "Reads your drivers and shows where newer ones come from." : "Sets up your graphics card, keyboard, mouse and headset apps step by step.", "TileTeal", "#FF11998E", "#FF38EF7D", Gate(StoreFeature.DriverScan, DriverUpdates_Click)),
             new UtilItem("\uE823", "Automatic updates", "Optional. Updates apps and drivers and cleans junk by itself. Off until you turn it on.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", Gate(StoreFeature.AutoUpdates, AutoUpdates_Click)),
         }),
         ("Tidy up", new[]
@@ -36,6 +47,15 @@ public sealed partial class MainWindow
             new UtilItem("\uE73E", "Allow Folder Sync on this laptop", "Let the other laptop sync with one folder here.", "TileGreen", "#FF16A34A", "#FF4ADE80", AllowSync_Click),
             new UtilItem("\uE78C", "Back up to an external drive", "Copies your important folders to a USB drive.", "TileGreen", "#FF16A34A", "#FF4ADE80", DriveBackup_Click),
             new UtilItem("\uE777", "Restore a backup", "Brings files back from an earlier backup.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", BackupRestore_Click),
+        }),
+        ("Drives and disks", new[]   // after the first 8 tools on purpose: the first-run step shows only those
+        {
+            new UtilItem("\uEDA2", "Disks and drives", "Shows your disks and drives. Makes a drive smaller or adds a new one, after a preview.", "TileGreen", "#FF16A34A", "#FF4ADE80", Gate(StoreFeature.DiskInfo, DiskTools_Click)),
+            new UtilItem("\uE708", "Hibernation", "Shows if hibernation is on and how much space its file takes. Turns it on or off, after a preview.", "TileViolet", "#FF7A4DFF", "#FFB28DFF", Gate(StoreFeature.Hibernation, Hibernation_Click)),
+        }),
+        ("Connection", new[]
+        {
+            new UtilItem("\uE72E", "Windows Firewall", "Shows if Windows Firewall lets other devices reach Move It. Allows Move It on your local network, or removes its rules, after a preview.", "TileBlue", "#FF2F80ED", "#FF56CCF2", Gate(StoreFeature.FirewallRule, FirewallTool_Click)),
         }),
         ("Local Chat", new[]   // last on purpose: the first-run step shows only the first 8 tools
         {

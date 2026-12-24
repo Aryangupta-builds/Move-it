@@ -102,12 +102,13 @@ object WebChat {
 
     // ---- how long it runs, and the internet side ----
     @Volatile var stopAt = 0L              // when the chat ends by itself; 0 = until the person stops it
-    @Volatile var globalWanted = false     // the internet link is switched on
-    @Volatile var globalState = 0          // 0 off, 1 connecting, 2 ready, 3 failed
-    @Volatile var globalNote: String? = null
+    private val gl = GlobalLinkState()      // the state of the internet link (GlobalLinkStateTest)
+    val globalWanted: Boolean get() = gl.wanted   // the internet link is switched on
+    val globalState: Int get() = gl.state         // 0 off, 1 connecting, 2 ready, 3 failed
+    val globalNote: String? get() = gl.note       // the plain reason when it failed
+    /** what the tunnel is doing right now, for the "Going global..." line */
+    fun globalStep(): String = LinkTunnel.step
     @Volatile private var publicUrl: String? = null
-    @Volatile private var retryAt = 0L
-    @Volatile private var failures = 0
     @Volatile private var tunnel: LinkTunnel? = null
 
     val running: Boolean get() = server != null
@@ -171,23 +172,24 @@ object WebChat {
     @Synchronized fun startGlobal() {
         asker = ""; denied = false
         val s = server ?: return
-        if (globalWanted && (globalState == 1 || globalState == 2)) return   // a second tap must not kill the tunnel being made
-        globalWanted = true
+        if (!gl.begin()) return   // a second tap must not kill the tunnel being made
         try { tunnel?.stop() } catch (e: Exception) { }
-        globalState = 1; publicUrl = null; globalNote = null
+        publicUrl = null
         val t = LinkTunnel(s.localPort) { url, err ->
-            publicUrl = url; globalNote = err; globalState = if (url != null) 2 else 3
-            if (url != null) failures = 0
-            else { failures++; retryAt = System.currentTimeMillis() + minOf(60_000L, 5_000L shl minOf(failures - 1, 4)) }   // 5, 10, 20, 40, then 60 s
+            publicUrl = url
+            gl.onResult(url, err)   // 5, 10, 20, 40, then 60 s before the next try
         }
         tunnel = t; t.start()
     }
+
+    /** the Retry button: tries at once instead of waiting */
+    fun retryGlobal() { gl.retryNow(); startGlobal() }
 
     /** called every few seconds by [WebChatService]: ends the chat when its time is up, and makes the internet link again if it dropped */
     fun tick() {
         if (server == null) return
         if (stopAt != 0L && System.currentTimeMillis() >= stopAt) { stop(); return }
-        if (globalWanted && globalState == 3 && System.currentTimeMillis() >= retryAt) startGlobal()
+        if (gl.retryDue()) startGlobal()
         live()
     }
 
@@ -200,7 +202,7 @@ object WebChat {
         val oldTunnel = tunnel
         Thread { try { Thread.sleep(6000) } catch (e: InterruptedException) { }; try { oldTunnel?.stop() } catch (e: Exception) { } }.start()
         server = null; token = ""; tunnel = null; publicUrl = null
-        globalWanted = false; globalState = 0; globalNote = null; stopAt = 0L; asker = ""; denied = false
+        gl.reset(); stopAt = 0L; asker = ""; denied = false
         msgs.clear(); files.clear(); used.clear(); devices.clear()
     }
 
@@ -532,7 +534,7 @@ internal class WebChatScreen(private val a: MainActivity) {
             var shownLinks = ""
             fun links() {
                 val local = WebChat.localLink(); val global = WebChat.globalLink()
-                val sig = "$local|$global|${WebChat.globalState}|${WebChat.globalWanted}"
+                val sig = "$local|$global|${WebChat.globalState}|${WebChat.globalWanted}|" + (if (WebChat.globalState == 1) WebChat.globalStep() else "")
                 if (sig == shownLinks) return
                 shownLinks = sig; linkBox.removeAllViews()
                 fun note(t: String, colour: Int) = linkBox.addView(a.label(t, 13f, colour).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 12))
@@ -550,8 +552,10 @@ internal class WebChatScreen(private val a: MainActivity) {
                     } catch (e: Exception) { }
                 }
                 if (WebChat.globalWanted && global == null) {
-                    if (WebChat.globalState == 3) note("Could not reach the internet relay" + (WebChat.globalNote?.let { " ($it)" } ?: "") + ". Trying again." + (if (local != null) " This code works on this Wi-Fi." else ""), Theme.err)
-                    else note("Going global\u2026" + (if (local != null) " For now this code works on this Wi-Fi only." else ""), Theme.grey)
+                    if (WebChat.globalState == 3) {
+                        note("Could not go global" + (WebChat.globalNote?.let { ": $it" } ?: "") + ". It tries again by itself." + (if (local != null) " This code works on this Wi-Fi." else ""), Theme.err)
+                        linkBox.addView(a.ghostButton("Try again now") { WebChat.retryGlobal(); links() }, a.lp(top = 8))
+                    } else note("Going global\u2026 " + WebChat.globalStep() + (if (local != null) " For now this code works on this Wi-Fi only." else ""), Theme.grey)
                 }
                 if (main != null) {
                     linkBox.addView(a.label(main, 12f, Theme.grey).apply { gravity = android.view.Gravity.CENTER; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }, a.lp(top = 12))
@@ -559,6 +563,10 @@ internal class WebChatScreen(private val a: MainActivity) {
                     row.addView(a.ghostButton("Copy link") { copy(main) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
                     row.addView(a.primaryButton("Share") { share(main) }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
                     linkBox.addView(row, a.lp(top = 8))
+                    if (global != null && local != null) {   // the Wi-Fi link stays as a second, labelled choice
+                        linkBox.addView(a.label("Same Wi-Fi only", 12f, Theme.grey).apply { gravity = android.view.Gravity.CENTER }, a.lp(top = 16))
+                        linkBox.addView(a.ghostButton("Copy Wi-Fi link") { copy(local) }, a.lp(top = 6))
+                    }
                 } else if (!WebChat.globalWanted) note("This phone is not on a network right now.", Theme.err)
             }
 
@@ -569,7 +577,7 @@ internal class WebChatScreen(private val a: MainActivity) {
                 else WebChat.startGlobal()
             }
             val room = WebChatRoom(a, { attachSheet(it) }, { save(it) }, { roomCorner() })
-            goGlobal.setOnClickListener { if (!WebChat.globalWanted) { WebChat.startGlobal(); links() } }
+            goGlobal.setOnClickListener { if (!WebChat.globalWanted) { WebChat.startGlobal(); links() } else if (WebChat.globalState == 3) { WebChat.retryGlobal(); links() } }
             line.setOnClickListener { if (WebChat.connected().isNotEmpty() || WebChat.live().isNotEmpty()) room.show() }
             val seenDevices = HashSet<Int>()
             var prompted = false
@@ -579,7 +587,7 @@ internal class WebChatScreen(private val a: MainActivity) {
                 val left = WebChat.timeLeftMs()
                 val canOpen = ids.isNotEmpty() || WebChat.live().isNotEmpty()
                 line.text = devices + "  \u2022  " + (if (left == Long.MAX_VALUE) "on until you stop it" else fmt(left) + " left") + (if (canOpen) "  \u2022  Open chat \u203A" else "")
-                goGlobal.text = if (!WebChat.globalWanted) "Go global" else when (WebChat.globalState) { 2 -> "Global \u2713"; 3 -> "Retrying\u2026"; else -> "Going global\u2026" }
+                goGlobal.text = if (!WebChat.globalWanted) "Go global" else when (WebChat.globalState) { 2 -> "Global \u2713"; 3 -> "Try again"; else -> "Going global\u2026" }
                 links()
                 if (WebChat.asker.isEmpty()) prompted = false
                 else if (!prompted) {

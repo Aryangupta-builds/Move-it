@@ -95,7 +95,7 @@ public sealed partial class MainWindow
     {
         var box = new ComboBox { MinWidth = 260, SelectedIndex = 0 };
         foreach (var t in targets) box.Items.Add(string.IsNullOrWhiteSpace(t.Nickname) ? t.Name : t.Nickname);
-        var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), Title = "Send clipboard to", Content = box, PrimaryButtonText = "Send", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+        var r = await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), Title = "Send clipboard to", Content = box, PrimaryButtonText = "Send", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
         return r == ContentDialogResult.Primary && box.SelectedIndex >= 0 ? targets[box.SelectedIndex] : null;
     }
 

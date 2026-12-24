@@ -115,7 +115,7 @@ public sealed partial class MainWindow
     Button ChatFileButton(string text, Func<Task> act)
     {
         var b = new Button { Content = text, Style = ChatRes("MiButton") };
-        b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("File", ex.Message); } };
+        b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("File", Plain.Why(ex)); } };
         return b;
     }
 
@@ -136,7 +136,7 @@ public sealed partial class MainWindow
         try
         {
             var combo = new ComboBox { ItemsSource = items, SelectedIndex = selected, HorizontalAlignment = HorizontalAlignment.Stretch };
-            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = title, Content = combo, PrimaryButtonText = "OK", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = title, Content = combo, PrimaryButtonText = "OK", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             return r == ContentDialogResult.Primary ? combo.SelectedIndex : -1;
         }
         finally { dialogOpen = false; }
@@ -208,7 +208,7 @@ public sealed partial class MainWindow
         });
         card.AllowDrop = true;
         card.DragOver += (_, e) => { if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
-        card.Drop += async (_, e) => { try { await OfferChatItems(d.Id, e.DataView); } catch (Exception ex) { await Msg("File not sent", ex.Message); } };
+        card.Drop += async (_, e) => { try { await OfferChatItems(d.Id, e.DataView); } catch (Exception ex) { await Msg("File not sent", Plain.Why(ex)); } };
         card.Children.Add(list); card.Children.Add(row); card.Children.Add(hosting);
         DrawChatFiles(d.Id);
     }
@@ -415,7 +415,7 @@ public sealed partial class MainWindow
         {
             var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 16 }, Width = size, Height = size, Padding = new Thickness(0), CornerRadius = new CornerRadius(size / 2), Background = fill == 0 ? clear : new SolidColorBrush(Windows.UI.Color.FromArgb(fill, 255, 255, 255)), Foreground = white, BorderThickness = new Thickness(0) };
             AutomationProperties.SetName(b, name); ToolTipService.SetToolTip(b, name);
-            b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("File", ex.Message); } };
+            b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("File", Plain.Why(ex)); } };
             return b;
         }
 
@@ -466,7 +466,7 @@ public sealed partial class MainWindow
             if (document)
             {
                 var go = new Button { Content = "Open the whole file", CornerRadius = new CornerRadius(20), Padding = new Thickness(18, 8, 18, 8), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 6), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x33, 255, 255, 255)), Foreground = white, BorderThickness = new Thickness(0) };
-                var shown = cur; go.Click += async (_, _) => { try { await ChatOpenFile(shown); } catch (Exception ex) { await Msg("File", ex.Message); } };
+                var shown = cur; go.Click += async (_, _) => { try { await ChatOpenFile(shown); } catch (Exception ex) { await Msg("File", Plain.Why(ex)); } };
                 host.Children.Add(go); img.Margin = new Thickness(0, 0, 0, 48);
             }
             return host;
@@ -496,7 +496,7 @@ public sealed partial class MainWindow
             if (ChatIsImage(row.Name))
             {
                 BitmapImage? bi = null;
-                try { bi = await ChatBitmapFrom(await Task.Run(() => File.ReadAllBytes(path)), 2400); } catch (Exception ex) { await Msg("Picture", ex.Message); }
+                try { bi = await ChatBitmapFrom(await Task.Run(() => File.ReadAllBytes(path)), 2400); } catch (Exception ex) { await Msg("Picture", Plain.Why(ex)); }
                 if (!ReferenceEquals(cur, row)) return;   // the person stepped on while it loaded
                 if (bi == null) { stage.Children.Add(new TextBlock { Text = "This picture could not be shown.", Foreground = soft, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }); return; }
                 stage.Children.Add(ZoomHost(bi, "Picture " + row.Name, false));
@@ -531,7 +531,7 @@ public sealed partial class MainWindow
             Content = text, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 5, 12, 5), MinHeight = 0,
             Background = mine ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x26, 0, 0, 0)) : ChatPChip, Foreground = ChatPAccent, BorderThickness = new Thickness(0)
         };
-        b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("File", ex.Message); } };
+        b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("File", Plain.Why(ex)); } };
         return b;
     }
 
@@ -562,7 +562,7 @@ public sealed partial class MainWindow
             var open = new Button { Content = frame, Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Left };
             AutomationProperties.SetName(open, "Picture " + r.Name + ". Press to open it large.");
             ToolTipService.SetToolTip(open, r.Name);
-            open.Click += async (_, _) => { try { await ShowChatPicture(r); } catch (Exception ex) { await Msg("Picture", ex.Message); } };
+            open.Click += async (_, _) => { try { await ShowChatPicture(r); } catch (Exception ex) { await Msg("Picture", Plain.Why(ex)); } };
             stack.Children.Add(open);
         }
         else
@@ -573,7 +573,7 @@ public sealed partial class MainWindow
                 var pframe = new Border { Width = 260, Height = 150, CornerRadius = new CornerRadius(10), Background = new ImageBrush { ImageSource = r.Preview, Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top } };
                 var pbtn = new Button { Content = pframe, Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), CornerRadius = new CornerRadius(10), HorizontalAlignment = HorizontalAlignment.Left };
                 AutomationProperties.SetName(pbtn, "Preview of " + r.Name + ". Press to open the file.");
-                pbtn.Click += async (_, _) => { try { await ChatOpenAny(r); } catch (Exception ex) { await Msg("File", ex.Message); } };
+                pbtn.Click += async (_, _) => { try { await ChatOpenAny(r); } catch (Exception ex) { await Msg("File", Plain.Why(ex)); } };
                 if (ChatIsVideo(r.Name))   // a round play mark on the first frame of a video
                 {
                     pbtn.Content = null; var pg = new Grid(); pg.Children.Add(pframe);

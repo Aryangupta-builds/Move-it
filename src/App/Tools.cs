@@ -67,7 +67,7 @@ public sealed partial class MainWindow
         }
         panel.Children.Add(new TextBlock { Text = "Saved passwords, cookies and login sessions: Unsupported (never transferred).", TextWrapping = TextWrapping.Wrap });
         dialogOpen = true;
-        try { await new ContentDialog { Title = "Account setup", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel }, CloseButtonText = "Save and close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); }
+        try { await new MiDialog { Title = "Account setup", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel }, CloseButtonText = "Save and close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); }
         finally { dialogOpen = false; }
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, JsonSerializer.Serialize(boxes.Where(b => b.Item2.IsChecked == true).Select(b => b.Item1)));

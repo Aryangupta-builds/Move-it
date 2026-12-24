@@ -63,7 +63,7 @@ public sealed partial class MainWindow
         var pill = new Button { Content = inner, Padding = new Thickness(10, 4, 10, 4), MinHeight = 32, CornerRadius = new CornerRadius(16), Background = ChatPChip, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
         var swap = new Button { Content = new FontIcon { Glyph = "\uE8AB", FontSize = 15 }, Width = 36, Height = 36, Padding = new Thickness(0), CornerRadius = new CornerRadius(18), Background = ChatPClear, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
 
-        var menu = new MenuFlyout();
+        var menu = new MiMenu();
         void Build()
         {
             menu.Items.Clear();
@@ -130,7 +130,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
         var btn = new Button { Style = ChatRes("MiButton"), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
         Func<Task>? act = null;
-        btn.Click += async (_, _) => { try { if (act != null) await act(); } catch (Exception ex) { await Msg("Global Chat", ex.Message); } ChatModeRefreshAll(); };
+        btn.Click += async (_, _) => { try { if (act != null) await act(); } catch (Exception ex) { await Msg("Global Chat", Plain.Why(ex)); } ChatModeRefreshAll(); };
         Grid.SetColumn(text, 0); Grid.SetColumn(btn, 1);
         row.Children.Add(text); row.Children.Add(btn);
         host.Child = row;
@@ -162,12 +162,12 @@ public sealed partial class MainWindow
         if (m == ChatLinkMode.Global) { await ChatGoGlobal(peer, render); return; }
         chatLinkNote.Remove(peer);
         try { var err = await ChatEngine.SwapTo(peer, m); if (err != null) chatLinkNote[peer] = err; }
-        catch (Exception ex) { chatLinkNote[peer] = ex.Message; }
+        catch (Exception ex) { chatLinkNote[peer] = Plain.Why(ex); }
         ChatModeRefreshAll();
     }
 
     /// ONE tap: arm Global (when it is off) for the remembered duration and allow this device with the address or relay that is already known, then swap to it.
-    /// Only when nothing is known for this device ONE compact sheet opens (address, relay, Test, Save). A failed connect leaves the chat on what it had and says why under the header.
+    /// When nothing is known for this device ONE plain sentence is shown; the address sheet (address, relay, Test, Save) opens only from its Options... button. A failed connect leaves the chat on what it had and says why under the header.
     async Task ChatGoGlobal(string peer, Action render, bool openAfter = false)
     {
         var d = ChatDevices.Get(peer);
@@ -176,13 +176,18 @@ public sealed partial class MainWindow
         try
         {
             var res = ChatRemote.GoGlobal(peer);
-            if (res == ChatRemote.GoGlobalResult.NeedsSetup && !await ChatGlobalSheet(d)) return;
+            if (res == ChatRemote.GoGlobalResult.NeedsSetup)
+            {
+                // no form in the normal flow: ONE plain sentence; the address sheet is only behind Options...
+                if (!await Confirm("Go Global", "Move It does not know yet how to reach " + ChatProfiles.NameOf(d) + " over the internet. Open Options... to add a way.", "Options...", "OK")) return;
+                if (!await ChatGlobalSheet(d)) return;
+            }
         }
-        catch (Exception ex) { await Msg("Global Chat", ex.Message); return; }
+        catch (Exception ex) { await Msg("Global Chat", Plain.Why(ex)); return; }
         if (openAfter) openChatPeer = peer;
         ChatModeRefreshAll();
         try { var err = await ChatEngine.SwapTo(peer, ChatLinkMode.Global); if (err != null) chatLinkNote[peer] = err; }
-        catch (Exception ex) { chatLinkNote[peer] = ex.Message; }
+        catch (Exception ex) { chatLinkNote[peer] = Plain.Why(ex); }
         ChatModeRefreshAll();
         if (openAfter) render();
     }
@@ -190,7 +195,7 @@ public sealed partial class MainWindow
     async Task ChatTurnOffGlobal(Action render)
     {
         if (!await Confirm("Turn off Global Chat?", "Chats over the internet close now and the allowed devices and the relay are forgotten on this laptop. A remembered address stays only if you chose \"Remember this address\".", "Turn off", "Cancel")) return;
-        try { ChatRemote.SetEnabled(false); } catch (Exception ex) { await Msg("Global Chat", ex.Message); }
+        try { ChatRemote.SetEnabled(false); } catch (Exception ex) { await Msg("Global Chat", Plain.Why(ex)); }
         ChatModeRefreshAll(); render();
     }
 
@@ -221,7 +226,7 @@ public sealed partial class MainWindow
             var remember = new CheckBox { Content = "Remember this address (sealed on this laptop, even after Global is turned off)", IsChecked = ChatRemote.RememberSetup };
             body.Children.Add(tb); body.Children.Add(rb); body.Children.Add(test); body.Children.Add(result); body.Children.Add(remember);
             var ok = false;
-            var dlg = new ContentDialog
+            var dlg = new MiDialog
             {
                 PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), Title = "Go Global", Content = body,
                 PrimaryButtonText = "Turn on and save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
@@ -233,7 +238,7 @@ public sealed partial class MainWindow
                     ChatRemote.ArmWithSetup(d.Id, tb.Text, rb.Text, remember.IsChecked == true);   // all or nothing: on any error nothing stays armed or allowed
                     ok = true;
                 }
-                catch (Exception ex) { result.Text = ex.Message; a.Cancel = true; }   // the sheet stays open with the reason
+                catch (Exception ex) { result.Text = Plain.Why(ex); a.Cancel = true; }   // the sheet stays open with the reason
             };
             await dlg.ShowAsync();
             return ok;
@@ -273,7 +278,7 @@ public sealed partial class MainWindow
                 if (ChatRemote.Enabled) { await ChatTurnOffGlobal(render); return; }
                 ChatRemote.SetEnabled(true, ChatRemote.ArmMinutes);
             }
-            catch (Exception ex) { await Msg("Global Chat", ex.Message); }
+            catch (Exception ex) { await Msg("Global Chat", Plain.Why(ex)); }
             render();
         };
         options.Click += async (_, _) => { await ChatGlobalOptions(); render(); };
@@ -306,7 +311,7 @@ public sealed partial class MainWindow
             x.Click += (_, _) => { pick = d; dlg?.Hide(); };
             list.Children.Add(x);
         }
-        dlg = new ContentDialog { Title = "Global Chat options", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 360 }, CloseButtonText = "Close", XamlRoot = Content.XamlRoot };
+        dlg = new MiDialog { Title = "Global Chat options", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 360 }, CloseButtonText = "Close", XamlRoot = Content.XamlRoot };
         try { await dlg.ShowAsync(); } catch { }
         if (pick != null) await ChatRemoteDialog(pick);
     }

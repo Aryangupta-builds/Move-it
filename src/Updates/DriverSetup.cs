@@ -176,6 +176,25 @@ public static class GearScan
         return res.OrderBy(r => r.App.Key == "intel" ? 1 : 0).ToList();
     }
 
+    /// Store edition: graphics cards from the native device list (vendor number in the hardware id first, the name as the fallback). No PowerShell. Pure (testable).
+    public static List<GearFound> GpusFromInventory(IEnumerable<DeviceDriver> devices)
+    {
+        var res = new List<GearFound>();
+        foreach (var d in devices)
+        {
+            if (!string.Equals(d.Class, "DISPLAY", StringComparison.OrdinalIgnoreCase)) continue;
+            GearApp? app = DriverFacts.VendorOf(d.HardwareIds ?? Array.Empty<string>()) switch { "10DE" => GearCatalog.Nvidia, "1002" => GearCatalog.Amd, "8086" => GearCatalog.Intel, _ => null };
+            if (app == null)
+            {
+                var n = (d.Maker + " " + d.Name).ToLowerInvariant();
+                app = n.Contains("nvidia") || n.Contains("geforce") ? GearCatalog.Nvidia : n.Contains("radeon") || n.Contains("amd") ? GearCatalog.Amd : n.Contains("intel") ? GearCatalog.Intel : null;
+            }
+            if (app == null || res.Any(r => r.App.Key == app.Key)) continue;   // Microsoft Basic Display / remote adapters are skipped
+            res.Add(new GearFound(app, d.Name, d.Version.Length > 0 ? "Driver " + d.Version : ""));
+        }
+        return res.OrderBy(r => r.App.Key == "intel" ? 1 : 0).ToList();
+    }
+
     // keyboards, mice, headsets and other USB gear: vendor number first, then the device name
     public static async Task<List<GearFound>> GearAsync(CancellationToken ct)
     {

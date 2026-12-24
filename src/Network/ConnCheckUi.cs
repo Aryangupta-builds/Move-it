@@ -22,7 +22,7 @@ public sealed partial class MainWindow
         try
         {
             object body = content is string s ? new TextBlock { Text = s, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 } : content;
-            var dlg = new ContentDialog
+            var dlg = new MiDialog
             {
                 Title = title, Content = body,
                 PrimaryButtonText = yes, CloseButtonText = no,
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
                 links = await Task.Run(() => Connections.Detect());
                 wired = await Task.Run(() => WiredStatus.Evaluate(false, null));
             }
-            catch (Exception ex) { if (me == run) stage.Content = ConnMessage("The check could not finish", ex.Message, Check); return; }
+            catch (Exception ex) { if (me == run) stage.Content = ConnMessage("The check could not finish", Plain.Why(ex), Check); return; }
             if (me != run) return;
             stage.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = ConnPage(links, wired, Check) };
         }

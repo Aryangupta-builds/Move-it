@@ -130,7 +130,7 @@ public sealed class DeviceRadar : UserControl
     // the devices without a circle: one menu, the same choice as a circle
     void ShowOverflow()
     {
-        var fly = new MenuFlyout();
+        var fly = new MiMenu();
         foreach (var d in overflow)
         {
             string key = d.Key;

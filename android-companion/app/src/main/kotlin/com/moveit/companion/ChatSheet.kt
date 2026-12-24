@@ -29,6 +29,9 @@ import java.lang.ref.WeakReference
 internal object ChatSheet {
     private val RED = 0xFFE5484D.toInt()
 
+    /** the corner radius of every Android dialog and sheet (the same card look as the Windows flyouts); solid colours, no see-through glass */
+    const val RADIUS_DP = 24
+
     /** one row of a menu: [icon] is a GlyphIcon name (or null), [danger] draws it red */
     class Row(val icon: String?, val label: String, val danger: Boolean = false, val run: () -> Unit) {
         var note: String? = null   // one grey line of explanation under the label
@@ -156,7 +159,7 @@ internal object ChatSheet {
             val anchorView = if (b.popup && wide) anchor() else null
             val shape = GradientDrawable().apply {
                 setColor(Theme.card)
-                val r = a.dp(24).toFloat()
+                val r = a.dp(RADIUS_DP).toFloat()
                 // one radius for all four corners on a tablet, so the shadow takes exactly the same round shape
                 if (wide) cornerRadius = r else cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
                 if (wide) setStroke(a.dp(1), Theme.line)

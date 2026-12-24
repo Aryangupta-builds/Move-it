@@ -47,7 +47,8 @@ public sealed partial class MainWindow
     string SwLine(AppRow r)
     {
         var a = r.App; var note = swNotes.TryGetValue(a.Name, out var n) ? "  [" + n + "]" : "";
-        return $"{SwLabel(r.Status)}  •  {a.Name} {a.Version}{(a.Publisher != "" ? "  (" + a.Publisher + ")" : "")}{(r.Here != "" ? "  — here: " + r.Here : "")}{note}";
+        var type = string.Join(", ", new[] { a.Kind, a.Source }.Where(x => x != ""));
+        return $"{SwLabel(r.Status)}  •  {a.Name} {a.Version}{(a.Publisher != "" ? "  (" + a.Publisher + ")" : "")}{(type != "" ? "  · " + type : "")}{(r.Here != "" ? "  — here: " + r.Here : "")}{note}";
     }
 
     async void SwCheck_Click(object s, RoutedEventArgs e)
@@ -55,6 +56,7 @@ public sealed partial class MainWindow
         var todo = swRows.Where(r => r.Status == AppStatus.ReinstallRequired).Take(20).ToList();
         if (todo.Count == 0) { await Msg("Nothing to check", "No app is marked \"Reinstall required\"."); return; }
         if (!await Confirm("Check the official source?", $"Move It asks winget (official source only) about {todo.Count} app(s). Nothing is installed. This can take about a minute.", "Check", "Cancel")) return;
+        if (!await WingetConsent()) return;
         SwCheckBtn.IsEnabled = false; SwSummary.Text = "Asking winget…";
         try
         {
@@ -81,6 +83,6 @@ public sealed partial class MainWindow
             await File.WriteAllLinesAsync(f, new[] { "Move It software migration list", SoftwareInventory.Summary(swRows), "" }.Concat(swRows.Select(SwLine)));
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(f) { UseShellExecute = true });
         }
-        catch (Exception ex) { await Msg("Could not save", ex.Message); }
+        catch (Exception ex) { await Msg("Could not save", Plain.Why(ex)); }
     }
 }

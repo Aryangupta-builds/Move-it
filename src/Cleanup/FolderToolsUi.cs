@@ -64,7 +64,7 @@ public sealed partial class MainWindow
                 if (FolderIcons.Current(f) == null) { var d0 = FolderIcons.Presets[0]; FolderIcons.Apply(f, FolderIcons.PresetIco(d0), d0.Id); status.Text = "This folder now has the default Move It icon. You can pick another one on the right."; }
                 else status.Text = "This folder has a Move It icon (" + FolderIcons.Current(f) + ").";
             }
-            catch (Exception ex) { status.Text = "Could not set the default icon: " + ex.Message; }
+            catch (Exception ex) { status.Text = "Could not set the default icon: " + Plain.Why(ex); }
             opts = FolderOrganizer.SavedChoice(f) ?? new OrgOptions();
             settingAuto = true; auto.IsOn = FolderAuto.IsOn(f); settingAuto = false;
             Refresh();
@@ -90,7 +90,7 @@ public sealed partial class MainWindow
             toolAsk = true;
             try
             {
-                var r = await new ContentDialog { Title = "This folder already has sub-folders", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = body, MaxHeight = 460 }, PrimaryButtonText = "Continue", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+                var r = await new MiDialog { Title = "This folder already has sub-folders", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = body, MaxHeight = 460 }, PrimaryButtonText = "Continue", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
                 if (r != ContentDialogResult.Primary) return false;
                 bool sub = q1.SelectedIndex == 1;
                 opts = new OrgOptions(sub, !sub ? "keep" : q2.SelectedIndex == 1 ? "merge" : q2.SelectedIndex == 2 ? "ask" : "keep");
@@ -120,7 +120,7 @@ public sealed partial class MainWindow
                 }
                 previewText.Text = sb.ToString(); status.Text = "";
             }
-            catch (Exception ex) { status.Text = ex.Message; }
+            catch (Exception ex) { status.Text = Plain.Why(ex); }
         };
         apply.Click += async (_, _) =>
         {
@@ -173,7 +173,7 @@ public sealed partial class MainWindow
                     status.Text = "Background sorting is off for this folder.";
                 }
             }
-            catch (Exception ex) { status.Text = ex.Message; }
+            catch (Exception ex) { status.Text = Plain.Why(ex); }
         };
 
         foreach (var pr in FolderIcons.Presets.Where(p => p.Id != "sync"))   // the purple Sync icon is reserved for Folder Sync (set automatically on synced folders)
@@ -185,7 +185,7 @@ public sealed partial class MainWindow
             {
                 if (!Ready()) return;
                 try { FolderIcons.Apply(folder!, FolderIcons.PresetIco(preset), preset.Id); status.Text = $"The folder now has the {preset.Name} icon. Windows may take a moment to show it."; }
-                catch (Exception ex) { status.Text = "Could not change the icon: " + ex.Message; }
+                catch (Exception ex) { status.Text = "Could not change the icon: " + Plain.Why(ex); }
             };
             tiles.Children.Add(b);
         }
@@ -201,13 +201,13 @@ public sealed partial class MainWindow
                 FolderIcons.Apply(folder!, await FolderIcons.CustomIco(file.Path), "custom");
                 status.Text = "Your picture is now the folder icon.";
             }
-            catch (Exception ex) { status.Text = "Could not use this picture: " + ex.Message; }
+            catch (Exception ex) { status.Text = "Could not use this picture: " + Plain.Why(ex); }
         };
         tiles.Children.Add(plus);
         reset.Click += (_, _) =>
         {
             if (!Ready()) return;
-            try { FolderIcons.Reset(folder!); status.Text = "The normal folder icon is back."; } catch (Exception ex) { status.Text = ex.Message; }
+            try { FolderIcons.Reset(folder!); status.Text = "The normal folder icon is back."; } catch (Exception ex) { status.Text = Plain.Why(ex); }
         };
 
         // Two cards that fill the window: LEFT = 1 pick the folder and sort its files, RIGHT = 2 the folder icon and the folders Move It keeps sorted.
@@ -248,6 +248,7 @@ public sealed partial class MainWindow
         Grid.SetRow(keptScroll, 1); rightGrid.Children.Add(SoftCard(iconBox)); rightGrid.Children.Add(keptScroll);
         var panel = TwoColPage(leftCard, rightGrid, 1, 1);
 
+        if (organizeStart != null) { var first = organizeStart; organizeStart = null; if (Directory.Exists(first)) SetFolder(first); }   // from "Organize this folder" in File Explorer: only chooses the folder; nothing moves until Preview and "Sort now"
         dialogOpen = true;
         try { await ShowToolPage("Organize a folder and its icon", panel); }
         finally { dialogOpen = false; }

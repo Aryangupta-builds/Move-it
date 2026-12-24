@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         dialogOpen = true;
         try
         {
-            var r = await new ContentDialog { Title = "Transfer report", Content = panel, CloseButtonText = "Close", SecondaryButtonText = "Open folder", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new MiDialog { Title = "Transfer report", Content = panel, CloseButtonText = "Close", SecondaryButtonText = "Open folder", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             if (r == ContentDialogResult.Secondary)
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ReportStore.Folder) { UseShellExecute = true });
         }

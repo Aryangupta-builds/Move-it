@@ -32,7 +32,7 @@ public sealed partial class MainWindow
     {
         rxWhereLoading = true; RxWhere.SelectedIndex = rxAnywhere ? 1 : 0; RxWhere.Visibility = Visibility.Visible; rxWhereLoading = false;
         if (!rxAnywhere) { ShowQr($"http://{Net.LocalIp()}:{WebShare.Port}/?c={code}"); return; }
-        if (!QuickTunnel.Available) { rxAnywhere = false; DispatcherQueue.TryEnqueue(() => { StartReceiving(true); RxStatus.Text = "The internet tunnel program is not inside this copy of Move It. I switched back to Same Wi-Fi."; }); return; }
+        if (!QuickTunnel.Available) { rxAnywhere = false; DispatcherQueue.TryEnqueue(() => { StartReceiving(true); RxStatus.Text = QuickTunnel.UnavailableReason + " I switched back to Same Wi-Fi."; }); return; }
         RxStatus.Text = "Opening a secure link…";
         var t = new QuickTunnel(); rxTunnel = t; int gen = rxGen;
         t.Ready = url => DispatcherQueue.TryEnqueue(() => { if (gen != rxGen || rxTunnel != t) return; ShowQr(url + "/?c=" + code, null); RxStatus.Text = "Anyone with this link can ask to send files. I ask you before anything is saved."; });
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
     {
         RxDiagBtn.IsEnabled = false;
         try { var text = await NetDiag.RunAsync(WebShare.Port, rxAnywhere, LinkShare.NormalizeWorker(LinkShare.DefaultWorker)); await Msg("Why is it not working?", text); }
-        catch (Exception ex) { await Msg("Why is it not working?", "The check itself failed: " + ex.Message); }
+        catch (Exception ex) { await Msg("Why is it not working?", "The check itself failed: " + Plain.Why(ex)); }
         finally { RxDiagBtn.IsEnabled = true; }
     }
 

@@ -35,33 +35,37 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v5
         with: { gradle-version: '8.7' }
-      # Two flavors of the same app: "full" (sideloaded, every migration feature) and "store" (Google Play, no restricted permissions)
       # The debug APKs are for TESTING ONLY (signed with a throw-away debug key of the runner). They are never committed and never attached to a release.
-      - name: Build debug APKs (full + store, test only)
-        working-directory: android-companion
-        run: gradle assembleFullDebug assembleStoreDebug --no-daemon --stacktrace
-      - name: Unit tests (full + store)
-        working-directory: android-companion
-        run: gradle testFullDebugUnitTest testStoreDebugUnitTest --no-daemon --stacktrace
-      # The store build must never ask for a permission Google Play restricts, and the full build must keep all of them.
-      # The rules live in tools/android_checks.py (one list, unit-tested in tools/test_android_checks.py).
-      - name: Check the merged manifests (store has no restricted permissions, full keeps them)
+      # cloudflared is the fast, reliable way for Web Chat "Go global". Without libcloudflared.so in the APK only the free SSH tunnel services are tried.
+      # It is built from the pinned source (tools/cloudflared.pin). While the pin says UNSET this step only warns.
+      - name: Build cloudflared for Android arm64 (when pinned)
         run: |
-          store=$(find android-companion/app/build/intermediates -path '*merged_manifest*' -path '*storeDebug*' -name AndroidManifest.xml | head -n1)
-          full=$(find android-companion/app/build/intermediates -path '*merged_manifest*' -path '*fullDebug*' -name AndroidManifest.xml | head -n1)
-          echo "store manifest: $store"; echo "full manifest: $full"
-          test -n "$store" && test -n "$full" || { echo "::error::merged manifest not found"; exit 1; }
-          python3 tools/android_checks.py manifests "$store" "$full"
-      - name: Python checks (Android release rules, versionCode floor)
+          if grep -q '^CLOUDFLARED_VERSION=UNSET' tools/cloudflared.pin || grep -q '^CLOUDFLARED_ANDROID_COMMIT=UNSET' tools/cloudflared.pin; then
+            echo "::warning::cloudflared is not pinned (tools/cloudflared.pin): this APK has no libcloudflared.so, so Web Chat Go global uses the SSH tunnel services only."
+          else
+            bash tools/build-cloudflared-android.sh
+          fi
+      # The debug APK is for TESTING ONLY (signed with a throw-away debug key of the runner). It is never committed and never attached to a release.
+      - name: Build debug APK (test only)
+        working-directory: android-companion
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Unit tests
+        working-directory: android-companion
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+      # Move It for Android is one build (the APK on GitHub Releases): the merged manifest must keep every migration permission.
+      # The rules live in tools/android_checks.py (unit-tested in tools/test_android_checks.py).
+      - name: Check the merged manifest (every migration permission is there)
+        run: |
+          manifest=$(find android-companion/app/build/intermediates -path '*merged_manifest*' -path '*ebug*' -name AndroidManifest.xml | head -n1)
+          echo "manifest: $manifest"
+          test -n "$manifest" || { echo "::error::merged manifest not found"; exit 1; }
+          python3 tools/android_checks.py manifest "$manifest"
+      - name: Python checks (Android release rules, versionCode floor, one build)
         run: |
           python3 -m unittest discover -s tools -p "test_android_checks.py" -v
           python3 tools/android_checks.py versioncode
-      # Google Play needs targetSdk 36 for new apps and updates since 2026-08-31. Only a warning until the app is moved to API 36 and tested
-      # (see docs/store/PLAY_DATA_SAFETY.md, "Blocking items"); then change this line to: python3 tools/android_checks.py targetsdk --require
-      - name: Google Play target API level
-        run: python3 tools/android_checks.py targetsdk
       # Only when the release secrets exist. This is the ONLY APK people are given (GitHub Release asset MoveIt-Companion.apk). Nothing is committed to the repository.
-      - name: Build signed release (full APK + store bundle)
+      - name: Build signed release APK
         if: env.KEYSTORE_B64 != ''
         working-directory: android-companion
         env:
@@ -70,32 +74,20 @@ jobs:
           MOVEIT_KEY_PASSWORD: ${{ secrets.MOVEIT_KEY_PASSWORD }}
         run: |
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          MOVEIT_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" gradle assembleFullRelease bundleStoreRelease --no-daemon --stacktrace
+          MOVEIT_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" gradle assembleRelease --no-daemon --stacktrace
           rm -f "$RUNNER_TEMP/release.jks"
       - name: Check the release APK is signed
         if: env.KEYSTORE_B64 != ''
         run: |
-          apk=android-companion/app/build/outputs/apk/full/release/app-full-release.apk
-          test -f "$apk" || { echo "::error::the signed release APK was not built (is it app-full-release-unsigned.apk?)"; exit 1; }
+          apk=android-companion/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk" || { echo "::error::the signed release APK was not built (is it app-release-unsigned.apk?)"; exit 1; }
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
           "$apksigner" verify --verbose --print-certs "$apk" | tee apk-certs.txt || { echo "::error::apksigner could not verify the release APK"; exit 1; }
           python3 tools/android_checks.py apksigner apk-certs.txt
-          aab=android-companion/app/build/outputs/bundle/storeRelease/app-store-release.aab
-          test -f "$aab" || { echo "::error::the store app bundle was not built"; exit 1; }
-          jarsigner -verify "$aab" | tee aab-verify.txt
-          grep -q "jar verified" aab-verify.txt || { echo "::error::the app bundle signature does not verify"; exit 1; }
-          keytool -printcert -jarfile "$aab" | tee aab-certs.txt
-          if grep -qi "Android Debug" aab-certs.txt; then echo "::error::the app bundle is signed with the Android DEBUG key"; exit 1; fi
           mkdir -p release-out && cp "$apk" release-out/MoveIt-Companion.apk
       - uses: actions/upload-artifact@v6
         if: env.KEYSTORE_B64 != ''
         with: { name: MoveIt-Companion-release, path: release-out/MoveIt-Companion.apk }
-      # the Google Play upload file (an app bundle)
+      # test only: never give this to anyone
       - uses: actions/upload-artifact@v6
-        if: env.KEYSTORE_B64 != ''
-        with: { name: MoveIt-Companion-store-release.aab, path: android-companion/app/build/outputs/bundle/storeRelease/app-store-release.aab }
-      # test only: never give these to anyone
-      - uses: actions/upload-artifact@v6
-        with: { name: TEST-ONLY-MoveIt-Companion-full-debug.apk, path: android-companion/app/build/outputs/apk/full/debug/app-full-debug.apk }
-      - uses: actions/upload-artifact@v6
-        with: { name: TEST-ONLY-MoveIt-Companion-store-debug.apk, path: android-companion/app/build/outputs/apk/store/debug/app-store-debug.apk }
+        with: { name: TEST-ONLY-MoveIt-Companion-debug.apk, path: android-companion/app/build/outputs/apk/debug/app-debug.apk }

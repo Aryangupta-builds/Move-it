@@ -15,27 +15,14 @@ namespace MoveIt;
 // Nothing is installed without a button press; agreements are never auto-accepted.
 public sealed partial class MainWindow
 {
-    sealed record AppUpd(string Name, string Id, string Version, string Available);
+    sealed record AppUpd(string Name, string Id, string Version, string Available)
+    {
+        public VersionOrder Order => AppVersion.Compare(Version, Available);   // only Newer is a clear update; the rest is shown as "unclear"
+    }
+    static string VerText(AppUpd a) => VerText(a) + (a.Order == VersionOrder.Newer ? "" : "  (version check unclear)");
 
     // ---------- parsing 'winget upgrade' ----------
-    static List<AppUpd> ParseWinget(string output)
-    {
-        var rows = new List<AppUpd>();
-        var lines = output.Replace("\r", "").Split('\n');
-        int h = Array.FindIndex(lines, l => l.Contains(" Id ") && l.Contains("Version") && l.Contains("Available"));
-        if (h < 0) return rows;
-        var head = lines[h];
-        int idI = head.IndexOf(" Id ") + 1, verI = head.IndexOf("Version"), avI = head.IndexOf("Available"), srcI = head.IndexOf("Source");
-        for (int i = h + 2; i < lines.Length; i++)
-        {
-            var l = lines[i];
-            if (l.Trim().Length == 0 || l.Length <= avI || Regex.IsMatch(l.Trim(), @"^\d+ upgrades? available", RegexOptions.IgnoreCase)) break;
-            string Cut(int a, int b) { int end = (b < 0 || b > l.Length) ? l.Length : b; return a >= end ? "" : l.Substring(a, end - a).Trim(); }
-            var u = new AppUpd(Cut(0, idI), Cut(idI, verI), Cut(verI, avI), Cut(avI, srcI));
-            if (u.Id.Length > 0 && Regex.IsMatch(u.Id, @"^[A-Za-z0-9][A-Za-z0-9._+\-]*$")) rows.Add(u);
-        }
-        return rows;
-    }
+    static List<AppUpd> ParseWinget(string output) => AppUpdateScan.Parse(output).Rows.Select(r => new AppUpd(r.Name, r.Id, r.Version, r.Available)).ToList();
 
     // the app's real icon when Windows knows it, otherwise a coloured tile with its first letter
     UIElement AppIcon(AppUpd a)
@@ -118,6 +105,7 @@ public sealed partial class MainWindow
 
     async Task<bool> EnsureWingetTerms()
     {
+        if (StoreEdition.IsStore && !await WingetConsent()) return false;   // Store edition: winget is asked about only after this agreement
         if (wingetTermsOk) return true;
         if (!await AskOnToolPage("Install apps and updates with winget?", "winget will download and install apps and updates from its official source. By continuing you accept the package licence terms shown by each publisher. Windows may ask for permission during an install. Continue?", "Continue", "Cancel")) return false;
         wingetTermsOk = true; return true;
@@ -272,22 +260,74 @@ public sealed partial class MainWindow
             var top = newest.OrderByDescending(x => x).Take(3).Select(x => x.Substring(x.IndexOf('|') + 1));
             return $"{count} file(s), {total} bytes. Newest: " + (count == 0 ? "-" : string.Join("; ", top));
         }
-        catch (Exception ex) { return "folder not readable: " + ex.Message; }
+        catch (Exception ex) { return "folder not readable: " + Plain.Why(ex); }
     }
 
     /// <summary>Runs "winget upgrade" (or "winget install" when install is true) for one package in the background. report(text, fraction): fraction 0..1 while a real percentage is known, otherwise null.
     /// Throws OperationCanceledException when ct is cancelled (the process tree is killed), Win32Exception when winget is not installed.</summary>
-    static async Task<(bool Ok, string Message)> RunWingetUpdate(string id, CancellationToken ct, Action<string, double?> report, bool install = false)
+    static async Task<(bool Ok, string Message)> RunWingetUpdate(string id, CancellationToken ct, Action<string, double?> report, bool install = false, string? available = null)
     {
-        var psi = new ProcessStartInfo(WingetExe())
+        var result = await RunWingetHidden(id, ct, report, install);   // both editions: no setup window per app
+        if (!install && available != null && result.Ok && result.Message == "Updated")
         {
-            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
-            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
+            report("Checking the new version...", null);
+            result = await VerifyUpdated(id, available, ct);   // "Updated" is only said when the installed version is read back
+        }
+        AddUpdateHistory(id, result.Message, available);
+        return result;
+    }
+
+    // winget said "done". Read the installed version back: only a version at least as new as the offered one counts as updated.
+    static async Task<(bool Ok, string Message)> VerifyUpdated(string id, string available, CancellationToken ct)
+    {
+        var r = await Winget.RunAsync(new[] { "list", "--id", id, "--exact", "--accept-source-agreements" }, TimeSpan.FromSeconds(45), ct);
+        var now = r.Code == 0 ? AppUpdateScan.ListedVersion(r.Text, id) : null;
+        UpdLog($"verify update {id}: installed now = {now ?? "not readable"}, offered = {available}");
+        return AppUpdateScan.Verify(now, available) switch
+        {
+            UpdateCheck.Confirmed => (true, "Updated"),
+            UpdateCheck.StillOld => (false, $"winget said it finished, but the app still shows version {now}. Close the app, then press Try again, or restart Windows."),
+            _ => (true, "Finished, but Move It could not confirm the new version. Open the app to check.")
         };
+    }
+
+    static string UpdateHistoryFile => Path.Combine(ReportStore.Folder, "app-update-history.txt");
+
+    static void AddUpdateHistory(string id, string result, string? available = null)
+    {
+        try
+        {
+            Directory.CreateDirectory(ReportStore.Folder);
+            lock (logGate)
+            {
+                File.AppendAllText(UpdateHistoryFile, $"{DateTime.Now:yyyy-MM-dd HH:mm}  |  {id}  |  {(available != null ? "to " + available + "  |  " : "")}{result}{Environment.NewLine}");
+                var all = File.ReadAllLines(UpdateHistoryFile);
+                if (all.Length > 1500) File.WriteAllLines(UpdateHistoryFile, AppUpdateScan.TrimHistory(all, 1000));   // the file never grows without end
+            }
+        }
+        catch { }
+    }
+
+    // under the list: what happened before, and (Store edition) Microsoft Store's own update page for Store apps
+    UIElement UpdateLinks()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center };
+        var history = new HyperlinkButton { Content = "Update history", Padding = new Thickness(0) };
+        history.Click += async (_, _) =>
+        {
+            if (!File.Exists(UpdateHistoryFile)) { await Msg("Update history", "No update has been run from Move It yet."); return; }
+            try { Process.Start(new ProcessStartInfo(UpdateHistoryFile) { UseShellExecute = true }); } catch (Exception ex) { await Msg("Update history", Plain.Why(ex)); }
+        };
+        row.Children.Add(history);
+        row.Children.Add(new HyperlinkButton { Content = "Microsoft Store app updates", NavigateUri = new Uri("ms-windows-store://downloadsandupdates"), Padding = new Thickness(0) });   // Store apps are not in winget's list: the Store updates them
+        return row;
+    }
+
+    static async Task<(bool Ok, string Message)> RunWingetHidden(string id, CancellationToken ct, Action<string, double?> report, bool install)
+    {
         // --accept-package-agreements is only passed after the user pressed "Continue" in EnsureWingetTerms
         string wlog = Path.Combine(Path.GetTempPath(), "moveit-winget-" + Guid.NewGuid().ToString("N") + ".log");   // winget's own log: its tail goes to update-log.txt when something goes wrong
-        foreach (var x in new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements", "--log", wlog }) psi.ArgumentList.Add(x);
+        var psi = Winget.HiddenStart(WingetExe(), new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements", "--log", wlog });
         lock (logGate) recentLog.Clear();
         UpdLog("==== update start ====");
         UpdLog("command: winget " + string.Join(" ", psi.ArgumentList));
@@ -431,7 +471,12 @@ public sealed partial class MainWindow
         return (false, $"winget could not finish (code 0x{u:X8}). {last}".Trim());
     }
 
-    async void AppUpdates_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
+    async void AppUpdates_Click(object s, RoutedEventArgs e)
+    {
+        if (await AdminReady(StoreFeature.AppUpdater) && await WingetConsent()) AppUpdatesOpen(s, e);
+    }
+
+    async void AppUpdatesOpen(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         if (dialogOpen) return;
         dialogOpen = true;
@@ -464,27 +509,35 @@ public sealed partial class MainWindow
             try { output = await RunWinget(ct, "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"); }
             catch (OperationCanceledException) { return; }
             catch (System.ComponentModel.Win32Exception) { lines.Stop(); ShowMessage("winget was not found", "Install 'App Installer' from the Microsoft Store, then scan again."); return; }
-            catch (Exception ex) { lines.Stop(); ShowMessage("The scan could not finish", ex.Message); return; }
+            catch (Exception ex) { lines.Stop(); ShowMessage("The scan could not finish", Plain.Why(ex)); return; }
             lines.Stop();
             if (ct.IsCancellationRequested) return;
-            ShowResults(ParseWinget(output), output);
+            ShowResults(AppUpdateScan.Parse(output), output);
         }
 
-        void ShowResults(List<AppUpd> list, string raw)
+        void ShowResults(ScanResult scan, string raw)
         {
+            var list = scan.Rows.Select(r => new AppUpd(r.Name, r.Id, r.Version, r.Available)).ToList();
             var p = new StackPanel { Spacing = 10, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Center };
             if (list.Count == 0)
             {
-                bool clean = raw.Trim().Length < 400 || raw.Contains("No installed package found", StringComparison.OrdinalIgnoreCase) || raw.Contains("No applicable", StringComparison.OrdinalIgnoreCase);
+                bool clean = scan.Reading == ScanReading.NoUpdates;   // unreadable output is never called "no updates"
                 p.Children.Add(new FontIcon { Glyph = "\uE930", FontSize = 56, Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 61, 220, 132)), HorizontalAlignment = HorizontalAlignment.Center });
-                p.Children.Add(Title(clean ? "All your apps are up to date" : "The update list could not be read"));
+                p.Children.Add(Title(clean ? "No updates found" : "The update list could not be read"));
                 if (!clean) p.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 220, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new TextBlock { Text = raw.Trim(), FontFamily = new FontFamily("Consolas"), IsTextSelectionEnabled = true } });
                 var rescan = new Button { Content = "Scan again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(rescan); rescan.Click += (_, _) => Scan();
-                p.Children.Add(rescan); stage.Content = p; return;
+                p.Children.Add(rescan);
+                p.Children.Add(Caption("Apps that winget cannot check are not counted here. Apps from the Microsoft Store are updated by the Store (link below)."));
+                if (scan.UnknownVersionApps > 0) p.Children.Add(Caption($"{scan.UnknownVersionApps} app(s) have a version Windows cannot read, so Move It does not say whether they are outdated."));
+                p.Children.Add(UpdateLinks()); stage.Content = p; return;
             }
             var listPanel = new StackPanel { Spacing = 10 };   // only this list scrolls; the title above and the buttons below stay in place
             p.Children.Add(Title($"{list.Count} app update(s) available"));
             p.Children.Add(Caption("Tick the apps you want to update, then press the button. winget installs them from its official source. Windows may ask for permission."));
+            int unclear = list.Count(x => x.Order != VersionOrder.Newer);
+            if (unclear > 0) p.Children.Add(Caption($"{unclear} app(s) are listed by winget, but their version numbers do not clearly show a newer version. They are not updated automatically in the background."));
+            if (scan.Dropped > 0) p.Children.Add(Caption($"{scan.Dropped} line(s) of winget's list could not be read and are not shown."));
+            if (scan.UnknownVersionApps > 0) p.Children.Add(Caption($"{scan.UnknownVersionApps} more app(s) have a version Windows cannot read and are not checked."));
             var rowsUi = new List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)>();
             var selectAll = new CheckBox { Content = "Select all", IsChecked = true };
             var go = new Button { HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(go, true);
@@ -505,7 +558,7 @@ public sealed partial class MainWindow
                 {
                     if (stopQueue)   // Cancel pressed or winget missing: the waiting apps go back to "Update"
                     {
-                        foreach (var q in pending) { q.st.Text = $"{q.a.Version}  >  {q.a.Available}"; q.b.Content = "Update"; q.b.IsEnabled = true; }
+                        foreach (var q in pending) { q.st.Text = VerText(q.a); q.b.Content = "Update"; q.b.IsEnabled = true; }
                         pending.Clear(); break;
                     }
                     var n = pending[0]; pending.RemoveAt(0);
@@ -545,7 +598,7 @@ public sealed partial class MainWindow
                         r.st.Text = text;
                         Toasts.Progress("Updating " + r.a.Name, frac ?? 0, frac is double pf ? (int)Math.Round(pf * 100) + "%" : "", text);
                         if (frac is double f) { r.pb.IsIndeterminate = false; r.pb.Value = Math.Clamp(f, 0, 1); } else r.pb.IsIndeterminate = true;
-                    });
+                    }, available: r.a.Available);
                     ok = res.Ok; msg = res.Message;
                 }
                 catch (OperationCanceledException) { cancelled = true; stopQueue = true; msg = "Cancelled"; }
@@ -556,7 +609,7 @@ public sealed partial class MainWindow
                         rowPanel.Children.Add(new HyperlinkButton { Content = "Open App Installer in the Microsoft Store", NavigateUri = new Uri("https://apps.microsoft.com/detail/9nblggh4nns1"), Padding = new Thickness(0) });
                     UpdLog("winget not found");
                 }
-                catch (Exception ex) { msg = "Update could not start: " + ex.Message; UpdLog("error: " + ex); }
+                catch (Exception ex) { msg = "Update could not start: " + Plain.Why(ex); UpdLog("error: " + ex); }
                 finished = true; running = null; activeBtn = null; my.Dispose();
                 r.st.Text = msg;
                 r.pb.IsIndeterminate = false; r.pb.Value = ok ? 1 : 0;
@@ -574,7 +627,7 @@ public sealed partial class MainWindow
                     var cBtn = new HyperlinkButton { Content = "Copy details", Padding = new Thickness(0) };
                     cBtn.Click += (_, _) => { try { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(details); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); cBtn.Content = "Copied"; } catch { } };
                     links.Children.Add(dBtn); links.Children.Add(cBtn);
-                    if (Regex.IsMatch(r.a.Id, @"^[A-Za-z0-9._+-]+$"))
+                    if (!StoreEdition.IsStore && Regex.IsMatch(r.a.Id, @"^[A-Za-z0-9._+-]+$"))   // Store edition: no cmd window from here
                     {
                         var wBtn = new HyperlinkButton { Content = "Open winget in a window", Padding = new Thickness(0) };
                         wBtn.Click += (_, _) => { try { Process.Start(new ProcessStartInfo("cmd.exe", "/k winget upgrade --id " + r.a.Id + " --exact --source winget") { UseShellExecute = true }); } catch { } };
@@ -585,7 +638,7 @@ public sealed partial class MainWindow
                 return ok;
             }
             // ---- Keep updating in the background (BackgroundUpdates.cs): the page can be closed, the notification shows progress and the result ----
-            var keepSw = new ToggleSwitch { Header = "Keep updating in the background", OnContent = "On: the update goes on when you close this page", OffContent = "Off: the update stops when you close this page", IsOn = cfg.KeepBgUpdates };
+            var keepSw = new ToggleSwitch { Header = "Keep updating in the background", OnContent = "On: the update goes on when you close this page", OffContent = "Off: the update stops when you close this page", IsOn = !StoreEdition.IsStore && cfg.KeepBgUpdates, Visibility = StoreEdition.IsStore ? Visibility.Collapsed : Visibility.Visible };
             keepSw.Toggled += (_, _) => { cfg.KeepBgUpdates = keepSw.IsOn; SaveSettings(); };
             var keepNote = Caption("A Windows notification shows the progress and tells you when it is done or failed. Move It has to stay running (the tray option in Settings keeps it running).");
             var stopBg = new Button { Content = "Stop the background update", HorizontalAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed }; ToolStyle(stopBg);
@@ -600,7 +653,7 @@ public sealed partial class MainWindow
                 overallText.Visibility = Visibility.Visible; overallText.Text = "Updating in the background. You can close this page."; stopBg.Visibility = Visibility.Visible;
                 var byId = new Dictionary<string, (CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)>();
                 foreach (var r in todo) byId.TryAdd(r.a.Id, r);
-                var jobs = todo.Select(r => new BgJob(r.a.Name, r.a.Id, false)).ToList();
+                var jobs = todo.Select(r => new BgJob(r.a.Name, r.a.Id, false, r.a.Available)).ToList();
                 var results = await RunBackground("Updating", jobs, (job, text, frac) =>
                 {
                     if (!byId.TryGetValue(job.Id, out var r)) return;
@@ -608,11 +661,11 @@ public sealed partial class MainWindow
                     if (frac is double f) { r.pb.IsIndeterminate = false; r.pb.Value = Math.Clamp(f, 0, 1); } else r.pb.IsIndeterminate = true;
                 });
                 stopBg.Visibility = Visibility.Collapsed;
-                if (results == null) { foreach (var r in todo) { r.cb.IsEnabled = true; r.b.IsEnabled = true; r.pb.Visibility = Visibility.Collapsed; r.st.Text = $"{r.a.Version}  >  {r.a.Available}"; } busy = false; Refresh(); return; }
+                if (results == null) { foreach (var r in todo) { r.cb.IsEnabled = true; r.b.IsEnabled = true; r.pb.Visibility = Visibility.Collapsed; r.st.Text = VerText(r.a); } busy = false; Refresh(); return; }
                 foreach (var r in todo)
                 {
                     var res = results.FirstOrDefault(x => x.Job.Id == r.a.Id);
-                    if (res == null) { r.st.Text = $"{r.a.Version}  >  {r.a.Available}"; r.pb.Visibility = Visibility.Collapsed; r.b.Content = "Update"; r.b.IsEnabled = true; r.cb.IsEnabled = true; continue; }   // not reached: the job was stopped before it
+                    if (res == null) { r.st.Text = VerText(r.a); r.pb.Visibility = Visibility.Collapsed; r.b.Content = "Update"; r.b.IsEnabled = true; r.cb.IsEnabled = true; continue; }   // not reached: the job was stopped before it
                     r.st.Text = res.Message; r.pb.IsIndeterminate = false; r.pb.Value = res.Ok ? 1 : 0;
                     r.b.Content = res.Ok ? "Done" : res.Cancelled ? "Update" : "Try again"; r.b.IsEnabled = !res.Ok; r.cb.IsEnabled = !res.Ok; if (res.Ok) r.cb.IsChecked = false;
                 }
@@ -634,7 +687,7 @@ public sealed partial class MainWindow
                 var icon = AppIcon(a); Grid.SetColumn((FrameworkElement)icon, 1); row.Children.Add(icon);
                 var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
                 tx.Children.Add(new TextBlock { Text = a.Name, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                var st = new TextBlock { Text = $"{a.Version}  >  {a.Available}", Style = (Style)Application.Current.Resources["MiCaption"], Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis };
+                var st = new TextBlock { Text = VerText(a), Style = (Style)Application.Current.Resources["MiCaption"], Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis };
                 var pb = new ProgressBar { Visibility = Visibility.Collapsed, Minimum = 0, Maximum = 1 };
                 tx.Children.Add(st); tx.Children.Add(pb); Grid.SetColumn(tx, 2); row.Children.Add(tx);
                 var b = new Button { Content = "Update", VerticalAlignment = VerticalAlignment.Center }; ToolStyle(b);
@@ -647,7 +700,7 @@ public sealed partial class MainWindow
                     {
                         if (ReferenceEquals(activeBtn, b)) { running?.Cancel(); return; }   // while this row updates, its button is "Cancel"
                         if (batchRows.Contains(r) || !b.IsEnabled) return;
-                        if (pending.Contains(r)) { pending.Remove(r); st.Text = $"{a.Version}  >  {a.Available}"; b.Content = "Update"; return; }   // second click on "Queued" takes it out of the line
+                        if (pending.Contains(r)) { pending.Remove(r); st.Text = VerText(a); b.Content = "Update"; return; }   // second click on "Queued" takes it out of the line
                         pending.Add(r); st.Text = "Queued. Starts after the update that is running."; b.Content = "Queued"; return;   // this was the dead button: it used to do nothing
                     }
                     if (keepSw.IsOn) { await RunBg(new List<(CheckBox cb, Button b, AppUpd a, TextBlock st, ProgressBar pb)> { r }); return; }
@@ -661,7 +714,7 @@ public sealed partial class MainWindow
                         await UpdateOne(r);
                         await DrainPending();
                     }
-                    catch (Exception ex) { UpdLog("click error: " + ex); st.Text = "Update could not start: " + ex.Message; pb.Visibility = Visibility.Collapsed; b.Content = "Try again"; b.IsEnabled = true; cb.IsEnabled = true; }
+                    catch (Exception ex) { UpdLog("click error: " + ex); st.Text = "Update could not start: " + Plain.Why(ex); pb.Visibility = Visibility.Collapsed; b.Content = "Try again"; b.IsEnabled = true; cb.IsEnabled = true; }
                     finally { busy = false; Refresh(); }
                 };
                 listPanel.Children.Add(row);
@@ -676,7 +729,7 @@ public sealed partial class MainWindow
                 if (keepSw.IsOn) { await RunBg(todo); return; }
                 if (bgBusy) { await Msg("An update is already running", "Wait until the background update is finished, or stop it first."); return; }
                 busy = true; stopQueue = false; Refresh(); overallText.Text = "Starting..."; overallText.Visibility = Visibility.Visible;
-                bool agreed; try { agreed = await EnsureWingetTerms(); } catch (Exception ex) { UpdLog("terms error: " + ex); agreed = false; overallText.Text = "Could not ask for permission: " + ex.Message; }
+                bool agreed; try { agreed = await EnsureWingetTerms(); } catch (Exception ex) { UpdLog("terms error: " + ex); agreed = false; overallText.Text = "Could not ask for permission: " + Plain.Why(ex); }
                 if (!agreed) { busy = false; Refresh(); if (overallText.Text == "Starting...") overallText.Text = "Not started."; return; }   // asked once per session; no second question
                 overall.Maximum = todo.Count; overall.Value = 0; overall.Visibility = Visibility.Visible; overallText.Visibility = Visibility.Visible;
                 int done = 0, ok = 0; batchRows.Clear(); batchRows.AddRange(todo);
@@ -700,7 +753,7 @@ public sealed partial class MainWindow
             headRow.Children.Add(new TextBlock { Text = list.Count == 1 ? "1 app update available" : $"{list.Count} app updates available", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(selectAll, 1); headRow.Children.Add(selectAll);
             p.Children.Add(headRow);
-            p.Children.Add(Caption("Tick the apps to update. winget installs them from its official source. Windows may ask for permission."));
+            p.Children.Add(Caption("Tick the apps to update. winget installs them from its official source. Windows may ask for permission. Apps not listed are up to date or cannot be checked."));
             ToolTipService.SetToolTip(keepSw, keepNote.Text);   // the long note is a tooltip now: it took a whole screen line
             var foot = new StackPanel { Spacing = 8 };
             foot.Children.Add(keepSw); foot.Children.Add(overall); foot.Children.Add(overallText); foot.Children.Add(stopBg);
@@ -708,6 +761,7 @@ public sealed partial class MainWindow
             btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             btnRow.Children.Add(go); Grid.SetColumn(scanAgain, 1); scanAgain.HorizontalAlignment = HorizontalAlignment.Stretch; btnRow.Children.Add(scanAgain);
             foot.Children.Add(btnRow);
+            foot.Children.Add(UpdateLinks());
             Refresh();
             // title + "Select all" on top, the apps in the middle (the ONLY part that scrolls), the buttons fixed at the bottom
             var page = new Grid { RowSpacing = 10, MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Center };

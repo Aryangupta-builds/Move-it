@@ -107,16 +107,16 @@ public sealed partial class MainWindow
             }),
             ChatPairSecondary("New code", async () =>
             {
-                try { ServerCodes.Create(gid, serverLifeMs); } catch (Exception ex) { ChatPairFail(f, ex.Message); return; }
+                try { ServerCodes.Create(gid, serverLifeMs); } catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); return; }
                 ChatPairNet.Stop();   // a request made with the old code is cancelled
                 await ChatServerShow(f, gid);
             })));
 
         var toggle = !usable && why == "locked"
-            ? ChatPairPrimary("Start again", async () => { try { ServerCodes.Resume(gid); ChatServerListen(); } catch (Exception ex) { ChatPairFail(f, ex.Message); return; } await ChatServerShow(f, gid); })
+            ? ChatPairPrimary("Start again", async () => { try { ServerCodes.Resume(gid); ChatServerListen(); } catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); return; } await ChatServerShow(f, gid); })
             : ChatServerJoin.Running
                 ? ChatPairSecondary("Stop joining", () => { ChatServerJoin.Stop(); ChatPairNet.Stop(); ChatPairDraw(); })
-                : ChatPairPrimary("Switch joining on", () => { try { ChatServerListen(); } catch (Exception ex) { ChatPairFail(f, ex.Message); return; } ChatPairDraw(); });
+                : ChatPairPrimary("Switch joining on", () => { try { ChatServerListen(); } catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); return; } ChatPairDraw(); });
         card.Children.Add(ChatPairButtons(ChatPairSecondary("Close", ChatPairClose), toggle));
         ChatServerInternet(f, card, group);
     }
@@ -135,7 +135,7 @@ public sealed partial class MainWindow
 
         void Apply(string mode, string relay)
         {
-            try { ChatGroups.SetServerMode(group.Id, mode, relay); } catch (Exception ex) { status.Text = ex.Message; return; }
+            try { ChatGroups.SetServerMode(group.Id, mode, relay); } catch (Exception ex) { status.Text = Plain.Why(ex); return; }
             ChatPairDraw();
         }
 
@@ -164,7 +164,7 @@ public sealed partial class MainWindow
             ServerCodes.Create(gid, serverLifeMs);
             ChatServerListen();
         }
-        catch (Exception ex) { ChatPairFail(f, ex.Message); return; }
+        catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); return; }
         ChatSideSoon();
         await ChatServerShow(f, gid);
     }
@@ -172,7 +172,7 @@ public sealed partial class MainWindow
     async Task ChatServerOpen(ChatPairFlow f, string gid)
     {
         try { if (ServerCodes.Get(gid) == null) ServerCodes.Create(gid, serverLifeMs); }
-        catch (Exception ex) { ChatPairFail(f, ex.Message); return; }
+        catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); return; }
         await ChatServerShow(f, gid);
     }
 
@@ -224,6 +224,6 @@ public sealed partial class MainWindow
                 g => DispatcherQueue.TryEnqueue(() => ChatPairDone(f, null, g == null ? "Paired, but the server could not be verified. Ask the admin for a new code." : "You joined the server \"" + g.Name + "\"." + (g.Server?.Mode == GroupRules.ModeGlobal ? " It is also reached over the internet, through the admin's relay " + g.Server.Relay + "." : ""))));
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { ChatPairFail(f, ex.Message); }
+        catch (Exception ex) { ChatPairFail(f, Plain.Why(ex)); }
     }
 }

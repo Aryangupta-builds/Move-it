@@ -28,7 +28,7 @@ public sealed partial class MainWindow
             chatProfileName = new TextBox { Header = "Your name in chats", PlaceholderText = "For example: Aryan's laptop", MaxLength = ChatProfiles.MaxName, MinWidth = 240, HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(chatProfileName, "Your name in chats");
             var choose = new Button { Content = "Choose photo…", Style = ChatRes("MiButton") };
-            choose.Click += async (_, _) => { try { await ChatProfilePickPhoto(); } catch (Exception ex) { await Msg("Photo not used", ex.Message); } };
+            choose.Click += async (_, _) => { try { await ChatProfilePickPhoto(); } catch (Exception ex) { await Msg("Photo not used", Plain.Why(ex)); } };
             chatProfileRemove = new Button { Content = "Remove photo", Style = ChatRes("MiButton") };
             chatProfileRemove.Click += (_, _) => ChatProfileSave("");
             var save = new Button { Content = "Save name", Style = ChatRes("MiPrimaryButton") };
@@ -71,7 +71,7 @@ public sealed partial class MainWindow
             ChatEngine.SendProfileToAll();
             ChatProfileShow("Saved. Connected devices get it now; the others get it the next time they connect.");
         }
-        catch (Exception ex) { _ = Msg("Profile not saved", ex.Message); }
+        catch (Exception ex) { _ = Msg("Profile not saved", Plain.Why(ex)); }
     }
 
     async Task ChatProfilePickPhoto()

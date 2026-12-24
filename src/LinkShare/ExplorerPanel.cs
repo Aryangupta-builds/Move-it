@@ -208,7 +208,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(globalCard, 1);
         two.Children.Add(localCard); two.Children.Add(globalCard);
         exBody.Children.Add(two);
-        if (!QuickTunnel.Available) exBody.Children.Add(ATb("Global link is not available: the tunnel program is not inside this copy of Move It.", "MiCaption", 0.85, true));
+        if (!QuickTunnel.Available) exBody.Children.Add(ATb("Global link is not available. " + QuickTunnel.UnavailableReason, "MiCaption", 0.85, true));
         else exBody.Children.Add(ATb("A global link runs through a tunnel provider (Cloudflare). This laptop must stay on and online; nothing is stored there.", "MiCaption", 0.7, true));
         if (linkOn)
         {

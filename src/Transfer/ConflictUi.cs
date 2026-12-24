@@ -16,7 +16,7 @@ public sealed partial class MainWindow
         dialogOpen = true;
         try
         {
-            r = await new ContentDialog
+            r = await new MiDialog
             {
                 Title = $"{existing.Count} file(s) already exist",
                 Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 300, Content = new TextBlock { Text = $"Your choice applies to all of them.\nSkip identical keeps both when contents differ.\n\n{Some(existing)}", TextWrapping = TextWrapping.Wrap } },

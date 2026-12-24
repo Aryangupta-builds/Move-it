@@ -56,11 +56,11 @@ public sealed partial class MainWindow
 
         // the steps
         string? legacy = a.Kind == "gpu" ? GearCatalog.LegacyNote(a.Key, f.Device) : null;   // an old card: no installer, only the maker's page and an honest sentence
-        bool auto = a.WingetId.Length > 0 && legacy == null;
+        bool auto = a.WingetId.Length > 0 && legacy == null && StoreEdition.Allows(StoreFeature.DriverInstall);   // the Store edition never installs a maker's app: it opens the official page
         var steps = new List<(string Title, string Text)>();
         if (legacy != null) steps.Add(("This graphics card is old", legacy));
         else if (auto) { steps.Add(("Download " + a.AppName, "Move It gets it from the maker through winget.")); steps.Add(("Install it", "Windows asks once for permission.")); }
-        else steps.Add(("Open the maker's page", "It opens in your browser. Move It cannot fetch this one by itself."));
+        else steps.Add(("Open the maker's page", StoreEdition.IsStore ? "It opens in your browser. Download the driver or the maker's app there; the Microsoft Store edition does not install it for you." : "It opens in your browser. Move It cannot fetch this one by itself."));
         int firstYou = steps.Count;
         if (legacy == null) foreach (var h in a.Hint) steps.Add((h, ""));
         if (legacy == null) steps.Add(("It stays up to date", a.Kind == "gpu" ? a.AppName + " looks after the graphics driver. Move It keeps " + a.AppName + " itself up to date (switch below)." : "Move It keeps the app up to date (switch below). The app updates the firmware."));
@@ -174,7 +174,7 @@ public sealed partial class MainWindow
                 }
                 catch (OperationCanceledException) { cancelled = true; msg = "Cancelled."; }
                 catch (System.ComponentModel.Win32Exception) { msg = "winget was not found on this PC."; }
-                catch (Exception ex) { msg = "It could not start: " + ex.Message; }
+                catch (Exception ex) { msg = "It could not start: " + Plain.Why(ex); }
                 run = null; my.Dispose(); pb.Visibility = Visibility.Collapsed;
             }
             if (ok)
@@ -202,7 +202,12 @@ public sealed partial class MainWindow
         "system" => "\uE950", "hidclass" or "keyboard" or "mouse" => "\uE765", "usb" => "\uE88E", "firmware" => "\uE964", "printer" => "\uE749", _ => "\uE950"
     };
 
-    async void DriverUpdates_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
+    async void DriverUpdates_Click(object s, RoutedEventArgs e)
+    {
+        if (await AdminReady(StoreFeature.DriverScan)) DriverUpdatesOpen(s, e);   // looking is allowed in both editions; installing is gated separately (StoreFeature.DriverInstall)
+    }
+
+    async void DriverUpdatesOpen(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         if (dialogOpen) return;
         dialogOpen = true;
@@ -218,6 +223,7 @@ public sealed partial class MainWindow
         List<DriverItem> offered = new(), ignoredList = new();   // what the last scan found: offered = can be installed, ignored = ignored by the person
         List<DeviceDriver> devs = new(); StaleScan? staleRes = null; List<GearFound> gearList = new();
         bool scanned = false, policyOff = false, devsLoading = false, devsTried = false; DateTime scannedAt = default; string filter = "all";
+        bool canInstall = StoreEdition.Allows(StoreFeature.DriverInstall);   // false in the Store edition: Windows Update installs, Move It only checks and links
         static DateTime? DrvDate(string s) => DateTime.TryParse(s, out var t) ? t : null;
 
         bool SameDevice(DeviceDriver d, DriverItem o)
@@ -259,6 +265,8 @@ public sealed partial class MainWindow
             return g;
         }
 
+        async void OpenWindowsUpdate() { try { await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:windowsupdate-optionalupdates")); } catch { } }
+
         void Intro()
         {
             if (!devsTried && !devsLoading) _ = LoadDevices();
@@ -281,6 +289,7 @@ public sealed partial class MainWindow
             else if (policyOff) { head = "Windows hides driver updates"; sub = "A Windows setting tells Windows Update not to offer drivers. Move It respects that."; hc = StepAnim.Amber; hg = "\uE7BA"; }
             else if (nUpdate == 0 && nOld == 0) { head = "All drivers are healthy"; sub = "Nothing newer is offered and no driver is old."; hc = StepAnim.Green; hg = "\uE73E"; }
             else { int n = nUpdate + nOld; head = n == 1 ? "1 driver needs a look" : n + " drivers need a look"; sub = "Updates: " + nUpdate + ". Drivers older than 3 years: " + nOld + "."; hc = StepAnim.Amber; hg = "\uE7BA"; }
+            if (!canInstall && scanned && !policyOff && nUpdate > 0) sub += " Windows Update installs them. Move It only checks.";
             var hb = new Grid { ColumnSpacing = 14 };
             hb.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); hb.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             hb.Children.Add(new Border { Width = 64, Height = 64, CornerRadius = new CornerRadius(32), Background = new SolidColorBrush(hc), VerticalAlignment = VerticalAlignment.Center, Child = new FontIcon { Glyph = hg, FontSize = 28, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
@@ -295,7 +304,7 @@ public sealed partial class MainWindow
 
             string gearText = gearList.Count > 0 ? string.Join(", ", gearList.Select(x => x.App.Name).Distinct()) : scanned ? "None found. You can pick a brand yourself." : "Found during the scan";
             info.Children.Add(QuickRow("\uE7F4", StepAnim.Blue, "Graphics card and accessories", gearText, "Set up", true, Gear));
-            info.Children.Add(QuickRow("\uE74D", StepAnim.Green, "Old driver copies", staleRes == null ? "Found during the scan" : nStale == 0 ? "Nothing to clean" : nStale + " old copies, frees " + Fmt(staleRes.StaleSize), "Clean", nStale > 0, Stale));
+            info.Children.Add(QuickRow("\uE74D", StepAnim.Green, "Old driver copies", !canInstall ? "Direct download only (needs administrator permission)" : staleRes == null ? "Found during the scan" : nStale == 0 ? "Nothing to clean" : nStale + " old copies, frees " + Fmt(staleRes.StaleSize), "Clean", canInstall && nStale > 0, Stale));
             info.Children.Add(QuickRow("\uE8D8", StepAnim.Violet, "Ignored updates", ignoredList.Count == 0 ? "None" : ignoredList.Count + " ignored", "Open", ignoredList.Count > 0, () => Ignored()));
             left.Children.Add(new ScrollViewer { Content = info, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled });
 
@@ -303,8 +312,9 @@ public sealed partial class MainWindow
             btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); btns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var main = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center }; ToolStyle(main, true);
             bool canUpdate = scanned && !policyOff && offered.Count > 0;
-            main.Content = canUpdate ? (offered.Count == 1 ? "Update 1 driver" : $"Update {offered.Count} drivers") : scanned ? "Scan again" : "Scan for driver updates";
-            main.Click += (_, _) => { if (canUpdate) Choose(); else ScanEverything(); };
+            bool viaWindows = canUpdate && !canInstall;   // Store edition: the button opens Windows Update, where the drivers are installed
+            main.Content = viaWindows ? "Open Windows Update" : canUpdate ? (offered.Count == 1 ? "Update 1 driver" : $"Update {offered.Count} drivers") : scanned ? "Scan again" : "Scan for driver updates";
+            main.Click += (_, _) => { if (viaWindows) OpenWindowsUpdate(); else if (canUpdate) Choose(); else ScanEverything(); };
             btns.Children.Add(main);
             if (canUpdate) { var again = new Button { Content = "Scan again" }; ToolStyle(again); again.Click += (_, _) => ScanEverything(); Grid.SetColumn(again, 1); btns.Children.Add(again); }
             Grid.SetRow(btns, 1); left.Children.Add(btns);
@@ -339,13 +349,19 @@ public sealed partial class MainWindow
             {
                 var st = StatusOf(d); var src = DriverDevices.SourceFor(d);
                 var (chipText, chipCol) = st switch { "update" => ("Update available", StepAnim.Amber), "old" => ("Old driver", StepAnim.Red), "ok" => ("Up to date", StepAnim.Green), _ => ("Installed", Windows.UI.Color.FromArgb(255, 128, 128, 128)) };
+                if (d.Problem != 0) { chipText = "Needs attention"; chipCol = StepAnim.Red; }   // Windows itself reports a problem with this device
                 var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.Children.Add(new FontIcon { Glyph = DriverIconGlyph(d.Class), FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
                 var tx = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
                 tx.Children.Add(new TextBlock { Text = d.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-                var cap = Caption(string.Join("  •  ", new[] { d.Maker, d.Version.Length > 0 ? "driver " + d.Version : "", d.Date }.Where(x => x.Length > 0))); cap.TextWrapping = TextWrapping.NoWrap; cap.TextTrimming = TextTrimming.CharacterEllipsis; tx.Children.Add(cap);
+                var cap = Caption(string.Join("  •  ", new[] { d.Maker, d.Version.Length > 0 ? "driver " + d.Version : "", d.Date, d.Problem != 0 ? DriverFacts.ProblemText(d.Problem) : "" }.Where(x => x.Length > 0))); cap.TextWrapping = TextWrapping.NoWrap; cap.TextTrimming = TextTrimming.CharacterEllipsis; tx.Children.Add(cap);
                 Grid.SetColumn(tx, 1); row.Children.Add(tx);
+                var tip = new List<string>();
+                if (d.Problem != 0) tip.Add(DriverFacts.ProblemText(d.Problem) + " (Device Manager code " + d.Problem + ")");
+                if (d.Provider.Length > 0) tip.Add("Driver provider: " + d.Provider);
+                if (d.HardwareIds is { Length: > 0 }) tip.Add("Hardware ID: " + d.HardwareIds[0]);
+                if (tip.Count > 0) ToolTipService.SetToolTip(row, string.Join("\n", tip));
                 var chip = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3, 9, 3), VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(48, chipCol.R, chipCol.G, chipCol.B)), Child = new TextBlock { Text = chipText, FontSize = 12, Foreground = new SolidColorBrush(chipCol) } };
                 Grid.SetColumn(chip, 2); row.Children.Add(chip);
                 var open = new Button { Content = "Open", VerticalAlignment = VerticalAlignment.Center }; ToolStyle(open); ToolTipService.SetToolTip(open, "Newer driver: " + src.Label);
@@ -382,15 +398,20 @@ public sealed partial class MainWindow
             var cn = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(cn); cn.Click += (_, _) => { work?.Cancel(); Intro(); }; w.Children.Add(cn);
             Show(w);
             List<GearFound> gpus, gear;
-            try { gpus = await GearScan.GpusAsync(ct); gear = await GearScan.GearAsync(ct); }
+            try
+            {
+                if (StoreEdition.IsStore) { gpus = GearScan.GpusFromInventory(await DriverDevices.ReadAsync(ct)); gear = new(); }   // native list, no PowerShell; accessory brands are picked by hand
+                else { gpus = await GearScan.GpusAsync(ct); gear = await GearScan.GearAsync(ct); }
+            }
             catch (OperationCanceledException) { return; }
-            catch (Exception ex) { if (!closed) Message("The scan could not finish", ex.Message, false, Gear, "Try again"); return; }
+            catch (Exception ex) { if (!closed) Message("The scan could not finish", Plain.Why(ex), false, Gear, "Try again"); return; }
             if (closed || ct.IsCancellationRequested) return;
 
             var p = Page();
             p.Children.Add(Title("Your graphics card and accessories"));
             var sub = Caption(gpus.Count + gear.Count == 0
                 ? "No known graphics card or accessory brand was found. If you use one, pick its brand in the list below."
+                : StoreEdition.IsStore ? "Each card opens the maker's official page. You download the driver or the maker's app there yourself."
                 : "Each card shows the steps. Move It downloads the maker's app. The driver itself is installed inside the maker's app.");
             sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
             var cards = new StackPanel { Spacing = 12 };
@@ -416,7 +437,7 @@ public sealed partial class MainWindow
 
             var auto = new ToggleSwitch { Header = "Keep these maker apps up to date", OnContent = "On: Move It updates the maker apps by itself", OffContent = "Off: you update them yourself", IsOn = cfg.AutoDriversOn };
             auto.Toggled += (_, _) => { cfg.AutoDriversOn = auto.IsOn; SaveSettings(); };
-            p.Children.Add(auto);
+            if (StoreEdition.Allows(StoreFeature.AutoUpdates)) p.Children.Add(auto);   // the Store edition does not update maker apps by itself
             var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back); back.Click += (_, _) => { work?.Cancel(); Intro(); }; p.Children.Add(back);
             Show(p);
         }
@@ -437,13 +458,13 @@ public sealed partial class MainWindow
                 devs = await DriverDevices.ReadAsync(ct); devsTried = true; bar.Value = 1; c.Text = "Asking Windows Update. This can take up to a minute.";
                 var res = await DriverEngine.ScanAllAsync(ct);
                 offered = res.Offered; ignoredList = res.Ignored; policyOff = res.Disabled; bar.Value = 2; c.Text = "Looking for your graphics card and accessories...";
-                try { gearList = (await GearScan.GpusAsync(ct)).Concat(await GearScan.GearAsync(ct)).ToList(); } catch (OperationCanceledException) { throw; } catch { gearList = new(); }
+                try { gearList = StoreEdition.IsStore ? GearScan.GpusFromInventory(devs) : (await GearScan.GpusAsync(ct)).Concat(await GearScan.GearAsync(ct)).ToList(); } catch (OperationCanceledException) { throw; } catch { gearList = new(); }
                 bar.Value = 3; c.Text = "Looking for old driver copies...";
-                try { var sr = await DriverStale.ScanAsync(ct); staleRes = sr.ListFailed ? null : sr; } catch (OperationCanceledException) { throw; } catch { staleRes = null; }
+                if (canInstall) try { var sr = await DriverStale.ScanAsync(ct); staleRes = sr.ListFailed ? null : sr; } catch (OperationCanceledException) { throw; } catch { staleRes = null; }
                 bar.Value = 4;
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception ex) { if (!closed) Message("The scan could not finish", ex.Message, false, ScanEverything, "Try again"); return; }
+            catch (Exception ex) { if (!closed) Message("The scan could not finish", Plain.Why(ex), false, ScanEverything, "Try again"); return; }
             if (closed || ct.IsCancellationRequested) return;
             scanned = true; scannedAt = DateTime.Now; cfg.AutoLastDrivers = scannedAt; SaveSettings();
             Intro();
@@ -548,7 +569,7 @@ public sealed partial class MainWindow
                 DriverResult r;
                 try { r = await DriverGuard.InstallAsync(ids, new DriverInstallOptions(RestorePoint: rp), new Progress<DriverProgress>(pr => { if (!closed) ic2.Text = DriverGuard.PhaseText(pr); }), work.Token); }
                 catch (OperationCanceledException) { return; }
-                catch (Exception ex) { r = new(false, false, 0, 0, ex.Message, new()); }
+                catch (Exception ex) { r = new(false, false, 0, 0, Plain.Why(ex), new()); }
                 if (closed) return;
                 var dp = Page(520);
                 dp.Children.Add(StepAnim.Badge(r.Ok && r.Failed == 0, (r.Ok && r.Failed == 0) ? null : StepAnim.Amber));
@@ -584,7 +605,7 @@ public sealed partial class MainWindow
             StaleScan res;
             try { res = await DriverStale.ScanAsync(ct); }
             catch (OperationCanceledException) { return; }
-            catch (Exception ex) { if (!closed) Message("The scan could not finish", ex.Message, false, Stale, "Try again"); return; }
+            catch (Exception ex) { if (!closed) Message("The scan could not finish", Plain.Why(ex), false, Stale, "Try again"); return; }
             if (closed || ct.IsCancellationRequested) return;
             if (res.ListFailed) { Message("The driver list could not be read", "Move It could not read the installed drivers or the devices that use them, so it offers nothing. This is the safe choice.", false, Stale, "Try again"); return; }
             var stale = res.Stale;
@@ -624,7 +645,7 @@ public sealed partial class MainWindow
                 StaleResult r;
                 try { r = await DriverStale.CleanAsync(names, rp, work.Token); }
                 catch (OperationCanceledException) { return; }
-                catch (Exception ex) { r = new(false, 0, 0, 0, ex.Message, new()); }
+                catch (Exception ex) { r = new(false, 0, 0, 0, Plain.Why(ex), new()); }
                 if (closed) return;
                 var dp = Page(520);
                 bool good = r.Ok && r.Failed == 0;

@@ -123,7 +123,7 @@ public sealed partial class MainWindow
             link = ChatPairNet.Host(DeviceName, AskChatApproval, d =>
                 DispatcherQueue.TryEnqueue(() => { try { ChatDevices.Save(d); } catch { } refresh(); }), ChatIncomplete, groupId);
         }
-        catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
+        catch (Exception ex) { await Msg("Could not start", Plain.Why(ex)); return; }
         if (link == null) { await Msg("No network", "Join Wi-Fi, plug in a cable or turn on USB tethering first."); return; }
 
         var groupName = groupId == null ? null : ChatGroups.Get(groupId)?.Name;
@@ -159,7 +159,7 @@ public sealed partial class MainWindow
             dialogOpen = true;
             try
             {
-                var r = await new ContentDialog
+                var r = await new MiDialog
                 { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                     Title = "Add " + p.Request.Name + "?",
                     Content = new TextBlock
@@ -197,7 +197,7 @@ public sealed partial class MainWindow
                 await ChatOffer.Push(link, mine, CancellationToken.None);
                 status.Text = "Sent. When the other device shows a code, compare it with the one here and approve.";
             }
-            catch (Exception ex) { if (mine != null) ChatPairNet.Stop(); status.Text = ex.Message; }
+            catch (Exception ex) { if (mine != null) ChatPairNet.Stop(); status.Text = Plain.Why(ex); }
             return;
         }
         try
@@ -207,7 +207,7 @@ public sealed partial class MainWindow
             if (!link.Contains("pair#2.")) { status.Text = "Paired."; }
             refresh();
         }
-        catch (Exception ex) { status.Text = ex.Message; }
+        catch (Exception ex) { status.Text = Plain.Why(ex); }
     }
 
     // this laptop cannot scan: it shows a QR, the phone scans it and sends its one-time invitation, then the normal pairing runs
@@ -217,7 +217,7 @@ public sealed partial class MainWindow
         var info = new TextBlock { Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap };
         string? link;
         try { link = ChatOffer.Host(invite => DispatcherQueue.TryEnqueue(async () => await AcceptOffered(invite, info, panel, refresh))); }
-        catch (Exception ex) { await Msg("Could not start", ex.Message); return; }
+        catch (Exception ex) { await Msg("Could not start", Plain.Why(ex)); return; }
         if (link == null) { await Msg("No network", "Join Wi-Fi, plug in a cable or turn on USB tethering first."); return; }
 
         panel.Children.Add(new TextBlock { Text = "Open Local Chat on the phone, choose \"Join server > Scan QR\" and scan this. It works once, for 5 minutes.", Style = ChatRes("MiBody"), TextWrapping = TextWrapping.Wrap });
@@ -254,7 +254,7 @@ public sealed partial class MainWindow
             if (!invite.Contains("pair#2.")) { info.Text = "Paired."; }
             refresh();
         }
-        catch (Exception ex) { info.Text = ex.Message; }
+        catch (Exception ex) { info.Text = Plain.Why(ex); }
     }
 
     async Task RenameChatDevice(ChatDevice d)
@@ -264,7 +264,7 @@ public sealed partial class MainWindow
         try
         {
             var tb = new TextBox { Text = d.Nickname, MaxLength = 40, PlaceholderText = d.Name };
-            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Nickname (only you see it)", Content = tb, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Nickname (only you see it)", Content = tb, PrimaryButtonText = "Save", CloseButtonText = "Cancel", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             if (r == ContentDialogResult.Primary) ChatDevices.Save(d with { Nickname = tb.Text.Trim() });
         }
         finally { dialogOpen = false; }

@@ -13,7 +13,7 @@ public partial class App : Application
     static bool quiet;   // no message boxes at all: --smoketest, --selftest, or a process nobody can click (service / scheduled task)
 
     // Writes the error to %LOCALAPPDATA%\MoveIt\crash.log (a WinUI app that fails at start-up otherwise closes silently)
-    static void Log(string where, Exception? ex)
+    internal static void Log(string where, Exception? ex)
     {
         Boot.Write("ERROR " + where + ": " + ex?.GetType().Name + ": " + ex?.Message);
         try
@@ -55,7 +55,7 @@ public partial class App : Application
             Say($"Move It stopped because of an error.\n\n{e.Exception?.GetType().Name}: {e.Message}\n\nDetails: {LogPath}");
         };
         // "Share with MOVE IT" starts one process per selected item: hand over before the XAML is loaded
-        if (Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch)) ClaimOrHandOff();
+        if (Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch) || Environment.GetCommandLineArgs().Contains(ShellShare.OrganizeSwitch)) ClaimOrHandOff();
         try { InitializeComponent(); Boot.Write("App.xaml loaded"); }
         catch (Exception ex) { Fail("App.xaml failed to load", ex); throw; }
     }
@@ -140,12 +140,12 @@ public partial class App : Application
 
         Boot.Write("another Move It already holds the single-instance lock: handing over and ending this start");
         var args = Environment.GetCommandLineArgs();
-        var paths = ShellShare.Paths(args);
+        var paths = ShellShare.Paths(args).Concat(ShellShare.Injected).ToArray();
         bool share = args.Contains(ShellShare.ShareSwitch);
         // The running Move It takes the files and brings its own window forward (also from the tray). It is asked over the pipe, not by looking for
         // a window titled "MoveIt": a window hidden in the tray, or one that is still being built, is not found that way.
         bool reached = paths.Length > 0 || share ? ShellShare.Forward(paths, share, ShellShare.Mode(args)) : ShellShare.Wake();
-        if (reached) { Environment.Exit(0); return; }
+        if (reached) { if (ShareTargetIntake.Skipped > 0) Say(ShareTargetIntake.Skipped + " shared item(s) are not files or folders on this PC (for example cloud-only items), so Move It cannot send them.", 0x40); Environment.Exit(0); return; }
         // a copy is running but does not answer: before this fix the start ended here without a word, which looks like "the exe does nothing"
         Say("Move It is already running, but it did not answer (it may be stuck, or it is still starting).\n\nOpen Task Manager > Details, end every MoveIt.exe, then start Move It again.", 0x40);
         Environment.Exit(0);
@@ -160,19 +160,23 @@ public partial class App : Application
             if (Environment.GetCommandLineArgs().Contains("--selftest")) Environment.Exit(RunSelfTest());
             if (smoke) { RunSmokeTest(); return; }
 
+            ShellShare.Injected = ShareTargetIntake.Read();   // Store edition: files from the Windows Share sheet (empty otherwise)
             ClaimOrHandOff();
-            var shared = ShellShare.Paths(Environment.GetCommandLineArgs());   // files chosen in File Explorer
+            var shared = ShellShare.Paths(Environment.GetCommandLineArgs()).Concat(ShellShare.Injected).ToArray();   // files chosen in File Explorer
             bool shareLink = Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch);
+            bool organize = ShellShare.Mode(Environment.GetCommandLineArgs()) == "organize";
             Boot.Write("Toasts.Init");
             Toasts.Init();
             Boot.Write("creating the main window");
-            try { w = new MainWindow(); if (!(Environment.GetCommandLineArgs().Contains("--startup") && w.StartHiddenOk)) w.Activate(); }   // Windows startup with the tray on: stay in the tray, no window
+            try { w = new MainWindow(); if (!(StartupActivation.Detect(Environment.GetCommandLineArgs()) && w.StartHiddenOk)) w.Activate(); }   // Windows startup with the tray on: stay in the tray, no window
             catch (Exception ex) { Fail("Main window failed to open", ex); Environment.Exit(1); }
             if (w != null)
             {
                 Boot.Write("window shown");
                 if (shareLink) w.QueueShare(shared, ShellShare.Mode(Environment.GetCommandLineArgs()));
+                else if (organize) w.QueueOrganize(shared);
                 else if (shared.Length > 0) w.QueueShared(shared);
+                if (ShareTargetIntake.Skipped > 0) w.TellShareSkipped(ShareTargetIntake.Skipped);
                 ShellShare.Attach(w);
             }
             // folders set to "sort in the background" start watching again. Done after the window is up and off the UI thread (a folder on a sleeping disk or a lost network drive must not delay the first screen)

@@ -32,6 +32,7 @@ public sealed partial class MainWindow
     void BuildSendReceiveFlow()
     {
         BuildSendIntentPage(); BuildSendPickPage(); BuildRxRadarPage();
+        if (!StoreEdition.Allows(StoreFeature.AutoUpdates)) AutoRow.Visibility = Visibility.Collapsed;
         SessionManager.Shared.Devices.Changed += () => DispatcherQueue.TryEnqueue(() => { if (current == RxRadarPage) RenderRxRadar(); });
         SessionManager.Shared.SessionChanged += s => { if (s.Incoming) DispatcherQueue.TryEnqueue(() => { if (current == RxRadarPage) RenderRxRadar(); }); };
     }
@@ -96,7 +97,7 @@ public sealed partial class MainWindow
     // called by GoSend: the two actions never mix. A migration goes to "Complete migration"; a file transfer never lands in it.
     void ApplySendIntent()
     {
-        if (migrationIntent) ModeRadio.SelectedIndex = 2;
+        if (migrationIntent) { ModeRadio.SelectedIndex = 2; SelectAll_Click(this, new RoutedEventArgs()); }   // one click: everything is already ticked
         else if (sendFlow && ModeRadio.SelectedIndex == 2) ModeRadio.SelectedIndex = 1;
         migrationIntent = false;
     }
@@ -308,7 +309,7 @@ public sealed partial class MainWindow
             DispatcherQueue.TryEnqueue(() =>
             {
                 if (stop.IsCancellationRequested) return;
-                rrNote.Text = (channel == DiscoveryChannel.LaptopSender ? "Laptop search problem: " : "Phone search problem: ") + ex.Message;
+                rrNote.Text = (channel == DiscoveryChannel.LaptopSender ? "Laptop search problem: " : "Phone search problem: ") + Plain.Why(ex);
                 rrNote.Visibility = Visibility.Visible;
             }));
         rrTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -461,7 +462,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            rrNote.Text = "Could not reach " + d.Name + ": " + ex.Message;
+            rrNote.Text = "Could not reach " + d.Name + ": " + Plain.Why(ex);
             rrNote.Visibility = Visibility.Visible;
         }
         RenderRxRadar();

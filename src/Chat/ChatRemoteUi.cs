@@ -42,7 +42,7 @@ public sealed partial class MainWindow
                 var relayBox = new TextBox { Text = ChatRemote.Relay, MaxLength = 253, PlaceholderText = "relay.example.com:" + ChatRemote.DefaultRelayPort + " (empty = no relay)" };
                 var relayResult = new TextBlock { TextWrapping = TextWrapping.Wrap };
                 var relaySave = new Button { Content = "Save relay" };
-                relaySave.Click += (_, _) => { try { ChatRemote.SetRelay(relayBox.Text); relayResult.Text = relayBox.Text.Trim().Length == 0 ? "Relay removed." : "Saved. Allowed devices now wait for calls on the relay."; } catch (Exception ex) { relayResult.Text = ex.Message; } };
+                relaySave.Click += (_, _) => { try { ChatRemote.SetRelay(relayBox.Text); relayResult.Text = relayBox.Text.Trim().Length == 0 ? "Relay removed." : "Saved. Allowed devices now wait for calls on the relay."; } catch (Exception ex) { relayResult.Text = Plain.Why(ex); } };
                 var relayTest = new Button { Content = "Test relay" };
                 relayTest.Click += async (_, _) =>
                 {
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
                 relayRow.Children.Add(relaySave); relayRow.Children.Add(relayTest);
                 body0.Children.Add(relayBox); body0.Children.Add(relayRow); body0.Children.Add(relayResult);
             }
-            var dlg = new ContentDialog
+            var dlg = new MiDialog
             { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                 Title = "Remote access", Content = body0,
                 PrimaryButtonText = on ? "Turn off (revoke)" : "Turn on...", SecondaryButtonText = on ? "This device..." : "", CloseButtonText = "Close",
@@ -72,7 +72,7 @@ public sealed partial class MainWindow
                 warn.Children.Add(new TextBlock { Text = "For how long? Remote access switches itself off after this time, so an open router port does not stay open by accident. You can turn it off earlier, and on again later.", TextWrapping = TextWrapping.Wrap });
                 warn.Children.Add(pick);
                 warn.Children.Add(new TextBlock { Text = "Opening port " + ChatRemote.DefaultPort + " on your router makes it visible on the internet. Only paired and allowed devices get any answer, but open it only when you need it and close it again afterwards. Files over remote stay off until you allow them.", TextWrapping = TextWrapping.Wrap });
-                var r1 = await new ContentDialog
+                var r1 = await new MiDialog
                 { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                     Title = "Turn on remote access", Content = warn, PrimaryButtonText = "Turn on", CloseButtonText = "Cancel",
                     XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
@@ -94,7 +94,7 @@ public sealed partial class MainWindow
                 finally { test.IsEnabled = true; }
             };
             body.Children.Add(test); body.Children.Add(result);
-            var r2 = await new ContentDialog
+            var r2 = await new MiDialog
             { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14), 
                 Title = "Allow this device remotely", Content = body, PrimaryButtonText = "Save", SecondaryButtonText = allowed != null ? "Stop allowing" : "", CloseButtonText = "Cancel",
                 XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme
@@ -102,7 +102,7 @@ public sealed partial class MainWindow
             if (r2 == ContentDialogResult.Primary)
             {
                 try { ChatRemote.Allow(d.Id, tb.Text); }
-                catch (Exception ex) { dialogOpen = false; await Msg("Not saved", ex.Message); dialogOpen = true; }
+                catch (Exception ex) { dialogOpen = false; await Msg("Not saved", Plain.Why(ex)); dialogOpen = true; }
             }
             else if (r2 == ContentDialogResult.Secondary) ChatRemote.Stop(d.Id);
         }

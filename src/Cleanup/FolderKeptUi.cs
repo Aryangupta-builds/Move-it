@@ -16,7 +16,7 @@ public sealed partial class MainWindow
         toolAsk = true;
         try
         {
-            var r = await new ContentDialog
+            var r = await new MiDialog
             {
                 Title = title, Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 420, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } },
                 PrimaryButtonText = yes, CloseButtonText = no, DefaultButton = ContentDialogButton.Close,
@@ -60,7 +60,7 @@ public sealed partial class MainWindow
                 {
                     sortNow.IsEnabled = false; status.Text = "Sorting…";
                     try { int n = await Task.Run(() => FolderAuto.SortNow(f)); if (n > 0) Toasts.Notify("Folder sorted", $"Moved {n} file(s) in {Path.GetFileName(f.Folder.TrimEnd((char)92))}."); status.Text = n == 0 ? "Nothing to sort right now." : $"Moved {n} file(s)."; }
-                    catch (Exception ex) { status.Text = ex.Message; }
+                    catch (Exception ex) { status.Text = Plain.Why(ex); }
                     onChanged?.Invoke(); Draw();
                 };
                 off.Click += (_, _) => { FolderAuto.TurnOff(f.Folder); onChanged?.Invoke(); Draw(); };

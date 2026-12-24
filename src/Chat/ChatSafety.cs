@@ -105,7 +105,7 @@ public sealed partial class MainWindow
             panel.Children.Add(new TextBlock { Text = rows, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), FontSize = 20, IsTextSelectionEnabled = true });
             panel.Children.Add(new TextBlock { Text = "Both devices must show the same number. Open Verify this device on \"" + (ChatProfiles.NameOf(d)) + "\" and compare, in person or on a call. If the numbers are identical, nobody sat between the two devices when they were paired. If they differ, remove the device and pair again.", TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(new TextBlock { Text = "Marking it only saves a note on this laptop. Connections are always checked against the key saved at pairing, with or without this note.", Style = ChatRes("MiCaption"), TextWrapping = TextWrapping.Wrap });
-            var r = await new ContentDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Verify this device", Content = panel, PrimaryButtonText = verified ? "Remove the mark" : "They match: mark as compared", CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            var r = await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Verify this device", Content = panel, PrimaryButtonText = verified ? "Remove the mark" : "They match: mark as compared", CloseButtonText = "Close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             if (r == ContentDialogResult.Primary) ChatSafety.SetVerified(d, !verified);
         }
         finally { dialogOpen = false; }

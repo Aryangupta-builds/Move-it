@@ -66,7 +66,7 @@ public sealed partial class MainWindow
             sb.Append("\nSelection sizes are estimates from a read-only scan; excluded duplicates and empty folders are not subtracted.");
             MigData.Text = sb.ToString();
         }
-        catch (Exception ex) { MigReady.Text = "Dashboard unavailable: " + ex.Message; }
+        catch (Exception ex) { MigReady.Text = "Dashboard unavailable: " + Plain.Why(ex); }
         finally { MigRefreshBtn.IsEnabled = true; }
     }
 }

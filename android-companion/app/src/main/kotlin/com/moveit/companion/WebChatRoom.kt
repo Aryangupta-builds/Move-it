@@ -104,7 +104,7 @@ internal class WebChatRoom(private val a: MainActivity, private val attach: (and
 
     fun update(devices: String, button: String) { val going = WebChat.globalWanted && WebChat.globalState == 1
         loading.visibility = if (going) android.view.View.VISIBLE else android.view.View.GONE
-        count.text = if (going) "Going global\u2026" else if (WebChat.globalWanted && WebChat.globalState == 3) "Could not go global. Local chat continues." else devices
+        count.text = if (going) "Going global\u2026" else if (WebChat.globalWanted && WebChat.globalState == 3) "Could not go global" + (WebChat.globalNote?.let { ": $it" } ?: "") + ". Local chat continues." else devices
         action.text = button; if (dialog.isShowing) draw() }
 
     private fun draw() {

@@ -358,11 +358,11 @@
                     </CheckBox>
                     <Rectangle Height="1" Fill="{ThemeResource GlassStroke}" Margin="0,6"/>
                     <TextBlock Text="Apps and settings" Style="{StaticResource MiCaption}" FontWeight="SemiBold"/>
-                    <CheckBox x:Name="CbApps" MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,6,0,6" Checked="Cat_Changed" Unchecked="Cat_Changed" AutomationProperties.Name="Installed apps list (reinstall script, programs are not copied)">
+                    <CheckBox x:Name="CbApps" MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,6,0,6" Checked="Cat_Changed" Unchecked="Cat_Changed" AutomationProperties.Name="Installed apps list (programs are not copied)">
                       <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <Border Width="40" Height="40" CornerRadius="12" Background="#FF06B6D4"><FontIcon Glyph="&#xE71D;" FontSize="18" Foreground="White"/></Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Installed apps list (reinstall script, programs are not copied)" FontWeight="SemiBold"/><TextBlock x:Name="SzApps" Style="{StaticResource MiCaption}" Text=""/></StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Installed apps list (programs are not copied)" FontWeight="SemiBold"/><TextBlock x:Name="SzApps" Style="{StaticResource MiCaption}" Text=""/></StackPanel>
                       </Grid>
                     </CheckBox>
                     <CheckBox x:Name="CbBrowser" MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,6,0,6" Checked="Cat_Changed" Unchecked="Cat_Changed" AutomationProperties.Name="Browser bookmarks (no passwords or sign-ins)">
@@ -394,8 +394,9 @@
                       </Grid>
                     </CheckBox>
                     <Rectangle Height="1" Fill="{ThemeResource GlassStroke}" Margin="0,6"/>
+                    <CheckBox x:Name="CbPickFiles" Content="Let me choose individual files (optional)."/>
                     <CheckBox x:Name="CbSkipDup" Content="Skip exact duplicate files (same content). Takes longer to scan."/>
-                    <TextBlock Text="You will see a full review (sizes, empty folders, battery, free space) before anything is sent." Style="{StaticResource MiCaption}"/>
+                    <TextBlock Text="Everything is already ticked. Press Send, check one summary, and the transfer starts." Style="{StaticResource MiCaption}"/>
                   </StackPanel>
                 </Border>
                 <Button Content="Send as queue (selected files and folders)" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Queue_Click"/>
@@ -1123,13 +1124,15 @@
       </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="About" Style="{StaticResource SettingPageTitle}"/>
-        <Button Content="Report a problem" Click="ReportProblem_Click" ToolTipService.ToolTip="Nothing is sent until you press Send."/>
+        <Button Content="Report a problem" Click="ReportProblem_Click" Style="{StaticResource MiButton}" ToolTipService.ToolTip="Opens a small box. Nothing is sent until you press Send."/>
         <Border Style="{StaticResource SettingCard}">
           <StackPanel Orientation="Horizontal" Spacing="16">
             <Image Source="ms-appx:///Assets/logo.png" Width="56" Height="56"/>
             <StackPanel VerticalAlignment="Center" Spacing="2">
               <TextBlock Text="Move It" Style="{StaticResource MiHeading}"/>
               <TextBlock x:Name="AboutVersion" Style="{StaticResource MiCaption}"/>
+              <TextBlock x:Name="AboutEdition" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+              <HyperlinkButton x:Name="AboutFullLink" Content="Get the full version from GitHub" Padding="0" Visibility="Collapsed"/>
             </StackPanel>
           </StackPanel>
         </Border>
@@ -1159,7 +1162,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <Button Content="What's new" Click="WhatsNew_Click" Style="{StaticResource MiButton}"/>
               <Button Content="Send feedback" Click="Feedback_Click" Style="{StaticResource MiButton}"/>
-              <Button Content="Report a problem" Click="Issues_Click" Style="{StaticResource MiButton}"/>
+              <Button Content="Open on GitHub" Click="Issues_Click" Style="{StaticResource MiButton}" ToolTipService.ToolTip="Opens the Move It issues page in your browser." AutomationProperties.Name="Open the Move It issues page on GitHub"/>
             </StackPanel>
           </Grid>
         </Border>

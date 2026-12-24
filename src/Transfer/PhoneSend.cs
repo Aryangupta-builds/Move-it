@@ -414,7 +414,7 @@ public static class PhoneSender
         // "skipped" = delivered on an earlier connection of this send
         int saved = r.GetProperty("saved").GetInt32() + (resume.Supported && r.TryGetProperty("skipped", out var sk) ? sk.GetInt32() : 0), failed = r.GetProperty("failed").GetInt32();
         return failed == 0 ? $"Transfer completed: {saved} file(s) are on the phone in Downloads/MOVE IT."
-            : $"Finished: {saved} file(s) saved, {failed} failed. Check the phone for details.";
+            : $"Finished: {saved} file(s) saved, {failed} failed. Your list is kept. Check the phone for details.";
         }
     }
 }
@@ -572,7 +572,7 @@ public sealed partial class MainWindow
                     }
                     RefreshChosen(); status.Text = "";
                 }
-                catch (Exception ex) { status.Text = "Could not read what you dropped: " + ex.Message; }
+                catch (Exception ex) { status.Text = "Could not read what you dropped: " + Plain.Why(ex); }
                 finally { def.Complete(); }
             };
             var headRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
@@ -624,9 +624,15 @@ public sealed partial class MainWindow
                         t => queue.TryEnqueue(() => { if (sending == cts) status.Text = t; }), progress, cts.Token));
                 }
                 catch (OperationCanceledException) { result = cts.IsCancellationRequested ? "Transfer cancelled." : "The phone did not answer in time."; }
-                catch (Exception ex) { result = "Transfer failed: " + ex.Message + "\nCheck that the phone shows Ready to Receive."; }
+                catch (Exception ex) { result = "Transfer failed: " + Plain.Why(ex) + "\nCheck that the phone shows Ready to Receive."; }
                 okEnd = result.StartsWith("Transfer completed", StringComparison.Ordinal);
                 if (okEnd) stage.Complete(); else stage.Error();
+                if (okEnd)   // everything arrived: the list here and on "Transfer some files" starts empty again
+                {
+                    spPaths.RemoveAll(c => snapshot.Any(f => SendListPolicy.Covers(c, f.Path)));
+                    foreach (var it in items.Where(i => snapshot.Any(f => SendListPolicy.Covers(i.FullPath, f.Path))).ToList()) items.Remove(it);
+                    toSend.Clear(); RefreshChosen();
+                }
                 if (okEnd) { session.Report(new PhoneProgress(1, 1, "", 0, 0)); session.Complete(); }
                 else if (cts.IsCancellationRequested) session.Cancel();
                 else session.Fail(SessionErrorKind.Other, result);
@@ -651,7 +657,7 @@ public sealed partial class MainWindow
                     AddItems(got.Where(f => !string.IsNullOrEmpty(f.Path)).Select(f => new PhoneItem(f.Path, "")));
                     RefreshChosen();
                 }
-                catch (Exception ex) { status.Text = "Could not read the files: " + ex.Message; }
+                catch (Exception ex) { status.Text = "Could not read the files: " + Plain.Why(ex); }
             };
             folderBtn.Click += async (_, _) =>
             {
@@ -666,7 +672,7 @@ public sealed partial class MainWindow
                     AddItems(found); RefreshChosen();
                     status.Text = toSend.Count >= PhoneSender.MaxFiles ? "Only the first files of this folder are listed (limit reached)." : "";
                 }
-                catch (Exception ex) { status.Text = "Could not read the folder: " + ex.Message; }
+                catch (Exception ex) { status.Text = "Could not read the folder: " + Plain.Why(ex); }
             };
             async void AddShared(IReadOnlyList<string> paths)
             {
@@ -680,7 +686,7 @@ public sealed partial class MainWindow
                     }
                     RefreshChosen();
                 }
-                catch (Exception ex) { status.Text = "Could not read the files: " + ex.Message; }
+                catch (Exception ex) { status.Text = "Could not read the files: " + Plain.Why(ex); }
             }
             phoneAdd = AddShared;
             if (sharedPaths.Count > 0) { AddShared(sharedPaths.ToArray()); sharedPaths.Clear(); }
@@ -708,7 +714,7 @@ public sealed partial class MainWindow
                     }), token));
                     if (sending == null) status.Text = list.Children.Count == 0 ? "No phone found. Type the 6-digit code shown on the phone." : "Choose the phone.";
                 }
-                catch (Exception ex) { status.Text = "Search failed: " + ex.Message; }
+                catch (Exception ex) { status.Text = "Search failed: " + Plain.Why(ex); }
                 try { radar.Stop(); } catch { }
                 radarBox.Visibility = Visibility.Collapsed;
                 if (sending == null) find.IsEnabled = true;
@@ -723,7 +729,7 @@ public sealed partial class MainWindow
                     direct.IsEnabled = false; status.Text = "Looking for code " + code + "...";
                     PhoneFound? match = null;
                     try { await Task.Run(() => PhoneSender.FindAsync(p => match ??= p, finding.Token, code)); }
-                    catch (Exception ex) { status.Text = "Search failed: " + ex.Message; }
+                    catch (Exception ex) { status.Text = "Search failed: " + Plain.Why(ex); }
                     direct.IsEnabled = true;
                     if (match is PhoneFound m) await Send(m);
                     else status.Text = "No phone found with this code. Both need the same Wi-Fi.";
@@ -746,7 +752,7 @@ public sealed partial class MainWindow
                     }
                     RefreshChosen(); status.Text = "";
                 }
-                catch (Exception ex) { status.Text = "Could not read what you pasted: " + ex.Message; }
+                catch (Exception ex) { status.Text = "Could not read what you pasted: " + Plain.Why(ex); }
             }
             await ShowToolPage("Send files to Android", panel, () => toolPaste = PasteItems, () => { sending?.Cancel(); try { radar.Stop(); stage.Stop(); } catch { } ToolStageShow(null, false); });
         }

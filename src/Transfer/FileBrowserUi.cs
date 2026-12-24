@@ -288,7 +288,7 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 10, MinWidth = 560 };
         panel.Children.Add(nav); panel.Children.Add(filt); panel.Children.Add(acts); panel.Children.Add(summary); panel.Children.Add(list); panel.Children.Add(empty);
 
-        var dlg = new ContentDialog
+        var dlg = new MiDialog
         {
             Title = single ? "Choose a file" : "Choose files and folders",
             Content = panel, PrimaryButtonText = "Add to send list", CloseButtonText = "Cancel",

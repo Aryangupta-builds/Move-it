@@ -38,13 +38,16 @@ public sealed partial class MainWindow
             }
         Add("\uE74D", "TileGreen", "Clean junk files", "Free space from temporary files and caches", "cleanup cache temp", JunkClean_Click);
         Add("\uE8B7", "TileBlue", "Storage manager", "See what fills your disk", "disk space big old files report", StorageManager_Click);
+        Add("\uEDA2", "TileGreen", "Disks and drives", "See your disks, make a drive smaller, add a new drive", "disk partition shrink volume new drive unallocated", DiskTools_Click);
+        if (StoreEdition.Allows(StoreFeature.Hibernation)) Add("\uE708", "TileViolet", "Hibernation", "See and change hibernation and its file", "hibernate hiberfil sleep fast startup power", Hibernation_Click);
+        if (StoreEdition.Allows(StoreFeature.FirewallRule)) Add("\uE72E", "TileBlue", "Windows Firewall", "Allow Move It on your local network or remove its rules", "firewall allow network blocked phone cannot connect", FirewallTool_Click);
         Add("\uE8B7", "TileViolet", "Organize a folder", "Sort files into folders, give a folder an icon", "folder icon sort", FolderTools_Click);
         Add("\uE895", "TileBlue", "Folder Sync", "Keep a folder the same on two laptops", "sync", Sync_Click);
         Add("\uE8DE", "TileGreen", "Back up to an external drive", "Copy your files to a USB drive", "backup usb", DriveBackup_Click);
         Add("\uE777", "TileAmber", "Restore a backup", "Bring files back from a backup", "restore recover", BackupRestore_Click);
-        Add("\uE72C", "TileBlue", "Auto updater for apps", "Update the apps on this laptop", "update apps winget", AppUpdates_Click);
-        Add("\uE964", "TileViolet", "Auto updater for drivers", "Update the drivers on this laptop", "update drivers", DriverUpdates_Click);
-        Add("\uE121", "TileGreen", "Automatic updates", "Choose what updates by itself", "schedule auto", AutoUpdates_Click);
+        if (StoreEdition.Allows(StoreFeature.AppUpdater)) Add("\uE72C", "TileBlue", "Auto updater for apps", "Update the apps on this laptop", "update apps winget", AppUpdates_Click);
+        if (StoreEdition.Allows(StoreFeature.DriverScan)) Add("\uE964", "TileViolet", "Auto updater for drivers", "Update the drivers on this laptop", "update drivers", DriverUpdates_Click);
+        if (StoreEdition.Allows(StoreFeature.AutoUpdates)) Add("\uE121", "TileGreen", "Automatic updates", "Choose what updates by itself", "schedule auto", AutoUpdates_Click);
         Add("\uE839", "TileBlue", "Check connections", "See if this laptop can reach other devices", "network wifi cable test", Links_Click);
         Add("\uE9D9", "TileAmber", "Self-check", "Test that Move It works on this laptop", "test diagnose", SelfTest_Click);
         Add("\uE713", "TileViolet", "Settings", "Name, theme, branding, chat and more", "preferences options branding", OpenSettings_Click);
@@ -73,7 +76,7 @@ public sealed partial class MainWindow
             var hint = new TextBlock { Text = "Up and Down to move   Enter to open   Esc to close", Style = Sty("MiCaption"), Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center };
             var panel = new StackPanel { Spacing = 12, MinWidth = 460 };
             panel.Children.Add(box); panel.Children.Add(scroll); panel.Children.Add(hint);
-            var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.ActualTheme, Content = panel, CloseButtonText = "", DefaultButton = ContentDialogButton.None, CornerRadius = new CornerRadius(24) };
+            var dialog = new MiDialog { XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.ActualTheme, Content = panel, CloseButtonText = "", DefaultButton = ContentDialogButton.None, CornerRadius = new CornerRadius(24) };
             dialog.Resources["ContentDialogMaxWidth"] = 560.0;
             int sel = 0;
 

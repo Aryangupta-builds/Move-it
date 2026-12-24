@@ -47,7 +47,7 @@ public sealed partial class MainWindow
             start.IsEnabled = false; started = true; queueRunning = true; startedAt = DateTime.Now;
             try { run = q.RunAsync(host, code, DeviceName, Refresh, cts.Token); await run; }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { summary.Text = ex.Message; return; }
+            catch (Exception ex) { summary.Text = Plain.Why(ex); return; }
             finally { queueRunning = false; }
             Refresh();
         };
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         dialogOpen = true; SendBtn.IsEnabled = false;
         try
         {
-            await new ContentDialog { Title = "Transfer queue", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel, MaxHeight = 420 }, CloseButtonText = "Close (cancels unfinished items; needed before exit)", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
+            await new MiDialog { Title = "Transfer queue", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel, MaxHeight = 420 }, CloseButtonText = "Close (cancels unfinished items; needed before exit)", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
             cts.Cancel();
             if (started)
             {
@@ -76,6 +76,7 @@ public sealed partial class MainWindow
                 HistoryStore.Add(new HistoryEntry(DateTime.Now, "Sent", peerLabel, ok.Count, ok.Sum(i => i.Size), result));   // counts queue items
                 SaveSimpleReport("Queue send", DeviceName, peerLabel, startedAt, q.Items.Count, ok.Count, q.Items.Count(i => i.Status == QStatus.Failed), q.Items.Count(i => i.Status == QStatus.Skipped), q.Items.Sum(i => i.Size), result, q.Items.Where(i => i.Error != "").Select(i => i.Name + ": " + i.Error));
                 MarkScheduledDone(ok.Select(i => i.Path));
+                TrimSendList(q.Items.Select(i => i.Path).ToList(), q.Items.Where(i => i.Status != QStatus.Done).Select(i => i.Path).ToList(), 0);
             }
         }
         finally { dialogOpen = false; SendBtn.IsEnabled = true; }

@@ -163,7 +163,7 @@ public sealed partial class MainWindow
                 }
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception ex) { stage.Content = new TextBlock { Text = "The scan failed: " + ex.Message, TextWrapping = TextWrapping.Wrap }; return; }
+            catch (Exception ex) { stage.Content = new TextBlock { Text = "The scan failed: " + Plain.Why(ex), TextWrapping = TextWrapping.Wrap }; return; }
             if (ct.IsCancellationRequested) return;
             ShowSummary(total, files, per);
         }
@@ -221,7 +221,7 @@ public sealed partial class MainWindow
                     + (r.Problems.Count > 0 ? "\n\n" + string.Join("\n", r.Problems.Take(10)) : "");
             }
             catch (OperationCanceledException) { status.Text = "Backup stopped. Run it again today to continue: copied files are skipped."; }
-            catch (Exception ex) { status.Text = "Backup failed: " + ex.Message; }
+            catch (Exception ex) { status.Text = "Backup failed: " + Plain.Why(ex); }
             var done2 = new Button { Content = "Done", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(done2, true);
             done2.Click += (_, _) => CloseToolPage();
             p.Children.Remove(stop); p.Children.Add(done2);

@@ -16,7 +16,7 @@ public sealed partial class MainWindow
             var (removed, back) = await Task.Run(() => DesktopLook.Undo());
             await Msg("Undo desktop look", $"{removed} item(s) moved to the Recycle Bin." + (back ? "\nEarlier wallpaper restored." : ""));
         }
-        catch (Exception ex) { await Msg("Undo desktop look", "Something went wrong: " + ex.Message); }
+        catch (Exception ex) { await Msg("Undo desktop look", "Something went wrong: " + Plain.Why(ex)); }
     }
 
     async Task OfferApplyDesktopLook(string saveFolder, bool fromReceive)
@@ -61,6 +61,6 @@ public sealed partial class MainWindow
                 await Msg("Desktop look removed", $"{removed} item(s) moved to the Recycle Bin." + (back ? "\nEarlier wallpaper restored." : ""));
             }
         }
-        catch (Exception ex) { if (!fromReceive) await Msg("Desktop look", "Something went wrong: " + ex.Message); }
+        catch (Exception ex) { if (!fromReceive) await Msg("Desktop look", "Something went wrong: " + Plain.Why(ex)); }
     }
 }

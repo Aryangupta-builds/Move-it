@@ -17,11 +17,16 @@ Three things it does well:
 
 Also: Local Chat between your paired devices, scheduled transfers, and a transfer history that stays on your device.
 
-Privacy in one paragraph: no account, no ads, no analytics. Update checks are done by the Microsoft Store. The Store edition does not install other
-programs, does not ask for administrator permission and does not open an internet tunnel. Full policy: <PRIVACY_POLICY_URL> (the page `website/privacy.html` once the site is live).
+Privacy in one paragraph: no account, no ads, no analytics. Move It's own update checks are done by the Microsoft Store. Two optional features can use the
+internet: Global Chat and "Share globally" (a temporary Cloudflare link). If you choose to update or reinstall apps, Move It uses Windows Package Manager
+(winget) after you agree. Changes to drives, hibernation or the firewall show a preview first, then Windows asks for administrator permission.
+Full policy: <PRIVACY_POLICY_URL> (the page `website/privacy.html` once the site is live).
 
-Not in the Store edition (available in the direct download from <WEBSITE_URL>): driver and app updaters, the internet "Share globally" link, the Explorer
-right-click menu, and the optional uninstall feedback form.
+PC tools: update your apps with winget, check drivers and open the official sources, see and change disks and drives, hibernation and the Move It firewall
+rule, and share from the File Explorer right-click menu.
+
+Not in the Store edition (available in the direct download from <WEBSITE_URL>): driver installs, automatic app and driver updates in the background, the
+"Popular apps" install list, the phone app inside the package, a "Send to" submenu item and the uninstall feedback form.
 
 ## Feature list (bullets for the listing)
 - Send files and folders between PCs and phones on your network
@@ -29,7 +34,10 @@ right-click menu, and the optional uninstall feedback form.
 - Private Local Chat between your paired devices
 - Clean junk, find duplicates and large files, storage manager
 - Back up to an external drive, restore, folder sync, scheduled transfers
-- Share a link on your own network, no account needed
+- Share a link on your own network, or a temporary internet link, no account needed
+- Update your apps (winget, after you agree) and check your drivers
+- Disk, hibernation and firewall tools with a preview before every change
+- "Share with MOVE IT" in the File Explorer right-click menu
 
 ## Links (fill in; use real values only in Partner Center, not in this repo)
 - Support URL: <SUPPORT_URL> (for example the GitHub issues page of the project)
@@ -54,10 +62,14 @@ not moderated by the developer), no purchases, no location sharing, no web brows
 "users can interact / share" question honestly: yes, between devices the person pairs, privately.
 
 ## Notes for certification (paste into "Notes for certification")
-The app is a desktop (full-trust) WinUI 3 program. `runFullTrust` is needed to read and write the folders the person chooses. `privateNetworkClientServer`
-is needed to talk to the person's other devices on the local network (ports 50507 and 50621 and a local web share). `internetClient` is needed for the optional,
-off-by-default Global Chat relay. The Store edition never requests administrator permission, never downloads or starts other programs and does not edit the registry.
-A StartupTask is offered but disabled until the person switches it on in the app.
+The app is a desktop (full-trust) WinUI 3 program. `runFullTrust` is needed to read and write the folders the person chooses and to use the Windows tools below.
+`privateNetworkClientServer` is needed to talk to the person's other devices on the local network (ports 50507 and 50621 and a local web share).
+`internetClient` is used by Global Chat (off by default, time-boxed), "Share globally", winget and the Store update check.
+- "Share globally" starts `cloudflared.exe`, which ships inside the package. Nothing is downloaded, and it starts only when its SHA-256 matches the pinned value.
+- App updating and reinstalling the old PC's apps use winget, only after the person agrees. No "Popular apps" list is offered.
+- Drive changes, hibernation and the firewall rule: preview, button press, then one Windows administrator question. Windows PowerShell or powercfg does the step.
+  No helper or service stays installed. Drivers are never installed.
+- No registry writes for startup or menus: a StartupTask (off until switched on) and a manifest context menu are used.
 
 ## Screenshots (REAL ones are still to be made: not faked here)
 Required sizes: 1366x768 and 1920x1080 (PNG). Use demo data only: invented device names ("Demo PC", "Demo Phone"), invented files (`Holiday.jpg`), no real names,

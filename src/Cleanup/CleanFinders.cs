@@ -242,19 +242,10 @@ public static class CleanHibernation
         return 0;
     }
 
-    // Windows asks for admin once. Returns false when the prompt was declined or powercfg failed.
-    public static async Task<bool> SetAsync(bool on)
-    {
-        if (StoreEdition.IsStore) return false;   // Store edition: no administrator actions
-        try
-        {
-            using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "powercfg.exe"), on ? "/hibernate on" : "/hibernate off")
-            { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
-            if (p is null) return false;
-            await p.WaitForExitAsync();
-            return p.ExitCode == 0;
-        }
-        catch (Win32Exception) { return false; }   // the admin prompt was declined
-        catch { return false; }
-    }
+    // Phase 8: one implementation for the cleanup button and the Hibernation page (Power/Hibernation.cs). Windows asks for admin once.
+    // The result carries a plain sentence and is "Ok" only when the setting was read back and really changed.
+    public static Task<HibernationResult> SetWithResultAsync(bool on) => HibernationRunner.SetAsync(on);
+
+    // kept for callers that only need yes / no
+    public static async Task<bool> SetAsync(bool on) => (await HibernationRunner.SetAsync(on)).Ok;
 }

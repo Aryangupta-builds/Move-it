@@ -744,7 +744,7 @@ class MainActivity : Activity() {
         if (running) return   // a transfer is running: the other phone just gets no answer
         askShown = true
         try {
-            android.app.AlertDialog.Builder(this)
+            ChatSheet.Builder(this)
                 .setTitle("$who wants to receive files")
                 .setMessage("Choose the files to send to $who. It is waiting on its Receive screen.")
                 .setPositiveButton("Choose files") { _, _ ->
@@ -847,7 +847,7 @@ class MainActivity : Activity() {
     internal fun showSheet(title: String, msg: String, buttons: List<Triple<String, Boolean, () -> Unit>>, danger: Boolean = false, cancelable: Boolean = true): android.app.Dialog {
         val dlg = android.app.Dialog(this)
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        val r = dp(26).toFloat()
+        val r = dp(ChatSheet.RADIUS_DP).toFloat()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(10), dp(22), dp(24))
             background = GradientDrawable().apply { cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f); setColor(CARD); setStroke(dp(1), LINE) }
@@ -926,10 +926,8 @@ class MainActivity : Activity() {
         val items = listOf<Pair<String, () -> Unit>>(
             "Transfer history" to { showHistory() },
             "Phone to phone" to { p2p.showLinkType() },
-            *(if (Distribution.FULL) arrayOf<Pair<String, () -> Unit>>(
-                "Save text messages" to { saveSmsCopy() },
-                "Restore text messages" to { smsRestoreStart() }
-            ) else emptyArray<Pair<String, () -> Unit>>()),
+            "Save text messages" to { saveSmsCopy() },
+            "Restore text messages" to { smsRestoreStart() },
             "Settings" to { showSettings() }
         )
         var i = 0
@@ -1205,9 +1203,9 @@ class MainActivity : Activity() {
         fun add(cat: Int, c: View) { cards.add(cat to c) }
         // Backup: the only tool section in Settings
         add(3, settingsGroup("Backup", "Copies that stay with you: on this ${deviceWord}, a USB drive or a folder you choose.") {
-            addView(actionRow("usb", "Backup full device", if (Distribution.FULL) "Files, contacts, calls, calendar and texts." else "Needs the full version (not on Google Play).") { backup.fullStart() }, lp(top = 8))
+            addView(actionRow("usb", "Backup full device", "Files, contacts, calls, calendar and texts.") { backup.fullStart() }, lp(top = 8))
             addView(actionRow("folder", "Backup one file", "Copy a single file to a drive or folder.") { backup.oneStart() }, lp(top = 8))
-            addView(actionRow("upload", "Restore from a backup", if (Distribution.FULL) "Put things back from a Move It backup." else "Needs the full version (not on Google Play).") { backup.restoreStart() }, lp(top = 8))
+            addView(actionRow("upload", "Restore from a backup", "Put things back from a Move It backup.") { backup.restoreStart() }, lp(top = 8))
         })
         // Appearance
         add(1, settingsGroup("Appearance", "System, light or dark.") {
@@ -1424,12 +1422,6 @@ class MainActivity : Activity() {
             body.addView(ghostButton("All settings") { settingsSel = -1; showSettings() }, lp(bottom = 12))
             body.addView(detail, lp())
         }
-    }
-
-    /** store build: tells the person, once and clearly, that this feature is in the sideloaded full version */
-    internal fun showFullBuildOnly(feature: String) {
-        showSheet("Full version only", Distribution.storeNote(feature),
-            listOf(Triple("Get the full version", true, { openReleases() }), Triple("Close", false, { })))
     }
 
     internal fun openReleases() {
@@ -2282,7 +2274,7 @@ class MainActivity : Activity() {
             progress(3, 0f, "Looking for contacts…")
             if (!has(Manifest.permission.READ_CONTACTS)) scanned["contacts"] = cat("contacts", "denied", 0, 0, "Permission was not given.")
             else { val n = contactCount(); scanned["contacts"] = cat("contacts", if (n == 0) "empty" else "ok", n, n * 200L, "Sent as one .vcf file (names, phones, emails).") }
-            progress(4, 0f, if (Distribution.FULL) "Listing apps…" else "Skipping the app list…"); apps = if (Distribution.FULL) appList() else JSONArray()
+            progress(4, 0f, "Listing apps…"); apps = appList()
             progress(5, 0f, "Checking accounts…"); accounts = accountList()
             progress(6, 0f, "Scan complete")
             report(100, "Scan complete", "choose")
@@ -3082,7 +3074,7 @@ class MainActivity : Activity() {
         }
         say("Connected to $laptopName. Choose the files to send.", 0x5522C55E)
         sharedForPc?.let { sharedForPc = null; addAndConfirm(it); return }
-        if (browsePick && Distribution.FULL) {
+        if (browsePick) {
             p2p.browseForLaptop({ connected = false; showStage(0) }) { items ->
                 showStage(2)
                 val list = ArrayList<Job>()

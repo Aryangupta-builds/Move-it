@@ -155,7 +155,7 @@ public sealed partial class MainWindow
         globalBtn.Click += async (_, _) =>
         {
             if (!WebChat.GlobalWanted) { if (!WebChat.StartGlobal()) await Msg("Global is not available", "The internet helper (cloudflared) could not start."); return; }
-            var ask = new ContentDialog { Title = "Close this chat?", Content = "All messages and files are erased.", PrimaryButtonText = "Close and erase", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CloseButtonStyle = ChatRes("MiButton"), CornerRadius = new CornerRadius(14), XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
+            var ask = new MiDialog { Title = "Close this chat?", Content = "All messages and files are erased.", PrimaryButtonText = "Close and erase", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CloseButtonStyle = ChatRes("MiButton"), CornerRadius = new CornerRadius(14), XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme };
             if (await ask.ShowAsync() == ContentDialogResult.Primary) WebChat.Stop();
         };
         headButtons.Children.Add(globalBtn); headButtons.Children.Add(showLinkBtn); headButtons.Children.Add(stopBtn);
@@ -213,10 +213,10 @@ public sealed partial class MainWindow
                 WinRT.Interop.InitializeWithWindow.Initialize(pick, WinRT.Interop.WindowNative.GetWindowHandle(this));
                 if (await pick.PickSingleFileAsync() is { } file) await SendFile(file);
             }
-            catch (Exception ex) { await Msg("File not sent", ex.Message); }
+            catch (Exception ex) { await Msg("File not sent", Plain.Why(ex)); }
         }
         // WhatsApp-style attach menu: Document, Photos, Videos, Audio, each with its own Fluent icon
-        var attachMenu = new MenuFlyout();
+        var attachMenu = new MiMenu();
         MenuFlyoutItem AttachItem(string glyph, string text, params string[] types)
         {
             var it = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, MinHeight = 44, Padding = new Thickness(14, 8, 24, 8) };
@@ -253,7 +253,7 @@ public sealed partial class MainWindow
         {
             dropHint.Visibility = Visibility.Collapsed;
             try { foreach (var item in await e.DataView.GetStorageItemsAsync()) if (item is Windows.Storage.StorageFile f) await SendFile(f); }
-            catch (Exception ex) { await Msg("File not sent", ex.Message); }
+            catch (Exception ex) { await Msg("File not sent", Plain.Why(ex)); }
         };
 
         void Brushes()
@@ -393,7 +393,7 @@ public sealed partial class MainWindow
                         if (!WebChat.StartGlobal()) { globalChosen = false; error = "Global is not available: the internet helper (cloudflared) could not start. The local chat is running."; }
                     }
                 }
-                catch (Exception ex) { error = "Could not start: " + ex.Message; }
+                catch (Exception ex) { error = "Could not start: " + Plain.Why(ex); }
             }
             chatMode = false; shownVersion = -1;
             Sync(true);

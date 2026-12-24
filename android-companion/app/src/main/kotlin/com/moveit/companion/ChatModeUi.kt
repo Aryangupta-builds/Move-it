@@ -108,7 +108,7 @@ internal object ChatModeUi {
         }.start()
     }
 
-    /** ONE tap: arm Global (when off) for the remembered duration and allow this device with the address or relay already known, then swap to it. With nothing known ONE compact sheet opens. A failed connect says why under the header. */
+    /** ONE tap: arm Global (when off) for the remembered duration and allow this device with the address or relay already known, then swap to it. With nothing known ONE plain sentence is shown and the sheet opens only from its Options... button. A failed connect says why under the header. */
     fun goGlobal(a: MainActivity, peer: String, then: () -> Unit) {
         notes.remove(peer)
         Thread {
@@ -116,7 +116,14 @@ internal object ChatModeUi {
             try { res = ChatRemote.goGlobal(a, peer) } catch (e: Exception) { err = e.message ?: "Not done." }
             a.runOnUiThread {
                 if (err != null) toast(a, err)
-                else if (res == ChatRemote.GoGlobalResult.NeedsSetup) sheet(a, peer, "", "") { swapAfter(a, peer, then) }
+                else if (res == ChatRemote.GoGlobalResult.NeedsSetup) {
+                    // no form in the normal flow: ONE plain sentence; the address sheet is only behind Options...
+                    val d = ChatDevices.get(a, peer)
+                    ChatSheet.Builder(a).setTitle("Go Global")
+                        .setMessage("Move It does not know yet how to reach ${if (d != null) ChatProfiles.nameOf(d) else "this device"} over the internet. Open Options... to add a way.")
+                        .setPositiveButton("Options...") { _, _ -> sheet(a, peer, "", "") { swapAfter(a, peer, then) } }
+                        .setNegativeButton("OK", null).show()
+                }
                 else swapAfter(a, peer, then)
             }
         }.start()

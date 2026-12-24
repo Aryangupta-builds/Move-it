@@ -70,15 +70,7 @@ public static class NetDiag
 
     static string Firewall()
     {
-        try
-        {
-            var psi = new ProcessStartInfo("netsh", "advfirewall firewall show rule name=MoveIt") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-            using var p = Process.Start(psi)!;
-            var o = p.StandardOutput.ReadToEnd(); p.WaitForExit(4000);
-            return p.ExitCode == 0 && o.Contains("MoveIt", StringComparison.OrdinalIgnoreCase)
-                ? "a Move It rule exists."
-                : "no Move It rule found. Windows asks \"Allow\" the first time; if you pressed Cancel, the phone is blocked. Run the first-time setup firewall step again, or allow Move It in Windows Security > Firewall.";
-        }
+        try { return FirewallPlan.DiagLine(FirewallPlan.Status(FirewallReader.Read(), Environment.ProcessPath ?? "")); }   // Phase 9: read through Windows' own firewall interface
         catch { return "could not check."; }
     }
 }

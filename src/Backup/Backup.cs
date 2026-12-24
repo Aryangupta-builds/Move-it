@@ -49,7 +49,7 @@ public static class BackupService
 
     public static BackupManifest Create(string backupRoot, IEnumerable<string> existingFiles, CancellationToken ct)
     {
-        var files = existingFiles.Where(File.Exists).ToList();
+        var files = existingFiles.Where(File.Exists).Where(f => !BackupGuard.IsUnder(backupRoot, f)).ToList();   // a backup is never copied into itself
         long need = RequiredBytes(files), free = Net.FreeSpace(backupRoot);
         if (free >= 0 && need > free) throw new IOException($"Not enough space for the backup: needs {AppInfo.Fmt(need)}, {AppInfo.Fmt(free)} free.");
         var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss"); var id = stamp;

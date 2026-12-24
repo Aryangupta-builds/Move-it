@@ -147,7 +147,7 @@ public sealed partial class MainWindow
             Background = ChatPClear, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(10)
         };
         AutomationProperties.SetName(b, text + (string.IsNullOrEmpty(sub) ? "" : ", " + sub));
-        b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", ex.Message); } };
+        b.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", Plain.Why(ex)); } };
         return b;
     }
 
@@ -222,7 +222,7 @@ public sealed partial class MainWindow
     {
         el.AllowDrop = true;
         el.DragOver += (_, e) => { if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
-        el.Drop += async (_, e) => { try { await OfferChatItems(peer, e.DataView); } catch (Exception ex) { await Msg("File not sent", ex.Message); } };
+        el.Drop += async (_, e) => { try { await OfferChatItems(peer, e.DataView); } catch (Exception ex) { await Msg("File not sent", Plain.Why(ex)); } };
     }
 
     // ---- the composer bar ----
@@ -272,7 +272,7 @@ public sealed partial class MainWindow
                 e.Handled = true;
                 await ChatPasteAsync(pastePeer, view);
             }
-            catch (Exception ex) { await Msg("Could not paste", ex.Message); }
+            catch (Exception ex) { await Msg("Could not paste", Plain.Why(ex)); }
         };
         box.TextChanged += (_, _) => Update();
 
@@ -300,7 +300,7 @@ public sealed partial class MainWindow
         };
 
         // right-click (or touch and hold) on Send: send as one-view
-        var sendMenu = new MenuFlyout();
+        var sendMenu = new MiMenu();
         var ov = new MenuFlyoutItem { Text = "Send as one-view message" };
         ov.Click += async (_, _) => await RunOneView();
         sendMenu.Items.Add(ov);
@@ -341,7 +341,7 @@ public sealed partial class MainWindow
             tile.Click += async (_, _) =>
             {
                 fly.Hide();
-                try { await act(); } catch (Exception ex) { await Msg("Attach", ex.Message); }
+                try { await act(); } catch (Exception ex) { await Msg("Attach", Plain.Why(ex)); }
             };
             tiles.Children.Add(tile);
         }
@@ -459,12 +459,12 @@ public sealed partial class MainWindow
         }
         static string SafetyLine(ChatDevice dd) { try { return ChatSafety.IsVerified(dd) ? "Verified: you compared the numbers." : "Not verified yet. Compare a number with the other device to be sure nobody sat between you."; } catch { return ""; } }
 
-        var more = new MenuFlyout();   // only what is used every day; the rest is in Contact info (Advanced)
+        var more = new MiMenu();   // only what is used every day; the rest is in Contact info (Advanced)
         void AddMore(string text, string glyph, Func<Task> act, bool danger = false)
         {
             var mi = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph } };
             if (danger) mi.Foreground = ChatRgb("#EF4444");
-            mi.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", ex.Message); } };
+            mi.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", Plain.Why(ex)); } };
             more.Items.Add(mi);
         }
         var mutedNow = ChatStore.Muted(d.Id);
@@ -526,8 +526,8 @@ public sealed partial class MainWindow
             return p;
         }
 
-        var more = new MenuFlyout();
-        void AddMore(string text, Func<Task> act) { var mi = new MenuFlyoutItem { Text = text }; mi.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", ex.Message); } }; more.Items.Add(mi); }
+        var more = new MiMenu();
+        void AddMore(string text, Func<Task> act) { var mi = new MenuFlyoutItem { Text = text }; mi.Click += async (_, _) => { try { await act(); } catch (Exception ex) { await Msg("Chat", Plain.Why(ex)); } }; more.Items.Add(mi); }
         AddMore("Group info", () => { ChatToggleInfo(key, render); return Task.CompletedTask; });
         AddMore("Search in chat", () => { ChatToggleSearch(key, render); return Task.CompletedTask; });
         AddMore("Disappearing messages", Disappear);
@@ -541,7 +541,7 @@ public sealed partial class MainWindow
         var ips = ChatPeers.Ips(d.Id);
         var ip = await AskChatText("Address of this device", ips.Count > 0 ? ips[0] : "", "192.168.1.20");
         if (string.IsNullOrWhiteSpace(ip)) return;
-        try { ChatPeers.Set(d.Id, ip); } catch (Exception ex) { await Msg("Not saved", ex.Message); }
+        try { ChatPeers.Set(d.Id, ip); } catch (Exception ex) { await Msg("Not saved", Plain.Why(ex)); }
         render();
     }
 

@@ -242,7 +242,7 @@ foreach($u in $list){
         try
         {
             Process? p;
-            try { p = Process.Start(ElevatedPs.Start(script)); }
+            try { p = AdminGate.Start(AdminOp.DriverInstall, script); }
             catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return new(false, false, 0, 0, "You did not allow Move It to make changes (Windows question was cancelled).", new()); }
             if (p == null) return new(false, false, 0, 0, "The installer could not be started.", new());
             if (progress != null) poll = Task.Run(() => PollProgress(progFile, progress, stop.Token));
@@ -425,7 +425,7 @@ try {
 finally { if($st){ Remove-Item -LiteralPath $st -Recurse -Force -ErrorAction SilentlyContinue } }
 if($ok){ 'OK' | Set-Content -Path $res } else { 'FAIL' | Set-Content -Path $res }";
                 Process? p;
-                try { p = Process.Start(ElevatedPs.Start(script)); }
+                try { p = AdminGate.Start(AdminOp.DriverRestore, script); }
                 catch (System.ComponentModel.Win32Exception w) when (w.NativeErrorCode == 1223) { return "You did not allow Move It to make changes."; }
                 if (p == null) return "The restore could not be started.";
                 using (p) { try { await p.WaitForExitAsync(ct); } catch (OperationCanceledException) { try { p.Kill(true); } catch { } throw; } }

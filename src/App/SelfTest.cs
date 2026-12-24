@@ -25,13 +25,22 @@ public static partial class SelfTest
         }
         try
         {
+            await Run("Send list keeps only what was not sent", () => Task.FromResult(SendListCheck()));
             await Run("Credential files and folders are blocked (spec 5, 8, 26)", () => Task.FromResult(SensitiveCheck()));
             await Run("Folder Sync refuses unsafe paths (spec 20 I)", () => Task.FromResult(PathCheck(tmp)));
             await Run("SHA-256 helper matches the real hash (spec 22)", () => Task.FromResult(HashCheck(tmp)));
             await Run("Old driver copies: only a replaced, unused copy is offered", () => Task.FromResult(DriverRulesCheck()));
             await Run("Driver guard: risk labels, preflight, result codes, backup pruning", () => Task.FromResult(DriverGuardCheck()));
+            await Run("Driver inventory (Store): device list shaping, versions, hardware ids, plain problem text, read-only gating", () => Task.FromResult(DriverInventoryCheck()));
             await Run("Apps and settings: safe winget ids, apps.json read, secrets not restored", () => Task.FromResult(AppRulesCheck(tmp)));
+            await Run("Bulk install: safe commands, honest results, one elevated batch", () => Task.FromResult(BulkCheck()));
+            await Run("Bulk install: Store catalog gate, queue, states, retry, launch policy", () => Task.FromResult(BulkRulesCheck()));
+            await Run("App updater: table reading, version compare, unclear rows, update check", () => Task.FromResult(AppUpdaterCheck()));
             await Run("Where migrated data goes: same drives / new drive / folder, safe disk script", () => Task.FromResult(PlacementCheck()));
+            await Run("Disks and drives (Phase 7): reader words, shrink and new drive rules, safe elevated scripts, Store gate", () => Task.FromResult(DiskPhase7Check()));
+            await Run("Hibernation (Phase 8): native state read, page words, the one administrator command line, Store gate", () => Task.FromResult(HibernationPhase8Check()));
+            await Run("Firewall (Phase 9, read only): rule ownership, program path, status, broad rules, plain words", () => Task.FromResult(FirewallPhase9Check()));
+            await Run("Administrator steps (Phase 15): one door, fixed step list, script must match its step, hostile additions refused, program only from System32", () => Task.FromResult(AdminGatePhase15Check()));
             await Run("Empty folders detected, sensitive items skipped, source untouched (spec 6)", () => Task.FromResult(ScanCheck(tmp, ct)));
             await Run("Verified write keeps good copy, discards bad checksum (spec 22)", () => WriteCheck(tmp, ct));
             await Run("Sync trash and old-version archive never erase (spec 20 E)", () => TrashCheck(tmp, ct));
@@ -42,6 +51,17 @@ public static partial class SelfTest
         }
         finally { try { Directory.Delete(tmp, true); } catch { } }
         return list;
+    }
+
+    static string? SendListCheck()
+    {
+        var list = new[] { @"C:\a\one.txt", @"C:\a\Folder" };
+        var none = Array.Empty<string>();
+        if (SendListPolicy.Keep(list, none, 0).Count != 0) return "a full send did not clear the list";
+        var kept = SendListPolicy.Keep(list, new[] { @"C:\a\Folder\x.bin" }, 0);
+        if (kept.Count != 1 || kept[0] != list[1]) return "the folder with the unsent file was not the only one kept";
+        if (SendListPolicy.Keep(list, none, 2).Count != 2) return "files with no name were thrown away";
+        return SendListPolicy.Covers(@"C:\a\Folder", @"C:\a\Folder2\x") ? "a similar folder name matched" : null;
     }
 
     static string? SensitiveCheck()

@@ -6,12 +6,22 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
 </p>
 
-Move files, folders and settings between Windows PCs and Android phones, on your own network. No account, no cloud, no ads, no analytics.
+Move your files, photos and folders between Windows laptops and Android phones over your own Wi-Fi. No account, no cloud storage, no ads, no analytics.
 
-- **PC to PC and phone to phone:** pick what to bring along (supported data), check it, move it.
-- **Phone to PC and PC to phone:** send photos, videos and folders either way, or share a link on your own network.
-- **Keep things tidy:** clean junk files, find big and duplicate files, back up to a drive, keep two folders in sync, schedule transfers.
-- **Local Chat (Beta):** private messages and files between your paired devices.
+Version 2.0.0 is still a **pre-release**.
+
+## What you can do
+
+| | |
+|---|---|
+| **Laptop to laptop** | Send chosen files, or use Complete migration: everything is ticked already, you check one summary and start. |
+| **Phone and laptop** | Send photos, videos and folders either way. Phone to phone works with the Android app. |
+| **Share with a link** | Let another device download from a link, on your network or (if you choose) over the internet. |
+| **Local Chat (Beta)** | Private messages and files between paired devices. Global mode is optional and time-limited. |
+| **Backup and sync** | Back up to an external drive, restore, and keep two folders in sync. |
+| **Cleanup and tools** | Clean junk files, find big files, sort folders. The direct download can also update apps and drivers. |
+
+Installed programs, passwords, sign-ins and keys are **not** copied. Move It brings your app list; the direct download can reinstall the apps that Windows' app installer (winget) knows.
 
 ## Screenshots
 
@@ -19,22 +29,43 @@ Move files, folders and settings between Windows PCs and Android phones, on your
 |---|---|---|
 | <img src="website/screens/home-light.webp" alt="Windows home screen"> | <img src="website/screens/tablet-light.webp" alt="Tablet home screen"> | <img src="website/screens/phone-light.webp" alt="Phone home screen"> |
 
-## Install
+<!-- Add these images, then remove the comment marks:
+<img src="website/screens/transfer.webp" alt="Transfer some files">
+<img src="website/screens/migration.webp" alt="Complete migration summary">
+<img src="website/screens/chat.webp" alt="Local Chat">
+-->
 
-| Edition | Where | What it has |
-|---|---|---|
-| Direct (signed installer) | [GitHub Releases](https://github.com/Aryangupta-builds/Move-it/releases) | Everything, including the driver and app updaters, the internet share link and the Explorer right-click menu |
-| Microsoft Store | Planned, not published yet | Everything except the tools the Store does not allow (see [docs/store/STORE_EDITION.md](docs/store/STORE_EDITION.md)); the Store keeps it up to date |
-| Android | Release assets (signed APK); Google Play build prepared (see `docs/store/PLAY_DATA_SAFETY.md`), not live yet | Phone side of Move It |
+## Download
 
-Releases are signed. The in-app updater only installs a file whose SHA-256 and Authenticode signature match Move It's pinned publisher.
+| For | Get it from |
+|---|---|
+| Windows 10 (version 1809) or newer, 64-bit | `MOVE-IT-Setup.exe` on [GitHub Releases](https://github.com/Aryangupta-builds/Move-it/releases) (full version) |
+| Microsoft Store | Not published yet |
+| Android 7.0 or newer | The APK on [GitHub Releases](https://github.com/Aryangupta-builds/Move-it/releases) only. It is not on Google Play. |
 
-## Privacy
+If the Releases page is empty, no release has been published yet; you can build from source below.
 
-Move It has no account, no analytics and no server of its own that stores your files. Transfers and Local Chat stay on your own network.
-Two optional features use the internet, only when you turn them on: Global Chat (off by default, time-boxed, allowlisted, files off by default; through a router port-forward or a relay you run)
-and Share with a link (a Cloudflare quick tunnel on Windows in the direct build only, a localhost.run tunnel on Android). Chat encryption has not been independently audited.
-The full policy is [website/privacy.html](website/privacy.html), the only copy.
+## Quick start
+
+1. Install Move It on both devices and connect them to the same Wi-Fi.
+2. On the old or sending device choose what to send. On the other one choose Receive.
+3. Pick the device, type the pairing code, check the summary and start.
+
+## Privacy and security
+
+- Move It has no account, no analytics and no server of its own that stores your files.
+- Transfers stay on your network unless you choose an internet option.
+- These use the internet, and only when you turn them on or press the button: Global Chat (needs a way to reach the other device, such as a remembered address, a router port-forward or your own relay), Share with a link and Android Web Chat "Go global" (through a third-party tunnel), checking for updates, installing apps, and "Report a problem".
+- "Report a problem" posts your text **publicly**. Nothing is sent until you press Send. Do not write names, passwords or phone numbers.
+- An older Move It on the other laptop may not be able to encrypt. Move It warns you and asks before sending.
+- Chat encryption has **not** been independently audited. A local share link is plain HTTP.
+
+Full policy: [website/privacy.html](website/privacy.html).
+
+## Microsoft Store edition
+
+Because of Store rules it leaves out: driver installs, automatic app and driver updates, the "Popular apps" list, the winget-driven bulk elevation, and the in-app GitHub updater. It keeps the app updater and reinstalling the old laptop's apps (winget, after you agree), a read-only driver checker, and drive changes and hibernation (each after a preview and one Windows administrator question). The phone APK is not inside it. Updates come from the Store.
+The firewall step shows a preview, then Windows asks for administrator permission once; it adds one rule for your local network only. Details: [docs/store/STORE_EDITION.md](docs/store/STORE_EDITION.md).
 
 ## Build from source
 
@@ -46,7 +77,7 @@ python tools/store_manifest.py                      # Store edition: dry-run man
 dotnet publish -c Release -r win-x64 -p:Platform=x64 -p:StoreBuild=true --self-contained true
 ```
 
-Android app: open `android-companion/` with Gradle and the Android SDK (`assembleFullDebug`, `assembleStoreDebug`). The `store` flavor has no Google Play restricted permissions.
+Android app: open `android-companion/` with Gradle and the Android SDK (`assembleDebug`). It is one build with every migration feature; it is published only as an APK on GitHub Releases.
 
 Tests and self-checks:
 
@@ -54,7 +85,7 @@ Tests and self-checks:
 python -m unittest discover -s tools -p "test_*.py"   # release, version, pin and Store-manifest checks
 node tools/relay/relay-selftest.js                    # relay
 MoveIt.exe --selftest                                  # Windows app self-tests (and --smoketest)
-gradle testFullDebugUnitTest testStoreDebugUnitTest    # Android unit tests
+gradle testDebugUnitTest                               # Android unit tests
 ```
 
 ## Repository layout
@@ -77,6 +108,11 @@ A release is a `v*` tag. CI refuses to publish unless everything is set. Require
 - Microsoft Store: repository variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER_DN`, `STORE_PUBLISHER_DISPLAY_NAME` from Partner Center ([checklist](docs/store/SUBMISSION_CHECKLIST.md)).
 - `CHANGELOG.md` has a `## x.y.z` section; the versions in `MoveIt.csproj`, `installer/installer.iss` and the Android `versionName` equal the tag.
 
-## Contributing, security, license
+## Report a problem
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). Licensed under Apache-2.0 ([LICENSE](LICENSE)); third-party notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+In the app: Settings > About > Report a problem. Or open a [GitHub issue](https://github.com/Aryangupta-builds/Move-it/issues), or write to moveitwindows@gmail.com.
+For a security problem do **not** open a public issue; follow [SECURITY.md](SECURITY.md).
+
+## Contributing and license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Licensed under Apache-2.0 ([LICENSE](LICENSE)); third-party notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

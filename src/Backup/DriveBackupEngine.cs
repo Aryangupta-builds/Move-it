@@ -27,7 +27,7 @@ public static class DriveBackupEngine
         long b = 0; int n = 0;
         var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var f in folders)
-            try { foreach (var x in new DirectoryInfo(f).EnumerateFiles("*", opt)) { ct.ThrowIfCancellationRequested(); b += x.Length; n++; } } catch (OperationCanceledException) { throw; } catch { }
+            try { foreach (var x in new DirectoryInfo(f).EnumerateFiles("*", opt)) { ct.ThrowIfCancellationRequested(); if (BackupGuard.IsOwnBackup(f, x.FullName)) continue; b += x.Length; n++; } } catch (OperationCanceledException) { throw; } catch { }
         return (b, n);
     }
 
@@ -40,7 +40,9 @@ public static class DriveBackupEngine
         {
             foreach (var x in new DirectoryInfo(folder).EnumerateFiles("*", opt))
             {
-                ct.ThrowIfCancellationRequested(); b += x.Length; n++;
+                ct.ThrowIfCancellationRequested();
+                if (BackupGuard.IsOwnBackup(folder, x.FullName)) continue;   // a backup is never copied into a backup
+                b += x.Length; n++;
                 long now = Environment.TickCount64;
                 if (progress != null && now - last > 120) { last = now; progress(b, n, x.DirectoryName ?? folder); }
             }
@@ -78,17 +80,21 @@ public static class DriveBackupEngine
         }
 
         SaveManifest();
-        bool finished = false;
+        bool finished = false, stop = false;
         try
         {
             foreach (var root in folders)
             {
+                if (stop) break;
                 var top = new DirectoryInfo(root); if (!top.Exists) { res.Failed++; res.Problems.Add("Folder not found: " + root); continue; }
+                var inside = BackupGuard.SourceProblem(top.FullName, target);
+                if (inside != null) { res.Problems.Add(inside); continue; }
                 var folder = FolderFor(top);
                 var destRoot = Path.Combine(target, folder);
-                List<FileInfo> files; try { files = top.EnumerateFiles("*", opt).ToList(); } catch (Exception ex) { res.Failed++; res.Problems.Add(root + ": " + ex.Message); continue; }
+                List<FileInfo> files; try { files = top.EnumerateFiles("*", opt).Where(x => !BackupGuard.IsOwnBackup(top.FullName, x.FullName)).ToList(); } catch (Exception ex) { res.Failed++; res.Problems.Add(root + ": " + ex.Message); continue; }
                 foreach (var fi in files)
                 {
+                    if (stop) break;
                     ct.ThrowIfCancellationRequested();
                     string? part = null;
                     try
@@ -134,6 +140,7 @@ public static class DriveBackupEngine
                         res.Copied++;
                     }
                     catch (OperationCanceledException) { throw; }
+                    catch (IOException ex) when (BackupGuard.IsDiskFull(ex)) { res.Failed++; res.Problems.Add(BackupGuard.DiskFullText); stop = true; }   // no point trying the remaining files
                     catch (IOException ex) { res.InUse++; res.Problems.Add("Skipped (in use or cannot be written): " + fi.FullName + ": " + ex.Message); }
                     catch (UnauthorizedAccessException) { res.InUse++; res.Problems.Add("No access, skipped: " + fi.FullName); }
                     catch (Exception ex) { res.Failed++; res.Problems.Add(fi.FullName + ": " + ex.Message); }
@@ -142,7 +149,7 @@ public static class DriveBackupEngine
                     if (Environment.TickCount64 - lastSave > 15000) SaveManifest();
                 }
             }
-            finished = true;
+            finished = !stop;   // a stopped run is never "complete"
         }
         finally
         {

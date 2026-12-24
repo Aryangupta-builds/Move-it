@@ -102,7 +102,7 @@ public sealed partial class MainWindow
         if (linkUse != LinkUse.Send)
         {
             var fw = new HyperlinkButton { Content = "Cannot connect? Allow in Windows Firewall", HorizontalAlignment = HorizontalAlignment.Center };
-            fw.Click += async (_, _) => fw.Content = await AllowCableFirewall() ? "Allowed for the local network" : "Firewall rule was not added. Try again";
+            fw.Click += async (_, _) => { var fr = await FirewallAllowFlow(); if (fr != null) fw.Content = fr.Ok ? "Allowed for the local network" : fr.Message; };
             linkBody.Children.Add(fw);
         }
         while (gen == linkGen)
@@ -129,21 +129,6 @@ public sealed partial class MainWindow
               $"<Path {line} StrokeThickness='2.2' Data='M 8.8,16.3 A 4.5,4.5 0 0 1 15.2,16.3'/>" +
               $"<Path Fill='{color}' Data='M 10.2,19.5 A 1.8,1.8 0 1 1 13.8,19.5 A 1.8,1.8 0 1 1 10.2,19.5 Z'/>";
         return (UIElement)XamlReader.Load($"<Viewbox xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Width='{size}' Height='{size}' HorizontalAlignment='Center'><Canvas Width='24' Height='24'>{art}</Canvas></Viewbox>");
-    }
-
-    static async Task<bool> AllowCableFirewall()
-    {
-        if (StoreEdition.IsStore) return false;   // Store edition: no netsh; Windows asks about the firewall by itself
-        try
-        {
-            var psi = new System.Diagnostics.ProcessStartInfo("netsh",
-                $"advfirewall firewall add rule name=\"MoveIt\" dir=in action=allow program=\"{Environment.ProcessPath}\" profile=private,public remoteip=localsubnet enable=yes")
-            { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden };
-            using var p = System.Diagnostics.Process.Start(psi)!;
-            await p.WaitForExitAsync();
-            return p.ExitCode == 0;
-        }
-        catch { return false; }
     }
 
     // cable == null means Wireless

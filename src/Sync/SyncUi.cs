@@ -44,7 +44,7 @@ public sealed partial class MainWindow
                 if (choice.EndsWith("*")) { allC = true; allChoice = choice.TrimEnd('*'); choice = allChoice; }
                 if (choice == "" || choice == "leave") continue;
                 try { var sig = await FolderSync.ResolveAsync(la, lb, c, choice, CancellationToken.None); if (sig != null) state.Files[c.Rel] = sig; resolved++; }
-                catch (Exception ex) { errors.Add($"{c.Rel}: {ex.Message}"); }
+                catch (Exception ex) { errors.Add($"{c.Rel}: {Plain.Why(ex)}"); }
             }
         FolderSync.SaveState(a, b, state);   // after conflicts, so resolved files are remembered
         try { Directory.CreateDirectory(ReportStore.Folder); File.AppendAllText(Path.Combine(ReportStore.Folder, "folder-sync-history.txt"), $"{DateTime.Now:g} | {a} -> {b} | {(two ? "two-way" : "one-way")} | planned copies {plan.Copies.Count}, approved deletions {approved.Count}, conflicts {plan.Conflicts.Count} (resolved {resolved}), errors {errors.Count}\n"); } catch { }

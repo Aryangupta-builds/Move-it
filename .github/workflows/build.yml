@@ -396,6 +396,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if ($env:RELEASE_TAG) { python tools/store_manifest.py --release } else { python tools/store_manifest.py }
           if ($LASTEXITCODE -ne 0) { Write-Host '::error::Set the repository variables STORE_IDENTITY_NAME, STORE_PUBLISHER_DN and STORE_PUBLISHER_DISPLAY_NAME from Partner Center (docs/store/SUBMISSION_CHECKLIST.md).'; exit 1 }
+      - name: Download cloudflared (pinned in tools/cloudflared.pin, SHA-256 checked; internet link for Share with a link)
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          # Pinned: ONE fixed release and the SHA-256 of cloudflared-windows-amd64.exe from that release. Never "latest". The values live in tools/cloudflared.pin.
+          $pin = @{}; Get-Content tools/cloudflared.pin | Where-Object { $_ -match '^[A-Z0-9_]+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $pin[$k.Trim()] = $v.Trim() }
+          $version = $pin['CLOUDFLARED_VERSION']; $sha256 = $pin['CLOUDFLARED_WINDOWS_AMD64_SHA256']
+          if ($version -notmatch '^\d{4}\.\d+\.\d+$' -or $sha256 -notmatch '^[0-9a-fA-F]{64}$') {
+            if ($env:RELEASE_TAG) { Write-Host '::error::cloudflared is not pinned: set CLOUDFLARED_VERSION and CLOUDFLARED_WINDOWS_AMD64_SHA256 in tools/cloudflared.pin (a release never ships an unpinned download).'; exit 1 }
+            Write-Host '::warning::cloudflared is not pinned yet (tools/cloudflared.pin): this build has no internet share link. A release tag will fail until it is pinned.'; exit 0
+          }
+          New-Item -ItemType Directory -Force -Path Companion | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/download/$version/cloudflared-windows-amd64.exe" -OutFile 'Companion/cloudflared.exe'
+          $got = (Get-FileHash 'Companion/cloudflared.exe' -Algorithm SHA256).Hash
+          if ($got -ne $sha256.ToUpperInvariant()) { Remove-Item 'Companion/cloudflared.exe' -Force; Write-Host "::error::cloudflared $version does not match the pinned SHA-256 (got $got)."; exit 1 }
+          Write-Host "cloudflared $version verified: $got"
+      - name: Build the right-click menu DLL (Store edition)
+        shell: pwsh
+        run: ./tools/build_shellext.ps1
       # gated but unpackaged, so the exe can be started by CI: proves the STORE_BUILD code paths compile and run
       - name: Publish the Store edition (gated, unpackaged test copy)
         shell: pwsh
@@ -408,12 +428,22 @@ jobs:
             & $vs $proj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:StoreBuild=true /p:WindowsPackageType=None /p:PublishDir="$PWD\publish-store\" /bl:msbuild-store-vs.binlog /v:m
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - name: The Store edition ships no helper program and no phone app
+      - name: The Store edition ships no phone app
         shell: pwsh
         run: |
-          $bad = Get-ChildItem publish-store -Recurse -File -Include cloudflared.exe, *.apk
+          $bad = Get-ChildItem publish-store -Recurse -File -Include *.apk
           if ($bad) { $bad | ForEach-Object { Write-Host "::error::not allowed in the Store edition: $($_.FullName)" }; exit 1 }
           if (-not (Test-Path publish-store/StoreAssets/StoreLogo.png)) { Write-Host '::error::StoreAssets are missing from the Store edition'; exit 1 }
+      - name: Store edition size (compare between runs)
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem publish-store -Recurse -File
+          "Store folder: {0:N1} MB in {1} files" -f (($f | Measure-Object Length -Sum).Sum / 1MB), $f.Count
+          $f | Sort-Object Length -Descending | Select-Object -First 15 | ForEach-Object { "{0,8:N1} MB  {1}" -f ($_.Length / 1MB), $_.Name }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MoveIt-Store-TestCopy
+          path: publish-store/**
       - name: Store edition self-tests
         shell: pwsh
         run: |
@@ -442,6 +472,7 @@ jobs:
           $pkg = Get-ChildItem msix -Recurse -Include *.msix, *.msixbundle | Select-Object -First 1
           if (-not $pkg) { Write-Host '::error::no .msix was produced'; exit 1 }
           Write-Host "MSIX: $($pkg.FullName)"
+          "MSIX size: {0:N1} MB" -f ($pkg.Length / 1MB)
           "path=$($pkg.FullName)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
       # Windows App Certification Kit: only for a release (it needs the real identity). The report is kept with the package.
       - name: Windows App Certification Kit (releases)

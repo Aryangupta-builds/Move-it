@@ -30,7 +30,7 @@ public sealed partial class MainWindow
             var rep = await Sender.Send(host, code, DeviceName, new List<(string, string)> { (tmp, Path.GetFileName(tmp)) }, new Progress<Prog>(_ => { }), to.Token);
             await Msg(rep.Clean && rep.Sent == 1 ? "Text sent" : "Text not sent", rep.Clean && rep.Sent == 1 ? (rep.Encrypted ? "Sent encrypted. " : "Sent WITHOUT encryption (older Move It on the other laptop). ") + "If clipboard sharing is on there, a Copy prompt appears; otherwise open Settings, choose \"Copy received text\" and select the file." : Some(rep.Problems));
         }
-        catch (Exception ex) { await Msg("Text not sent", ex.Message); }
+        catch (Exception ex) { await Msg("Text not sent", Plain.Why(ex)); }
         finally
         {
             clipBusy = false;
