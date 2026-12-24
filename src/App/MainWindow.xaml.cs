@@ -373,7 +373,10 @@ public sealed partial class MainWindow : Window
         HomeInfo.Text = (named ? "" : "This laptop: ") + $"{DeviceName}  •  {Net.LocalIp()}";
         MigMineTitle.Text = named ? DeviceName : "This laptop";
         NameSaveBtn.IsEnabled = false;
-        UtilSwitch.IsOn = cfg.ShowUtilities; UpdateUtilitiesHome(); InfoModeBox.SelectedIndex = cfg.InfoAdvanced ? 1 : 0; ApplyInfoMode();
+        UtilSwitch.IsOn = cfg.ShowUtilities; UpdateUtilitiesHome();
+        SetFirewallRow.Visibility = StoreEdition.Allows(StoreFeature.FirewallRule) ? Visibility.Visible : Visibility.Collapsed;
+        SetHibernateRow.Visibility = StoreEdition.Allows(StoreFeature.Hibernation) ? Visibility.Visible : Visibility.Collapsed;
+        InfoModeBox.SelectedIndex = cfg.InfoAdvanced ? 1 : 0; ApplyInfoMode();
         RefreshAutoSummary();
         loadingSettings = false;
     }

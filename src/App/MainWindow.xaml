@@ -907,7 +907,11 @@
             </ComboBox>
           </Grid>
         </Border>
-        <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Clean up, storage, sync, updaters and other tools" Click="Util_Click"/>
+        <TextBlock Text="Security &amp; System" Style="{StaticResource SettingGroupTitle}" Margin="0,8,0,0"/>
+        <local:ActionRow x:Name="SetFirewallRow" Glyph="&#xE72E;" Title="Windows Firewall" Caption="Allow Move It on your local network. Asks for permission." Click="FirewallTool_Click"/>
+        <local:ActionRow Glyph="&#xE839;" Title="Check connections" Caption="See if this laptop can reach other devices." Click="Links_Click"/>
+        <local:ActionRow x:Name="SetHibernateRow" Glyph="&#xE708;" Title="Hibernation" Caption="See and change hibernation and its file. Asks for permission." Click="Hibernation_Click"/>
+        <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Clean up, storage, sync, backup and updaters" Click="Util_Click"/>
         <Button Content="Reset to defaults" Click="Reset_Click" Style="{StaticResource MiButton}" Margin="0,8,0,0"/>
         <Border Style="{StaticResource SettingCard}">
           <Grid ColumnSpacing="16">
@@ -1101,7 +1105,6 @@
       </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="About" Style="{StaticResource SettingPageTitle}"/>
-        <Button Content="Report a problem" Click="ReportProblem_Click" Style="{StaticResource MiButton}" ToolTipService.ToolTip="Opens a small box. Nothing is sent until you press Send."/>
         <Border Style="{StaticResource SettingCard}">
           <StackPanel Orientation="Horizontal" Spacing="16">
             <Image Source="ms-appx:///Assets/logo.png" Width="56" Height="56"/>
@@ -1130,18 +1133,18 @@
           </StackPanel>
         </Border>
         <Border Style="{StaticResource SettingCard}">
-          <Grid ColumnSpacing="16">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel Spacing="10">
             <StackPanel VerticalAlignment="Center" Spacing="2">
               <TextBlock Text="What's new and feedback"/>
               <TextBlock Text="Feedback opens your own mail program with the Move It and Windows version filled in. Nothing is sent by Move It itself." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="What's new" Click="WhatsNew_Click" Style="{StaticResource MiButton}"/>
+              <Button Content="Report a problem" Click="ReportProblem_Click" Style="{StaticResource MiButton}" ToolTipService.ToolTip="Opens a small box. Nothing is sent until you press Send."/>
               <Button Content="Send feedback" Click="Feedback_Click" Style="{StaticResource MiButton}"/>
               <Button Content="Open on GitHub" Click="Issues_Click" Style="{StaticResource MiButton}" ToolTipService.ToolTip="Opens the Move It issues page in your browser." AutomationProperties.Name="Open the Move It issues page on GitHub"/>
             </StackPanel>
-          </Grid>
+          </StackPanel>
         </Border>
         <Border Style="{StaticResource SettingCard}">
           <StackPanel Spacing="6">
