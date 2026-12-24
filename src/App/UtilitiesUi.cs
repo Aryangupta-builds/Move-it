@@ -104,14 +104,27 @@ public sealed partial class MainWindow
     FrameworkElement BuildUtilitiesPanel()
     {
         var page = new StackPanel { Spacing = 8, MaxWidth = 920, HorizontalAlignment = HorizontalAlignment.Stretch };
-        page.Children.Add(ATb("Storage, backup and update tools for this laptop.", "MiCaption", 0.75, true));
+        page.Children.Add(ATb("Storage, sync and update tools for this laptop.", "MiCaption", 0.75, true));
         var search = new TextBox { PlaceholderText = "Search tools", MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
         AutomationProperties.SetName(search, "Search tools");
         page.Children.Add(search);
         var empty = ATb("No tool matches your search.", "MiCaption", 0.75, true);
         empty.Visibility = Visibility.Collapsed; empty.Margin = new Thickness(12, 8, 0, 0);
         var filters = new List<Func<string, UtilItem?>>();
-        foreach (var c in UtilCatalog().Where(c => c.head != "Device & Transfer" && c.head != "Security & System")) page.Children.Add(UtilGroup(c.head, c.items, filters));
+        var all = UtilCatalog();
+        UtilItem[] Of(string head) => all.Where(c => c.head == head).SelectMany(c => c.items).ToArray();
+        var storage = Of("Storage & Files");
+        if (storage.Length > 0) page.Children.Add(UtilGroup("Storage & Organization", storage, filters));
+        var hubs = new List<UtilItem>();
+        void Hub(string glyph, string title, string line, UtilItem[] items)
+        {
+            if (items.Length == 0) return;   // nothing allowed in this edition
+            var words = string.Join(" ", items.Select(i => i.Title + " " + i.Words));
+            hubs.Add(new UtilItem(glyph, title, line, words, (_, _) => _ = ShowHub(title, items)));
+        }
+        Hub("\uE895", "Folder Sync", "Pairs, history and the other laptop.", Of("Backup & Sync").Where(i => i.Title.Contains("Folder Sync")).ToArray());
+        Hub("\uE72C", "Apps & Updates", "App, driver and automatic updates.", Of("Apps & Updates"));
+        if (hubs.Count > 0) page.Children.Add(UtilGroup("Sync & Updates", hubs.ToArray(), filters));
         page.Children.Add(empty);
         UtilItem? first = null;
         search.TextChanged += (_, _) =>
@@ -129,6 +142,30 @@ public sealed partial class MainWindow
         page.ChildrenTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection { new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 8, IsStaggeringEnabled = false } };
         return page;
     }
+
+    // one page for all the actions of one feature; each row opens the existing tool
+    Task ShowHub(string title, UtilItem[] items)
+    {
+        var page = new StackPanel { Spacing = 8, MaxWidth = 920, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var rows = items.Select(it => new UtilItem(it.Glyph, it.Title, it.Line, it.Words, async (_, _) =>
+        {
+            var origin = current;
+            it.Open(this, null!);
+            do await Task.Delay(400); while (toolBusy || dialogOpen || current == ToolPage);
+            if (current == origin) await ShowHub(title, items);   // back to this list, unless the person went somewhere else
+        }, it.Note)).ToArray();
+        foreach (var section in rows.GroupBy(r => HubSection(r.Title))) page.Children.Add(UtilGroup(section.Key, section.ToArray(), new()));
+        return ShowToolPage(title, page);
+    }
+
+    static string HubSection(string tool) => tool switch
+    {
+        "Folder Sync" or "Folder Sync dashboard" => "Sync pairs, status and history",
+        "Folder Sync with the other laptop" or "Allow Folder Sync on this laptop" => "Other laptop",
+        "Auto updater for apps" => "Application updates",
+        "Auto updater for drivers" => "Driver updates",
+        _ => "Automatic update settings"
+    };
 
     FrameworkElement UtilGroup(string head, UtilItem[] items, List<Func<string, UtilItem?>> filters)
     {

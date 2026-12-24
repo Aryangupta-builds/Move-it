@@ -9,7 +9,7 @@ public sealed partial class MainWindow
 {
     bool settingsNavBusy;
 
-    StackPanel[] SettingsSections() => new[] { SecGeneral, SecAppearance, SecConnection, SecTransfers, SecBackup, SecApps, SecAbout };
+    StackPanel[] SettingsSections() => new[] { SecGeneral, SecAppearance, SecConnection, SecTransfers, SecBackup, SecApps, SecSync, SecSystem, SecAbout };
 
     void ShowSettingsSection(int index)
     {

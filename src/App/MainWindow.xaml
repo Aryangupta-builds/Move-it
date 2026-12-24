@@ -822,8 +822,10 @@
           <ListViewItem AutomationProperties.Name="Appearance"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE790;" FontSize="16"/><TextBlock Text="Appearance" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Connection and sharing"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE968;" FontSize="16"/><TextBlock Text="Connection and sharing" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="Transfers and privacy"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE72E;" FontSize="16"/><TextBlock Text="Transfers and privacy" VerticalAlignment="Center"/></StackPanel></ListViewItem>
-          <ListViewItem AutomationProperties.Name="Backup"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE78C;" FontSize="16"/><TextBlock Text="Backup" VerticalAlignment="Center"/></StackPanel></ListViewItem>
-          <ListViewItem AutomationProperties.Name="Apps and accounts"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE71D;" FontSize="16"/><TextBlock Text="Apps and accounts" VerticalAlignment="Center"/></StackPanel></ListViewItem>
+          <ListViewItem AutomationProperties.Name="Backup &amp; Restore"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE78C;" FontSize="16"/><TextBlock Text="Backup &amp; Restore" VerticalAlignment="Center"/></StackPanel></ListViewItem>
+          <ListViewItem AutomationProperties.Name="Apps &amp; Updates"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE71D;" FontSize="16"/><TextBlock Text="Apps &amp; Updates" VerticalAlignment="Center"/></StackPanel></ListViewItem>
+          <ListViewItem AutomationProperties.Name="Folder Sync"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE895;" FontSize="16"/><TextBlock Text="Folder Sync" VerticalAlignment="Center"/></StackPanel></ListViewItem>
+          <ListViewItem AutomationProperties.Name="Security &amp; System"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE72E;" FontSize="16"/><TextBlock Text="Security &amp; System" VerticalAlignment="Center"/></StackPanel></ListViewItem>
           <ListViewItem AutomationProperties.Name="About"><StackPanel Orientation="Horizontal" Spacing="14" Padding="0,2"><FontIcon Glyph="&#xE946;" FontSize="16"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></ListViewItem>
               </ListView>
             </Grid>
@@ -831,7 +833,7 @@
               <StackPanel x:Name="SetColumn" HorizontalAlignment="Left" Margin="0,6,0,28" Spacing="12">
                 <AutoSuggestBox x:Name="SetSearch" PlaceholderText="Search settings (try: dark, save folder, tray, utilities)" QueryIcon="Find" HorizontalAlignment="Stretch" TextChanged="SetSearch_TextChanged" QuerySubmitted="SetSearch_Submitted" AutomationProperties.Name="Search settings"/>
                 <StackPanel x:Name="SetResults" Spacing="8" Visibility="Collapsed"/>
-                <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Backup</x:String><x:String>Apps and accounts</x:String><x:String>About</x:String></ComboBox>
+                <ComboBox x:Name="SetNavCombo" Visibility="Collapsed" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="SetNavCombo_Changed" AutomationProperties.Name="Settings section"><x:String>General</x:String><x:String>Appearance</x:String><x:String>Connection and sharing</x:String><x:String>Transfers and privacy</x:String><x:String>Backup &amp; Restore</x:String><x:String>Apps &amp; Updates</x:String><x:String>Folder Sync</x:String><x:String>Security &amp; System</x:String><x:String>About</x:String></ComboBox>
       <StackPanel x:Name="SecGeneral" Spacing="8">
         <TextBlock Text="General" Style="{StaticResource SettingPageTitle}"/>
         <Border Style="{StaticResource SettingCard}">
@@ -907,11 +909,7 @@
             </ComboBox>
           </Grid>
         </Border>
-        <TextBlock Text="Security &amp; System" Style="{StaticResource SettingGroupTitle}" Margin="0,8,0,0"/>
-        <local:ActionRow x:Name="SetFirewallRow" Glyph="&#xE72E;" Title="Windows Firewall" Caption="Allow Move It on your local network. Asks for permission." Click="FirewallTool_Click"/>
-        <local:ActionRow Glyph="&#xE839;" Title="Check connections" Caption="See if this laptop can reach other devices." Click="Links_Click"/>
-        <local:ActionRow x:Name="SetHibernateRow" Glyph="&#xE708;" Title="Hibernation" Caption="See and change hibernation and its file. Asks for permission." Click="Hibernation_Click"/>
-        <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Clean up, storage, sync, backup and updaters" Click="Util_Click"/>
+        <local:ActionRow Glyph="&#xE713;" Title="Open Utilities" Caption="Clean up, storage, sync and updates" Click="Util_Click"/>
         <Button Content="Reset to defaults" Click="Reset_Click" Style="{StaticResource MiButton}" Margin="0,8,0,0"/>
         <Border Style="{StaticResource SettingCard}">
           <Grid ColumnSpacing="16">
@@ -1071,13 +1069,15 @@
         </Border>
       </StackPanel>
       <StackPanel x:Name="SecBackup" Spacing="8" Visibility="Collapsed">
-        <TextBlock Text="Backup" Style="{StaticResource SettingPageTitle}"/>
+        <TextBlock Text="Backup &amp; Restore" Style="{StaticResource SettingPageTitle}"/>
+        <TextBlock Text="Back up" Style="{StaticResource SettingGroupTitle}"/>
         <local:ActionRow Glyph="&#xE78C;" Title="Back up to an external drive" Caption="Copy your important folders to a USB drive" Click="DriveBackup_Click"/>
         <local:ActionRow Glyph="&#xE78C;" Title="Back up files" Caption="Make a backup of chosen files on this laptop" Click="BackupCreate_Click"/>
+        <TextBlock Text="Restore" Style="{StaticResource SettingGroupTitle}"/>
         <local:ActionRow Glyph="&#xE777;" Title="Restore a backup" Caption="Bring files back from an earlier backup" Click="BackupRestore_Click"/>
       </StackPanel>
       <StackPanel x:Name="SecApps" Spacing="8" Visibility="Collapsed">
-        <TextBlock Text="Apps and accounts" Style="{StaticResource SettingPageTitle}"/>
+        <TextBlock Text="Apps &amp; Updates" Style="{StaticResource SettingPageTitle}"/>
         <local:ActionRow Glyph="&#xE71D;" Title="Software migration" Caption="Compare installed apps with the other laptop" Click="Software_Click"/>
         <local:ActionRow Glyph="&#xE721;" Title="Check apps in official source" Caption="Look up apps in the official store" Click="AppSource_Click"/>
         <local:ActionRow Glyph="&#xE77B;" Title="Account setup" Caption="Sign-in list for the new laptop (no passwords are copied)" Click="Accounts_Click"/>
@@ -1102,6 +1102,17 @@
           </Grid>
         </Border>
         <local:ActionRow x:Name="AutoRow" Glyph="&#xE823;" Title="Automatic updates" Caption="Let Move It update apps and drivers and clean junk by itself" Click="AutoUpdates_Click"/>
+      </StackPanel>
+      <StackPanel x:Name="SecSync" Spacing="8" Visibility="Collapsed">
+        <TextBlock Text="Folder Sync" Style="{StaticResource SettingPageTitle}"/>
+        <local:ActionRow Glyph="&#xE73E;" Title="Allow Folder Sync on this laptop" Caption="Let the other laptop sync one folder." Click="AllowSync_Click"/>
+        <local:ActionRow Glyph="&#xE9D9;" Title="Saved sync pairs" Caption="Run or pause pairs and see history." Click="SyncDash_Click"/>
+      </StackPanel>
+      <StackPanel x:Name="SecSystem" Spacing="8" Visibility="Collapsed">
+        <TextBlock Text="Security &amp; System" Style="{StaticResource SettingPageTitle}"/>
+        <local:ActionRow x:Name="SetFirewallRow" Glyph="&#xE72E;" Title="Windows Firewall" Caption="Allow Move It on your local network. Asks for permission." Click="FirewallTool_Click"/>
+        <local:ActionRow Glyph="&#xE839;" Title="Check connections" Caption="See if this laptop can reach other devices." Click="Links_Click"/>
+        <local:ActionRow x:Name="SetHibernateRow" Glyph="&#xE708;" Title="Hibernation" Caption="See and change hibernation and its file. Asks for permission." Click="Hibernation_Click"/>
       </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="About" Style="{StaticResource SettingPageTitle}"/>

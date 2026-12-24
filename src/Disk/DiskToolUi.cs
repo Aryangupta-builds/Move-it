@@ -66,6 +66,38 @@ public sealed partial class MainWindow
         finally { wait.Hide(); try { await shown; } catch { } dialogOpen = false; }
     }
 
+    static Border DiskCard(FrameworkElement c) => new() { Style = (Style)Application.Current.Resources["SettingCard"], Child = c };
+
+    // how the disk is divided: one segment per partition, width by size (small ones keep a visible minimum)
+    static FrameworkElement DiskMap(List<PartInfo> parts, long unallocated)
+    {
+        var map = new Grid { Height = 10, ColumnSpacing = 2 };
+        void Segment(long size, double opacity, string tip)
+        {
+            map.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1, size), GridUnitType.Star), MinWidth = 6 });
+            var seg = new Microsoft.UI.Xaml.Shapes.Rectangle { RadiusX = 3, RadiusY = 3, Opacity = opacity, Fill = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] };
+            ToolTipService.SetToolTip(seg, tip);
+            Grid.SetColumn(seg, map.ColumnDefinitions.Count - 1); map.Children.Add(seg);
+        }
+        foreach (var q in parts) Segment(q.Size, q.Letter.Length == 1 ? 0.9 : 0.45, q.Letter.Length == 1 ? $"{q.Letter}:  {Fmt(q.Size)}" : DiskPlanner.PartLine(q));
+        if (unallocated > 0) Segment(unallocated, 0.18, $"Unallocated: {Fmt(unallocated)}");
+        return map;
+    }
+
+    // one drive: the full plain-words line, and how full it is
+    static FrameworkElement DiskVolumeRow(VolumeInfo v)
+    {
+        var row = new StackPanel { Spacing = 4 };
+        row.Children.Add(DiskText(DiskPlanner.VolumeLine(v)));
+        if (v.Ready && v.Total > 0)
+        {
+            var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 100.0 * (v.Total - v.Free) / v.Total };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar, $"Drive {v.Letter} used space");
+            row.Children.Add(bar);
+        }
+        return row;
+    }
+
     async void DiskTools_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         if (dialogOpen) return;
@@ -80,38 +112,34 @@ public sealed partial class MainWindow
                 host.Children.Add(DiskText("Move It could not read the disk layout" + (lay.Note.Length > 0 ? " (" + lay.Note + ")" : "") + ". The drives are shown without details and cannot be changed here.", false, Res("WarnBrush")));
             foreach (var d in lay.Disks.OrderBy(x => x.Number))
             {
-                var card = new StackPanel { Spacing = 4 };
+                var card = new StackPanel { Spacing = 10 };
                 card.Children.Add(DiskText(DiskPlanner.DiskTitle(d), true));
-                if (lay.Partitions.Count > 0)   // every partition in disk order, also those without a drive letter
-                {
-                    foreach (var q in lay.Partitions.Where(x => x.Disk == d.Number).OrderBy(x => x.Number))
-                    {
-                        var vol = q.Letter.Length == 1 ? lay.Vol(q.Letter) : null;
-                        card.Children.Add(DiskText(vol != null ? DiskPlanner.VolumeLine(vol) : DiskPlanner.PartLine(q), false, null, 0.85));
-                    }
-                }
-                else foreach (var v in lay.Volumes.Where(x => x.Disk == d.Number).OrderBy(x => x.Letter)) card.Children.Add(DiskText(DiskPlanner.VolumeLine(v), false, null, 0.85));
+                var parts = lay.Partitions.Where(x => x.Disk == d.Number).OrderBy(x => x.Number).ToList();
                 long room = DiskPlanner.UnallocatedRoom(d);
+                if (parts.Count > 0) card.Children.Add(DiskMap(parts, room));
+                foreach (var v in lay.Volumes.Where(x => x.Disk == d.Number).OrderBy(x => x.Letter)) card.Children.Add(DiskVolumeRow(v));
+                foreach (var q in parts.Where(x => x.Letter.Length != 1 || lay.Vol(x.Letter) == null)) card.Children.Add(DiskText(DiskPlanner.PartLine(q), false, null, 0.65));
                 if (room > 0) card.Children.Add(DiskText($"Unallocated space: {Fmt(room)} (a new drive can use it)", false, null, 0.85));
-                host.Children.Add(SoftCard(card));
+                host.Children.Add(DiskCard(card));
             }
             var other = lay.Volumes.Where(x => x.Disk < 0).OrderBy(x => x.Letter).ToList();
             if (other.Count > 0)
             {
-                var card = new StackPanel { Spacing = 4 };
+                var card = new StackPanel { Spacing = 10 };
                 card.Children.Add(DiskText(lay.Detailed ? "Other drives (USB, network, DVD)" : "Drives", true));
-                foreach (var v in other) card.Children.Add(DiskText(DiskPlanner.VolumeLine(v), false, null, 0.85));
-                host.Children.Add(SoftCard(card));
+                foreach (var v in other) card.Children.Add(DiskVolumeRow(v));
+                host.Children.Add(DiskCard(card));
             }
             bool canChange = lay.Detailed && StoreEdition.Allows(StoreFeature.DiskChange);
             if (!StoreEdition.Allows(StoreFeature.DiskChange)) host.Children.Add(DiskText(StoreEdition.Explain(StoreFeature.DiskChange)));
-            var shrink = new Button { Content = "Make a drive smaller…", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = canChange }; ToolStyle(shrink);
-            var make = new Button { Content = "Make a new drive…", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = canChange }; ToolStyle(make, true);
-            var refresh = new Button { Content = "Refresh", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(refresh);
+            var shrink = new Button { Content = "Make a drive smaller…", IsEnabled = canChange }; ToolStyle(shrink);
+            var make = new Button { Content = "Make a new drive…", IsEnabled = canChange }; ToolStyle(make, true);
+            var refresh = new Button { Content = "Refresh" }; ToolStyle(refresh);
             shrink.Click += async (_, _) => { if (dialogOpen || loading) return; var n = await DiskShrinkFlow(lay); await Reload(n); };
             make.Click += async (_, _) => { if (dialogOpen || loading) return; var n = await DiskNewDriveFlow(lay); await Reload(n); };
             refresh.Click += async (_, _) => { if (dialogOpen || loading) return; await Reload(null); };
-            host.Children.Add(shrink); host.Children.Add(make); host.Children.Add(refresh);
+            host.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { shrink, make, refresh } });
+            if (canChange) host.Children.Add(DiskText("Changing a drive needs administrator permission. You see a preview first.", false, null, 0.65));
             if (!string.IsNullOrEmpty(note)) host.Children.Add(DiskText(note));
         }
         async Task Reload(string? note)

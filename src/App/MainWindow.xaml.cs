@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window
         RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); StartAutoScheduler(); RefreshTrustedUi(); _ = WhatsNewOnStart(); };
         _ = Task.Run(RecoverIncoming);   // reads the disk (partial files, leftover folders): not on the UI thread, a slow hard disk must not delay the first screen
         ExtendsContentIntoTitleBar = true; SetTitleBar(HeaderBar);
+        SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();   // real blur behind the translucent surfaces; Windows shows a solid colour if transparency is off
         AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
         AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
@@ -389,10 +390,10 @@ public sealed partial class MainWindow : Window
     {
         bool on = System.IO.File.Exists(OledFlag);
         var dark = (ResourceDictionary)Application.Current.Resources.ThemeDictionaries["Default"];
-        void Set(string key, uint rgb) => ((Microsoft.UI.Xaml.Media.SolidColorBrush)dark[key]).Color =
-            Windows.UI.Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-        Set("BgBrush", on ? 0x000000u : 0x101114u);
-        Set("GlassBrush", on ? 0x000000u : 0x1C1E23u);
+        void Set(string key, uint argb) => ((Microsoft.UI.Xaml.Media.SolidColorBrush)dark[key]).Color =
+            Windows.UI.Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+        Set("BgBrush", on ? 0xFF000000u : 0xC8101114u);
+        Set("GlassBrush", on ? 0xFF000000u : 0x99262930u);
         if (oledBoxAdded) return;
         oledBoxAdded = true;
         var box = new Microsoft.UI.Xaml.Controls.CheckBox { Content = "Optimize for OLED (pure black in dark mode)", IsChecked = on };
