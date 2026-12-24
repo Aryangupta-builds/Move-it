@@ -156,9 +156,6 @@ class MainActivity : Activity() {
     internal var backAction: () -> Unit = { }         // what the header Back pill does
     private lateinit var immersive: ImmersiveView
     internal val shareLink by lazy { ShareLinkScreen(this) }
-    internal val chat by lazy { ChatScreen(this) }   // Local Chat
-    internal val webChat by lazy { WebChatScreen(this) }
-    internal val globalChat by lazy { ChatGlobalScreen(this) }   // Global Chat (over the internet)
     private var cable = false   // false = Wireless (Wi-Fi), true = Cable (USB tethering)
     private var connected = false
     @Volatile private var cancelled = false
@@ -233,10 +230,6 @@ class MainActivity : Activity() {
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        if (b == null) ChatMode.closed(this)   // a fresh start of the screen: nothing of an earlier incognito session may remain
-        ChatMode.watchClose(this)
-        ChatProfiles.init(this)
-        try { ChatEngine.resumeBackground(this) } catch (e: Exception) { }   // Local Chat: only a choice of "until I stop it" comes back
         installCrashReporter()
         Theme.init(this)
         if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT   // phones stay upright, tablets may turn
@@ -424,16 +417,11 @@ class MainActivity : Activity() {
      * (like the Windows window). Pages with a row of cards (Home, Send, Receive, Transfers) use the wide column; every other page a narrower one.
      */
     private var colWide = false
-    /** tablet Local Chat (Phase 2b): the page uses the whole window width, with a thin margin, so the list and the conversation fill the screen */
-    private var chatFull = false
     private fun applyWide() {
         val wide = resources.configuration.screenWidthDp >= 840
         val pad = if (tablet && !wide) 32 else 24
-        if (chatFull && tablet) { colView.setPadding(dp(12), dp(10), dp(12), dp(10)); colView.maxPx = dp(6000) }
-        else {
-            colView.setPadding(dp(pad), dp(24), dp(pad), dp(28))
-            colView.maxPx = if (!tablet) dp(520) else if (colWide) dp(1240) else dp(640 + pad * 2)
-        }
+        colView.setPadding(dp(pad), dp(24), dp(pad), dp(28))
+        colView.maxPx = if (!tablet) dp(520) else if (colWide) dp(1240) else dp(640 + pad * 2)
         cardsHost.orientation = LinearLayout.VERTICAL
         for (v in listOfNotNull(c1v, c2v, c3v, homeV, transV, devV, histV, setV, p2pV, pageV)) v.layoutParams = LinearLayout.LayoutParams(-1, -2)
         colView.requestLayout()
@@ -443,7 +431,7 @@ class MainActivity : Activity() {
 
     /** the Send / Receive pages use the wide column on a tablet (cards in one row or a 2 x 2 grid); every other page keeps the normal column */
     private var pageWide = false
-    internal fun setColumn(wide: Boolean) { if (colWide != wide || chatFull) { colWide = wide; chatFull = false; applyWide() } }
+    internal fun setColumn(wide: Boolean) { if (colWide != wide) { colWide = wide; applyWide() } }
     private fun applyPageWidth() = setColumn(pageWide)
 
     // the connect steps, one after the other: choose Wireless or USB cable -> (USB cable guide) -> pair with the laptop
@@ -490,12 +478,12 @@ class MainActivity : Activity() {
     internal fun setPageTitle(t: String) { titleV?.text = t; titleV?.visibility = View.VISIBLE }
 
     /** A full page with the Windows header (Back pill + big title). [build] fills the page; [back] is what Back does. */
-    internal fun showPage(title: String, back: () -> Unit, wide: Boolean = false, full: Boolean = false, build: LinearLayout.() -> Unit) {
+    internal fun showPage(title: String, back: () -> Unit, wide: Boolean = false, build: LinearLayout.() -> Unit) {
         val p = pageV ?: return
         p.removeAllViews(); p.gravity = Gravity.TOP; p.minimumHeight = 0
         hideMainViews()
         pageWide = wide
-        if (full && tablet) { if (!chatFull) { chatFull = true; applyWide() } } else applyPageWidth()
+        applyPageWidth()
         p.visibility = View.VISIBLE
         backAction = back
         setPageTitle(title)
@@ -544,10 +532,8 @@ class MainActivity : Activity() {
         backAction = { showHome() }
     }
 
-    private var chatCard: View? = null   // the Home "Chat" card: shown only while Local Chat is on in Settings
 
     internal fun showHome() {
-        chatCard?.visibility = if (ChatMode.enabled(this)) View.VISIBLE else View.GONE
         stage = 0; pickMode = false; sharedForPc = null; selectedForPc = null; pairName = null; cancelPair(); SendSelection.clear()   // Phase B2: Home = start over, no old choice stays
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
@@ -586,7 +572,7 @@ class MainActivity : Activity() {
 
     // the other screens are behind the three-dot menu (top right), like in the phone-switch apps; there is no bottom bar
 
-    // Home = the Windows Home page: logo + "Transfer your data" + info chip on the left, the big cards (Send / Receive / Chat) on the right.
+    // Home = the Windows Home page: logo + "Transfer your data" + info chip on the left, the big cards (Send / Receive) on the right.
     // On a tablet on its side the two columns stand side by side; on a phone everything is stacked and centred.
     private fun buildHome(): View {
         val who = if (tablet) "tablet" else "phone"
@@ -610,23 +596,9 @@ class MainActivity : Activity() {
         val cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val send = winBigCard(tileIcon("upload", Theme.TILE_BLUE), 56, "Send from this $who", "", 15f) { chooseSend() }
         val recv = winBigCard(tileIcon("download", Theme.TILE_GREEN), 56, "Receive on this $who", "", 15f) { chooseReceive() }
-        val talk = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = rip(box(Theme.card, Theme.R_BIG))
-            addView(tileIcon("chat", Theme.TILE_VIOLET), LinearLayout.LayoutParams(dp(44), dp(44)).also { it.marginEnd = dp(14) })
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(label("Chat", 16f, Theme.ink, true))
-                addView(label("Local, Global and Web chat", 12f, Theme.grey))
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(GlyphIcon(this@MainActivity, "right").apply { tint = Theme.grey }, LinearLayout.LayoutParams(dp(20), dp(20)))
-            isClickable = true; contentDescription = "Chat"; setOnClickListener { chooseChat() }
-        }
-        chatCard = talk; talk.visibility = if (ChatMode.enabled(this)) View.VISIBLE else View.GONE
-        for (card in listOf(send, recv)) card.minimumHeight = dp(if (tablet) 160 else 132)   // three cards: a little lower than the earlier two
+        for (card in listOf(send, recv)) card.minimumHeight = dp(if (tablet) 160 else 132)
         cards.addView(send, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
         cards.addView(recv, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = dp(14) })
-        cards.addView(talk, LinearLayout.LayoutParams(-1, -2))
         homeCards = cards
 
         val row = AdaptiveRow(this, 840, if (tablet) 56 else 40)
@@ -663,7 +635,7 @@ class MainActivity : Activity() {
         val lp = cardsHost.layoutParams as? LinearLayout.LayoutParams ?: return
         val top = if (on) -head.height else dp(28)
         if (lp.topMargin != top) { lp.topMargin = top; cardsHost.layoutParams = lp }
-        val bottom = dp(if (on) 24 else if (chatFull) 10 else 28)
+        val bottom = dp(if (on) 24 else 28)
         if (colView.paddingBottom != bottom) colView.setPadding(colView.paddingLeft, colView.paddingTop, colView.paddingRight, bottom)
         val min = if (on) (mainView.height - colView.paddingTop - bottom).coerceAtLeast(0) else 0
         if (home.minimumHeight != min) home.minimumHeight = min
@@ -827,17 +799,6 @@ class MainActivity : Activity() {
             addView(row, lp())
             popIn(List(row.childCount) { row.getChildAt(it) })
         }
-    }
-
-    /** Chat: two choices. Local Chat = your paired devices on the same Wi-Fi (Global Chat is reached from its menu). Web Chat = a browser, on this Wi-Fi or over the internet. */
-    internal fun chooseChat() {
-        if (!ChatMode.enabled(this)) { showHome(); return }
-        // the Normal / Incognito switch is gone: every chat is temporary and encrypted anyway. A phone that was left in Incognito goes back to Normal.
-        if (ChatMode.incognito(this)) ChatMode.set(this, false)
-        val who = if (tablet) "tablet" else "phone"
-        choicePage("Chat", { showHome() }, "Which chat?", "Choose how this $who chats", listOf(
-            Choice("wifi", Theme.TILE_BLUE, "Local Chat", "Paired devices on this Wi-Fi") { chat.show() },
-            Choice("globe", Theme.TILE_VIOLET, "Web Chat", "Any browser, temporary") { webChat.show() }))
     }
 
     /** Receive goes straight to the radar (like the Windows Receive page). Receiving from another Android phone is one small button on that page. */
@@ -1137,7 +1098,6 @@ class MainActivity : Activity() {
         val (kind, colour) = when (title) {
             "This ${deviceWord}" -> "phone" to 0xFF2F7BF5.toInt()
             "Backup" -> "usb" to Theme.TILE_GREEN
-            "Chat", "Local Chat" -> "chat" to 0xFF7A4DFF.toInt()
             "Link sharing" -> "globe" to 0xFF0EA5E9.toInt()
             "Updates" -> "up" to 0xFF14B8A6.toInt()
             "Appearance" -> "sun" to 0xFF8B5CF6.toInt()
@@ -1236,21 +1196,8 @@ class MainActivity : Activity() {
             addView(nb, lp(top = 8))
             addView(switchRow("MOVE IT branding", "Off removes the MOVE IT name and the picture card from shared links, and the name from the footer of the download page.", ShareCard.brandOn(this@MainActivity)) { v -> sp.edit().putBoolean("share_brand", v).putBoolean("share_card", v).apply() }, lp(top = 12))
         })
-        // Local Chat
-        add(4, settingsGroup("Local Chat", "Private messages and files between your paired devices.") {
-            val chatOn = ChatMode.enabled(this@MainActivity)
-            addView(switchRow("Local Chat", "Off: the Chat card is hidden, this $deviceWord does not listen for chat and no chat port is open.", chatOn) { v ->
-                ChatMode.setEnabled(this@MainActivity, v)
-                setV?.post { showSettings() }
-            }, lp(top = 8))
-            if (chatOn) {
-                addView(actionRow("person", "Your profile", "Your name and photo for paired devices.") { ChatProfileUi.show(this@MainActivity) }, lp(top = 8))
-                addView(switchRow("Copy clipboard items automatically", "Off: a notification with a Copy button appears and your clipboard is never changed by itself.", ClipInbox.auto(this@MainActivity)) { v -> ClipInbox.setAuto(this@MainActivity, v) }, lp(top = 8))
-                addView(actionRow("devices", "Pair devices", "Add a Windows laptop, a phone or a tablet.") { chat.show() }, lp(top = 8))
-            }
-        })
         // Notifications
-        add(6, settingsGroup("Notifications", "What Move It tells you while it works.") {
+        add(5, settingsGroup("Notifications", "What Move It tells you while it works.") {
             addView(switchRow("Transfer finished notification", "Show a notification when a transfer ends.", TransferService.doneNoteOn(this@MainActivity)) { v -> sp.edit().putBoolean("note_done", v).apply() }, lp(top = 8))
             addView(switchRow("File name in the progress notification", "Off shows the percentage only.", TransferService.showFile(this@MainActivity)) { v -> sp.edit().putBoolean("note_file", v).apply() }, lp(top = 8))
             addView(actionRow("bell", "Notification settings", if (notif) "Progress notification: on" else "Progress notification: off") {
@@ -1305,7 +1252,7 @@ class MainActivity : Activity() {
             }
         })
         // Privacy and security
-        add(5, settingsGroup("Privacy and security", "Encryption, texts and history.") {
+        add(4, settingsGroup("Privacy and security", "Encryption, texts and history.") {
             addView(label("Phone to Phone and PC to Phone are encrypted. Both screens show a 4-digit code: if the codes differ, stop.\nPhone to PC: file contents are encrypted when the laptop also has the latest Move It (the app tells you when it is not). File names and the pairing code are still visible on the local network.\nShare with a link: the public link goes through localhost.run (a relay run by someone else) and only while you share.", 12f, GREY, false), lp(top = 8))
             addView(actionRow("info", "Privacy Policy", "") { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aryangupta-builds.github.io/Move-it/privacy.html"))) } catch (e: Exception) { say("No browser found on this ${deviceWord}.") } }, lp(top = 8))
             addView(actionRow("trash", "Clear transfer history (" + TransferHistory.list(this@MainActivity).size + ")", "") {
@@ -1314,7 +1261,7 @@ class MainActivity : Activity() {
             }, lp(top = 8))
         })
         // About
-        add(8, settingsGroup("About", "") {
+        add(7, settingsGroup("About", "") {
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(logoMark(40), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.marginEnd = dp(12) })
             val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -1323,7 +1270,7 @@ class MainActivity : Activity() {
             addView(row, lp(top = 8))
             addView(label("Your files go straight between your own devices over your local network. No cloud and no account. Share with a link is the one exception.", 12f, GREY, false), lp(top = 12))
         })
-        add(7, settingsGroup("Updates", "New versions of Move It.") {
+        add(6, settingsGroup("Updates", "New versions of Move It.") {
             addView(switchRow("Auto updater", "Once a week I ask if you want to open the official download page.", sp.getBoolean("auto_update", false)) { v -> sp.edit().putBoolean("auto_update", v).apply() }, lp(top = 8))
             addView(actionRow("up", "Check for a new version", "") { openReleases() }, lp(top = 8))
         })
@@ -1336,10 +1283,10 @@ class MainActivity : Activity() {
 
     private var settingsSel = -1
 
-    // Phase B7: the ten Settings categories (General, Appearance, Transfers, Backup, Sharing, Chat, Privacy and security, Notifications, Updates, About)
-    private val settingsNames = listOf("General", "Appearance", "Transfers", "Backup", "Chat", "Privacy and security", "Notifications", "Updates", "About MOVE IT")
-    private val settingsSubs = listOf("The name other devices see", "System, light or dark", "Speed, background, saved files", "Copies to a drive or folder", "Private messages and files", "Encryption, policy and history", "Progress and finished alerts", "Check for a new version", "Version and how Move It works")
-    private val settingsIcons = listOf("sliders", "sun", "transfers", "folder", "chat", "shield", "bell", "up", "info")
+    // Phase B7: the Settings categories (General, Appearance, Transfers, Backup, Sharing, Privacy and security, Notifications, Updates, About)
+    private val settingsNames = listOf("General", "Appearance", "Transfers", "Backup", "Privacy and security", "Notifications", "Updates", "About MOVE IT")
+    private val settingsSubs = listOf("The name other devices see", "System, light or dark", "Speed, background, saved files", "Copies to a drive or folder", "Encryption, policy and history", "Progress and finished alerts", "Check for a new version", "Version and how Move It works")
+    private val settingsIcons = listOf("sliders", "sun", "transfers", "folder", "shield", "bell", "up", "info")
 
     private fun textsIn(v: View): List<TextView> = when (v) {
         is TextView -> if (v is android.widget.EditText || v.text.isNullOrBlank()) emptyList() else listOf(v)
@@ -1675,8 +1622,6 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
-    override fun onStart() { super.onStart(); ChatLock.back(this, ChatEngine.inPages) }
-    override fun onStop() { if (!isChangingConfigurations) ChatLock.left(); super.onStop() }
     override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); startPresence(); SendDiscoverUi.current?.resume(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
     override fun onPause() { nearOn = false; findOn = false; P2pPresence.stop(); SendDiscoverUi.current?.pause(); try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
@@ -1714,7 +1659,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { SendSelectUi.current = null; cancelPair(); SendPairUi.current = null; SendDiscoverUi.current?.pause(); SendDiscoverUi.current = null; if (isFinishing) ChatMode.closed(this); ChatLock.gone(); try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { SendSelectUi.current = null; cancelPair(); SendPairUi.current = null; SendDiscoverUi.current?.pause(); SendDiscoverUi.current = null; try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
         ChatSheet.Builder(this).setTitle("Use this phone's hotspot")
@@ -1887,15 +1832,8 @@ class MainActivity : Activity() {
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); handleIntent(i) }
 
     private fun handleIntent(i: Intent?) {
-        i?.getStringExtra("clip_copy")?.let { id ->   // the Copy button of a clipboard notification (Phase 5)
-            i.removeExtra("clip_copy")
-            android.widget.Toast.makeText(this, if (ClipInbox.copy(this, id)) "Copied" else "That clipboard item expired. Ask the other device to send it again.", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
         if (i != null && (i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE)) { handleShare(i); return }
         val d = i?.data ?: return
-        // a Local Chat invitation or code opened as a link (moveit://pair#1... / moveit://join#1...): it never pairs by itself, the pairing pages ask first
-        if (d.scheme == "moveit" && (d.host == "pair" || d.host == "join") && !d.fragment.isNullOrEmpty()) { chat.openLink("moveit://" + d.host + "#" + d.fragment); return }
         if (d.scheme == "moveit" && d.host == "pair") fill(d.getQueryParameter("host"), d.getQueryParameter("port"), d.getQueryParameter("c"), true)
     }
 
@@ -1937,10 +1875,6 @@ class MainActivity : Activity() {
     @Deprecated("ZXing legacy result callback")
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
         if (rq == ShareLinkScreen.REQ_FILES || rq == ShareLinkScreen.REQ_TREE) { shareLink.onResult(rq, rs, data); return }
-        if (rq == ChatFilePanel.REQ_PICK || rq == ChatFilePanel.REQ_SAVE || rq == ChatFilePanel.REQ_FOLDER || rq == ChatFilePanel.REQ_PICK_OV) { ChatFilePanel.onResult(this, rq, rs, data); return }
-        if (rq == WebChatScreen.REQ_ATTACH || rq == WebChatScreen.REQ_SAVE) { webChat.onResult(rq, rs, data); return }
-        if (rq == ChatProfileUi.REQ_PHOTO) { ChatProfileUi.onResult(this, rs, data); return }
-        if (rq == ChatLock.REQ) { ChatLock.onResult(rs == RESULT_OK); return }
         if (rq == SendSelectUi.REQ_FILES || rq == SendSelectUi.REQ_TREE) { SendSelectUi.current?.onResult(rq, rs, data); return }
         if (rq == SaveFolder.REQ) { if (rs == RESULT_OK) data?.data?.let { SaveFolder.set(this, it); android.widget.Toast.makeText(this, "Received files go to " + SaveFolder.label(this), android.widget.Toast.LENGTH_LONG).show() }; return }
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }

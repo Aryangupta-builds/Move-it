@@ -51,7 +51,7 @@ public static class Plain
             if (c is 0x20 or 0x21) return "A file is open in another app. Close it and try again.";
         }
         // Move It's own messages are already written for people
-        bool ours = e.GetType() == typeof(Exception) || e.GetType() == typeof(InvalidOperationException) || e is RemoteCancelledException or ChatVaultLockedException or CzDataException or InvalidDataException
+        bool ours = e.GetType() == typeof(Exception) || e.GetType() == typeof(InvalidOperationException) || e is RemoteCancelledException or CzDataException or InvalidDataException
             || (e.GetType() == typeof(IOException) && e.HResult == unchecked((int)0x80131620));
         if (ours && e.Message.Length < 300 && !e.Message.Contains('\\') && !e.Message.Contains("0x")) return e.Message;
         return "Something unexpected stopped this. Close Move It, open it again and try once more.";

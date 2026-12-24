@@ -73,7 +73,6 @@ public sealed partial class MainWindow : Window
         };
         LoadSettings();
         HookAskUpdates();
-        InitChatBackground();   // Local Chat: receiving in the background (ChatMessagesUi.cs)
         StartAutoScheduler();
         Net.PlainWarning = host =>
         {
@@ -89,9 +88,6 @@ public sealed partial class MainWindow : Window
             TrayStatus, ShowFromTray, () => { ShowFromTray(); RefreshSettingsUi(); ShowPage(SettingsPage); }, () => { ShowFromTray(); exitRequested = true; Close(); });
         tray.IsSharing = () => lshare != null && !lshare.Stopped && !lshare.IsExpired;
         tray.StopShare = () => ShareClose("Sharing stopped from the tray menu. The link no longer works.");
-        tray.CanSendClip = () => cfg.ChatEnabled && ChatEngine.ClipTargets().Count > 0;
-        tray.SendClip = () => DispatcherQueue.TryEnqueue(() => _ = SendClipboardToPaired());
-        InitClipboardSync();
         if (cfg.TrayEnabled) tray.Show();
         RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtons();
         RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); StartAutoScheduler(); RefreshTrustedUi(); _ = WhatsNewOnStart(); };
@@ -199,7 +195,6 @@ public sealed partial class MainWindow : Window
         if (!trayForShare) return;
         trayForShare = false;
         if (cfg.TrayEnabled) return;
-        if (ChatEngine.BackgroundActive) { chatTrayTemp = true; return; }   // chat still receives: the tray stays
         if (AppWindow.IsVisible) { tray?.Hide(); return; }
         if (rxReceiving || Sending || queueRunning || bgBusy) { tray?.Hide(); AppWindow.Show(); Activate(); return; }
         exitRequested = true; Close();
@@ -233,7 +228,6 @@ public sealed partial class MainWindow : Window
             if (tray is { Visible: false }) { tray.Show(); if (tray.Visible && !cfg.TrayEnabled) trayForShare = true; }
             if (tray is { Visible: true }) { e.Cancel = true; AppWindow.Hide(); return; }
         }
-        if (KeepForChat(e)) return;   // Local Chat receives in the background: hide in the tray
         if (queueRunning) { e.Cancel = true; return; }   // close the queue window first (that cancels it)
         if (!closeConfirmed && bgBusy && !(rxReceiving || Sending))
         {
@@ -285,7 +279,6 @@ public sealed partial class MainWindow : Window
     }
     async void Back_Accel(KeyboardAccelerator a, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (chatViewer != null) { e.Handled = true; CloseChatViewer(); return; }   // the full-window picture viewer of Local Chat
         // Esc / Alt+Left must not also fire when a dialog or dropdown is open (Esc is meant to close that first)
         if (current == HomePage || VisualTreeHelper.GetOpenPopupsForXamlRoot(Content.XamlRoot).Count > 0) return;
         e.Handled = true; await GoBackAsync();
@@ -307,7 +300,6 @@ public sealed partial class MainWindow : Window
     async void Root_PointerPressed(object s, PointerRoutedEventArgs e)
     {
         if (!e.GetCurrentPoint(RootGrid).Properties.IsXButton1Pressed) return;
-        if (chatViewer != null) { CloseChatViewer(); return; }
         if (current != HomePage) await GoBackAsync();
     }
     async void Back_Click(object s, RoutedEventArgs e) => await GoBackAsync();
@@ -371,11 +363,11 @@ public sealed partial class MainWindow : Window
         ThemeRadio.SelectedIndex = cfg.Theme == "Light" ? 1 : cfg.Theme == "Dark" ? 2 : 0;
         NameBox.Text = cfg.DeviceName; NameBox.PlaceholderText = Environment.MachineName;
         StartupSwitch.IsOn = StartupReg.IsEnabled(); TraySwitch.IsOn = cfg.TrayEnabled;
-        ShareCardSwitch.IsOn = cfg.ShareCardOn; ShareBrandSwitch.IsOn = cfg.BrandingOn; ChatEnabledSwitch.IsOn = cfg.ChatEnabled; LinkShare.Branding = cfg.BrandingOn;
+        ShareCardSwitch.IsOn = cfg.ShareCardOn; ShareBrandSwitch.IsOn = cfg.BrandingOn; LinkShare.Branding = cfg.BrandingOn;
         FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; AutoResumeSwitch.IsOn = cfg.AutoResume; Net.AllowPlainFallback = cfg.AllowPlain;
         PerfCombo.SelectedIndex = Math.Clamp(cfg.PerfMode, 0, 3); Adaptive.Selected = (PerfProfile)PerfCombo.SelectedIndex;
         CompressCombo.SelectedIndex = Math.Clamp(cfg.CompressMode, 0, 4); CzPolicy.Mode = (CzMode)CompressCombo.SelectedIndex;
-        AutoClipSwitch.IsOn = cfg.AutoReceiveClipboard; JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
+        JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
         // a name the person chose replaces the generic "This laptop" label everywhere
         bool named = !string.IsNullOrWhiteSpace(cfg.DeviceName);
         HomeInfo.Text = (named ? "" : "This laptop: ") + $"{DeviceName}  •  {Net.LocalIp()}";
@@ -467,7 +459,6 @@ public sealed partial class MainWindow : Window
     void Open_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.OpenWhenDone = OpenSwitch.IsOn; SaveSettings(); }
     // ---------- updates (safe workflow: user starts it, https only, SHA-256 checked, user confirms before the installer runs) ----------
     UpdateInfo? pendingUpdate;
-    void ChatEnabled_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.ChatEnabled = ChatEnabledSwitch.IsOn; SaveSettings(); }   // Local Chat: ON by default, the person can turn it off
     // About > "Check for updates": the only update control. It asks GitHub for the latest published release and, when a newer one exists,
     // offers to download it (https only, SHA-256 checked, you confirm before the installer runs). While Move It is a pre-release there is no release yet.
     async void UpdateCheck_Click(object s, RoutedEventArgs e)
@@ -796,8 +787,8 @@ public sealed partial class MainWindow : Window
     void ShowInfoMenu(FrameworkElement anchor)
     {
         var m = new MiMenu();
-        var b = new RadioMenuFlyoutItem { Text = "Basic: speed and time left", GroupName = "info", IsChecked = !InfoAdv };
-        var a = new RadioMenuFlyoutItem { Text = "Advanced: all details", GroupName = "info", IsChecked = InfoAdv };
+        var b = new ToggleMenuFlyoutItem { Text = "Basic: speed and time left", IsChecked = !InfoAdv };
+        var a = new ToggleMenuFlyoutItem { Text = "Advanced: all details", IsChecked = InfoAdv };
         b.Click += (_, _) => SetInfoMode(false); a.Click += (_, _) => SetInfoMode(true);
         m.Items.Add(b); m.Items.Add(a); m.ShowAt(anchor);
     }
@@ -1701,7 +1692,7 @@ public sealed partial class MainWindow : Window
         cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var chips = new Grid { ColumnSpacing = 8, RowSpacing = 8, Visibility = Visibility.Collapsed };
         chips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); chips.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var tools = UtilCatalog().SelectMany(g => g.items).Take(8).ToList();
+        var tools = UtilCatalog().Where(g => g.head != "Device & Transfer").SelectMany(g => g.items).Take(8).ToList();
         for (int i = 0; i < tools.Count; i++)
         {
             var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(22, 128, 128, 128)) };
@@ -1733,7 +1724,7 @@ public sealed partial class MainWindow : Window
             return b;
         }
         plain = Choice("\uE8B7", "Just file transfer", "Send and receive files between laptops and phones. Nothing else on the home page.", false);
-        more = Choice("\uE713", "Transfer and more tools", "Also clean junk, check storage, keep apps and drivers updated, sync folders and chat.", true);
+        more = Choice("\uE713", "Transfer and more tools", "Also clean junk, check storage, keep apps and drivers updated, and sync folders.", true);
         Grid.SetColumn(more, 1); cards.Children.Add(plain); cards.Children.Add(more);
         SMHost.Children.Add(cards); SMHost.Children.Add(chips);
         Paint();

@@ -20,92 +20,18 @@ public static partial class SelfTest
             catch (Exception ex) { list.Add(new Result(name, false, ex.GetType().Name + ": " + ex.Message)); }
         }
         await Run("Store edition gating and updater publisher rules", () => { var d = Path.Combine(Path.GetTempPath(), "moveit-st-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); try { StoreAndSignerCheck(d); } finally { try { Directory.Delete(d, true); } catch { } } return Task.CompletedTask; });
-        await Run("Chat keys and frames match the fixed vectors", () => { ChatVectors(); return Task.CompletedTask; });
-        await Run("Group message encryption matches the fixed vector", () => { Need(ChatGroupKeys.SelfTest(), "group vector"); return Task.CompletedTask; });
         await Run("MIP4 keys, round trip, wrong code and tampering", () => Mip4Check(ct));
         await Run("Web upload encryption, wrong code and tampering", () => WebEncCheck(ct));
         await Run("LinkShare token and Range edge cases", () => LinkRanges(ct));
         await Run("LinkShare password lockout", () => LinkLockout(ct));
-        await Run("Web Chat routes, address scope and length limits", () => WebChatCheck(ct));
-        await Run("Clipboard sync frames, limits, magic bytes and capability", () => { ClipCheck(); return Task.CompletedTask; });
         list.AddRange(RunTransportPolicy());
         return list;
     }
 
-    static void ClipCheck()
-    {
-        Need(ChatEngine.Caps.Contains("clip1"), "clip1 is advertised");
-        JsonElement Frame(object o) => JsonDocument.Parse(JsonSerializer.Serialize(o)).RootElement;
-        ClipItem? Feed(IEnumerable<object> frames, ClipWire.Assembler a, out string? why)
-        {
-            ClipItem? done = null; why = null;
-            foreach (var f in frames) { why = a.Accept("peer", Frame(f), out var d); if (why != null) return null; if (d != null) done = d; }
-            return done;
-        }
-        // text round trip (UTF-8 with non-Latin characters)
-        var txt = Encoding.UTF8.GetBytes("Hello \u0928\u092E\u0938\u094D\u0924\u0947 \u2713");
-        Need(ClipWire.Frames("t1", "text", txt, out var tf) == null && tf.Count == 1, "text frames");
-        var got = Feed(tf, new ClipWire.Assembler(), out var why);
-        Need(got != null && why == null && got.IsText && got.Data.SequenceEqual(txt), "text round trip");
-        // text limits: exactly 32 KB passes, one byte more is refused before anything is sent; invalid UTF-8 is refused
-        Need(ClipWire.Frames("t2", "text", new byte[ClipWire.MaxText].Select(_ => (byte)'a').ToArray(), out _) == null, "32 KB text allowed");
-        Need(ClipWire.Frames("t3", "text", new byte[ClipWire.MaxText + 1].Select(_ => (byte)'a').ToArray(), out _) != null, "32 KB + 1 refused");
-        Need(ClipWire.Frames("t4", "text", new byte[] { 0xFF, 0xFE }, out _) != null, "invalid UTF-8 refused");
-        Need(ClipWire.Frames("t5", "text", Array.Empty<byte>(), out _) != null, "empty refused");
-        // a received text frame that claims more than 32 KB is refused
-        Need(new ClipWire.Assembler().Accept("p", Frame(new { t = "clip", id = "x", k = "text", n = 1, i = 0, sz = ClipWire.MaxText + 1, d = "QQ==" }), out _) == "size", "oversize text claim");
-        // a picture in many chunks: PNG header + filler, reassembled byte for byte
-        var png = new byte[ClipWire.ChunkRaw * 2 + 123]; new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }.CopyTo(png, 0); for (int i = 8; i < png.Length; i++) png[i] = (byte)(i * 7);
-        Need(ClipWire.Frames("p1", "png", png, out var pf) == null && pf.Count == 3, "png chunks");
-        foreach (var f in pf) Need(JsonSerializer.Serialize(f).Length + 200 < 131072 / 1, "a frame stays far under the 128 KB line limit");
-        var pgot = Feed(pf, new ClipWire.Assembler(), out why);
-        Need(pgot != null && pgot.Kind == "png" && pgot.Data.SequenceEqual(png), "png round trip");
-        // JPEG magic ok; wrong magic, wrong kind and over 5 MB are refused
-        var jpg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4 };
-        Need(ClipWire.Frames("j1", "jpg", jpg, out var jf) == null && Feed(jf, new ClipWire.Assembler(), out _)?.Kind == "jpg", "jpeg round trip");
-        Need(ClipWire.Frames("j2", "png", jpg, out _) != null, "jpeg bytes labelled png refused");
-        Need(ClipWire.Frames("j3", "jpg", new byte[100], out _) != null, "no magic refused");
-        var big = new byte[ClipWire.MaxImage + 1]; png.AsSpan(0, 8).CopyTo(big);
-        Need(ClipWire.Frames("b1", "png", big, out _) != null, "over 5 MB refused");
-        Need(ClipWire.Frames("g1", "gif", jpg, out _) != null, "gif refused");
-        // a receiver also checks the magic bytes of what ARRIVED (a sender that lied about the kind)
-        var fake = new byte[200];         var a2 = new ClipWire.Assembler(); string? w2 = null; ClipItem? d2 = null;
-        foreach (var f in new[] { new { t = "clip", id = "z", k = "png", n = 1, i = 0, sz = fake.Length, d = Convert.ToBase64String(fake) } }) w2 = a2.Accept("p", Frame(f), out d2);
-        Need(w2 == "type" && d2 == null, "picture without PNG magic refused on arrival");
-        // order: a missing chunk, a repeated chunk and a chunk of another item reset the transfer and nothing is delivered
-        var fr = pf.Select(f => Frame(f)).ToList();
-        var a3 = new ClipWire.Assembler();
-        Need(a3.Accept("p", fr[0], out _) == null, "first chunk");
-        Need(a3.Accept("p", fr[2], out var d3) == "order" && d3 == null, "skipped chunk refused");
-        Need(a3.Accept("p", fr[1], out _) == "order", "dropped transfer cannot continue");
-        var a4 = new ClipWire.Assembler(); a4.Accept("p", fr[0], out _);
-        Need(a4.Accept("p", fr[0], out _) == null, "a new first chunk simply restarts");
-        // more bytes than announced are refused
-        Need(new ClipWire.Assembler().Accept("p", Frame(new { t = "clip", id = "y", k = "png", n = 2, i = 0, sz = 10, d = Convert.ToBase64String(new byte[50]) }), out _) == "size", "more data than announced");
-        // text never arrives in several chunks
-        Need(new ClipWire.Assembler().Accept("p", Frame(new { t = "clip", id = "q", k = "text", n = 2, i = 0, sz = 5, d = "aGVsbG8=" }), out _) == "order", "multi-chunk text refused");
-        // capability gating: an older peer that never says clip1 gets nothing (the engine checks PeerHas / PeerCaps; the frame names are not part of the old protocol)
-        Need(ClipWire.Cap == "clip1", "capability token");
-    }
 
     static void Need(bool ok, string what) { if (!ok) throw new InvalidOperationException("failed: " + what); }
     static byte[] Count32() => Enumerable.Range(0, 32).Select(i => (byte)i).ToArray();
 
-    static void ChatVectors()
-    {
-        var (c2s, s2c) = ChatCrypto.DeriveKeys(Count32(), "cli", "srv", "n1", "n2", "ec", "es");
-        Need(Convert.ToHexString(c2s) == "005A1C79E44B098BA5305B5F8F345B2F922EEE22C2D87FF1395128F68F4AAFB3", "client key");
-        Need(Convert.ToHexString(s2c) == "9609FC237E45F42899048CE90EA82A6F8767E77300A4025107E5D3D85D5DC532", "server key");
-        var client = new ChatCrypto.Channel(c2s, s2c, true);
-        var frame = client.Seal(Encoding.UTF8.GetBytes("hello"));
-        Need(frame == "r4ZQ0EcRWmRsqLLOkXL_ApqyN7bn", "frame bytes");
-        var server = new ChatCrypto.Channel(s2c, c2s, false);
-        var bad = ChatId.Unb64(frame); bad[0] ^= 1;
-        Refused(() => server.Open(ChatId.B64(bad)), "changed frame");
-        Refused(() => new ChatCrypto.Channel(c2s, c2s, true).Open(frame), "frame reflected to its sender");
-        Need(Encoding.UTF8.GetString(server.Open(frame)) == "hello", "round trip");
-        Refused(() => server.Open(frame), "replayed frame");
-    }
 
     static void Refused(Action a, string what)
     {
@@ -227,49 +153,4 @@ public static partial class SelfTest
         var locked = await Login("right"); Need(locked.code == 429 && !locked.cookie, "locked after too many wrong tries");
     });
 
-    static async Task WebChatCheck(CancellationToken ct)
-    {
-        foreach (var (ip, allowed) in new[] { ("127.0.0.1", true), ("10.1.2.3", true), ("172.31.0.1", true), ("192.168.1.5", true), ("169.254.1.1", true),
-                                              ("::ffff:192.168.1.5", true), ("8.8.8.8", false), ("172.32.0.1", false), ("2001:4860::1", false) })
-            Need(WebChat.Local(IPAddress.Parse(ip)) == allowed, "address " + ip);
-        Need(!WebChat.Running, "Web Chat already running");
-        try
-        {
-            var url = WebChat.Start(IPAddress.Loopback);
-            Need(WebChat.Start(IPAddress.Loopback) == url, "second start");
-            using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(15) };
-            async Task<(int code, string body)> Send(HttpMethod m, string u, byte[]? body = null)
-            {
-                using var q = new HttpRequestMessage(m, u);
-                if (body != null) q.Content = new ByteArrayContent(body);
-                using var r = await http.SendAsync(q, ct);
-                return ((int)r.StatusCode, await r.Content.ReadAsStringAsync(ct));
-            }
-            // messages are encrypted with the key in the link: the test seals what it sends and opens what it gets, like the page does
-            byte[] Sealed(string text) => WebChat.Seal("m>", Encoding.UTF8.GetBytes(text));
-            string Opened(string body) => Encoding.UTF8.GetString(WebChat.Open("s>", Convert.FromBase64String(body), false) ?? throw new Exception("the answer is not sealed with the chat key"));
-            Need((await Send(HttpMethod.Get, url)).code == 200, "page");
-            foreach (var path in new[] { "x", "/", "/x", "/m/x" }) Need((await Send(HttpMethod.Get, url + path)).code == 404, "route " + path);
-            Need((await Send(HttpMethod.Put, url + "/m", Sealed("a\nb"))).code == 404, "PUT");
-            Need((await Send(HttpMethod.Post, url + "/m", Sealed("a\n   "))).code == 400, "empty message");
-            Need((await Send(HttpMethod.Post, url + "/m", Encoding.UTF8.GetBytes("a\nplain"))).code == 400, "unencrypted message accepted");
-            Need((await Send(HttpMethod.Post, url + "/m", Encoding.UTF8.GetBytes(new string('x', 17_000)))).code == 413, "body too large");
-            var sent = await Send(HttpMethod.Post, url + "/m", Sealed(new string('n', 40) + "\n" + new string('t', 2100)));
-            using (var j = JsonDocument.Parse(Opened(sent.body)))
-                Need(j.RootElement[0][0].GetString()!.Length == 30 && j.RootElement[0][1].GetString()!.Length == 2000, "name and text limits");
-            sent = await Send(HttpMethod.Post, url + "/m", Sealed("\nhi"));
-            using (var j = JsonDocument.Parse(Opened(sent.body))) Need(j.RootElement[1][0].GetString() == "Guest", "default name");
-            // the laptop's own browser (loopback) is not another device; the laptop's own messages carry the "app" id
-            Need(WebChat.RemoteDevices == 0, "this laptop counted as another device");
-            Need(WebChat.PostFromApp("from the laptop"), "laptop message");
-            var all = await Send(HttpMethod.Get, url + "/m");
-            using (var j = JsonDocument.Parse(Opened(all.body)))
-            {
-                var last = j.RootElement[j.RootElement.GetArrayLength() - 1];
-                Need(last[1].GetString() == "from the laptop" && last[3].GetString() == "app", "laptop message in the list");
-            }
-            Need(WebChat.Snapshot().Count == 3 && WebChat.Snapshot()[2].FromApp, "snapshot for the Windows screen");
-        }
-        finally { WebChat.Stop(); }
-    }
 }

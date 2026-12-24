@@ -16,7 +16,6 @@
 - [ ] Direct install on a clean Windows 10 and 11 PC
 - [ ] Upgrade over the previous version keeps settings and paired devices
 - [ ] MSIX install, upgrade, uninstall
-- [ ] Local Chat; Global Chat (off by default, expires on time)
 - [ ] Transfer: PC to PC, phone to PC, PC to phone, phone to phone
 - [ ] Migration and cleanup with test data only
 - [ ] Update with a good signed installer is accepted; unsigned or altered one is refused

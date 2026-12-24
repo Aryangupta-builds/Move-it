@@ -5,12 +5,12 @@ namespace MoveIt;
 static class SearchText
 {
     static readonly HashSet<string> Filler = new(("how to do i a an the is are can my me of in on for with what where please want need " +
-        "kaise kare karein karen karu karun karna kru hai he hain ko se ka ki ke mein mai main mera meri kya kahan kaha hota hoga").Split(' '));
+        "kaise kare karein karen karu karun karna kru hai he hain ko se ka ki ke mein mai main mera meri kya kahan kaha hota hoga why it its up does not nahi nahin ho raha rahi rha hua hui gaya").Split(' '));
     static readonly Dictionary<string, string> Same = new()
     {
         ["bheje"] = "send", ["bhejen"] = "send", ["bhejna"] = "send", ["bhejein"] = "send", ["bheju"] = "send", ["transfer"] = "send",
         ["mangaye"] = "receive", ["lena"] = "receive", ["recieve"] = "receive", ["badle"] = "change", ["badlen"] = "change", ["badalna"] = "change",
-        ["files"] = "file", ["mobile"] = "phone", ["tablet"] = "phone", ["computer"] = "laptop", ["pc"] = "laptop",
+        ["files"] = "file", ["photo"] = "file", ["photos"] = "file", ["hibernate"] = "hibernation", ["mobile"] = "phone", ["tablet"] = "phone", ["computer"] = "laptop", ["pc"] = "laptop",
     };
 
     // words that mean the same thing for a setting: every word of a group becomes the first word of the group, on both sides (query and text)
@@ -26,13 +26,14 @@ static class SearchText
         G("tray", "tray background minimize minimise");
         G("clipboard", "clipboard clip paste");
         G("name", "name rename nickname hostname");
-        G("network", "wifi wlan network internet ethernet connection connect");
+        G("network", "wifi wlan network internet ethernet connection connect connecting connected");
         G("speed", "speed fast faster slow performance perf turbo efficiency");
         G("notify", "notify notification alert toast popup");
         G("update", "update upgrade version");
         G("password", "password passcode pin");
         G("privacy", "privacy private security secure encrypt encryption");
-        G("chat", "chat message talk");
+        G("problem", "fail failing failed failure error issue stuck problem kharab");
+        G("space", "space storage jagah");
         G("phone", "phone android iphone ios");
         G("language", "language lang");
         return d;
@@ -155,21 +156,9 @@ public sealed partial class MainWindow
 
     List<Help> HelpFor(string query)
     {
-        var all = new List<Help>
-        {
-            new("How to send a file", "send file photo video share phone laptop", "Click Send, pick the files, then choose the device.", () => OpenSendIntent()),
-            new("How to receive a file", "receive file get download from phone laptop", "Click Receive, start sending on the other device, then click Allow.", () => OpenReceiveRadar()),
-            new("How to connect a phone", "connect pair phone qr code scan", "Click Receive, then scan the QR code with the phone. Same Wi-Fi.", () => OpenReceiveRadar()),
-            new("Where are received files saved", "saved folder location file received change save", "Settings > General > Default save folder.", () => OpenSettingsAt(0)),
-            new("How to change the device name", "change device name rename", "Settings > General > Device name.", () => OpenSettingsAt(0)),
-            new("How to turn on dark mode", "dark light theme mode colour color appearance", "Settings > Appearance > Theme.", () => OpenSettingsAt(1)),
-            new("Devices are not connecting", "not connect connecting problem network wifi slow fail visible", "Use the same Wi-Fi, allow Move It in the firewall, then check connections.", () => Links_Click(this, null!)),
-            new("How to see past transfers", "history past old transfers", "Open Transfer History.", () => OpenHistory_Click(this, null!)),
-            new("How to free up space", "clean junk space storage full free delete", "Use Clean junk files, under More.", () => JunkClean_Click(this, null!)),
-            new("How to back up files", "backup back up usb drive copy safe", "Use Back up to an external drive, under More.", () => DriveBackup_Click(this, null!)),
-        };
-        if (cfg.ChatEnabled) all.Add(new("How to chat with another device", "chat message talk local web browser", "Open Local Chat for paired devices.", () => { _ = OpenChat("Local Chat"); }));
-        var words = SearchText.Words(query);
-        return all.Where(h => SearchText.Matches(words, h.Question + " " + h.Keywords)).ToList();
+        // one knowledge base for Ctrl+K and the Settings search (SearchKnowledge.cs)
+        var actions = SearchActions();
+        return SearchEngine.Rank(query, SearchKnowledge.Help.Concat(SearchKnowledge.Errors).Where(d => actions.ContainsKey(d.ActionId)), SearchContext())
+            .Select(d => new Help(d.Title, d.Keywords, d.Caption, actions[d.ActionId])).ToList();
     }
 }

@@ -45,5 +45,5 @@ android {
 dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.github.mwiede:jsch:0.2.20")   // reverse SSH tunnel for the public share link (localhost.run)
-    testImplementation("junit:junit:4.13.2")           // JVM unit tests of the pure chat policy (ChatTransportPolicyTest)
+    testImplementation("junit:junit:4.13.2")           // JVM unit tests
 }

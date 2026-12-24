@@ -111,8 +111,6 @@ jobs:
           $got = (Get-FileHash 'Companion/cloudflared.exe' -Algorithm SHA256).Hash
           if ($got -ne $sha256.ToUpperInvariant()) { Remove-Item 'Companion/cloudflared.exe' -Force; Write-Host "::error::cloudflared $version does not match the pinned SHA-256 (got $got)."; exit 1 }
           Write-Host "cloudflared $version verified: $got"
-      - name: Relay self-test
-        run: node tools/relay/relay-selftest.js
       - name: Publish
         shell: pwsh
         run: |

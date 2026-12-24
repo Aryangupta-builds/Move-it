@@ -14,7 +14,7 @@ public sealed partial class WebShare
     async Task ServeOffer(TcpClient c, NetworkStream s, string target, Dictionary<string, string> h)
     {
         // private network only; loopback is refused because an internet tunnel would arrive that way
-        if (c.Client.RemoteEndPoint is not IPEndPoint ip || IPAddress.IsLoopback(ip.Address) || !WebChat.Local(ip.Address) || !CodeOk(Q(target, "c"), c))
+        if (c.Client.RemoteEndPoint is not IPEndPoint ip || IPAddress.IsLoopback(ip.Address) || !LocalAddress.Is(ip.Address) || !CodeOk(Q(target, "c"), c))
         { await Reply(s, 403, "text/plain", "Not allowed"); return; }
         var list = offered;
         var route = target.Split('?')[0];

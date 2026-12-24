@@ -1,10 +1,82 @@
-<Application x:Class="MoveIt.App"
+﻿<Application x:Class="MoveIt.App"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/>
+        <!-- ===== Menus and pop-ups: ONE Liquid Glass-inspired look (acrylic, light edge) for MenuFlyout, ComboBox list, Flyout and suggestion list. Its own dictionary, so High contrast keeps system colours ===== -->
+        <ResourceDictionary>
+          <CornerRadius x:Key="OverlayCornerRadius">14</CornerRadius>
+          <ResourceDictionary.ThemeDictionaries>
+            <ResourceDictionary x:Key="Default">
+              <AcrylicBrush x:Key="MenuFlyoutPresenterBackground" TintColor="#FF202226" TintOpacity="0.62" TintLuminosityOpacity="0.78" FallbackColor="#FF202226"/>
+              <LinearGradientBrush x:Key="MenuFlyoutPresenterBorderBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#66FFFFFF" Offset="0"/><GradientStop Color="#1AFFFFFF" Offset="1"/></LinearGradientBrush>
+              <AcrylicBrush x:Key="FlyoutPresenterBackground" TintColor="#FF202226" TintOpacity="0.62" TintLuminosityOpacity="0.78" FallbackColor="#FF202226"/>
+              <LinearGradientBrush x:Key="FlyoutBorderThemeBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#66FFFFFF" Offset="0"/><GradientStop Color="#1AFFFFFF" Offset="1"/></LinearGradientBrush>
+              <AcrylicBrush x:Key="ComboBoxDropDownBackground" TintColor="#FF202226" TintOpacity="0.62" TintLuminosityOpacity="0.78" FallbackColor="#FF202226"/>
+              <LinearGradientBrush x:Key="ComboBoxDropDownBorderBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#66FFFFFF" Offset="0"/><GradientStop Color="#1AFFFFFF" Offset="1"/></LinearGradientBrush>
+              <AcrylicBrush x:Key="AutoSuggestBoxSuggestionsListBackground" TintColor="#FF202226" TintOpacity="0.62" TintLuminosityOpacity="0.78" FallbackColor="#FF202226"/>
+              <LinearGradientBrush x:Key="AutoSuggestBoxSuggestionsListBorderBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#66FFFFFF" Offset="0"/><GradientStop Color="#1AFFFFFF" Offset="1"/></LinearGradientBrush>
+              <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Color="#16FFFFFF"/>
+              <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed" Color="#0CFFFFFF"/>
+              <SolidColorBrush x:Key="MenuFlyoutSubItemBackgroundPointerOver" Color="#16FFFFFF"/>
+              <SolidColorBrush x:Key="MenuFlyoutSubItemBackgroundPressed" Color="#0CFFFFFF"/>
+              <SolidColorBrush x:Key="ToggleMenuFlyoutItemBackgroundPointerOver" Color="#16FFFFFF"/>
+              <SolidColorBrush x:Key="ToggleMenuFlyoutItemBackgroundPressed" Color="#0CFFFFFF"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#16FFFFFF"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="#0CFFFFFF"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#0FFFFFFF"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#16FFFFFF"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#0CFFFFFF"/>
+              <SolidColorBrush x:Key="MenuFlyoutSeparatorBackground" Color="#1FFFFFFF"/>
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="Light">
+              <AcrylicBrush x:Key="MenuFlyoutPresenterBackground" TintColor="#FFF8F9FC" TintOpacity="0.62" TintLuminosityOpacity="0.88" FallbackColor="#FFF8F9FC"/>
+              <LinearGradientBrush x:Key="MenuFlyoutPresenterBorderBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#33000000" Offset="1"/></LinearGradientBrush>
+              <AcrylicBrush x:Key="FlyoutPresenterBackground" TintColor="#FFF8F9FC" TintOpacity="0.62" TintLuminosityOpacity="0.88" FallbackColor="#FFF8F9FC"/>
+              <LinearGradientBrush x:Key="FlyoutBorderThemeBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#33000000" Offset="1"/></LinearGradientBrush>
+              <AcrylicBrush x:Key="ComboBoxDropDownBackground" TintColor="#FFF8F9FC" TintOpacity="0.62" TintLuminosityOpacity="0.88" FallbackColor="#FFF8F9FC"/>
+              <LinearGradientBrush x:Key="ComboBoxDropDownBorderBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#33000000" Offset="1"/></LinearGradientBrush>
+              <AcrylicBrush x:Key="AutoSuggestBoxSuggestionsListBackground" TintColor="#FFF8F9FC" TintOpacity="0.62" TintLuminosityOpacity="0.88" FallbackColor="#FFF8F9FC"/>
+              <LinearGradientBrush x:Key="AutoSuggestBoxSuggestionsListBorderBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#33000000" Offset="1"/></LinearGradientBrush>
+              <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Color="#0F000000"/>
+              <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed" Color="#0A000000"/>
+              <SolidColorBrush x:Key="MenuFlyoutSubItemBackgroundPointerOver" Color="#0F000000"/>
+              <SolidColorBrush x:Key="MenuFlyoutSubItemBackgroundPressed" Color="#0A000000"/>
+              <SolidColorBrush x:Key="ToggleMenuFlyoutItemBackgroundPointerOver" Color="#0F000000"/>
+              <SolidColorBrush x:Key="ToggleMenuFlyoutItemBackgroundPressed" Color="#0A000000"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#0F000000"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="#0A000000"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#0A000000"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#0F000000"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#0A000000"/>
+              <SolidColorBrush x:Key="MenuFlyoutSeparatorBackground" Color="#17000000"/>
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="HighContrast">
+              <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="FlyoutBorderThemeBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="AutoSuggestBoxSuggestionsListBackground" Color="{ThemeResource SystemColorWindowColor}"/>
+              <SolidColorBrush x:Key="AutoSuggestBoxSuggestionsListBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+              <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="MenuFlyoutItemBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="MenuFlyoutSubItemBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="MenuFlyoutSubItemBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ToggleMenuFlyoutItemBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ToggleMenuFlyoutItemBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
+              <SolidColorBrush x:Key="MenuFlyoutSeparatorBackground" Color="{ThemeResource SystemColorWindowTextColor}"/>
+            </ResourceDictionary>
+          </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
       </ResourceDictionary.MergedDictionaries>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">

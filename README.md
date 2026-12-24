@@ -17,7 +17,6 @@ Version 2.0.0 is still a **pre-release**.
 | **Laptop to laptop** | Send chosen files, or use Complete migration: everything is ticked already, you check one summary and start. |
 | **Phone and laptop** | Send photos, videos and folders either way. Phone to phone works with the Android app. |
 | **Share with a link** | Let another device download from a link, on your network or (if you choose) over the internet. |
-| **Local Chat (Beta)** | Private messages and files between paired devices. Global mode is optional and time-limited. |
 | **Backup and sync** | Back up to an external drive, restore, and keep two folders in sync. |
 | **Cleanup and tools** | Clean junk files, find big files, sort folders. The direct download can also update apps and drivers. |
 
@@ -32,7 +31,6 @@ Installed programs, passwords, sign-ins and keys are **not** copied. Move It bri
 <!-- Add these images, then remove the comment marks:
 <img src="website/screens/transfer.webp" alt="Transfer some files">
 <img src="website/screens/migration.webp" alt="Complete migration summary">
-<img src="website/screens/chat.webp" alt="Local Chat">
 -->
 
 ## Download
@@ -55,10 +53,9 @@ If the Releases page is empty, no release has been published yet; you can build 
 
 - Move It has no account, no analytics and no server of its own that stores your files.
 - Transfers stay on your network unless you choose an internet option.
-- These use the internet, and only when you turn them on or press the button: Global Chat (needs a way to reach the other device, such as a remembered address, a router port-forward or your own relay), Share with a link and Android Web Chat "Go global" (through a third-party tunnel), checking for updates, installing apps, and "Report a problem".
+- These use the internet, and only when you turn them on or press the button: Share with a link (through a third-party tunnel), checking for updates, installing apps, and "Report a problem".
 - "Report a problem" posts your text **publicly**. Nothing is sent until you press Send. Do not write names, passwords or phone numbers.
 - An older Move It on the other laptop may not be able to encrypt. Move It warns you and asks before sending.
-- Chat encryption has **not** been independently audited. A local share link is plain HTTP.
 
 Full policy: [website/privacy.html](website/privacy.html).
 
@@ -95,7 +92,7 @@ gradle testDebugUnitTest                               # Android unit tests
 - `installer/` Inno Setup script and the custom setup window
 - `website/` web pages; `docs/` GitHub Pages redirect, the Store submission kit (`docs/store/`)
 - `store/` Microsoft Store manifest template; `StoreAssets/` generated Store logos
-- `tools/` build, signing and release scripts; `tools/relay/` the optional chat relay
+- `tools/` build, signing and release scripts
 - `Assets/`, `Companion/` icons and bundled binaries
 
 ## Signing and releases (maintainers)

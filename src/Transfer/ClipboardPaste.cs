@@ -38,7 +38,6 @@ public sealed partial class MainWindow
 
             bool files = view.Contains(StandardDataFormats.StorageItems), picture = view.Contains(StandardDataFormats.Bitmap);
             if (!files && !picture) return;
-            if (current == ToolPage && chatPastePeer != null && chatPasteBox is { IsLoaded: true, ActualWidth: > 0 }) { e.Handled = true; await ChatPasteAsync(chatPastePeer, view); return; }
             if (current == SharePage && lshare != null) { e.Handled = true; Toasts.Notify("Already sharing", "Stop sharing to add more files."); return; }
             Func<IReadOnlyList<Windows.Storage.IStorageItem>, Task>? sink = current == SharePage ? SharePasteAsync : current == ExplorerPage ? ExPasteAsync : current == SendPickPage ? SendPickPasteAsync : current == ToolPage ? toolPaste : null;
             if (sink == null) return;
@@ -57,31 +56,7 @@ public sealed partial class MainWindow
     static bool pasteExitHooked;
 
     // the open chat's message box, and the device it sends to
-    FrameworkElement? chatPasteBox; string? chatPastePeer; bool chatPasting;
 
-    // a pasted picture or copied files in a chat: shown first, sent only after "Send"
-    async Task ChatPasteAsync(string peer, DataPackageView view)
-    {
-        if (chatPasting) return;
-        chatPasting = true;
-        try
-        {
-            var paths = new List<string>();
-            string? picture = null;
-            if (view.Contains(StandardDataFormats.StorageItems))
-                foreach (var item in await view.GetStorageItemsAsync()) { if (!string.IsNullOrEmpty(item.Path)) paths.Add(item.Path); }
-            else paths.Add(picture = await SavePastedPictureAsync(view));
-            if (paths.Count == 0) return;
-
-            var body = new StackPanel { Spacing = 8 };
-            if (picture != null) body.Children.Add(new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(picture)), MaxHeight = 320, MaxWidth = 420 });
-            foreach (var p in paths.GetRange(0, Math.Min(8, paths.Count))) body.Children.Add(new TextBlock { Text = Path.GetFileName(p), TextWrapping = TextWrapping.Wrap });
-            if (paths.Count > 8) body.Children.Add(new TextBlock { Text = $"and {paths.Count - 8} more" });
-            var answer = await new MiDialog { PrimaryButtonStyle = ChatRes("MiPrimaryButton"), CornerRadius = new CornerRadius(14),  Title = "Send to this chat?", Content = body, PrimaryButtonText = "Send", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync();
-            if (answer == ContentDialogResult.Primary) await OfferChatFiles(peer, paths);
-        }
-        finally { chatPasting = false; }
-    }
 
     static async Task<string> SavePastedPictureAsync(DataPackageView view)
     {

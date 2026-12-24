@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -61,13 +61,14 @@ sealed partial class MiMenu : MenuFlyout
         {
             var look = new Style(typeof(MenuFlyoutPresenter));
             if (MiUi.Find("DefaultMenuFlyoutPresenterStyle") is { } basic) look.BasedOn = basic;
-            look.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(10)));
+            look.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(14)));
             look.Setters.Add(new Setter(FrameworkElement.RequestedThemeProperty, MiUi.Theme));
             MenuFlyoutPresenterStyle = look;
             foreach (var entry in Items)
             {
                 if (entry is not MenuFlyoutItem item) continue;
-                item.MinHeight = Math.Max(item.MinHeight, 40);
+                item.MinHeight = Math.Max(item.MinHeight, 36);   // compact rows
+                item.CornerRadius = new CornerRadius(8);
                 if (item is ToggleMenuFlyoutItem or RadioMenuFlyoutItem) continue;   // the check mark is their icon
                 if (item.Icon is null && MiUi.Glyph(item.Text) is { } glyph) item.Icon = new FontIcon { Glyph = glyph };
                 if (MiUi.IsDanger(item.Text) && Application.Current.Resources.TryGetValue("ErrBrush", out var red) && red is Brush brush)

@@ -10,7 +10,6 @@ The list of left-out features lives in one place in code: `StoreFeature` / `Stor
 |---|---|---|---|
 | File and folder transfer (PC to PC, phone to PC) | Yes | Yes | |
 | Migration (supported data) | Yes | Yes | |
-| Local Chat, Web Chat | Yes | Yes | Security rules unchanged (remote access off by default, time-boxed, allowlist, sealed vault) |
 | Cleanup, junk, duplicates, storage manager | Yes | Yes | |
 | Backup and restore, Folder Sync, scheduled transfers | Yes | Yes | Phase 12: same code in both editions, no feature gate. Extra safety: a backup never copies a backup, a full drive stops the run with one sentence. Details: `docs/store/PHASE12_BACKUP.md` |
 | Local share link (own network) | Yes | Yes | |

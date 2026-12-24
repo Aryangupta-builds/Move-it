@@ -25,7 +25,7 @@ jobs:
           for f in docs/privacy.html website/public/privacy.html; do
             if [ -e "$f" ]; then echo "::error::$f is a duplicate of website/privacy.html. Delete it."; exit 1; fi
           done
-          grep -q 'Global Chat' website/privacy.html || { echo "::error::website/privacy.html must describe Global Chat"; exit 1; }
+          grep -q 'Share with a link' website/privacy.html || { echo "::error::website/privacy.html must describe Share with a link"; exit 1; }
       - uses: actions/setup-node@v6
         with: { node-version: '24' }
       - name: Build the site

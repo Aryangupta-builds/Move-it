@@ -3,6 +3,28 @@
 All notable changes to Move It. The section for a version is used as the GitHub release notes
 (a release tag fails in CI if its `## x.y.z` section is missing or empty).
 
+## Unreleased: Liquid Glass menus
+
+- Windows drop-downs, menus, flyouts and suggestion lists use acrylic glass with a light edge and rounder corners. High contrast is unchanged.
+
+## Unreleased: docs cleanup (phase 6)
+
+- README, security, contributing, release and Store documents no longer describe chat. Unused Windows chat notifications, page, setting and search word removed.
+
+## Unreleased: chat removed from Android and website (phase 5)
+
+- Removed Local Chat, Global Chat, Web Chat and clipboard sync from the Android app, and the chat relay tool. Old chat files already saved on a phone are not deleted by this change.
+- Removed chat from the website and the privacy page.
+
+## Unreleased: chat removed (phase 4)
+
+- Removed Local Chat, Global Chat, Web Chat and paired clipboard sync from the Windows app. Saved chat files on the PC are not deleted.
+
+## Unreleased: Smart Search (phase 1)
+
+- Ctrl+K: grouped results (actions, settings, features, help, troubleshooting), English / Hinglish phrases, inline setting controls, page context, recent searches.
+- One local knowledge base for help and known errors, shared with the Settings search. Results can only run approved actions.
+
 ## [2.0.0] - Unreleased
 
 ### Polish

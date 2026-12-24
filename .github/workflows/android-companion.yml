@@ -36,12 +36,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with: { gradle-version: '8.7' }
       # The debug APKs are for TESTING ONLY (signed with a throw-away debug key of the runner). They are never committed and never attached to a release.
-      # cloudflared is the fast, reliable way for Web Chat "Go global". Without libcloudflared.so in the APK only the free SSH tunnel services are tried.
+      # cloudflared is the fast, reliable way for "Share globally". Without libcloudflared.so in the APK only the free SSH tunnel services are tried.
       # It is built from the pinned source (tools/cloudflared.pin). While the pin says UNSET this step only warns.
       - name: Build cloudflared for Android arm64 (when pinned)
         run: |
           if grep -q '^CLOUDFLARED_VERSION=UNSET' tools/cloudflared.pin || grep -q '^CLOUDFLARED_ANDROID_COMMIT=UNSET' tools/cloudflared.pin; then
-            echo "::warning::cloudflared is not pinned (tools/cloudflared.pin): this APK has no libcloudflared.so, so Web Chat Go global uses the SSH tunnel services only."
+            echo "::warning::cloudflared is not pinned (tools/cloudflared.pin): this APK has no libcloudflared.so, so Share globally uses the SSH tunnel services only."
           else
             bash tools/build-cloudflared-android.sh
           fi

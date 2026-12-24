@@ -79,10 +79,9 @@
   </Applications>
 
   <Capabilities>
-    <!-- internetClient: outgoing connections to the internet (Global Chat through a relay the person runs, Web Chat/Share when the person opens it
-         from outside, "Share globally" through the bundled cloudflared, winget, and the optional "Report a problem" link opens in the browser, not in the app). No incoming internet connections. -->
+    <!-- internetClient: outgoing connections to the internet ("Share globally" through the bundled cloudflared, winget, and the optional "Report a problem" link opens in the browser, not in the app). No incoming internet connections. -->
     <Capability Name="internetClient" />
-    <!-- privateNetworkClientServer: talk to the other device on the home / office network and listen for it (transfer 50507, chat 50621, web share). -->
+    <!-- privateNetworkClientServer: talk to the other device on the home / office network and listen for it (transfer 50507, web share). -->
     <Capability Name="privateNetworkClientServer" />
     <!-- runFullTrust: Move It is a desktop (WinUI 3) program that reads and writes the folders the person picks, so it runs as a full-trust packaged app.
          The app never runs elevated by itself; drive, hibernation and firewall changes show a preview, then Windows asks for permission once. -->

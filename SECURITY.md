@@ -15,11 +15,9 @@ Only the latest release is supported.
 ## What is in scope
 
 - The Windows app, the Android companion app, the installer and updater, and the optional relay in `tools/relay/`.
-- Weakening of these design rules counts as a vulnerability: remote (Global) chat access is off by default and time-boxed, only allowlisted devices are accepted,
-  the chat vault is sealed on disk, an update is installed only after its SHA-256 and publisher signature are verified.
+- Weakening of these design rules counts as a vulnerability: an update is installed only after its SHA-256 and publisher signature are verified.
 
 ## Known limits (not vulnerabilities by themselves)
 
-- The chat encryption has not been independently audited.
 - A local link on your own network is plain HTTP; the page says so.
 - The direct installer is signed, but a brand-new release may still show a short Windows SmartScreen notice.

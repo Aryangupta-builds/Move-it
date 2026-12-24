@@ -15,10 +15,10 @@ Three things it does well:
 - Phone to PC and PC to phone files: send photos, videos and folders in either direction, or share a link on your own network.
 - Keep things tidy: clean junk files, find big and duplicate files, back up to a drive, keep two folders in sync.
 
-Also: Local Chat between your paired devices, scheduled transfers, and a transfer history that stays on your device.
+Also: scheduled transfers, and a transfer history that stays on your device.
 
-Privacy in one paragraph: no account, no ads, no analytics. Move It's own update checks are done by the Microsoft Store. Two optional features can use the
-internet: Global Chat and "Share globally" (a temporary Cloudflare link). If you choose to update or reinstall apps, Move It uses Windows Package Manager
+Privacy in one paragraph: no account, no ads, no analytics. Move It's own update checks are done by the Microsoft Store. One optional feature can send your files over the
+internet: "Share globally" (a temporary Cloudflare link). If you choose to update or reinstall apps, Move It uses Windows Package Manager
 (winget) after you agree. Changes to drives, hibernation or the firewall show a preview first, then Windows asks for administrator permission.
 Full policy: <PRIVACY_POLICY_URL> (the page `website/privacy.html` once the site is live).
 
@@ -31,7 +31,6 @@ Not in the Store edition (available in the direct download from <WEBSITE_URL>): 
 ## Feature list (bullets for the listing)
 - Send files and folders between PCs and phones on your network
 - Move data to a new PC or phone (supported data only)
-- Private Local Chat between your paired devices
 - Clean junk, find duplicates and large files, storage manager
 - Back up to an external drive, restore, folder sync, scheduled transfers
 - Share a link on your own network, or a temporary internet link, no account needed
@@ -51,20 +50,20 @@ Not in the Store edition (available in the direct download from <WEBSITE_URL>): 
 | Does the app collect personal data? | No. No account, no analytics, no ads, no crash upload |
 | Does the app send data to the developer? | No. The optional uninstall-feedback form is part of the direct installer's uninstaller; the Store edition has no such form and sends nothing |
 | Direct build only: what the uninstall feedback sends (opt-in, one time) | Reasons ticked, star rating, optional comment (up to 500 characters), a random number made at that moment, Move It version, Windows version. No name, e-mail address or file names. It goes to a private spreadsheet owned by the developer |
-| Network use | Talks to the other device on the local network. Optional Global Chat through a router port-forward or a relay the person runs (off by default, time-boxed). No Move It server stores files |
+| Network use | Talks to the other device on the local network. No Move It server stores files |
 | Encryption | End-to-end between the two devices; not independently audited (say so; do not claim "audited") |
-| Data that stays on the device | Transfer history, settings, pairing keys and chat vault, under the app's data folder; removed on uninstall |
+| Data that stays on the device | Transfer history, settings, pairing keys, under the app's data folder; removed on uninstall |
 | Children | Not directed at children; collects no personal data from anyone |
 
 ## Age rating notes (IARC questionnaire answers to give)
-No violence, no sexual content, no gambling, no user-to-user public content (chat is private between the person's own paired devices, files and messages are
+No violence, no sexual content, no gambling, no user-to-user public content (files are
 not moderated by the developer), no purchases, no location sharing, no web browsing inside the app. Expected rating: 3+/Everyone. Answer the
 "users can interact / share" question honestly: yes, between devices the person pairs, privately.
 
 ## Notes for certification (paste into "Notes for certification")
 The app is a desktop (full-trust) WinUI 3 program. `runFullTrust` is needed to read and write the folders the person chooses and to use the Windows tools below.
 `privateNetworkClientServer` is needed to talk to the person's other devices on the local network (ports 50507 and 50621 and a local web share).
-`internetClient` is used by Global Chat (off by default, time-boxed), "Share globally", winget and the Store update check.
+`internetClient` is used by "Share globally", winget and the Store update check.
 - "Share globally" starts `cloudflared.exe`, which ships inside the package. Nothing is downloaded, and it starts only when its SHA-256 matches the pinned value.
 - App updating and reinstalling the old PC's apps use winget, only after the person agrees. No "Popular apps" list is offered.
 - Drive changes, hibernation and the firewall rule: preview, button press, then one Windows administrator question. Windows PowerShell or powercfg does the step.
@@ -73,5 +72,5 @@ The app is a desktop (full-trust) WinUI 3 program. `runFullTrust` is needed to r
 
 ## Screenshots (REAL ones are still to be made: not faked here)
 Required sizes: 1366x768 and 1920x1080 (PNG). Use demo data only: invented device names ("Demo PC", "Demo Phone"), invented files (`Holiday.jpg`), no real names,
-paths or IDs. Shot list: 1 home with the three flows, 2 phone to PC send, 3 PC to PC move, 4 Local Chat, 5 cleanup result, 6 backup / folder sync.
+paths or IDs. Shot list: 1 home with the three flows, 2 phone to PC send, 3 PC to PC move, 4 cleanup result, 5 backup / folder sync.
 Take them from the Store edition so that the left-out tools show their "Not in the Store edition" wording. Save to `docs/store/screenshots/` and list them here.
