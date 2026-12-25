@@ -118,7 +118,7 @@ class StepsView(c: Context) : View(c) {
             }
             val s = i + 1
             val done = s < step; val cur = s == step
-            p.style = Paint.Style.FILL; p.color = if (done) blue else Theme.card; g.drawCircle(cx, cy, r, p)
+            p.style = Paint.Style.FILL; p.color = if (done) blue else Theme.solid; g.drawCircle(cx, cy, r, p)
             p.style = Paint.Style.STROKE; p.strokeWidth = (if (cur) 2.5f else 1.5f) * d; p.color = if (done || cur) blue else grey; g.drawCircle(cx, cy, r, p)
             if (done) {
                 p.color = white; p.strokeWidth = 2.2f * d; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND

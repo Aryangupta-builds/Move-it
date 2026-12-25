@@ -158,7 +158,7 @@ internal object ChatSheet {
             val dm = a.resources.displayMetrics
             val anchorView = if (b.popup && wide) anchor() else null
             val shape = GradientDrawable().apply {
-                setColor(Theme.card)
+                setColor(Theme.sheet)
                 val r = a.dp(RADIUS_DP).toFloat()
                 // one radius for all four corners on a tablet, so the shadow takes exactly the same round shape
                 if (wide) cornerRadius = r else cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
@@ -249,6 +249,7 @@ internal object ChatSheet {
                 win.attributes = win.attributes.apply { x = maxOf(0, px - pad); y = maxOf(0, py - pad) }
             } else if (wide) win.setGravity(Gravity.CENTER)
             dialog.show()
+            Theme.blur(dialog.window)
             win.setLayout(if (width < 0) width else minOf(width + 2 * pad, dm.widthPixels), WindowManager.LayoutParams.WRAP_CONTENT)
         }
     }

@@ -227,7 +227,7 @@ class DeviceRadarView(private val a: MainActivity) : FrameLayout(a) {
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
-            background = a.box(Theme.card, 14, Theme.line)
+            background = a.box(Theme.sheet, 14, Theme.line)
         }
         box.addView(a.label(b.dev.name, 15f, Theme.ink, true).apply { maxWidth = a.dp(260) })
         if (b.dev.detail.isNotEmpty()) box.addView(a.label(b.dev.detail, 12f, Theme.grey).apply { maxWidth = a.dp(260) }, a.lp(top = 2))

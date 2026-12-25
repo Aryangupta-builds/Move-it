@@ -41,7 +41,7 @@ public sealed partial class MainWindow
             new UtilItem("\uE8B7", "Storage manager", "See what is using your disk space.", "disk space big old files report free up", StorageManager_Click),
             new UtilItem("\uE74D", "Clean junk files", "Review and remove temporary files.", "cleanup cache temp clean pc", JunkClean_Click),
             new UtilItem("\uE838", "Organize a folder", "Sort files into folders, with a preview.", "folder icon sort", FolderTools_Click),
-            new UtilItem("\uEDA2", "Disks and drives", "View disks, shrink or add a drive.", "disk partition shrink volume new drive unallocated", Gate(StoreFeature.DiskInfo, DiskTools_Click), AsksAdmin),
+            new UtilItem("\uE8B7", "Organize folder dashboard", "See which folders are kept sorted on each drive.", "organize folders dashboard drives sorted background", OrganizeDash_Click),
         }),
         ("Backup & Sync", new[]
         {
@@ -99,140 +99,62 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(() => open(this, null!));
     }
 
-    // More: one glass surface per purpose, compact rows inside. Two row columns in a wide window, one in a narrow window.
-    // Send / Receive (Home) and Security & System (Settings) stay in the catalogue for Ctrl+K but are not repeated on this page.
+    // More: four large cards, nothing else. Clean junk files and the other tools stay in the catalogue for Ctrl+K.
+    // Two cards per row in a wide window, one in a narrow window.
     FrameworkElement BuildUtilitiesPanel()
     {
-        var page = new StackPanel { Spacing = 8, MaxWidth = 920, HorizontalAlignment = HorizontalAlignment.Stretch };
-        page.Children.Add(ATb("Storage, sync and update tools for this laptop.", "MiCaption", 0.75, true));
-        var search = new TextBox { PlaceholderText = "Search tools", MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
-        AutomationProperties.SetName(search, "Search tools");
-        page.Children.Add(search);
-        var empty = ATb("No tool matches your search.", "MiCaption", 0.75, true);
-        empty.Visibility = Visibility.Collapsed; empty.Margin = new Thickness(12, 8, 0, 0);
-        var filters = new List<Func<string, UtilItem?>>();
         var all = UtilCatalog();
         UtilItem[] Of(string head) => all.Where(c => c.head == head).SelectMany(c => c.items).ToArray();
-        var storage = Of("Storage & Files");
-        if (storage.Length > 0) page.Children.Add(UtilGroup("Storage & Organization", storage, filters));
-        var hubs = new List<UtilItem>();
-        void Hub(string glyph, string title, string line, UtilItem[] items)
+        var cards = new List<(UtilItem item, string tile)>();
+        void Tool(string title, string tile)
         {
-            if (items.Length == 0) return;   // nothing allowed in this edition
-            var words = string.Join(" ", items.Select(i => i.Title + " " + i.Words));
-            hubs.Add(new UtilItem(glyph, title, line, words, (_, _) => _ = ShowHub(title, items)));
+            var it = Of("Storage & Files").FirstOrDefault(i => i.Title == title);
+            if (it != null) cards.Add((it, tile));
         }
-        Hub("\uE895", "Folder Sync", "Pairs, history and the other laptop.", Of("Backup & Sync").Where(i => i.Title.Contains("Folder Sync")).ToArray());
-        Hub("\uE72C", "Apps & Updates", "App, driver and automatic updates.", Of("Apps & Updates"));
-        if (hubs.Count > 0) page.Children.Add(UtilGroup("Sync & Updates", hubs.ToArray(), filters));
-        page.Children.Add(empty);
-        UtilItem? first = null;
-        search.TextChanged += (_, _) =>
-        {
-            var q = search.Text.Trim();
-            first = null;
-            foreach (var f in filters) { var hit = f(q); first ??= hit; }
-            empty.Visibility = first == null ? Visibility.Visible : Visibility.Collapsed;
-        };
-        search.KeyDown += (_, e) =>   // Enter opens the first match
-        {
-            if (e.Key != Windows.System.VirtualKey.Enter || search.Text.Trim().Length == 0 || first == null) return;
-            e.Handled = true; OpenUtil(first.Open);
-        };
-        page.ChildrenTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection { new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 8, IsStaggeringEnabled = false } };
-        return page;
-    }
+        Tool("Storage manager", "TileBlue");
+        if (Of("Storage & Files").Any(i => i.Title == "Organize a folder"))
+            cards.Add((new UtilItem("\uE8B7", "Organize folders", "See which folders are kept organized on each drive, or sort a new one.", "", OrganizeDash_Click), "TileViolet"));
+        if (Of("Backup & Sync").Any(i => i.Title.Contains("Folder Sync")))
+            cards.Add((new UtilItem("\uE895", "Folder Sync", "Pair folders and sync them from one dashboard.", "", SyncDash_Click), "TileTeal"));
+        if (Of("Apps & Updates").Length > 0)
+            cards.Add((new UtilItem("\uE72C", "Apps & Updates", "Outdated apps, drivers and automatic updates.", "", AppsDash_Click), "TileGreen"));
 
-    // one page for all the actions of one feature; each row opens the existing tool
-    Task ShowHub(string title, UtilItem[] items)
-    {
-        var page = new StackPanel { Spacing = 8, MaxWidth = 920, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var rows = items.Select(it => new UtilItem(it.Glyph, it.Title, it.Line, it.Words, async (_, _) =>
-        {
-            var origin = current;
-            it.Open(this, null!);
-            do await Task.Delay(400); while (toolBusy || dialogOpen || current == ToolPage);
-            if (current == origin) await ShowHub(title, items);   // back to this list, unless the person went somewhere else
-        }, it.Note)).ToArray();
-        foreach (var section in rows.GroupBy(r => HubSection(r.Title))) page.Children.Add(UtilGroup(section.Key, section.ToArray(), new()));
-        return ShowToolPage(title, page);
-    }
-
-    static string HubSection(string tool) => tool switch
-    {
-        "Folder Sync" or "Folder Sync dashboard" => "Sync pairs, status and history",
-        "Folder Sync with the other laptop" or "Allow Folder Sync on this laptop" => "Other laptop",
-        "Auto updater for apps" => "Application updates",
-        "Auto updater for drivers" => "Driver updates",
-        _ => "Automatic update settings"
-    };
-
-    FrameworkElement UtilGroup(string head, UtilItem[] items, List<Func<string, UtilItem?>> filters)
-    {
-        var title = new TextBlock { Text = head, Style = (Style)Application.Current.Resources["SettingGroupTitle"], Margin = new Thickness(12, 8, 0, 6) };
-        AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
-        var rows = new Grid { ColumnSpacing = 4, RowSpacing = 2 };
-        var buttons = items.Select(UtilRow).ToList();
-        foreach (var b in buttons) rows.Children.Add(b);
-        var shown = buttons;
+        var grid = new Grid { ColumnSpacing = 16, RowSpacing = 16, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 12, 0, 0) };
+        var buttons = cards.Select(c => MoreCard(c.item, c.tile)).ToList();
+        foreach (var b in buttons) grid.Children.Add(b);
         int cols = 0;
         void Layout()
         {
-            int want = rows.ActualWidth >= 640 ? 2 : 1;
+            int want = grid.ActualWidth >= 560 ? 2 : 1;
             if (want == cols) return;
             cols = want;
-            rows.ColumnDefinitions.Clear(); rows.RowDefinitions.Clear();
-            for (int i = 0; i < want; i++) rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            for (int i = 0; i < (shown.Count + want - 1) / want; i++) rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            for (int i = 0; i < shown.Count; i++) { Grid.SetRow(shown[i], i / want); Grid.SetColumn(shown[i], i % want); }
+            grid.ColumnDefinitions.Clear(); grid.RowDefinitions.Clear();
+            for (int i = 0; i < want; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            for (int i = 0; i < (buttons.Count + want - 1) / want; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (int i = 0; i < buttons.Count; i++) { Grid.SetRow(buttons[i], i / want); Grid.SetColumn(buttons[i], i % want); }
         }
-        rows.SizeChanged += (_, _) => Layout();
-        rows.Loaded += (_, _) => Layout();
-        var group = new StackPanel();
-        group.Children.Add(title);
-        var glass = new Border { Style = (Style)Application.Current.Resources["MiGlassGroup"], Child = rows, Shadow = new ThemeShadow(), Translation = new System.Numerics.Vector3(0, 0, 8) };
-        group.Children.Add(glass);
-        filters.Add(q =>
-        {
-            var match = items.Select(i => q.Length == 0 || (i.Title + " " + i.Line + " " + i.Words).Contains(q, StringComparison.OrdinalIgnoreCase)).ToArray();
-            for (int i = 0; i < buttons.Count; i++) buttons[i].Visibility = match[i] ? Visibility.Visible : Visibility.Collapsed;
-            shown = buttons.Where((_, i) => match[i]).ToList();
-            group.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            cols = 0; Layout();
-            return items.Where((_, i) => match[i]).FirstOrDefault();
-        });
-        return group;
+        grid.SizeChanged += (_, _) => Layout();
+        grid.Loaded += (_, _) => Layout();
+        return grid;
     }
 
-    Button UtilRow(UtilItem it)
+    Button MoreCard(UtilItem it, string tile)
     {
-        var g = new Grid { ColumnSpacing = 12 };
-        foreach (var w in new[] { new GridLength(20), new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
-        var icon = new FontIcon { Glyph = it.Glyph, FontSize = 16, Opacity = 0.8, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-        g.Children.Add(icon);
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(ATb(it.Title, "MiBody", 1, true));
-        text.Children.Add(ATb(it.Line, "MiCaption", 0.65, true));
-        Grid.SetColumn(text, 1); g.Children.Add(text);
-        if (it.Note.Length > 0)
-        {
-            var status = ATb("Needs permission", "MiCaption", 0.6, false);
-            status.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(status, 2); g.Children.Add(status);
-        }
-        var chevron = new FontIcon { Glyph = "\uE76C", FontSize = 10, Opacity = 0.4, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetAccessibilityView(chevron, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-        Grid.SetColumn(chevron, 3); g.Children.Add(chevron);
+        // everything on the card is centred: icon, title and the line under it
+        var body = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        var icon = ATile(it.Glyph, tile, 48); icon.HorizontalAlignment = HorizontalAlignment.Center;
+        body.Children.Add(icon);
+        var title = ATb(it.Title, "MiHeading", 1, true); title.TextAlignment = TextAlignment.Center; title.HorizontalAlignment = HorizontalAlignment.Center;
+        var line = ATb(it.Line, "MiCaption", 0.7, true); line.TextAlignment = TextAlignment.Center; line.HorizontalAlignment = HorizontalAlignment.Center;
+        body.Children.Add(title); body.Children.Add(line);
         var b = new Button
         {
-            Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 56,
-            Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0),
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent)
+            Style = (Style)Application.Current.Resources["CardButton"], Content = body,
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            MinHeight = 168, Padding = new Thickness(22), CornerRadius = new CornerRadius(22)
         };
-        AutomationProperties.SetName(b, it.Title + ". " + it.Line + " " + it.Note);
+        AutomationProperties.SetName(b, it.Title + ". " + it.Line);
         b.Click += (_, _) => OpenUtil(it.Open);
         return b;
     }

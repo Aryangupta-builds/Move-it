@@ -21,7 +21,7 @@ class SwitchIcon(c: Context, private val out: Boolean) : View(c) {
         val r = RectF(cx - pw / 2f, (h - ph) / 2f, cx + pw / 2f, (h + ph) / 2f)
         c.drawRoundRect(r, 6f * dens, 6f * dens, fill)
         // screen + speaker line inside the filled phone, in the card colour
-        fill.color = Theme.card
+        fill.color = Theme.solid
         c.drawRoundRect(RectF(r.left + pw * 0.14f, r.top + ph * 0.12f, r.right - pw * 0.14f, r.bottom - ph * 0.14f), 3f * dens, 3f * dens, fill)
         fill.color = Theme.acc
         val x1: Float; val x2: Float

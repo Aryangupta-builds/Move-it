@@ -125,10 +125,9 @@ public sealed partial class MainWindow
     async void SyncDash_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
     {
         if (dialogOpen) return;
-        if (SyncPairStore.Load().Count == 0 && FolderAuto.All().Count == 0) { await Msg("No saved folder pairs", "Folder Sync is off. Use \"Folder Sync (optional)\" to set up a pair; it is never enabled automatically."); return; }
         int idx = 0; bool closed = false, busy = false;
         var pairs = new List<SyncPair>();
-        var host = new StackPanel { Spacing = 10, MinWidth = 440 };
+        var host = new StackPanel { Spacing = 10, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch };
 
         SyncPair? Cur() => pairs.Count == 0 ? null : pairs[Math.Clamp(idx, 0, pairs.Count - 1)];
         void Mutate(Action<SyncPair> f)
@@ -138,51 +137,88 @@ public sealed partial class MainWindow
             if (q != null) { f(q); SyncPairStore.Save(l); }
         }
 
+        // the two ways to make a pair: two equal cards side by side
+        FrameworkElement NewPair()
+        {
+            Button Make(string glyph, string tile, string title, string line, RoutedEventHandler open)
+            {
+                var row = new StackPanel { Spacing = 8 };
+                var icon = ATile(glyph, tile, 40); icon.HorizontalAlignment = HorizontalAlignment.Left;
+                row.Children.Add(icon); row.Children.Add(ATb(title, "MiSubhead", 1, true)); row.Children.Add(ATb(line, "MiCaption", 0.7, true));
+                var b = new Button { Style = (Style)Application.Current.Resources["CardButton"], Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(18), CornerRadius = new CornerRadius(18) };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, title + ". " + line);
+                b.Click += (_, _) => FromDash(open, SyncDash_Click); return b;
+            }
+            return ToolCols(Make("\uE968", "TileTeal", "Pair with the other laptop", "Over the Move It connection.", SyncRemote_Click),
+                            Make("\uE8B7", "TileBlue", "Pair two folders here", "Both folders are on this laptop.", Sync_Click), 12, 0);
+        }
+
+        // one card per saved pair: where from and to, state, Sync now, a menu and the two automatic switches
+        FrameworkElement PairCard(int n, TextBlock status)
+        {
+            var pair = pairs[n];
+            var body = new StackPanel { Spacing = 10 };
+            var head = new Grid { ColumnSpacing = 14 };
+            foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto }) head.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            head.Children.Add(ATile("\uE895", pair.Paused ? "TileAmber" : "TileTeal", 44));
+            var names = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var (text, style) in new[] { (pair.A, "MiSubhead"), ($"{(pair.TwoWay ? "↔" : "→")}  {pair.B}", "MiCaption") })
+            {
+                var line = ATb(text, style, 1, false); line.TextTrimming = TextTrimming.CharacterEllipsis; ToolTipService.SetToolTip(line, text); names.Children.Add(line);
+            }
+            Grid.SetColumn(names, 1); head.Children.Add(names);
+            var sync = new Button { Content = pair.Paused ? "Resume" : "Sync now", VerticalAlignment = VerticalAlignment.Center }; ToolStyle(sync, true);
+            sync.Click += async (_, _) => { idx = n; await Act(pair.Paused ? "pause" : "sync"); };
+            Grid.SetColumn(sync, 2); head.Children.Add(sync);
+            void Run(string key) { idx = n; _ = Act(key); }
+            var more = SmMore(("\uE769", pair.Paused ? "Resume" : "Pause", () => Run("pause")), ("\uE8B7", "Change folders", () => Run("change")),
+                              ("\uE81C", "History", () => Run("history")), ("\uE74D", "Stop sync", () => Run("stop")));
+            Grid.SetColumn(more, 3); head.Children.Add(more);
+            body.Children.Add(head);
+
+            var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            chips.Children.Add(SmChip(pair.Paused ? "Paused" : pair.TwoWay ? "Two-way" : "One-way", pair.Paused ? StepAnim.Amber : StepAnim.Blue));
+            chips.Children.Add(SmChip("Last sync: " + (pair.LastSync?.ToString("g") ?? "never"), StepAnim.Green));
+            if (pair.LastErrors > 0) chips.Children.Add(SmChip($"{pair.LastErrors} error(s)", StepAnim.Red));
+            body.Children.Add(chips);
+            status.Text = "Checking…"; status.TextWrapping = TextWrapping.Wrap; status.Opacity = 0.75; status.IsTextSelectionEnabled = true;
+            body.Children.Add(status);
+
+            var auto = new ToggleSwitch { Header = "Check every 15 min", OnContent = "Shows pending changes, never copies", OffContent = "Off", IsOn = pair.AutoCheck };
+            var apply = new ToggleSwitch { Header = "Copy changes automatically", OnContent = "Never deletes or touches conflicts", OffContent = "Off", IsOn = pair.AutoApply };
+            auto.Toggled += (_, _) => { idx = n; Mutate(q => q.AutoCheck = auto.IsOn); };
+            apply.Toggled += async (_, _) =>
+            {
+                idx = n;
+                if (!apply.IsOn) { Mutate(q => q.AutoApply = false); return; }
+                if (pair.Remote) await Msg("Not available", "Automatic copy is only for folders this PC can reach. Remote pairs need the pairing code each time.");
+                else if (await Confirm("Turn on automatic apply?", "While Move It is open, every 15 minutes this pair copies NEW and CHANGED files by itself. A replaced file's old version is kept in .moveit-sync-trash. Deletions and conflicts are never automatic: they wait for you. It is not real-time, and it stops when Move It closes. Pause or Stop sync any time.", "Turn on", "Keep manual"))
+                    Mutate(q => { q.AutoApply = true; q.AutoCheck = true; });
+                await Redraw();
+            };
+            body.Children.Add(ToolCols(auto, apply, 16, 0));
+            return new Border { Style = (Style)Application.Current.Resources["SettingCard"], Padding = new Thickness(18, 16, 18, 16), CornerRadius = new CornerRadius(18), Child = body };
+        }
+
         async Task Redraw()
         {
             if (closed) return;
             pairs = SyncPairStore.Load(); host.Children.Clear();
-            if (pairs.Count == 0)
-            {
-                host.Children.Add(new TextBlock { Text = "No saved folder pairs. Folder Sync is off. Use \"Folder Sync (optional)\" in Settings to set up a pair; it is never enabled automatically.", TextWrapping = TextWrapping.Wrap });
-                host.Children.Add(BuildKeptFoldersCard(null));
-                return;
-            }
-            idx = Math.Clamp(idx, 0, pairs.Count - 1);
-            var cur = pairs[idx];
-            var combo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = pairs.Select(p => $"{p.A}  {(p.TwoWay ? "↔" : "→")}  {p.B}").ToList(), SelectedIndex = idx };
-            combo.SelectionChanged += (_, _) => { if (combo.SelectedIndex >= 0 && combo.SelectedIndex != idx) { idx = combo.SelectedIndex; _ = Redraw(); } };
-            var info = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Checking…", IsTextSelectionEnabled = true };
-            var auto = new CheckBox { Content = "Check for changes every 15 min while Move It is open (only shows pending changes, never copies)", IsChecked = cur.AutoCheck };
-            var autoApply = new CheckBox { Content = "Apply new/changed files automatically every 15 min while Move It is open (never deletes, never touches conflicts)", IsChecked = cur.AutoApply };
-            auto.Click += (_, _) => Mutate(q => q.AutoCheck = auto.IsChecked == true);
-            autoApply.Click += async (_, _) =>
-            {
-                if (autoApply.IsChecked != true) { Mutate(q => q.AutoApply = false); return; }
-                autoApply.IsChecked = false;   // consent is asked first
-                var c = Cur(); if (c == null) return;
-                if (c.Remote) { await Msg("Not available", "Automatic apply is only for folders this PC can reach. Remote pairs need the pairing code each time."); return; }
-                if (await Confirm("Turn on automatic apply?", "While Move It is open, every 15 minutes this pair copies NEW and CHANGED files by itself. A replaced file's old version is kept in .moveit-sync-trash. Deletions and conflicts are never automatic: they wait for you. It is not real-time, and it stops when Move It closes. Pause or Stop sync any time.", "Turn on", "Keep manual"))
-                    Mutate(q => { q.AutoApply = true; q.AutoCheck = true; });
-                await Redraw();
-            };
-
-            Button Btn(string text, string key, bool accent = false)
-            {
-                var b = new Button { Content = text }; if (accent) b.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-                b.Click += async (_, _) => await Act(key); return b;
-            }
-            var row1 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            row1.Children.Add(Btn("Sync now", "sync", true)); row1.Children.Add(Btn(cur.Paused ? "Resume" : "Pause", "pause"));
-            var row2 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            row2.Children.Add(Btn("Change folders", "change")); row2.Children.Add(Btn("Stop sync", "stop")); row2.Children.Add(Btn("History", "history"));
-            host.Children.Add(combo); host.Children.Add(info); host.Children.Add(auto); host.Children.Add(autoApply); host.Children.Add(row1); host.Children.Add(row2);
+            host.Children.Add(ATb(pairs.Count == 0 ? "No folder pairs yet. Choose how to pair." : $"{pairs.Count} folder pair(s). Nothing is copied until you press Sync now or turn automatic copy on.", "MiCaption", 0.75, true));
+            var states = new List<TextBlock>();
+            for (int n = 0; n < pairs.Count; n++) { var t = new TextBlock(); states.Add(t); host.Children.Add(PairCard(n, t)); }
+            if (pairs.Count > 0) host.Children.Add(ToolHead("Add a pair"));
+            host.Children.Add(NewPair());
             host.Children.Add(BuildKeptFoldersCard(null));
 
-            var st = await PairStatus(cur);
-            if (closed || Cur() != cur) return;
-            info.Text = $"Source: {cur.A}\nDestination: {cur.B}\nMode: {(cur.TwoWay ? "Two-way" : "One-way")}\nLast sync: {(cur.LastSync?.ToString("g") ?? "never")}{(cur.LastResult != "" ? " (" + cur.LastResult + ")" : "")}\nLast errors: {cur.LastErrors}\n"
-                + st + (cur.AutoCheck && cur.LastPending >= 0 ? $"\nLast automatic check: {cur.LastPending} pending ({cur.LastChecked:g})" : "");
+            var list = pairs;
+            for (int n = 0; n < list.Count; n++)
+            {
+                var st = await PairStatus(list[n]);
+                if (closed || pairs != list) return;
+                states[n].Text = st + (list[n].AutoCheck && list[n].LastPending >= 0 ? $"\nLast automatic check: {list[n].LastPending} pending ({list[n].LastChecked:g})" : "");
+            }
         }
 
         async Task Act(string act)
@@ -224,6 +260,17 @@ public sealed partial class MainWindow
             finally { busy = false; await Redraw(); }
         }
 
-        await ShowToolPage("Folder Sync dashboard", host, () => { _ = Redraw(); }, () => closed = true);
+        await ShowToolPage("Folder Sync", host, () => { _ = Redraw(); }, () => closed = true);
     });
+
+    // a tool opened from a dashboard (Folder Sync, Apps & Updates): close the dashboard (only one tool runs at a time), run the tool, then come back
+    async void FromDash(RoutedEventHandler open, RoutedEventHandler back)
+    {
+        CloseToolPage();
+        var origin = current;
+        await Task.Delay(100);
+        open(this, null!);
+        do await Task.Delay(400); while (toolBusy || dialogOpen || current == ToolPage);
+        if (current == origin) back(this, null!);
+    }
 }

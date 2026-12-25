@@ -853,7 +853,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         val rad = a.dp(ChatSheet.RADIUS_DP).toFloat()
         val box = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(10), a.dp(20), a.dp(22))
-            background = GradientDrawable().apply { cornerRadius = rad; setColor(Theme.card); setStroke(a.dp(1), Theme.line) }
+            background = GradientDrawable().apply { cornerRadius = rad; setColor(Theme.sheet); setStroke(a.dp(1), Theme.line) }
         }
 
         // who is sending: logo tile (Windows laptop or Android) + name
@@ -929,6 +929,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
         }
         dlg.show()
+        Theme.blur(dlg.window)
         dlg.window?.setLayout(minOf(a.dp(480), a.resources.displayMetrics.widthPixels - a.dp(32)), -2)
         dialog = dlg
     }

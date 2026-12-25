@@ -506,7 +506,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildNav(): LinearLayout {
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD); setPadding(dp(12), dp(8), dp(12), dp(8)); elevation = dp(8).toFloat() }
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD); setPadding(dp(12), dp(8), dp(12), dp(8)) }
         val kinds = listOf("home", "transfers", "devices", "history", "settings")
         for ((i, t) in listOf("Home", "Transfers", "Devices", "History", "Settings").withIndex()) bar.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8))
@@ -551,7 +551,7 @@ class MainActivity : Activity() {
 
     private fun homeCard(from: Int, to: Int, title: String, desc: String, action: String, click: () -> Unit): View {
         val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(18)); elevation = dp(2).toFloat()
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(18)); elevation = 0f
             background = ripple(GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(CARD); setStroke(dp(1), LINE) })
             isClickable = true; setOnClickListener { click() }
         }
@@ -810,7 +810,7 @@ class MainActivity : Activity() {
         val r = dp(ChatSheet.RADIUS_DP).toFloat()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(10), dp(22), dp(24))
-            background = GradientDrawable().apply { cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f); setColor(CARD); setStroke(dp(1), LINE) }
+            background = GradientDrawable().apply { cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f); setColor(Theme.sheet); setStroke(dp(1), LINE) }
         }
         box.addView(View(this).apply { background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(LINE) } }, LinearLayout.LayoutParams(dp(40), dp(4)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.bottomMargin = dp(14) })
         box.addView(TextView(this).apply { text = title; textSize = ts(20f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
@@ -828,6 +828,7 @@ class MainActivity : Activity() {
             attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
         }
         dlg.show()
+        Theme.blur(dlg.window)
         return dlg
     }
 

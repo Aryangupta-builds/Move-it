@@ -29,20 +29,24 @@ public sealed partial class MainWindow
 
     static string ModeName(string m) => m switch { "size" => "by size", "date" => "by date", "custom" => "own rules", _ => "by type" };
 
-    StackPanel BuildKeptFoldersCard(Action? onChanged)
+    static string? SafeRoot(string? path) { try { return string.IsNullOrEmpty(path) ? null : Path.GetPathRoot(path); } catch { return null; } }
+    static bool SameRoot(string a, string b) => string.Equals(SafeRoot(a), SafeRoot(b), StringComparison.OrdinalIgnoreCase);
+
+    // drive = only the folders on that drive; showHead = false when the caller draws its own heading (the Organize folders dashboard)
+    StackPanel BuildKeptFoldersCard(Action? onChanged, string? drive = null, bool showHead = true)
     {
-        var host = new StackPanel { Spacing = 10, Margin = new Thickness(0, 16, 0, 0) };
+        var host = new StackPanel { Spacing = 10, Margin = showHead ? new Thickness(0, 16, 0, 0) : new Thickness(0) };
         void Draw()
         {
             host.Children.Clear();
-            host.Children.Add(ToolHead("Folders Move It keeps organized"));
-            var list = FolderAuto.All();
+            if (showHead) host.Children.Add(ToolHead("Folders Move It keeps organized"));
+            var list = FolderAuto.All().Where(a => drive == null || SameRoot(a.Folder, drive)).ToList();
             if (list.Count == 0)
             {
-                host.Children.Add(new TextBlock { Text = "No folder is sorted in the background yet. Turn on \"Keep this folder sorted in the background\" above.", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["MiCaption"] });
+                host.Children.Add(new TextBlock { Text = drive != null ? "No folder on this drive is kept sorted in the background yet. Press \"Organize a folder\" and turn on \"Keep this folder sorted in the background\"." : "No folder is sorted in the background yet. Turn on \"Keep this folder sorted in the background\" above.", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["MiCaption"] });
                 return;
             }
-            host.Children.Add(new TextBlock { Text = "Sorting runs while Move It is open (also hidden in the tray). If you close Move It completely, sorting pauses and runs once when it starts again.", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["MiCaption"] });
+            if (showHead) host.Children.Add(new TextBlock { Text = "Sorting runs while Move It is open (also hidden in the tray). If you close Move It completely, sorting pauses and runs once when it starts again.", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["MiCaption"] });
             foreach (var c in list)
             {
                 var f = c; var (total, last, undoable) = FolderOrganizer.Stats(f.Folder);
@@ -81,4 +85,70 @@ public sealed partial class MainWindow
         Draw();
         return host;
     }
+
+    // ---------- Organize folders dashboard ----------
+    // For every drive: the folders Move It keeps sorted there, with Sort now / Turn off / Undo.
+    // drive == null: all drives (More > Organize folders). drive == "C:\\": only that drive (Storage manager, after a scan).
+    // organize(null) = choose a folder in the Organize tool; organize(path) = open it with that folder.
+    StackPanel BuildOrganizeDashboard(string? drive, Action<string?> organize)
+    {
+        var p = new StackPanel { Spacing = 14, MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 24) };
+        p.ChildrenTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection { new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromVerticalOffset = 18 } };
+        var logo = ClnIcon("\uE8B7", StepAnim.Violet, 72); logo.CornerRadius = new CornerRadius(22); logo.HorizontalAlignment = HorizontalAlignment.Center;
+        if (logo.Child is FontIcon li) li.FontSize = 34;
+        p.Children.Add(logo);
+        p.Children.Add(new TextBlock { Text = "Organize folders", FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center });
+        var sub = Caption(drive == null
+            ? "Every drive and the folders Move It keeps sorted on it. Sorting runs while Move It is open (also hidden in the tray). Nothing is ever deleted."
+            : $"The folders Move It keeps sorted on {SafeRoot(drive)?.TrimEnd('\\')}. Sorting runs while Move It is open (also hidden in the tray). Nothing is ever deleted.");
+        sub.TextAlignment = TextAlignment.Center; sub.MaxWidth = 540; sub.HorizontalAlignment = HorizontalAlignment.Center; p.Children.Add(sub);
+
+        var add = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center }; ToolStyle(add, true);
+        var ac = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        ac.Children.Add(new FontIcon { Glyph = "\uE8B7", FontSize = 14 }); ac.Children.Add(new TextBlock { Text = "Organize a folder" });
+        add.Content = ac; add.Click += (_, _) => organize(null); p.Children.Add(add);
+
+        var roots = new List<string>();
+        void AddRoot(string? r) { if (!string.IsNullOrEmpty(r) && !roots.Contains(r, StringComparer.OrdinalIgnoreCase)) roots.Add(r); }
+        if (drive != null) AddRoot(SafeRoot(drive));
+        else
+        {
+            try { foreach (var d in DriveInfo.GetDrives()) { try { if (d.DriveType == DriveType.Fixed && d.IsReady) AddRoot(d.Name); } catch { } } } catch { }
+            foreach (var a in FolderAuto.All()) AddRoot(SafeRoot(a.Folder));   // a drive that is not connected right now keeps its entry
+        }
+        foreach (var root in roots) p.Children.Add(OrganizeDriveSection(root));
+        if (roots.Count == 0) p.Children.Add(Caption("No drive could be read."));
+        return p;
+    }
+
+    FrameworkElement OrganizeDriveSection(string root)
+    {
+        string name = root.TrimEnd('\\'), lab = "", space = "Not connected right now";
+        try { var d = new DriveInfo(root); if (d.IsReady) { lab = d.VolumeLabel; space = $"{CleanFmt.Bytes(d.AvailableFreeSpace)} free of {CleanFmt.Bytes(d.TotalSize)}"; } } catch { }
+        var body = new StackPanel { Spacing = 10 };
+        var head = ClnCols(ClnAuto, ClnStar, ClnAuto); head.ColumnSpacing = 14;
+        head.Children.Add(ClnIcon("\uEDA2", StepAnim.Cyan, 44));
+        var tx = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        tx.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(lab) ? name : $"{lab} ({name})", FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        tx.Children.Add(Caption(space));
+        Grid.SetColumn(tx, 1); head.Children.Add(tx);
+        var chip = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
+        void Chip()
+        {
+            int n = FolderAuto.All().Count(a => SameRoot(a.Folder, root));
+            chip.Content = SmChip(n == 0 ? "None yet" : n == 1 ? "1 folder organized" : $"{n} folders organized", n == 0 ? ClnGrey : StepAnim.Green);
+        }
+        Chip(); Grid.SetColumn(chip, 2); head.Children.Add(chip);
+        body.Children.Add(head);
+        body.Children.Add(BuildKeptFoldersCard(Chip, root, false));
+        return SmPanel(body);
+    }
+
+    // More > Organize folders: the dashboard as its own page, all drives. The Organize tool opens from here and this page comes back when it closes.
+    async void OrganizeDash_Click(object s, RoutedEventArgs e) => await RunTool(async () =>
+    {
+        if (dialogOpen) return;
+        void Organize(string? folder) { organizeStart = folder; FromDash(FolderTools_Click, OrganizeDash_Click); }
+        await ShowToolPage("Organize folders", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = BuildOrganizeDashboard(null, Organize) }, null, null);
+    });
 }

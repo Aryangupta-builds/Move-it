@@ -444,7 +444,8 @@ public static class CleanRunner
     // the automatic weekly clean: ONLY the safe caches that apps rebuild by themselves. It never empties the Recycle Bin and never touches Downloads.
     static readonly string[] AutoIds = { "temp", "browser", "apps", "crash" };
 
-    public static long AutoClean(CancellationToken ct)
+    // the safe caches only, as jobs ready to run (automatic clean and the Storage manager junk card)
+    public static List<CleanJob> SafeJobs(CancellationToken ct)
     {
         var ctx = new CleanScanContext { IsAdmin = false, Token = ct };
         var jobs = new List<CleanJob>();
@@ -454,6 +455,12 @@ public static class CleanRunner
             var cat = step.Run(ctx);
             if (cat != null && cat.Items.Count > 0 && !cat.Blocked) jobs.Add(new CleanJob(cat, cat.Items.ToList()));
         }
+        return jobs;
+    }
+
+    public static long AutoClean(CancellationToken ct)
+    {
+        var jobs = SafeJobs(ct);
         return jobs.Count == 0 ? 0 : Run(jobs, null, false, ct).Freed;
     }
 }

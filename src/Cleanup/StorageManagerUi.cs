@@ -171,6 +171,55 @@ public sealed partial class MainWindow
             bool IsDriveRoot(string path) { try { return string.Equals(Path.GetPathRoot(path)?.TrimEnd('\\'), path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); } catch { return false; } }
             long TickedBytes() => big.Concat(old).GroupBy(x => x.FullPath, StringComparer.OrdinalIgnoreCase).Where(g => ticked.Contains(g.Key)).Sum(g => g.First().Size);
 
+            // ---------- junk card: only the safe caches (same list as the automatic clean). Press twice to remove. ----------
+            List<CleanJob>? junk = null; bool junkBusy = true, junkSure = false; string junkNote = "";
+            var junkBody = new StackPanel { Spacing = 10 };
+            var junkCard = SmPanel(junkBody, StepAnim.Green);
+            StackPanel? junkHost = null;
+            void JunkDraw()
+            {
+                junkBody.Children.Clear();
+                long size = junk?.Sum(j => j.Items.Sum(i => i.Size)) ?? 0;
+                junkBody.Children.Add(new TextBlock { Text = junkBusy ? (junk == null ? "Looking for junk files..." : "Removing junk files...") : size > 0 ? $"{CleanFmt.Bytes(size)} of junk can be removed" : "No safe junk found", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                if (junkBusy) junkBody.Children.Add(new ProgressBar { IsIndeterminate = true });
+                if (junkNote != "") junkBody.Children.Add(Caption(junkNote));
+                if (!junkBusy && size > 0)
+                {
+                    junkBody.Children.Add(Caption("Temporary files, app and browser caches and crash reports. They are deleted for good; apps make them again when needed. Downloads and the Recycle Bin are not touched."));
+                    var go = new Button { Content = junkSure ? $"Press again to remove {CleanFmt.Bytes(size)}" : "Remove junk", HorizontalAlignment = HorizontalAlignment.Stretch };
+                    ToolStyle(go, true); go.Click += async (_, _) => await JunkRemove(); junkBody.Children.Add(go);
+                }
+                var all = new Button { Content = "Review all junk", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(all);
+                all.Click += (_, _) => OpenUtil(JunkClean_Click); junkBody.Children.Add(all);
+            }
+            async Task JunkScan()
+            {
+                junk = null; junkBusy = true; JunkDraw();
+                var tok = cts.Token;
+                try { junk = await Task.Run(() => CleanRunner.SafeJobs(tok)); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { junk = new(); junkNote = "Junk scan problem: " + Plain.Why(ex); }
+                junkBusy = false; if (!tok.IsCancellationRequested) JunkDraw();
+            }
+            async Task JunkRemove()
+            {
+                if (junkBusy || junk == null || junk.Count == 0) return;
+                if (!junkSure) { junkSure = true; JunkDraw(); return; }
+                junkSure = false; junkBusy = true; junkNote = ""; JunkDraw();
+                var jobs = junk; var tok = cts.Token;
+                try
+                {
+                    var r = await Task.Run(() => CleanRunner.Run(jobs, null, false, tok));
+                    if (r.Freed > 0) { cfg.JunkFreedTotal += r.Freed; SaveSettings(); }
+                    junkNote = $"Freed {CleanFmt.Bytes(r.Freed)}. Files in use were skipped.";
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { junkNote = "Could not finish: " + Plain.Why(ex); }
+                if (tok.IsCancellationRequested) return;
+                await JunkScan();
+                if (tree != null && !busy) { ReadDrive(rootPath); stale = true; Results(); }
+            }
+
             // ---------- 1: choose a drive ----------
             void Start()
             {
@@ -364,6 +413,17 @@ public sealed partial class MainWindow
                 }
             }
 
+            // ---------- Organize folder dashboard of the scanned drive (button above "Export report") ----------
+            // an in-page view, so the scan result stays and "Back" returns to it at once (no new scan)
+            void OrganizeDash()
+            {
+                var dash = BuildOrganizeDashboard(rootPath, folder => { organizeStart = folder; OpenUtil(FolderTools_Click); });
+                var back = new Button { Content = "Back to the space map", HorizontalAlignment = HorizontalAlignment.Center }; ToolStyle(back);
+                back.Click += (_, _) => Results();
+                dash.Children.Add(back);
+                Show(dash);
+            }
+
             // ---------- 3: result ----------
             // Same layout as Clean junk files (JunkUi.cs): LEFT = the drive, the numbers and the buttons that matter (always together), RIGHT = tabs and the list.
             // One column below 860 px. Everything wraps or trims, nothing scrolls sideways.
@@ -399,12 +459,14 @@ public sealed partial class MainWindow
                     left.Children.Add(SmPanel(hero, null, new Thickness(16, 14, 16, 14)));
                 }
 
+                junkHost?.Children.Remove(junkCard); left.Children.Add(junkCard); junkHost = left;
+
                 left.Children.Add(StepAnim.TileRow(
                     StepAnim.Tile(sc.Files.ToString("N0"), "Files measured", StepAnim.Blue, "\uE8A5"),
                     StepAnim.Tile(CleanFmt.Bytes(t.Size), "Found in total", StepAnim.Violet, "\uEDA2"),
                     StepAnim.Tile(CleanFmt.Bytes(old.Sum(x => x.Size)), "In old files (listed)", StepAnim.Amber, "\uE823")));
                 if (sc.Unreadable > 0) left.Children.Add(Caption($"{sc.Unreadable:N0} folders could not be opened (system places or no permission). They are not counted."));
-                if (stale) left.Children.Add(Caption("You moved files to the Recycle Bin. Folder sizes are from the scan. Press Rescan for fresh numbers."));
+                if (stale) left.Children.Add(Caption("Files were removed. Folder sizes are from the scan. Press Rescan for fresh numbers."));
 
                 // tabs: one pill, the chosen part is filled with the accent colour (same height and button style as the rest of the cleanup screens)
                 var segHost = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(4), Background = ClnBr(Windows.UI.Color.FromArgb(255, 128, 128, 128), 30) };
@@ -438,6 +500,7 @@ public sealed partial class MainWindow
                 var brief = new MenuFlyoutItem { Text = "Summary report (Excel or text)" }; brief.Click += async (_, _) => await Export();
                 var full = new MenuFlyoutItem { Text = "Detailed report (for AI)" }; full.Click += async (_, _) => await ExportDetailed();
                 choose.Items.Add(brief); choose.Items.Add(full); export.Flyout = choose;
+                left.Children.Add(Act("Organize folder dashboard", "\uE8B7", () => { OrganizeDash(); return Task.CompletedTask; }));   // same size as "Export report", right above it
                 left.Children.Add(export);
                 repHost?.Children.Remove(repCard); left.Children.Add(repCard); repHost = left;
                 exportBtn = export; RepSync();
@@ -553,6 +616,11 @@ public sealed partial class MainWindow
                         items.Add(("\uE838", "Show in Explorer", () => CleanShell.Reveal(pp)));
                         items.Add(("\uE8C8", "Copy path", () => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(pp); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); }));
                     }
+                    if (path != null && Directory.Exists(path) && !FolderNotAllowed(path))
+                    {
+                        var folderPath = path;
+                        items.Add(("\uE8B7", "Organize this folder", () => { organizeStart = folderPath; OpenUtil(FolderTools_Click); }));
+                    }
                     btns.Children.Add(SmMore(items.ToArray()));
                     Grid.SetColumn(btns, 3); g.Children.Add(btns);
                     return SmPanel(g, col);
@@ -643,7 +711,7 @@ public sealed partial class MainWindow
                 left.Children.Add(sum); left.Children.Add(recycle); Sum();
             }
 
-            await ShowToolPage("Storage manager", stage, Start, () => { cts.Cancel(); timer?.Stop(); });
+            await ShowToolPage("Storage manager", stage, () => { _ = JunkScan(); _ = Scan(CleanEnv.SystemRoot); }, () => { cts.Cancel(); timer?.Stop(); });   // one click: the system drive is scanned at once
         }
         finally { cts.Cancel(); timer?.Stop(); dialogOpen = false; }
     }
