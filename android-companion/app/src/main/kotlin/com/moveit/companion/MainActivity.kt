@@ -1311,4 +1311,4 @@ class MainActivity : Activity() {
                 val child = group.getChildAt(k)
                 val texts = textsIn(child)
                 if (texts.isNotEmpty()) index.add(Triple(cat, texts[0].text.toString(), texts.joinToString(" ") { it.text.toString() }))
-   
+      
