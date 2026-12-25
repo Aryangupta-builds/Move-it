@@ -31,6 +31,7 @@ public sealed partial class MainWindow
     readonly Dictionary<string, (long Size, int Count)> lsInfo = new(StringComparer.OrdinalIgnoreCase);          // size + file count of each chosen path (folders are counted in the background)
     readonly Dictionary<string, TextBlock> lsRowSub = new(StringComparer.OrdinalIgnoreCase);                     // the small grey line of each row, updated when a folder has been counted
     string lsUrl = "", lsDirect = "", lsNote = "", lsPw = ""; int lsHours = 24; bool lsStopWhenDone; int lsKeepMin;   // lsKeepMin: minutes the link keeps working after the last download (0 = turn off right away)   // lsUrl = the Move It link people get (QR, copy, email); lsDirect = the plain tunnel address
+    int lsTab;   // the open tab on the live screen (Downloads, Files, Statistics, Password)
     BitmapImage? lsQr; StackPanel? lsDlList; TextBlock? lsSummaryText, lsStopsText, lsPwText, lsEmpty;
     sealed class ShareRow { public StackPanel Row = null!; public ProgressBar Bar = null!; public TextBlock Sub = null!; public bool Final; }
     readonly Dictionary<string, ShareRow> lsRows = new();   // one row per file + visitor, updated in place (no rebuild, no flicker)
@@ -526,7 +527,7 @@ public sealed partial class MainWindow
         shareBody.Children.Add(statusRow);
         var sub = ATb(lsLocal ? "People on the same Wi-Fi or network can download now. If you close this window, sharing keeps running in the tray until you press Stop sharing."
                               : "Your files can be downloaded now. If you close this window, sharing keeps running in the tray until you press Stop sharing.", "MiCaption", 0.8, true); shareBody.Children.Add(sub);
-        var lcol = new StackPanel { Spacing = 16 }; var rcol = new StackPanel { Spacing = 16 };
+        var lcol = new StackPanel { Spacing = 16 }; var rcol = new Grid { RowSpacing = 12 };   // right side: tabs, the open tab (takes the free height), Stop sharing
 
         // link card: QR on the left; link, Copy and Share on the right
         var lg = new Grid { ColumnSpacing = 20 };
@@ -626,10 +627,8 @@ public sealed partial class MainWindow
         Fact(s.HasPassword ? "On" : "Off", "Password", 1, "\uE72E", out var pwv); lsPwText = pwv;
         Fact($"{s.Items.Count:N0} ({Fmt(total)})", "Files shared", 2, "\uE8A5", out _);
         lcol.Children.Add(facts);
-        // the less used parts (statistics, the file list, the password) sit in one expander, so the first screen fits a 16:9 window without scrolling
-        var more = new StackPanel { Spacing = 16 };
-        more.Children.Add(ShareDashCard(s));
-        more.Children.Add(ShareItemsCard(s));
+        // the less used parts (files, statistics, password) are tabs on the right, next to Downloads: the page keeps the height of the window and never scrolls
+        var statsView = ShareDashCard(s); var filesView = ShareItemsCard(s);
 
         // password card: on / off / change while sharing (the link stays the same, nothing is stopped)
         var pc = new StackPanel { Spacing = 10 };
@@ -658,17 +657,47 @@ public sealed partial class MainWindow
             pwApply.IsEnabled = true; pwSwitch.IsEnabled = true; pwNew.IsEnabled = true;
         };
         pc.Children.Add(pwSwitch); pc.Children.Add(pwNew); pc.Children.Add(pwApply); pc.Children.Add(pwBar); pc.Children.Add(pwInfo);
-        more.Children.Add(ShareCard(pc));
-        lcol.Children.Add(new Expander { Header = "Files, statistics and password", IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = more });
+        var pwView = ShareCard(pc);
 
-        // downloads card
-        var dc = new StackPanel { Spacing = 10 };
+        // downloads card: the list scrolls inside the card (its bar is hidden), the page does not grow
+        var dc = new Grid { RowSpacing = 10 };
+        dc.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); dc.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         dc.Children.Add(ATb("Downloads", "MiSubhead", 1, false));
         lsDlList = new StackPanel { Spacing = 10 };
         var dlScroll = new ScrollViewer { Content = lsDlList, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        dc.Children.Add(dlScroll);
-        FitLayout.FollowHeight(SharePage, 330, 150, h => dlScroll.MaxHeight = h);   // the list scrolls inside its card; the page does not grow
-        var dlCard = ShareCard(dc); dlCard.MinHeight = 150; rcol.Children.Add(dlCard);
+        Grid.SetRow(dlScroll, 1); dc.Children.Add(dlScroll);
+        var dlCard = ShareCard(dc); dlCard.MinHeight = 150; dlCard.VerticalAlignment = VerticalAlignment.Stretch;
+
+        FrameworkElement Scrolled(UIElement e) => new ScrollViewer { Content = e, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var tabNames = new[] { "Downloads", "Files", "Statistics", "Password" };
+        var tabViews = new FrameworkElement[] { dlCard, Scrolled(filesView), Scrolled(statsView), Scrolled(pwView) };
+        var tabBtns = new Button[tabNames.Length];
+        var tabContent = new Grid();
+        foreach (var v in tabViews) tabContent.Children.Add(v);
+        void ShowTab(int ix)
+        {
+            lsTab = ix;
+            for (int i = 0; i < tabViews.Length; i++)
+            {
+                tabViews[i].Visibility = i == ix ? Visibility.Visible : Visibility.Collapsed;
+                var b = tabBtns[i];
+                b.Style = Sty(i == ix ? "MiPrimaryButton" : "MiButton");
+                if (i == ix) { b.ClearValue(Control.BackgroundProperty); b.ClearValue(Control.BorderThicknessProperty); }
+                else { b.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent); b.BorderThickness = new Thickness(0); }
+                b.MinHeight = 36; b.CornerRadius = new CornerRadius(18);
+            }
+        }
+        var tabHost = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(4), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(30, 128, 128, 128)) };
+        var tabRow = new Grid { ColumnSpacing = 4 };
+        for (int i = 0; i < tabNames.Length; i++)
+        {
+            tabRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            int ix = i; var tb = new Button { Content = tabNames[i], HorizontalAlignment = HorizontalAlignment.Stretch };
+            tb.Click += (_, _) => ShowTab(ix);
+            Grid.SetColumn(tb, i); tabRow.Children.Add(tb); tabBtns[i] = tb;
+        }
+        tabHost.Child = tabRow;
+        ShowTab(Math.Clamp(lsTab, 0, tabNames.Length - 1));
 
         var stop = RedButton("Stop sharing", () => ShareClose("You stopped sharing. The link no longer works."));
         stop.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -678,11 +707,26 @@ public sealed partial class MainWindow
         var keepOn = new Button { Content = "Keep sharing", Style = Sty("MiButton"), HorizontalAlignment = HorizontalAlignment.Stretch };
         keepOn.Click += (_, _) => { lshare?.KeepSharing(); if (lsDoneBox != null) lsDoneBox.Visibility = Visibility.Collapsed; };
         lsDoneBox.Children.Add(lsDoneText); lsDoneBox.Children.Add(keepOn);
-        rcol.Children.Add(lsDoneBox);
-        rcol.Children.Add(stop);
+        rcol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); rcol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        rcol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); rcol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(tabContent, 1); Grid.SetRow(lsDoneBox, 2); Grid.SetRow(stop, 3);
+        rcol.Children.Add(tabHost); rcol.Children.Add(tabContent); rcol.Children.Add(lsDoneBox); rcol.Children.Add(stop);
 
         var mainGrid = FitLayout.TwoColumns(lcol, rcol, 880, 5, 6, 20);
         shareBody.Children.Add(mainGrid);
+        // 16:9 window: the two columns are exactly as tall as the page below the title, so nothing scrolls. A small or narrow window keeps the normal scrolling page.
+        void FixHeight()
+        {
+            double w = SharePage.ActualWidth, h = SharePage.ActualHeight;
+            double head = statusRow.ActualHeight > 0 ? statusRow.ActualHeight + sub.ActualHeight : 70;
+            double reserve = head + shareBody.Spacing * 2 + shareBody.Margin.Top + shareBody.Margin.Bottom + 2;
+            mainGrid.Height = w >= 880 + 56 && h >= 480 ? Math.Max(320, h - reserve) : double.NaN;
+        }
+        SizeChangedEventHandler onSize = (_, _) => FixHeight();
+        SharePage.SizeChanged += onSize;
+        mainGrid.Unloaded += (_, _) => SharePage.SizeChanged -= onSize;
+        mainGrid.Loaded += (_, _) => FixHeight();
+        FixHeight();
 
         lsTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         lsTimer.Tick -= ShareTick; lsTimer.Tick += ShareTick; lsTimer.Start(); ShareTick(null, null);

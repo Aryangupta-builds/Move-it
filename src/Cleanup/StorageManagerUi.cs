@@ -175,12 +175,12 @@ public sealed partial class MainWindow
 
             // ---------- junk card: only the safe caches (same list as the automatic clean). Press twice to remove. ----------
             List<CleanJob>? junk = null; bool junkBusy = true, junkSure = false; string junkNote = "";
-            var junkBody = new StackPanel { Spacing = 10 };
+            var junkBody = new StackPanel { Spacing = 8 };
             var junkCard = SmPanel(junkBody, StepAnim.Green);
             StackPanel? junkHost = null;
             void JunkDraw()
             {
-                junkBody.Children.Clear();
+                junkBody.Children.Clear(); Button? junkGo = null;
                 long size = junk?.Sum(j => j.Items.Sum(i => i.Size)) ?? 0;
                 junkBody.Children.Add(new TextBlock { Text = junkBusy ? (junk == null ? "Looking for junk files..." : "Removing junk files...") : size > 0 ? $"{CleanFmt.Bytes(size)} of junk can be removed" : "No safe junk found", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
                 if (junkBusy) junkBody.Children.Add(new ProgressBar { IsIndeterminate = true });
@@ -188,11 +188,19 @@ public sealed partial class MainWindow
                 if (!junkBusy && size > 0)
                 {
                     junkBody.Children.Add(Caption("Temporary files, app and browser caches and crash reports. They are deleted for good; apps make them again when needed. Downloads and the Recycle Bin are not touched."));
-                    var go = new Button { Content = junkSure ? $"Press again to remove {CleanFmt.Bytes(size)}" : "Remove junk", HorizontalAlignment = HorizontalAlignment.Stretch };
-                    ToolStyle(go, true); go.Click += async (_, _) => await JunkRemove(); junkBody.Children.Add(go);
+                    junkGo = new Button { Content = junkSure ? $"Press again to remove {CleanFmt.Bytes(size)}" : "Remove junk", HorizontalAlignment = HorizontalAlignment.Stretch };
+                    ToolStyle(junkGo, true); junkGo.Click += async (_, _) => await JunkRemove();
                 }
                 var all = new Button { Content = "Review all junk", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(all);
-                all.Click += (_, _) => OpenUtil(JunkClean_Click); junkBody.Children.Add(all);
+                all.Click += (_, _) => OpenUtil(JunkClean_Click);
+                if (junkGo == null) junkBody.Children.Add(all);
+                else
+                {
+                    // Remove junk and Review all junk share one row: the card stays short so the left column needs no scrolling
+                    var jr = new Grid { ColumnSpacing = 8 };
+                    jr.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar }); jr.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
+                    Grid.SetColumn(all, 1); jr.Children.Add(junkGo); jr.Children.Add(all); junkBody.Children.Add(jr);
+                }
             }
             async Task JunkScan()
             {
@@ -433,7 +441,7 @@ public sealed partial class MainWindow
             void Results()
             {
                 var t = tree!; var sc = scanner!;
-                var left = new StackPanel { Spacing = 14 };
+                var left = new StackPanel { Spacing = 10 };
                 pinned = new StackPanel { Spacing = 8 };   // Organize / Export / Rescan / Another drive: pinned under the scrolling part
                 var p = new StackPanel { Spacing = 10 };   // fixed head of the right side: tabs, path, usage bar
                 list = new StackPanel { Spacing = 10, Padding = new Thickness(0, 0, 14, 12) };
@@ -444,7 +452,7 @@ public sealed partial class MainWindow
                     var mid = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
                     if (hasDrive)
                     {
-                        hero.Children.Add(SmRing(driveTotal, driveFree, 80));
+                        hero.Children.Add(SmRing(driveTotal, driveFree, 68));
                         var (stText, stCol) = SmDriveState(driveTotal, driveFree);
                         var head = ClnCols(ClnAuto, ClnAuto); head.ColumnSpacing = 10;
                         head.Children.Add(new TextBlock { Text = rootPath.TrimEnd('\\'), FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -460,7 +468,7 @@ public sealed partial class MainWindow
                         mid.Children.Add(new TextBlock { Text = $"{CleanFmt.Bytes(t.Size)} in this folder" });
                     }
                     Grid.SetColumn(mid, 1); hero.Children.Add(mid);
-                    left.Children.Add(SmPanel(hero, null, new Thickness(16, 14, 16, 14)));
+                    left.Children.Add(SmPanel(hero, null, new Thickness(16, 10, 16, 10)));
                 }
 
                 junkHost?.Children.Remove(junkCard); left.Children.Add(junkCard); junkHost = left;
@@ -505,8 +513,11 @@ public sealed partial class MainWindow
                 var full = new MenuFlyoutItem { Text = "Detailed report (for AI)" }; full.Click += async (_, _) => await ExportDetailed();
                 choose.Items.Add(brief); choose.Items.Add(full); export.Flyout = choose;
                 repHost?.Children.Remove(repCard); pinned.Children.Insert(0, repCard); repHost = pinned;
-                pinned.Children.Add(Act("Organize folder dashboard", "\uE8B7", () => { OrganizeDash(); return Task.CompletedTask; }));   // same size as "Export report", right above it
-                pinned.Children.Add(export);
+                var org = Act("Organize folders", "\uE8B7", () => { OrganizeDash(); return Task.CompletedTask; });
+                var one = new Grid { ColumnSpacing = 8 };   // Organize folders + Export report share a row, Rescan + Another drive the next: the buttons take little height
+                one.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar }); one.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
+                Grid.SetColumn(export, 1); one.Children.Add(org); one.Children.Add(export);
+                pinned.Children.Add(one);
                 exportBtn = export; RepSync();
                 var two = new Grid { ColumnSpacing = 8 };
                 two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar }); two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
@@ -514,7 +525,7 @@ public sealed partial class MainWindow
                 Grid.SetColumn(ad, 1); two.Children.Add(rs); two.Children.Add(ad);
                 pinned.Children.Add(two);
 
-                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 8, 0) };
+                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };   // everything fits a 16:9 window; the bar is hidden even if a very small window must scroll
                 var leftCol = new Grid { RowSpacing = 10 };   // the scrolling part takes what is left, the buttons below it are never cut off
                 leftCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); leftCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 Grid.SetRow(pinned, 1); leftCol.Children.Add(leftScroll); leftCol.Children.Add(pinned);

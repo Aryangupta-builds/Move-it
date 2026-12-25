@@ -141,43 +141,21 @@ public sealed partial class MainWindow
         return middle;
     }
 
-    // soft liquid-glass look for a More card: a light tint of the tile colour, and a thin rim that catches light on ALL four sides
-    // (the shared glass rim fades out at the bottom, which made the lower edge look missing)
-    static (Brush fill, Brush rim, Brush rimHot) MoreGlass(string tile, bool dark)
-    {
-        var c = tile switch { "TileViolet" => StepAnim.Violet, "TileTeal" => StepAnim.Cyan, "TileGreen" => StepAnim.Green, _ => StepAnim.Blue };
-        Windows.UI.Color A(byte a, Windows.UI.Color k) => Windows.UI.Color.FromArgb(a, k.R, k.G, k.B);
-        var white = Windows.UI.Color.FromArgb(255, 255, 255, 255); var ink = Windows.UI.Color.FromArgb(255, 20, 24, 32);
-        LinearGradientBrush Diag(params (double at, Windows.UI.Color col)[] stops)
-        {
-            var g = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1) };
-            foreach (var (at, col) in stops) g.GradientStops.Add(new GradientStop { Offset = at, Color = col });
-            return g;
-        }
-        var fill = dark ? Diag((0, A(0x30, c)), (0.55, A(0x16, white)), (1, A(0x22, c))) : Diag((0, A(0x2A, c)), (0.55, A(0xB0, white)), (1, A(0x22, c)));
-        var rim = dark ? Diag((0, A(0x70, white)), (0.5, A(0x1E, white)), (1, A(0x58, white))) : Diag((0, A(0xE0, white)), (0.5, A(0x28, ink)), (1, A(0x40, ink)));
-        var hot = new SolidColorBrush(A(0xB0, c));
-        return (fill, rim, hot);
-    }
-
+    // a More card looks like the Home cards ("Send from this laptop"): the same glass card, one blue icon tile, title and a short line. No tint, no colours per card.
     Button MoreCard(UtilItem it, string tile)
     {
-        // everything on the card is centred: icon, title and the line under it
-        var body = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var icon = ATile(it.Glyph, tile, 52); icon.HorizontalAlignment = HorizontalAlignment.Center;
+        var body = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var icon = ATile(it.Glyph, "TileBlue", 56); icon.HorizontalAlignment = HorizontalAlignment.Center;
         body.Children.Add(icon);
-        var title = ATb(it.Title, "MiHeading", 1, true); title.TextAlignment = TextAlignment.Center; title.HorizontalAlignment = HorizontalAlignment.Center;
+        var title = ATb(it.Title, "MiSubhead", 1, true); title.TextAlignment = TextAlignment.Center; title.HorizontalAlignment = HorizontalAlignment.Center;
         var line = ATb(it.Line, "MiCaption", 0.7, true); line.TextAlignment = TextAlignment.Center; line.HorizontalAlignment = HorizontalAlignment.Center; line.MaxWidth = 260;
         body.Children.Add(title); body.Children.Add(line);
-        bool dark = ToolBody.ActualTheme != ElementTheme.Light;
-        var (fill, rim, hot) = MoreGlass(tile, dark);
         var b = new Button
         {
             Style = (Style)Application.Current.Resources["CardButton"], Content = body,
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            MinHeight = 168, Padding = new Thickness(22), CornerRadius = new CornerRadius(24),
-            Background = fill, BorderBrush = rim, BorderThickness = new Thickness(1.2)
+            MinHeight = 150
         };
         AutomationProperties.SetName(b, it.Title + ". " + it.Line);
         b.Click += (_, _) => OpenUtil(it.Open);
