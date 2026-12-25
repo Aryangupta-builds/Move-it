@@ -1371,12 +1371,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** store build: tells the person, once and clearly, that this feature is in the sideloaded full version */
-    internal fun showFullBuildOnly(feature: String) {
-        showSheet("Full version only", Distribution.storeNote(feature),
-            listOf(Triple("Get the full version", true, { openReleases() }), Triple("Close", false, { })))
-    }
-
     internal fun openReleases() {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Aryangupta-builds/Move-it/releases"))) } catch (e: Exception) { }
     }
@@ -2227,7 +2221,7 @@ class MainActivity : Activity() {
             progress(3, 0f, "Looking for contacts…")
             if (!has(Manifest.permission.READ_CONTACTS)) scanned["contacts"] = cat("contacts", "denied", 0, 0, "Permission was not given.")
             else { val n = contactCount(); scanned["contacts"] = cat("contacts", if (n == 0) "empty" else "ok", n, n * 200L, "Sent as one .vcf file (names, phones, emails).") }
-            progress(4, 0f, if (Distribution.FULL) "Listing apps…" else "Skipping the app list…"); apps = if (Distribution.FULL) appList() else JSONArray()
+            progress(4, 0f, "Listing apps…"); apps = appList()
             progress(5, 0f, "Checking accounts…"); accounts = accountList()
             progress(6, 0f, "Scan complete")
             report(100, "Scan complete", "choose")
@@ -3025,7 +3019,7 @@ class MainActivity : Activity() {
         }
         say("Connected to $laptopName. Choose the files to send.", 0x5522C55E)
         sharedForPc?.let { sharedForPc = null; addAndConfirm(it); return }
-        if (browsePick && Distribution.FULL) {
+        if (browsePick) {
             p2p.browseForLaptop({ connected = false; showStage(0) }) { items ->
                 showStage(2)
                 val list = ArrayList<Job>()

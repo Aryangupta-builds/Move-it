@@ -134,6 +134,8 @@ public sealed partial class MainWindow
             var ticked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int viewIx = 0; bool sure = false, busy = false, stale = false;
             StackPanel list = null!;   // result rows: the only part of the result page that scrolls
+            StackPanel pinned = null!; // buttons at the bottom of the left column: always in view, never scrolled away
+            bool junkStarted = false;  // the junk look-up starts with the first scan (not before the person chose a drive)
 
             // detailed report card (kept across redraws of the result page)
             CancellationTokenSource? repCts = null; bool repPicking = false, repShown = false;
@@ -282,6 +284,7 @@ public sealed partial class MainWindow
                 if (busy) return;
                 busy = true; sure = false; stale = false; ticked.Clear(); tree = null; cur = null; big.Clear(); old.Clear();
                 rootPath = path; ReadDrive(path);
+                if (!junkStarted) { junkStarted = true; _ = JunkScan(); }
                 var mine = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); run = mine; var tok = mine.Token;
                 var sc = new SpaceScanner(); scanner = sc;
                 var sv = new ScanView(); sv.Totals.Text = CleanFmt.Bytes(0); sv.Now.Text = "Starting...";
@@ -431,6 +434,7 @@ public sealed partial class MainWindow
             {
                 var t = tree!; var sc = scanner!;
                 var left = new StackPanel { Spacing = 14 };
+                pinned = new StackPanel { Spacing = 8 };   // Organize / Export / Rescan / Another drive: pinned under the scrolling part
                 var p = new StackPanel { Spacing = 10 };   // fixed head of the right side: tabs, path, usage bar
                 list = new StackPanel { Spacing = 10, Padding = new Thickness(0, 0, 14, 12) };
 
@@ -500,24 +504,27 @@ public sealed partial class MainWindow
                 var brief = new MenuFlyoutItem { Text = "Summary report (Excel or text)" }; brief.Click += async (_, _) => await Export();
                 var full = new MenuFlyoutItem { Text = "Detailed report (for AI)" }; full.Click += async (_, _) => await ExportDetailed();
                 choose.Items.Add(brief); choose.Items.Add(full); export.Flyout = choose;
-                left.Children.Add(Act("Organize folder dashboard", "\uE8B7", () => { OrganizeDash(); return Task.CompletedTask; }));   // same size as "Export report", right above it
-                left.Children.Add(export);
-                repHost?.Children.Remove(repCard); left.Children.Add(repCard); repHost = left;
+                repHost?.Children.Remove(repCard); pinned.Children.Insert(0, repCard); repHost = pinned;
+                pinned.Children.Add(Act("Organize folder dashboard", "\uE8B7", () => { OrganizeDash(); return Task.CompletedTask; }));   // same size as "Export report", right above it
+                pinned.Children.Add(export);
                 exportBtn = export; RepSync();
                 var two = new Grid { ColumnSpacing = 8 };
                 two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar }); two.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
                 var rs = Act("Rescan", "\uE72C", () => Scan(rootPath)); var ad = Act("Another drive", "\uEDA2", () => { Start(); return Task.CompletedTask; });
                 Grid.SetColumn(ad, 1); two.Children.Add(rs); two.Children.Add(ad);
-                left.Children.Add(two);
+                pinned.Children.Add(two);
 
-                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+                var leftScroll = new ScrollViewer { Content = left, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 8, 0) };
+                var leftCol = new Grid { RowSpacing = 10 };   // the scrolling part takes what is left, the buttons below it are never cut off
+                leftCol.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); leftCol.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(pinned, 1); leftCol.Children.Add(leftScroll); leftCol.Children.Add(pinned);
                 var right = new Grid { RowSpacing = 10 };
                 right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
                 var listScroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollMode = ScrollMode.Disabled };
                 Grid.SetRow(listScroll, 1); right.Children.Add(p); right.Children.Add(listScroll);
                 var wrap = new Grid { Tag = "wide", ColumnSpacing = 28, RowSpacing = 18, Padding = new Thickness(0, 6, 0, 0) };
                 wrap.ChildrenTransitions = new TransitionCollection { new EntranceThemeTransition { FromVerticalOffset = 18 } };   // the page eases in
-                wrap.Children.Add(leftScroll); wrap.Children.Add(right);
+                wrap.Children.Add(leftCol); wrap.Children.Add(right);
                 bool? narrowS = null;
                 void Arrange()
                 {
@@ -531,13 +538,13 @@ public sealed partial class MainWindow
                     {
                         wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = ClnStar });
                         wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); wrap.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                        Grid.SetRow(leftScroll, 0); Grid.SetRow(right, 1); Grid.SetColumn(right, 0);
+                        Grid.SetRow(leftCol, 0); Grid.SetRow(right, 1); Grid.SetColumn(right, 0);
                     }
                     else
                     {
                         wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4, GridUnitType.Star) });
                         wrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6, GridUnitType.Star) });
-                        Grid.SetRow(leftScroll, 0); Grid.SetRow(right, 0); Grid.SetColumn(right, 1);
+                        Grid.SetRow(leftCol, 0); Grid.SetRow(right, 0); Grid.SetColumn(right, 1);
                     }
                 }
                 SizeChangedEventHandler resized = (_, _) => Arrange();
@@ -708,10 +715,10 @@ public sealed partial class MainWindow
                     sure = false; Results();
                     await ClnNote("Recycle Bin", $"Moved: {gone.Count}. Not moved: {failed.Count}. Folder sizes are from the scan, press Rescan to refresh them. The space comes back when you empty the Recycle Bin.");
                 };
-                left.Children.Add(sum); left.Children.Add(recycle); Sum();
+                pinned.Children.Add(sum); pinned.Children.Add(recycle); Sum();
             }
 
-            await ShowToolPage("Storage manager", stage, () => { _ = JunkScan(); _ = Scan(CleanEnv.SystemRoot); }, () => { cts.Cancel(); timer?.Stop(); });   // one click: the system drive is scanned at once
+            await ShowToolPage("Storage manager", stage, () => Start(), () => { cts.Cancel(); timer?.Stop(); });   // the person chooses the drive first; nothing is scanned before that
         }
         finally { cts.Cancel(); timer?.Stop(); dialogOpen = false; }
     }

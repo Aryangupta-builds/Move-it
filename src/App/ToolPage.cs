@@ -45,7 +45,7 @@ public sealed partial class MainWindow
 
     // two columns that fill the window (16:9 laptop and every other size): only lists INSIDE the columns scroll, never the whole page.
     // Narrow or short window: one column, the page scrolls again so nothing is cut off. left / right should put their own scrolling list in a star row.
-    Grid TwoColPage(FrameworkElement left, FrameworkElement right, double leftStar = 1, double rightStar = 1, double reserve = 96, double maxWidth = 1400)
+    Grid TwoColPage(FrameworkElement left, FrameworkElement right, double leftStar = 1, double rightStar = 1, double reserve = 96, double maxWidth = 1400, double minHeight = 560)
     {
         ToolBody.MaxWidth = maxWidth; FitBody(ToolScroll, ToolBody);
         var wrap = new Grid { ColumnSpacing = 24, RowSpacing = 16, Padding = new Thickness(0, 6, 0, 0) };
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
         void Arrange()
         {
             double w = Math.Max(320, ToolScroll.ActualWidth - 48), h = ToolScroll.ActualHeight;
-            bool nw = w < 860 || h < 560;
+            bool nw = w < 860 || h < minHeight;   // minHeight: pages with short columns (Apps & Updates, Folder Sync) keep two columns on a 1366 x 768 screen
             wrap.Height = nw || h <= 0 ? double.NaN : h - reserve;
             if (narrow == nw) return;
             narrow = nw;

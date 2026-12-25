@@ -17,7 +17,8 @@ public sealed partial class MainWindow
         string? a = null, b = null; bool two = false, go = false;
         try
         {
-            var p = new StackPanel { Spacing = 14, MaxWidth = 600, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(0, 6, 0, 24) };
+            var p = new StackPanel { Spacing = 14, Padding = new Thickness(0, 6, 8, 24) };      // left column: what it is and how it works
+            var q = new StackPanel { Spacing = 14, Padding = new Thickness(0, 6, 8, 24) };      // right column: choose the folders, then what is available
 
             Border Card(string heading, params UIElement[] items)
             {
@@ -54,12 +55,12 @@ public sealed partial class MainWindow
                 Line("One-way: extra files in the destination are left alone. Two-way: new and changed files are copied both ways.")));
 
             // what is really built
-            p.Children.Add(Card("What is available",
+            var availableCard = Card("What is available",
                 Line("Folder Sync (this page): two folders this PC can open, for example a shared folder on the other laptop."),
                 Line("Folder Sync dashboard: saved pairs. Run, pause or stop a pair and see its history."),
                 Line("Folder Sync with the other laptop: over the Move It connection. The other laptop must be on its Receive screen and must have allowed it."),
                 Line("Optional for a saved folder pair on this PC (not for a pair with the other laptop): a check every 15 minutes, or automatic copy of new and changed files. Both work only while Move It is open, they are off until you turn them on, and they never delete."),
-                Line("Not available: real-time sync, cloud sync, and sync while Move It is closed.")));
+                Line("Not available: real-time sync, cloud sync, and sync while Move It is closed."));
 
             // choose folders
             var aTxt = new TextBlock { Text = "Not chosen", TextWrapping = TextWrapping.Wrap, FontSize = 13 };
@@ -97,9 +98,13 @@ public sealed partial class MainWindow
             }
             mode.SelectionChanged += (_, _) => two = mode.SelectedIndex == 1;
             start.Click += (_, _) => { go = true; two = mode.SelectedIndex == 1; CloseToolPage(); };
-            p.Children.Add(Card("Choose the folders", FolderRow("Source folder", aTxt, Choose(d => a = d)), FolderRow("Destination folder", bTxt, Choose(d => b = d)), warn, mode, start));
+            q.Children.Add(Card("Choose the folders", FolderRow("Source folder", aTxt, Choose(d => a = d)), FolderRow("Destination folder", bTxt, Choose(d => b = d)), warn, mode, start));
+            q.Children.Add(availableCard);
 
-            await ShowToolPage("Folder Sync", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = p }, null, null);
+            ScrollViewer Col(StackPanel c) => new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, Content = c };
+            // 16:9: the explanation on the left, the choice (folders, mode, button) and what is available on the right; each column scrolls by itself
+            var page = TwoColPage(Col(p), Col(q), 1, 1, 96, 1400, 380);
+            await ShowToolPage("Folder Sync", page, () => { ToolBody.MaxWidth = 1400; FitBody(ToolScroll, ToolBody); }, null);
         }
         finally { dialogOpen = false; }
         if (!go || a == null || b == null) return;

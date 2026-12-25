@@ -3,6 +3,14 @@
 All notable changes to Move It. The section for a version is used as the GitHub release notes
 (a release tag fails in CI if its `## x.y.z` section is missing or empty).
 
+## Unreleased: Storage manager, Apps & Updates, Folder Sync and More
+
+- Storage manager no longer scans the C: drive by itself: you choose the drive first. The buttons under the numbers (Organize folder dashboard, Export report, Rescan, Another drive) stay in view and are no longer cut off.
+- Apps & Updates: two columns for a 16:9 window. Outdated apps show their icons, Driver updates sit next to them, and Automatic updates is folded away until you open it.
+- Folder Sync: two columns for a 16:9 window (how it works on the left, the folder choice and the button on the right).
+- More: the four cards have a light glass tint and an edge on all four sides, and the block is centred in the window.
+- Android: removed the last leftovers of the old store build (`Distribution.FULL`) that stopped the Kotlin build and the repository check.
+
 ## Unreleased: Liquid Glass menus
 
 - Windows drop-downs, menus, flyouts and suggestion lists use acrylic glass with a light edge and rounder corners. High contrast is unchanged.
