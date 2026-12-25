@@ -264,9 +264,12 @@ public sealed partial class MainWindow
         var row = new WrapRow { HSpacing = 10, VSpacing = 10 };
         row.Children.Add(ABtn("Retry scan", StartRxRadar));
         row.Children.Add(ABtn("Pairing code and IP (laptop sender)", () => RxFromLaptop_Click(this, new RoutedEventArgs())));
-        row.Children.Add(ABtn("Local link + QR code", () => RxFromWeb_Click(this, new RoutedEventArgs())));
-        var global = ABtn("Global link + QR code", RxGlobalLink); global.IsEnabled = QuickTunnel.Available;
-        row.Children.Add(global);
+        // the two QR buttons: a light runs around the capsule border while the link is made, then the QR page opens with the QR already on it
+        BusyCapsule? rxLocalCap = null, rxGlobalCap = null;
+        rxLocalCap = new BusyCapsule(ABtn("Local link + QR code", () => RxLinkQr(rxLocalCap!, false)));
+        rxGlobalCap = new BusyCapsule(ABtn("Global link + QR code", () => RxLinkQr(rxGlobalCap!, true))); rxGlobalCap.Btn.IsEnabled = QuickTunnel.Available;
+        rxLinkCaps = new[] { rxLocalCap, rxGlobalCap };
+        row.Children.Add(rxLocalCap); row.Children.Add(rxGlobalCap);
         row.Children.Add(ABtn("More ways to receive", () => ShowPage(RxChoosePage)));
         other.Children.Add(row);
         other.Children.Add(ATb("Local link: same Wi-Fi, plain http. Global link: https through a tunnel provider; this laptop must stay on and online. Every incoming batch from a global link needs your Accept.", "MiCaption", 0.8, true));
@@ -288,6 +291,30 @@ public sealed partial class MainWindow
         ShowPage(RxRadarPage);   // starts the scan
     }
 
+    // "Local / Global link + QR code" on the Receive radar: stay here with a running light on the button until the link and QR are ready, then open the QR page
+    BusyCapsule[] rxLinkCaps = Array.Empty<BusyCapsule>();
+    Action? rxPending;     // runs once the QR is on the Receive page (or the start failed)
+    bool rxDefer;          // StartReceiving: do not open the Receive page yet
+
+    void RxLinkQr(BusyCapsule cap, bool global)
+    {
+        if (rxPending != null || rxLinkCaps.Any(c => c.Busy)) return;
+        if (global && !QuickTunnel.Available) return;
+        cap.Start();
+        rxPending = () =>
+        {
+            foreach (var c in rxLinkCaps) c.Stop();
+            if (current == RxRadarPage) ShowPage(RxPage);
+            else if (current != RxPage) StopAll();   // the person left while the link was being made: do not leave a hidden receiver running
+        };
+        rxDefer = true;
+        rxAnywhere = global;
+        ApplyLink(LinkUse.ReceivePhone, null);
+        StartReceiving(true);
+    }
+
+    void FinishRxPending() { var a = rxPending; rxPending = null; a?.Invoke(); }
+
     void RxGlobalLink()
     {
         if (!QuickTunnel.Available) return;
@@ -298,6 +325,7 @@ public sealed partial class MainWindow
 
     void StartRxRadar()
     {
+        if (rxPending != null) { rxPending = null; rxDefer = false; foreach (var c in rxLinkCaps) c.Stop(); StopAll(); }
         StopRxRadar();
         var registry = SessionManager.Shared.Devices;
         registry.Clear();

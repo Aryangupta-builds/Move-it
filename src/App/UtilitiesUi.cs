@@ -119,7 +119,7 @@ public sealed partial class MainWindow
         if (Of("Apps & Updates").Length > 0)
             cards.Add((new UtilItem("\uE72C", "Apps & Updates", "Outdated apps, drivers and automatic updates.", "", AppsDash_Click), "TileGreen"));
 
-        var grid = new Grid { ColumnSpacing = 18, RowSpacing = 18, MaxWidth = 820, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var grid = new Grid { ColumnSpacing = 18, RowSpacing = 18, MaxWidth = 820, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };   // Stretch + MaxWidth: centred, but wide enough for 2 columns (a Center grid shrinks to one card and stays 1 column)
         var buttons = cards.Select(c => MoreCard(c.item, c.tile)).ToList();
         foreach (var b in buttons) grid.Children.Add(b);
         int cols = 0;

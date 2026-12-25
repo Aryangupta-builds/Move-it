@@ -42,9 +42,12 @@ public sealed partial class MainWindow
         row.Children.Add(ABtn("Laptop code or IP", () => { if (NearbyUseSelection()) Manual_Click(this, new RoutedEventArgs()); }));
         row.Children.Add(ABtn("Phone address", () => NearbyPhone(null)));
         row.Children.Add(ABtn("Use a cable (laptop)", () => { if (NearbyUseSelection()) TxToLaptop_Click(this, new RoutedEventArgs()); }));
-        row.Children.Add(ABtn("Local link + QR code", () => NearbyLink(ShareRoute.LocalLink)));
-        var global = ABtn("Global link + QR code", () => NearbyLink(ShareRoute.GlobalLink)); global.IsEnabled = QuickTunnel.Available;
-        row.Children.Add(global);
+        // the two QR buttons: a light runs around the capsule border while the link is made, then the live page opens with the QR already on it
+        BusyCapsule? nbLocalCap = null, nbGlobalCap = null;
+        nbLocalCap = new BusyCapsule(ABtn("Local link + QR code", () => NearbyLink(ShareRoute.LocalLink, nbLocalCap!)));
+        nbGlobalCap = new BusyCapsule(ABtn("Global link + QR code", () => NearbyLink(ShareRoute.GlobalLink, nbGlobalCap!))); nbGlobalCap.Btn.IsEnabled = QuickTunnel.Available;
+        nbLinkCaps = new[] { nbLocalCap, nbGlobalCap };
+        row.Children.Add(nbLocalCap); row.Children.Add(nbGlobalCap);
         other.Children.Add(row);
         right.Children.Add(ShareCard(other));
         var body = FitLayout.TwoColumns(nbRadar, right, 900, 5, 6, 28);
@@ -157,10 +160,25 @@ public sealed partial class MainWindow
         PhoneSend_Click(this, new RoutedEventArgs());
     }
 
-    void NearbyLink(ShareRoute route)
+    BusyCapsule[] nbLinkCaps = Array.Empty<BusyCapsule>();
+
+    // files already chosen: make the link right here (the light runs on the button) and open the live page when the QR is ready.
+    // No files chosen yet, or a link is already running: the normal share page opens, as before.
+    void NearbyLink(ShareRoute route, BusyCapsule cap)
     {
-        if (lsStarting) return;
-        if (nearbyPaths == null || (lshare != null && !lshare.Stopped)) TxShareLink_Click(this, new RoutedEventArgs());
-        else OpenLinkWith(nearbyPaths, route);
+        if (lsStarting || nbLinkCaps.Any(c => c.Busy)) return;
+        if (nearbyPaths == null || (lshare != null && !lshare.Stopped)) { TxShareLink_Click(this, new RoutedEventArgs()); return; }
+        lsPicked.Clear(); lsInfo.Clear();
+        foreach (var p in nearbyPaths) ShareAdd(p);
+        lsRoute = route; lsNote = "";
+        cap.Start();
+        lsQuick = ok =>
+        {
+            foreach (var c in nbLinkCaps) c.Stop();
+            if (!ok) return;
+            if (current == NearbyPage) ShowPage(SharePage);
+            else if (current != SharePage) ShareStop();   // the person left while the link was being made
+        };
+        ShareBegin(route == ShareRoute.LocalLink);
     }
 }

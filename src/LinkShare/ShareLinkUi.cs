@@ -403,11 +403,16 @@ public sealed partial class MainWindow
         shareBody.Children.Add(back);
     }
 
+    // set by the Send radar's link + QR buttons (NearbyUi.cs): called once with true when the QR is ready, or false when no link was made
+    Action<bool>? lsQuick; bool lsQuickWait;
+    void QuickDone(bool ok) { var a = lsQuick; lsQuick = null; lsQuickWait = false; a?.Invoke(ok); }
+
     async void ShareBegin(bool local)
     {
-        if (lsStarting) return;
-        if (lsPicked.Count == 0) { RenderSharePick(); return; }
-        if (!local && !QuickTunnel.Available) return;
+        if (lsStarting) { QuickDone(false); return; }
+        lsQuickWait = false;
+        if (lsPicked.Count == 0) { QuickDone(false); RenderSharePick(); return; }
+        if (!local && !QuickTunnel.Available) { QuickDone(false); return; }
         lsStarting = true;
         try
         {
@@ -455,12 +460,14 @@ public sealed partial class MainWindow
                 await LoadShareQr(); if (lshare != s) return;
                 Toasts.ShareOn($"{s.Items.Count:N0} file(s) can be downloaded on this Wi-Fi or network with your link. Press Stop sharing to close it.");
                 RenderShareLive();
+                QuickDone(true);
                 return;
             }
+            lsQuickWait = lsQuick != null;   // a global link: the QR comes later, when the tunnel is open (GlobalShareUi.cs calls QuickDone)
             StartShareTunnel(s, false);   // GlobalShareUi.cs: tunnel start, loss and reconnect
             RenderShareLive();
         }
-        finally { lsStarting = false; }
+        finally { lsStarting = false; if (!lsQuickWait) QuickDone(false); }
     }
 
     async Task LoadShareQr()

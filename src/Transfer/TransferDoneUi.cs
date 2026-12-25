@@ -28,7 +28,9 @@ public sealed partial class MainWindow
         if (Application.Current.Resources.TryGetValue("MiPrimaryButton", out var st) && st is Style ps) done.Style = ps;
         var panel = new StackPanel { Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24) };
         panel.Children.Add(tick); panel.Children.Add(title); panel.Children.Add(sub); panel.Children.Add(done);
-        var overlay = new Grid { Background = RootGrid.Background };
+        // RootGrid.Background is see-through (alpha 0xC8) so the page below showed through: use the same colour, fully solid
+        var solid = RootGrid.Background is SolidColorBrush sb ? Windows.UI.Color.FromArgb(255, sb.Color.R, sb.Color.G, sb.Color.B) : Windows.UI.Color.FromArgb(255, 16, 17, 20);
+        var overlay = new Grid { Background = new SolidColorBrush(solid) };
         overlay.Children.Add(panel);
         Grid.SetRow(overlay, 0); Grid.SetRowSpan(overlay, 2); Canvas.SetZIndex(overlay, 1000);
         RootGrid.Children.Add(overlay);

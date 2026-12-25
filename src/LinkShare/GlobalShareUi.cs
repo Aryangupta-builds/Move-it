@@ -37,13 +37,17 @@ public sealed partial class MainWindow
             ShareApplyTunnelUrl(s, url);
             await LoadShareQr(); if (!Current()) return;
             Toasts.ShareOn($"{s.Items.Count:N0} file(s) can be downloaded with your link. Press Stop sharing to close it.");
-            if (current == SharePage) RenderShareLive();
+            if (current == SharePage || lsQuick != null) RenderShareLive();
+            QuickDone(true);   // the Send radar's "Global link + QR code" button waits for this: the live page opens with the QR on it
         });
         t.Failed = msg => DispatcherQueue.TryEnqueue(() =>
         {
             if (!Current()) return;
             if (reconnect) { ShareTunnelLost(s, msg); return; }   // the server stays: the person can try again
+            bool quick = lsQuick != null;
             ShareStop(); lsNote = msg; if (current == SharePage) RenderSharePick();
+            QuickDone(false);
+            if (quick) _ = Msg("Could not open the global link", msg);
         });
         t.Lost = msg => DispatcherQueue.TryEnqueue(() => { if (Current()) ShareTunnelLost(s, msg); });
         if (!t.Start(s.Port)) t.Failed?.Invoke(QuickTunnel.UnavailableReason);

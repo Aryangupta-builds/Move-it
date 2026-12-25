@@ -1271,6 +1271,7 @@ public sealed partial class MainWindow : Window
 
     void StartReceiving(bool phone)
     {
+        bool defer = rxDefer; rxDefer = false;   // set by the Receive radar's link + QR buttons: the page opens when the QR is ready (ShowQr)
         StopAll(); int gen = ++rxGen;
         phoneMode = phone; rxFatal = false; savedTo = "";
         try { stage = NewStage(); } catch { stage = ""; }
@@ -1290,7 +1291,7 @@ public sealed partial class MainWindow : Window
         RxInstallHint.Visibility = phone ? Visibility.Collapsed : Visibility.Visible;
         if (!phone) RxWhere.Visibility = Visibility.Collapsed;
         ResetRxView(phone ? "" : "Waiting for the other laptop…");
-        ShowPage(RxPage);
+        if (!defer) ShowPage(RxPage);
         Action<RxEvent> raise = ev => DispatcherQueue.TryEnqueue(() => { if (gen == rxGen) OnRxEvent(ev); });
         Action<Prog> prog = p => OnRxProg(p, gen);
         if (phone)
@@ -1306,6 +1307,7 @@ public sealed partial class MainWindow : Window
                 try { web?.Stop(); } catch { }   // otherwise the port stays taken and the next try fails too
                 web = null;
                 RxStatus.Text = WebShare.StartError(ex);
+                if (defer) { ShowPage(RxPage); FinishRxPending(); }   // show the reason on the Receive page
             }
             return;
         }
@@ -1609,6 +1611,7 @@ public sealed partial class MainWindow : Window
         var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
         QrImg.Source = bi; PhoneCard.Visibility = Visibility.Visible; StartQrSpin();
         shareUrl = shown == null ? url : ""; RxLink.Text = shown ?? url.Replace("http://", "");
+        FinishRxPending();   // the QR is on the page: now the Receive page may open (link + QR buttons on the radar)
     }
 
     // slowly rotating gradient ring around the QR code
