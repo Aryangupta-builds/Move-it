@@ -1561,7 +1561,7 @@ public sealed partial class MainWindow : Window
             RxOpenBtn.Visibility = Visibility.Visible;
             InstallBtn.Visibility = File.Exists(Path.Combine(target, "AppList", "apps.json")) ? Visibility.Visible : Visibility.Collapsed;
             if (cfg.OpenWhenDone) OpenDest();
-            if (gen == rxGen) _ = OfferAfterReceive(target);   // the old laptop sent its desktop shortcuts and wallpaper
+            if (gen == rxGen && (DesktopLook.FindManifest(target) != null || BluetoothMigration.FindManifest(target) != null)) _ = OfferAfterReceive(target);   // the old laptop sent its desktop shortcuts, wallpaper or Bluetooth list
             else if (gen == rxGen && allSaved && InstallBtn.Visibility != Visibility.Visible) ShowTransferDone($"{count} file{(count == 1 ? "" : "s")} saved to {target}{note}");
         }
         catch (Exception ex)
