@@ -469,13 +469,12 @@ public static class PartitionRunner
         if (ownerSid.Length > 0 && !SidRx.IsMatch(ownerSid)) throw new ArgumentException("bad SID");
         if (!DiskElevated.PipeRx.IsMatch(pipeName)) throw new ArgumentException("bad pipe name");
         if (p.Disk < 0 || p.NewSize < (1L << 30)) throw new ArgumentException("bad size");
-        string q(string s) => s.Replace("'", "''");
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference='Stop'");
         sb.AppendLine("$pipe='" + pipeName + "'");
         sb.AppendLine(DiskElevated.SendFunction);
         sb.AppendLine("$disk=" + p.Disk + "; $src='" + (p.ShrinkLetter ?? "") + "'; $shrink=" + p.ShrinkBytes + "; $size=" + p.NewSize + "; $want='" + p.Letter + "'; $label='" + p.Label + "'; $sid='" + ownerSid + "'");
-        sb.AppendLine("$brand=" + (brand ? "$true" : "$false") + "; $ico='" + q(icoPath) + "'; $keepAfter=" + keepFreeAfter);
+        sb.AppendLine("$brand=" + (brand ? "$true" : "$false") + "; $ico=" + ElevatedPs.Q(icoPath) + "; $keepAfter=" + keepFreeAfter);
         sb.AppendLine(@"
 $step='check'; $shrunk=$false; $np=$null; $rolled=$false; $final=''
 try {

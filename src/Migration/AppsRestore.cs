@@ -272,7 +272,7 @@ public static class Winget
     // code: -1 winget could not start, -2 timeout or cancelled
     public static async Task<(int Code, string Text)> RunAsync(IEnumerable<string> args, TimeSpan timeout, CancellationToken ct)
     {
-        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) return (-1, "");   // Store edition: winget is never started
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall) || !StoreEdition.MayRunWinget) return (-1, "");   // Store edition: not before the person agreed
         try
         {
             var psi = HiddenStart("winget", args);

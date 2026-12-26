@@ -61,7 +61,12 @@ public sealed partial class MainWindow : Window
         Particle.IconHover += inside => { rxHover = inside; if (inside) { rxPanelTimer.Stop(); if (rxPanelOk) ShowRxPanel(true); } };
         Particle.IconTapped += () => { if (rxPanelOk && (rxConnected || rxReceiving)) ShowRxPanel(true); };   // the details stay on screen (never hidden by a tap)
         rxPollTimer = DispatcherQueue.CreateTimer(); rxPollTimer.Interval = TimeSpan.FromMilliseconds(500); rxPollTimer.Tick += (_, _) => RxPoll();
-        Closed += (_, _) => { ShareStop(); tray?.Dispose(); StopAll(true); };
+        Closed += (_, _) =>
+        {
+            ShareStop(); tray?.Dispose(); StopAll(true);
+            // nothing may keep running after the window is really closed (hiding to the tray does not come here): timers, the update scheduler, the nearby beacon and the memory trim
+            try { autoTimer?.Stop(); autoCts?.Cancel(); scheduleTimer?.Stop(); rxPollTimer.Stop(); Nearby.Stop(); Lean.Cancel(); } catch { }
+        };
         AppWindow.Closing += AppWindow_Closing;
         // Lean runs on a timer thread, but the screen state may only be read on the UI thread: ask it there and wait (at most 2 s)
         Lean.Busy = () => { bool busyNow = true; using var got = new ManualResetEventSlim(); if (!DispatcherQueue.TryEnqueue(() => { try { busyNow = rxReceiving || Sending; } finally { got.Set(); } })) return true; got.Wait(2000); return busyNow; };
@@ -1061,6 +1066,8 @@ public sealed partial class MainWindow : Window
 
         MigPlan? plan = null;
         if (full) { plan = await PlanMigration(roots, apps, CbSkipDup.IsChecked == true, notSelected); if (plan == null) return; }
+        // Store edition: ask before winget reads the app list. "Not now" is fine: installed_apps.txt is still sent, only apps.json (one-click reinstall) is left out
+        if (apps) await WingetConsent();
 
         PickPanel.Visibility = Visibility.Collapsed; SendingPanel.Visibility = Visibility.Visible; SendStageFull.Visibility = Visibility.Visible; UpdateHeaderStage();
         TxResult.Visibility = Visibility.Collapsed; TxLive.Visibility = Visibility.Visible;
@@ -1605,7 +1612,7 @@ public sealed partial class MainWindow : Window
 
     async void ShowQr(string url, string? shown = null)
     {
-        var png = LogoQr.Png(url, 8);
+        var png = await LogoQr.PngAsync(url, 8);
         var ms = new InMemoryRandomAccessStream();
         await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
         var bi = new BitmapImage(); await bi.SetSourceAsync(ms);

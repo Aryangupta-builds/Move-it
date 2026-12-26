@@ -89,16 +89,20 @@ public sealed class PcSession
             }
             else
             {
-                var buf = new byte[cs]; var calc = new byte[32];
-                for (int i = 0; i < state.Length; i++)
+                var buf = System.Buffers.ArrayPool<byte>.Shared.Rent(cs); var calc = new byte[32];   // pooled read-back buffer, always returned below
+                try
                 {
-                    if (state[i] != Done) continue;
-                    ct.ThrowIfCancellationRequested();
-                    int len = PcPolicy.ChunkLen(size, cs, i), got = 0;
-                    while (got < len) { int r = await RandomAccess.ReadAsync(h!, buf.AsMemory(got, len - got), (long)i * cs + got, ct); if (r == 0) break; got += r; }
-                    SHA256.HashData(buf.AsSpan(0, len), calc);
-                    if (got != len || !calc.AsSpan().SequenceEqual(hashes.AsSpan(i * 32, 32))) state[i] = Missing;   // damaged or short: fetched again
+                    for (int i = 0; i < state.Length; i++)
+                    {
+                        if (state[i] != Done) continue;
+                        ct.ThrowIfCancellationRequested();   // closing the transfer stops the verification at the next chunk
+                        int len = PcPolicy.ChunkLen(size, cs, i), got = 0;
+                        while (got < len) { int r = await RandomAccess.ReadAsync(h!, buf.AsMemory(got, len - got), (long)i * cs + got, ct); if (r == 0) break; got += r; }
+                        SHA256.HashData(buf.AsSpan(0, len), calc);
+                        if (got != len || !calc.AsSpan().SequenceEqual(hashes.AsSpan(i * 32, 32))) state[i] = Missing;   // damaged or short: fetched again
+                    }
                 }
+                finally { System.Buffers.ArrayPool<byte>.Shared.Return(buf); }
             }
             var ps = new PcSession(sid, ip, size, cs, maxStreams, state, hashes!, part, map, h!, z);
             for (int i = 0; i < ps.N; i++) if (state[i] == Done) { ps.doneCount++; ps.ResumedBytes += PcPolicy.ChunkLen(size, cs, i); }
@@ -125,21 +129,30 @@ public sealed class PcSession
     }
 
     // map file: "MPM1", chunk size, chunk count, file size, one state byte per chunk, 32 hash bytes per chunk. Written to a temp file and renamed, so a crash never leaves half a map.
+    // The image of the map is built in ONE buffer that lives as long as the session (up to 4 MB for a huge file), so a save every 3 seconds allocates nothing; only the bytes that changed are refreshed.
+    readonly object saveLock = new(); byte[]? mapBuf;
     void Save()
     {
-        byte[] data;
-        lock (gate)
+        lock (saveLock)   // the timer and Close() never write the map at the same time (they would share the buffer and the temp file)
         {
-            if (!dirty) return; dirty = false;
-            data = new byte[20 + N + N * 32];
-            data[0] = (byte)'M'; data[1] = (byte)'P'; data[2] = (byte)'M'; data[3] = (byte)'1';
-            BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(4), Cs); BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(8), N); BinaryPrimitives.WriteInt64BigEndian(data.AsSpan(12), Size);
-            for (int i = 0; i < N; i++) data[20 + i] = state[i] == Done ? Done : Missing;
-            hashes.CopyTo(data.AsSpan(20 + N));
+            int total = 20 + N + N * 32;
+            lock (gate)
+            {
+                if (!dirty) return; dirty = false;
+                if (mapBuf == null)
+                {
+                    mapBuf = new byte[total];
+                    mapBuf[0] = (byte)'M'; mapBuf[1] = (byte)'P'; mapBuf[2] = (byte)'M'; mapBuf[3] = (byte)'1';
+                    BinaryPrimitives.WriteInt32BigEndian(mapBuf.AsSpan(4), Cs); BinaryPrimitives.WriteInt32BigEndian(mapBuf.AsSpan(8), N); BinaryPrimitives.WriteInt64BigEndian(mapBuf.AsSpan(12), Size);
+                }
+                for (int i = 0; i < N; i++) mapBuf[20 + i] = state[i] == Done ? Done : Missing;
+                hashes.CopyTo(mapBuf.AsSpan(20 + N));
+            }
+            try { var tmp = map + ".tmp"; File.WriteAllBytes(tmp, mapBuf); File.Move(tmp, map, true); }   // temp file + rename: a crash never leaves half a map
+            catch { lock (gate) dirty = true; }
         }
-        try { var tmp = map + ".tmp"; File.WriteAllBytes(tmp, data); File.Move(tmp, map, true); }
-        catch { lock (gate) dirty = true; }
     }
+    void DropMapBuf() { lock (saveLock) mapBuf = null; }
 
     public bool Register() => Active.TryAdd(Sid, this);
 
@@ -186,13 +199,15 @@ public sealed class PcSession
     {
         using var lk = CancellationTokenSource.CreateLinkedTokenSource(Cts.Token, outer); var ct = lk.Token;
         int hb = Z ? PcPolicy.HeaderV2 : PcPolicy.HeaderBytes;
-        var buf = new byte[Cs]; var hdr = new byte[hb]; var calc = new byte[32]; var zin = Z ? new byte[Cs] : null;   // zin: the compressed body, allocated only for a "pcz" file
+        // pooled buffers (returned in the finally below): no 1 MB allocation per data stream. A pooled array can be longer than asked, so every read/write below uses an explicit length.
+        var pool = System.Buffers.ArrayPool<byte>.Shared;
+        var buf = pool.Rent(Cs); var hdr = pool.Rent(hb); var calc = new byte[32]; var zin = Z ? pool.Rent(Cs) : null;   // zin: the compressed body, only for a "pcz" file
         try
         {
             while (true)
             {
                 long t0 = Stopwatch.GetTimestamp();
-                await s.ReadExactlyAsync(hdr, ct);
+                await s.ReadExactlyAsync(hdr.AsMemory(0, hb), ct);
                 ati?.NetWait((Stopwatch.GetTimestamp() - t0) / Math.Max(1, MaxStreams));
                 int idx = BinaryPrimitives.ReadInt32BigEndian(hdr.AsSpan(0)), len = BinaryPrimitives.ReadInt32BigEndian(hdr.AsSpan(4));
                 if (idx == -1) return;
@@ -228,6 +243,7 @@ public sealed class PcSession
         catch (OperationCanceledException) { }
         catch (IOException) { }
         catch (ObjectDisposedException) { }
+        finally { pool.Return(buf); pool.Return(hdr); if (zin != null) pool.Return(zin); }
     }
 
     /// <summary>keep = true: save the map and leave the partial file for a later resume. keep = false: delete both.</summary>
@@ -237,6 +253,7 @@ public sealed class PcSession
         try { Cts.Cancel(); } catch { }
         Active.TryRemove(Sid, out _);
         if (keep) Save();
+        DropMapBuf();
         try { handle.Dispose(); } catch { }
         if (!keep) { Net.TryDelete(part); Net.TryDelete(map); Net.TryDelete(map + ".tmp"); }
     }
@@ -247,6 +264,7 @@ public sealed class PcSession
         lock (gate) { if (closed) return; closed = true; }
         try { Cts.Cancel(); } catch { }
         Active.TryRemove(Sid, out _);
+        DropMapBuf();
         try { handle.Dispose(); } catch { }
         File.Move(part, fin);
         Net.TryDelete(map); Net.TryDelete(map + ".tmp");
@@ -519,8 +537,10 @@ sealed class PcSendRun : IDisposable
         if (nw == 0 || !any) return;
         int active = Math.Min(nw, Math.Max(1, ati.Tuning.Streams));
         EnsurePool(2 * active);
-        var free = Channel.CreateUnbounded<byte[]>(); for (int i = 0; i < 2 * active; i++) free.Writer.TryWrite(pool[i]);
-        var work = Channel.CreateUnbounded<Item>();
+        // both channels hold at most as many items as there are buffers (2 per active stream): the reader can never run ahead of the senders, memory stays at pool size
+        int slots = 2 * active;
+        var free = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(slots) { SingleReader = true }); for (int i = 0; i < slots; i++) free.Writer.TryWrite(pool[i]);
+        var work = Channel.CreateBounded<Item>(new BoundedChannelOptions(slots) { SingleWriter = true });
         using var pipe = CancellationTokenSource.CreateLinkedTokenSource(ct); var pt = pipe.Token;
         int alive = nw; var dead = new bool[nw]; Volatile.Write(ref aliveStreams, nw);
 
@@ -536,7 +556,7 @@ sealed class PcSendRun : IDisposable
                     var b = await free.Reader.ReadAsync(pt);
                     int clen = PcPolicy.ChunkLen(len, cs, i);
                     if (!await ReadChunk(b, hb, i, clen, pt)) { Volatile.Write(ref changedFlag, 1); free.Writer.TryWrite(b); break; }
-                    work.Writer.TryWrite(new Item(i, clen, b, !recvDone[i]));
+                    await work.Writer.WriteAsync(new Item(i, clen, b, !recvDone[i]), pt);
                 }
             }
             catch (OperationCanceledException) { }
@@ -553,7 +573,8 @@ sealed class PcSendRun : IDisposable
                 while (true)
                 {
                     if (!await work.Reader.WaitToReadAsync(pt)) break;
-                    if (wi > 0 && Rank(wi) >= Math.Max(1, ati.Tuning.Streams)) { await Task.Delay(200, pt); continue; }   // parked: the adaptive engine wants fewer streams now
+                    var wakeUp = ati.StreamsChanged.Wait;   // taken BEFORE the check, so a change right after it is never missed
+                    if (wi > 0 && Rank(wi) >= Math.Max(1, ati.Tuning.Streams)) { await Task.WhenAny(wakeUp, work.Reader.Completion).WaitAsync(pt); continue; }   // parked: the adaptive engine wants fewer streams now; wakes at once when it raises them, when a stream dies, or when the work is over
                     if (!work.Reader.TryRead(out var it)) continue;
                     try
                     {
@@ -581,7 +602,7 @@ sealed class PcSendRun : IDisposable
                 }
             }
             catch (OperationCanceledException) { }
-            catch (Exception) { Volatile.Write(ref dead[wi], true); cn.Dispose(); }   // this stream died: the others go on, the repair round sends what is missing
+            catch (Exception) { Volatile.Write(ref dead[wi], true); cn.Dispose(); ati.StreamsChanged.Pulse(); }   // a parked worker may now take its place   // this stream died: the others go on, the repair round sends what is missing
             finally
             {
                 if (zb != null) System.Buffers.ArrayPool<byte>.Shared.Return(zb);
@@ -623,7 +644,8 @@ sealed class PcSendRun : IDisposable
             if (live.Count == 0) { await ParallelSend.SendFail(s, co, true, false); return new(PcTxOutcome.Fallback); }   // no data connection: the normal transfer
             tickTask = Task.Run(async () =>
             {
-                try { using var t = new PeriodicTimer(TimeSpan.FromMilliseconds(200)); while (await t.WaitForNextTickAsync(tick.Token)) { Adaptive.SetActiveStreams(Math.Min(Math.Max(0, Volatile.Read(ref aliveStreams)), Math.Max(1, ati.Tuning.Streams))); cz?.Gate?.Feed(Interlocked.Read(ref wire)); progress(resumed, Interlocked.Read(ref orig), Interlocked.Read(ref wire)); } }   // the gate (real speed measurement) is fed from here
+                long lastUi = 0;   // the window is updated every Tuning.UiMs (200 ms, 500 ms on a weak or busy PC); the 200 ms tick itself keeps feeding the speed gate
+                try { using var t = new PeriodicTimer(TimeSpan.FromMilliseconds(200)); while (await t.WaitForNextTickAsync(tick.Token)) { Adaptive.SetActiveStreams(Math.Min(Math.Max(0, Volatile.Read(ref aliveStreams)), Math.Max(1, ati.Tuning.Streams))); cz?.Gate?.Feed(Interlocked.Read(ref wire)); long nowMs = Environment.TickCount64; if (nowMs - lastUi >= ati.Tuning.UiMs - 25) { lastUi = nowMs; progress(resumed, Interlocked.Read(ref orig), Interlocked.Read(ref wire)); } } }   // the gate (real speed measurement) is fed from here
                 catch { }
                 finally { Adaptive.SetActiveStreams(0); }
             });

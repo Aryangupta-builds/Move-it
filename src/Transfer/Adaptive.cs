@@ -93,7 +93,7 @@ public static class Adaptive
         [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MemStat m);
         [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
         [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out PowerStat s);
-        [DllImport("powrprof.dll")] static extern uint CallNtPowerInformation(int level, IntPtr inBuf, uint inLen, IntPtr outBuf, uint outLen);
+        [DllImport("powrprof.dll")] static extern uint CallNtPowerInformation(int level, IntPtr inBuf, uint inLen, ref byte outBuf, uint outLen);
 
         static readonly object gate = new();
         static HwState? cached; static long cachedAt; static long pIdle, pKernel, pUser; static bool pInit;
@@ -128,20 +128,19 @@ public static class Adaptive
         // PROCESSOR_POWER_INFORMATION per core: Number, MaxMhz, CurrentMhz, MhzLimit, MaxIdleState, CurrentIdleState. A limit well below the maximum means Windows is holding the CPU back (heat, power plan, battery saver).
         static bool CpuThrottled(int cores)
         {
-            IntPtr buf = IntPtr.Zero;
             try
             {
-                int n = Math.Clamp(cores, 1, 256); buf = Marshal.AllocHGlobal(n * 24);
-                if (CallNtPowerInformation(11, IntPtr.Zero, 0, buf, (uint)(n * 24)) != 0) return false;
+                int n = Math.Clamp(cores, 1, 256);
+                Span<byte> buf = n <= 64 ? stackalloc byte[n * 24] : new byte[n * 24];   // stack for a normal PC: nothing is allocated every 1.5 s
+                if (CallNtPowerInformation(11, IntPtr.Zero, 0, ref MemoryMarshal.GetReference(buf), (uint)(n * 24)) != 0) return false;
                 for (int i = 0; i < n; i++)
                 {
-                    uint max = (uint)Marshal.ReadInt32(buf, i * 24 + 4), limit = (uint)Marshal.ReadInt32(buf, i * 24 + 12);
+                    uint max = BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(i * 24 + 4)), limit = BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(i * 24 + 12));
                     if (max > 0 && limit > 0 && limit < max * 0.8) return true;
                 }
                 return false;
             }
             catch { return false; }
-            finally { if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf); }
         }
     }
 
@@ -249,6 +248,15 @@ public static class Adaptive
     }
 }
 
+/// <summary>A one-to-many "something changed" signal. Wait gives a task that completes at the next Pulse(); take it BEFORE checking the condition and no change is ever missed.</summary>
+public sealed class WakeSignal
+{
+    TaskCompletionSource tcs = New();
+    static TaskCompletionSource New() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task Wait => Volatile.Read(ref tcs).Task;
+    public void Pulse() => Interlocked.Exchange(ref tcs, New()).TrySetResult();
+}
+
 /// <summary>One running transfer. The transfer loop calls Observe() with the bytes that really crossed the wire and reports how long it waited for the disk and for the network.
 /// Tuning is read at the start of every file / chunk batch; it never changes in the middle of a chunk.</summary>
 public sealed class AdaptiveSession : IDisposable
@@ -270,6 +278,8 @@ public sealed class AdaptiveSession : IDisposable
     /// <summary>Largest chunk this session may ever use: allocate buffers of this size once, then use Tuning.ChunkBytes per chunk.</summary>
     public int Capacity { get; }
     public TransferTuning Tuning => tuning;
+    /// <summary>Pulsed whenever Tuning changes (and by the chunked sender when a data stream dies). Parked workers wait on it instead of polling.</summary>
+    public WakeSignal StreamsChanged { get; } = new();
     /// <summary>Highest tier the network monitor allows (0..4). It only lowers the limit of Adaptive mode, exactly like the other conservative limits in Bounds(); a profile chosen by hand ignores it.</summary>
     public void SetNetworkCap(int maxTier) => netCap = Math.Clamp(maxTier, 0, 4);
     /// <summary>Median wire speed (bytes per second) of the last measured seconds of this session; 0 until two seconds were measured.</summary>
@@ -313,9 +323,10 @@ public sealed class AdaptiveSession : IDisposable
 
     double Median(int take)
     {
-        int n = Math.Min(nb, take); if (n == 0) return 0;
-        var a = new double[n]; for (int i = 0; i < n; i++) a[i] = buckets[(nb - 1 - i) % Window];
-        Array.Sort(a); return n % 2 == 1 ? a[n / 2] : (a[n / 2 - 1] + a[n / 2]) / 2;
+        int n = Math.Min(Math.Min(nb, take), Window); if (n == 0) return 0;
+        Span<double> a = stackalloc double[Window]; a = a.Slice(0, n);   // at most 8 values: on the stack, no allocation per evaluation
+        for (int i = 0; i < n; i++) a[i] = buckets[(nb - 1 - i) % Window];
+        a.Sort(); return n % 2 == 1 ? a[n / 2] : (a[n / 2 - 1] + a[n / 2]) / 2;
     }
 
     double Cv()
@@ -419,7 +430,7 @@ public sealed class AdaptiveSession : IDisposable
         // 3) fall fast, rise slowly
         bool immediate = hw.MemPressure;
         bool bad = immediate || hw.Cpu > 88 || congested || cv > 0.6 || hw.Throttled && tier > 2;
-        var (lo, hi) = Bounds(hw); floor = lo; ceiling = Math.Min(ceiling, hi); if (hi > ceiling) { }
+        var (lo, hi) = Bounds(hw); floor = lo; ceiling = Math.Min(ceiling, hi);
         if (tier > hi) { tier = hi; why = "Conservative settings for this PC right now"; Apply(hw, med, tech, diskFrac, netFrac, congested); return; }
         if (bad)
         {
@@ -447,6 +458,7 @@ public sealed class AdaptiveSession : IDisposable
     void Apply(Adaptive.HwState hw, double med, string tech, double diskFrac, double netFrac, bool congested)
     {
         tuning = Build(hw, med);
+        StreamsChanged.Pulse();   // parked sender workers wake at once instead of polling
         string cpu = hw.Cpu >= 0 ? $"CPU {hw.Cpu:0}%" : "CPU n/a";
         string t2 = $"{cpu}, free RAM {hw.AvailRam >> 20} MB, waiting on disk {diskFrac * 100:0}% / on network {netFrac * 100:0}%" + (tech.Length > 0 ? ", " + tech : "") + (hw.Throttled ? ", CPU held back by Windows" : "") + (hw.Saver ? ", battery saver on" : "");
         PublishStatus(hw, med, t2);

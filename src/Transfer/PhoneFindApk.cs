@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         PfApkNote.Text = "Works once, on this Wi-Fi, for 3 minutes. Both devices must be on the same Wi-Fi.";
         try
         {
-            var png = LogoQr.Png(srv.Url, 8);
+            var png = await LogoQr.PngAsync(srv.Url, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
             if (pfApk != srv) return;
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         PfApkNote.Text = AndroidApp.PageNote + "\n\n" + AndroidApp.InstallHelp;
         try
         {
-            var png = LogoQr.Png(AndroidApp.PageUrl, 8);
+            var png = await LogoQr.PngAsync(AndroidApp.PageUrl, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms);
             PfApkQr.Source = bi;

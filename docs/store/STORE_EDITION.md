@@ -46,3 +46,5 @@ Left-out tools are not shown in the tool list. No tool needs "Run as administrat
 
 Store edition updates come from the Microsoft Store, not GitHub. Trade-off: the Store reviews each release (slower, fewer surprises, no installer download
 inside the app, no SmartScreen), while the direct build updates the moment a signed release is published. The direct build keeps its own signature-checked updater.
+
+winget rule: every winget start checks `StoreEdition.MayRunWinget`, so nothing runs before the person agreed. Audit: `CERTIFICATION.md`.

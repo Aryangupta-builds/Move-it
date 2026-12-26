@@ -298,7 +298,7 @@ public static class AppMatcher
     static string? Run(string[] args, int ms, CancellationToken ct, out int exit)
     {
         exit = -1;
-        if (!StoreEdition.Allows(StoreFeature.WingetInstall)) return null;   // Store edition: winget is never started
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall) || !StoreEdition.MayRunWinget) return null;   // Store edition: not before the person agreed
         try
         {
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };

@@ -18,12 +18,14 @@ static std::wstring AppExe()
 {
     wchar_t path[32768];
     DWORD n = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), path, ARRAYSIZE(path));
+    if (n == 0 || n >= ARRAYSIZE(path)) return L"";   // path unknown or cut off: never fall back to a relative "MoveIt.exe"
     std::wstring dll(path, n);
     return dll.substr(0, dll.find_last_of(L'\\') + 1) + L"MoveIt.exe";
 }
 
 static void Start(const std::wstring& exe, std::wstring line)
 {
+    if (exe.empty()) return;
     STARTUPINFOW si{ sizeof(si) };
     PROCESS_INFORMATION pi{};
     if (CreateProcessW(exe.c_str(), &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))

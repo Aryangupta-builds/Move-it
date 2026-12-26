@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+﻿﻿using System.Diagnostics;
 using System.Text;
 
 namespace MoveIt;
@@ -19,11 +19,19 @@ internal static class ElevatedPs
     // Only AdminGate.Start (AdminGate.cs) starts this: every administrator step goes through that one door.
     public static string Encode(string script) => Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
-    // single-quoted PowerShell string; refuses control characters so a value can never end the string or the line
+    // single-quoted PowerShell string; refuses control characters so a value can never end the string or the line.
+    // PowerShell treats the curly single quotes (U+2018, U+2019, U+201A, U+201B) like the plain one, so a folder such as "O’Neil" would end the
+    // string early: every one of the four is doubled, the same way the plain quote is.
     public static string Q(string s)
     {
-        foreach (var c in s) if (char.IsControl(c)) throw new ArgumentException("Control character in a value for the elevated script.");
-        return "'" + s.Replace("'", "''") + "'";
+        var sb = new StringBuilder(s.Length + 2).Append('\'');
+        foreach (var c in s)
+        {
+            if (char.IsControl(c)) throw new ArgumentException("Control character in a value for the elevated script.");
+            sb.Append(c);
+            if (c is '\'' or '\u2018' or '\u2019' or '\u201A' or '\u201B') sb.Append(c);
+        }
+        return sb.Append('\'').ToString();
     }
 
     const string Prefix = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ";

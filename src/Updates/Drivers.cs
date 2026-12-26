@@ -97,7 +97,7 @@ ConvertTo-Json -InputObject @($o) -Compress
         string outFile = Path.Combine(dir, "result.json");   // output only: the script itself goes in the command line (ElevatedPs), never into a file in %TEMP%
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference='Stop'");
-        sb.AppendLine("$out='" + outFile.Replace("'", "''") + "'");
+        sb.AppendLine("$out=" + ElevatedPs.Q(outFile));
         sb.AppendLine("try {");
         sb.AppendLine("$ids=@(" + string.Join(",", good.Select(g => "'" + g + "'")) + ")");
         if (restorePoint) sb.AppendLine("try { Enable-ComputerRestore -Drive \"$env:SystemDrive\\\"; Checkpoint-Computer -Description 'Move It: before driver update' -RestorePointType MODIFY_SETTINGS } catch {}");

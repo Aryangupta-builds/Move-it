@@ -91,7 +91,7 @@ public sealed partial class MainWindow
             // QR code (white tile: scans in light and dark) with the words next to it
             try
             {
-                var qpng = LogoQr.Png(url, 8);
+                var qpng = await LogoQr.PngAsync(url, 8);
                 var qms = new InMemoryRandomAccessStream(); await qms.WriteAsync(qpng.AsBuffer()); qms.Seek(0);
                 var qbi = new BitmapImage(); await qbi.SetSourceAsync(qms);
                 Put(new Border { Width = 420, Height = 420, CornerRadius = new CornerRadius(36), Background = F(0xFFFFFFFF), BorderBrush = F(Pick(0x1F0E1120, 0x33FFFFFF)), BorderThickness = new Thickness(2),

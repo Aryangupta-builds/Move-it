@@ -87,6 +87,11 @@ public static class StoreEdition
     // Store edition: true once the person agreed (this run) that Move It may use winget. winget is not asked anything before that.
     public static bool WingetConsented { get; set; }
 
+    // The one rule every winget start goes through (certification: winget is never run before the person agreed). The direct build is not affected.
+    public static bool MayRunWinget => WingetMayRun(IsStore, WingetConsented);
+    /// pure (testable)
+    public static bool WingetMayRun(bool store, bool consented) => !store || consented;
+
     public static bool Allows(StoreFeature f) => Allows(f, IsStore);
     /// pure (testable): true when the edition can run at least a part of the operation
     public static bool Allows(StoreFeature f, bool store) => State(f, store) != FeatureState.NotSupported;

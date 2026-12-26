@@ -87,6 +87,7 @@ public sealed partial class MainWindow
 
     static async Task<string> RunWinget(CancellationToken ct, params string[] args)
     {
+        if (!StoreEdition.MayRunWinget) throw new InvalidOperationException("Windows Package Manager is used only after you agree. Open \"Auto updater for apps\" and press Continue.");
         var psi = new ProcessStartInfo(WingetExe()) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
@@ -325,6 +326,7 @@ public sealed partial class MainWindow
 
     static async Task<(bool Ok, string Message)> RunWingetHidden(string id, CancellationToken ct, Action<string, double?> report, bool install)
     {
+        if (!StoreEdition.MayRunWinget) return (false, "Windows Package Manager was not allowed yet.");
         // --accept-package-agreements is only passed after the user pressed "Continue" in EnsureWingetTerms
         string wlog = Path.Combine(Path.GetTempPath(), "moveit-winget-" + Guid.NewGuid().ToString("N") + ".log");   // winget's own log: its tail goes to update-log.txt when something goes wrong
         var psi = Winget.HiddenStart(WingetExe(), new[] { install ? "install" : "upgrade", "--id", id, "--exact", "--source", "winget", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements", "--log", wlog });
@@ -630,7 +632,7 @@ public sealed partial class MainWindow
                     if (!StoreEdition.IsStore && Regex.IsMatch(r.a.Id, @"^[A-Za-z0-9._+-]+$"))   // Store edition: no cmd window from here
                     {
                         var wBtn = new HyperlinkButton { Content = "Open winget in a window", Padding = new Thickness(0) };
-                        wBtn.Click += (_, _) => { try { Process.Start(new ProcessStartInfo("cmd.exe", "/k winget upgrade --id " + r.a.Id + " --exact --source winget") { UseShellExecute = true }); } catch { } };
+                        wBtn.Click += (_, _) => { if (!StoreEdition.MayRunWinget || !Winget.ValidId(r.a.Id)) return; try { Process.Start(new ProcessStartInfo("cmd.exe", "/k winget upgrade --id " + r.a.Id + " --exact --source winget") { UseShellExecute = true }); } catch { } };
                         links.Children.Add(wBtn);
                     }
                     failPanel.Children.Add(links); failPanel.Children.Add(box);

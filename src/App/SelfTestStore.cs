@@ -16,6 +16,7 @@ public static partial class SelfTest
             Need(!StoreEdition.NeedsAdmin(f, false, false) && !StoreEdition.NeedsAdmin(f, true, true), "administrator asked when not needed: " + f);
             Need(StoreEdition.Explain(f).Length > 40 && !StoreEdition.Explain(f).Contains("error", StringComparison.OrdinalIgnoreCase), "no friendly explanation for " + f);
         }
+        Need(!StoreEdition.WingetMayRun(true, false) && StoreEdition.WingetMayRun(true, true) && StoreEdition.WingetMayRun(false, false), "winget consent rule is wrong");
         // Phase 12: backup safety rules (a backup never copies a backup, a full drive stops the run)
         Need(BackupGuard.Check() == null, BackupGuard.Check() ?? "");
         // Phase 11: the Store edition has no APK file, so the official page is the source; the direct build with the file serves it from the laptop

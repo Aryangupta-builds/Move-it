@@ -23,8 +23,9 @@ public sealed partial class MainWindow
         autoTimer.Tick += async (_, _) => { autoTimer!.Interval = TimeSpan.FromMinutes(10); await AutoTick(false); await StoreUpdateTick(); };
         autoTimer.Start();
         // the first line of update-log.txt after every start: proves the scheduler runs and shows the settings it works with
-        string wg = WingetExe(); bool wgFound = wg == "winget" || File.Exists(wg);
-        UpdLog($"Move It started. Auto updates: apps={cfg.AutoAppsOn}, ask={cfg.AskUpdatesOn}, drivers={cfg.AutoDriversOn}, junk={cfg.AutoJunkOn}, paused={cfg.AutoPaused}, smart={cfg.AutoSmart}, days={cfg.AutoDays}, network={cfg.AutoNet}. winget: {wg} (looked up by name: {wgFound})");
+        // the settings text is read here (UI thread, no disk); the file lookup and the log write run on the thread pool so the first screen never waits for the disk
+        string settingsText = $"Move It started. Auto updates: apps={cfg.AutoAppsOn}, ask={cfg.AskUpdatesOn}, drivers={cfg.AutoDriversOn}, junk={cfg.AutoJunkOn}, paused={cfg.AutoPaused}, smart={cfg.AutoSmart}, days={cfg.AutoDays}, network={cfg.AutoNet}.";
+        _ = Task.Run(() => { try { string wg = WingetExe(); bool wgFound = wg == "winget" || File.Exists(wg); UpdLog($"{settingsText} winget: {wg} (looked up by name: {wgFound})"); } catch { } });
     }
 
     // the full path of winget when it is in the usual place (the App Installer alias), so it is found even when PATH of this process is short
@@ -214,6 +215,7 @@ public sealed partial class MainWindow
     // one app, no window, no questions. If winget needs a licence agreement or a prompt it simply fails and the app stays as it was.
     static async Task<bool> AutoWingetUpgrade(string id, CancellationToken ct)
     {
+        if (!StoreEdition.Allows(StoreFeature.AutoUpdates)) return false;   // Store edition: no background installs
         try
         {
             var psi = new ProcessStartInfo(WingetExe()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };

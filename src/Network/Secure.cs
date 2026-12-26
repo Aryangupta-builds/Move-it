@@ -15,12 +15,21 @@ public sealed class SecureStream : Stream
     const int MaxPlain = 64 * 1024, Tag = 16;
     readonly Stream inner; readonly AesGcm sendAes, recvAes;
     readonly SemaphoreSlim writeLock = new(1, 1);
-    ulong sendCtr, recvCtr; byte[] plain = Array.Empty<byte>(); int pos, len; readonly byte[] rh = new byte[4];   // record header, reused (Fill never runs twice at the same time)
+    ulong sendCtr, recvCtr; byte[]? plain; int pos, len; readonly byte[] rh = new byte[4];   // record header, reused (Fill never runs twice at the same time)
+    volatile bool reading; int disposedFlag;   // plain is rented from the pool on the first read and given back (wiped) in Dispose, never while a read is still using it
 
-    SecureStream(Stream inner, byte[] sendKey, byte[] recvKey) { this.inner = inner; sendAes = new AesGcm(sendKey, Tag); recvAes = new AesGcm(recvKey, Tag); }
+    SecureStream(Stream inner, byte[] sendKey, byte[] recvKey)
+    {
+        this.inner = inner; sendAes = new AesGcm(sendKey, Tag); recvAes = new AesGcm(recvKey, Tag);
+        CryptographicOperations.ZeroMemory(sendKey); CryptographicOperations.ZeroMemory(recvKey);   // AesGcm keeps its own copy: ours is wiped
+    }
 
-    static byte[] Derive(byte[] z, byte[] salt, string label, string code) =>
-        HKDF.DeriveKey(HashAlgorithmName.SHA256, z, 32, salt, System.Text.Encoding.UTF8.GetBytes("MoveIt1|" + label + "|" + code));
+    static byte[] Derive(byte[] z, byte[] salt, string label, string code)
+    {
+        var info = System.Text.Encoding.UTF8.GetBytes("MoveIt1|" + label + "|" + code);   // holds the pairing code: wiped after use
+        try { return HKDF.DeriveKey(HashAlgorithmName.SHA256, z, 32, salt, info); }
+        finally { CryptographicOperations.ZeroMemory(info); }
+    }
 
     static async Task<byte[]> ReadExact(Stream s, int n, CancellationToken ct) { var b = new byte[n]; await s.ReadExactlyAsync(b, ct); return b; }
 
@@ -45,7 +54,8 @@ public sealed class SecureStream : Stream
         var ns = await ReadExact(raw, 16, ct); var pl = await ReadExact(raw, 2, ct); int n = (pl[0] << 8) | pl[1];
         if (n < 60 || n > 200) throw new IOException("Bad secure handshake");
         var z = Agree(ecdh, await ReadExact(raw, n, ct)); var salt = nc.Concat(ns).ToArray();
-        return new SecureStream(raw, Derive(z, salt, "c2s", code), Derive(z, salt, "s2c", code));
+        try { return new SecureStream(raw, Derive(z, salt, "c2s", code), Derive(z, salt, "s2c", code)); }
+        finally { CryptographicOperations.ZeroMemory(z); }   // the shared secret is not kept once both keys exist
     }
 
     // Receiver side. A plain (older) sender is detected from its first 4 bytes and served unencrypted; secure == false then.
@@ -60,7 +70,8 @@ public sealed class SecureStream : Stream
         var ns = RandomNumberGenerator.GetBytes(16);
         await raw.WriteAsync(Hello(ns, ecdh.PublicKey.ExportSubjectPublicKeyInfo(), false), ct); await raw.FlushAsync(ct);
         var z = Agree(ecdh, cpub); var salt = nc.Concat(ns).ToArray();
-        return (new SecureStream(raw, Derive(z, salt, "s2c", code), Derive(z, salt, "c2s", code)), true);
+        try { return (new SecureStream(raw, Derive(z, salt, "s2c", code), Derive(z, salt, "c2s", code)), true); }
+        finally { CryptographicOperations.ZeroMemory(z); }
     }
 
     static void Nonce(Span<byte> n, ulong ctr) { n.Clear(); BinaryPrimitives.WriteUInt64BigEndian(n[4..], ctr); }
@@ -69,7 +80,7 @@ public sealed class SecureStream : Stream
     void OpenRecord(byte[] rec, int n, byte[] aad)
     {
         Span<byte> nonce = stackalloc byte[12]; Nonce(nonce, recvCtr);
-        recvAes.Decrypt(nonce, rec.AsSpan(0, n - Tag), rec.AsSpan(n - Tag, Tag), plain.AsSpan(0, n - Tag), aad);
+        recvAes.Decrypt(nonce, rec.AsSpan(0, n - Tag), rec.AsSpan(n - Tag, Tag), plain!.AsSpan(0, n - Tag), aad);
     }
 
     void SealRecord(ReadOnlySpan<byte> src, byte[] frame, int k)
@@ -88,7 +99,7 @@ public sealed class SecureStream : Stream
         try
         {
             await inner.ReadExactlyAsync(ct2.AsMemory(0, n), ct);
-            if (plain.Length < n - Tag) plain = new byte[MaxPlain];
+            if (plain == null) { ObjectDisposedException.ThrowIf(Volatile.Read(ref disposedFlag) != 0, this); plain = System.Buffers.ArrayPool<byte>.Shared.Rent(MaxPlain); }   // one 64 KB buffer per stream, from the pool
             try { OpenRecord(ct2, n, h); }
             catch (CryptographicException ex) { throw new IOException("Secure channel error: wrong pairing code or data was changed", ex); }
         }
@@ -98,8 +109,14 @@ public sealed class SecureStream : Stream
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
     {
-        while (pos >= len) { if (!await Fill(ct)) return 0; }
-        int k = Math.Min(buffer.Length, len - pos); plain.AsMemory(pos, k).CopyTo(buffer); pos += k; return k;
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposedFlag) != 0, this);
+        reading = true;
+        try
+        {
+            while (pos >= len) { if (!await Fill(ct)) return 0; }
+            int k = Math.Min(buffer.Length, len - pos); plain!.AsMemory(pos, k).CopyTo(buffer); pos += k; return k;
+        }
+        finally { reading = false; }
     }
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
@@ -120,7 +137,7 @@ public sealed class SecureStream : Stream
                 off += k;
             }
         }
-        finally { writeLock.Release(); }
+        finally { try { writeLock.Release(); } catch (ObjectDisposedException) { } }   // the stream was disposed while this write was running: the write itself already failed
     }
 
     public override int Read(byte[] b, int o, int c) => ReadAsync(b.AsMemory(o, c)).AsTask().GetAwaiter().GetResult();
@@ -131,7 +148,16 @@ public sealed class SecureStream : Stream
     public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
     public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException();
     public override void SetLength(long v) => throw new NotSupportedException();
-    protected override void Dispose(bool d) { if (d) { sendAes.Dispose(); recvAes.Dispose(); } base.Dispose(d); }
+    protected override void Dispose(bool d)
+    {
+        if (d && Interlocked.Exchange(ref disposedFlag, 1) == 0)
+        {
+            sendAes.Dispose(); recvAes.Dispose(); writeLock.Dispose();
+            var p = plain;
+            if (p != null && !reading) { plain = null; pos = len = 0; System.Buffers.ArrayPool<byte>.Shared.Return(p, clearArray: true); }   // wiped: it held file data. If a read is still running, the GC owns it instead (never returned while in use)
+        }
+        base.Dispose(d);
+    }
 }
 
 // Plain stream that first hands back bytes already read (used to detect older senders).

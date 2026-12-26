@@ -112,6 +112,7 @@ public static class GpuApps
     // Returns (true, "") when the official installer was downloaded and started. (false, reason) means: open the official page instead.
     public static async Task<(bool Ok, string Msg)> InstallAsync(GpuApp a, CancellationToken ct)
     {
+        if (!StoreEdition.Allows(StoreFeature.DriverInstall)) return (false, StoreEdition.Explain(StoreFeature.DriverInstall));
         if (a.WingetId.Length == 0) return (false, "This maker has no automatic installer. The official page opens instead.");
         try
         {

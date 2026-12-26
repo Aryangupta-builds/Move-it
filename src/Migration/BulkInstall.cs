@@ -235,6 +235,7 @@ public static class BulkEngine
     {
         try
         {
+            if (!StoreEdition.MayRunWinget) return int.MinValue;   // Store edition: not before the person agreed
             var psi = Winget.HiddenStart("winget", args);   // the one launch policy: hidden, no shell, never interactive mode
             using var p = Process.Start(psi); if (p == null) return int.MinValue;
             p.StandardInput.Close();

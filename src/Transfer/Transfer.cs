@@ -161,13 +161,21 @@ public static class Net
     static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
 
+    // Windows treats CON, NUL, COM1 ... as devices whatever follows the FIRST dot ("CON.tar.gz" too), also COM¹ ² ³ / LPT¹ ² ³ and CONIN$ / CONOUT$.
+    public static bool IsReservedName(string t)
+    {
+        int dot = t.IndexOf('.'); var b = (dot < 0 ? t : t[..dot]).TrimEnd(' ');
+        if (Reserved.Contains(b) || b.Equals("CONIN$", StringComparison.OrdinalIgnoreCase) || b.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase)) return true;
+        return b.Length == 4 && (b.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || b.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) && b[3] is '\u00B9' or '\u00B2' or '\u00B3';
+    }
+
     // Makes one path segment safe on Windows: bad chars, reserved names, trailing dots, absurd length.
     public static string CleanSegment(string p)
     {
         var bad = Path.GetInvalidFileNameChars();
         var t = new string(p.Select(ch => bad.Contains(ch) || ch < 32 ? '_' : ch).ToArray()).Trim().TrimEnd('.', ' ');
         if (t.Length == 0) t = "file";
-        if (Reserved.Contains(Path.GetFileNameWithoutExtension(t))) t = "_" + t;
+        if (IsReservedName(t)) t = "_" + t;
         if (t.Length > 150)
         {
             var ext = Path.GetExtension(t); if (ext.Length > 20) ext = ext[..20];
@@ -333,6 +341,20 @@ public class Receiver
     // true only for a path strictly inside root ("C:\x" does not contain "C:\xy"), same rule as FolderSync
     static bool Inside(string root, string p) => Path.GetFullPath(p).StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
+    // true when a folder between root and p (or p itself) is a symbolic link or a junction: a file would then land outside the save folder.
+    // Only real links count (LinkTarget), not cloud placeholders (OneDrive) which are other kinds of reparse points. Unreadable = refuse.
+    static bool CrossesLink(string root, string p)
+    {
+        try
+        {
+            var r = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+            for (var d = Path.GetDirectoryName(Path.GetFullPath(p)); d != null && d.Length > r.Length; d = Path.GetDirectoryName(d))
+                if (Directory.Exists(d) && new DirectoryInfo(d).LinkTarget != null) return true;
+            return new FileInfo(p).LinkTarget != null;
+        }
+        catch { return true; }
+    }
+
     string Safe(string rel, bool exact = false, string? root = null, List<string>? claims = null)
     {
         bool placed = false; var pl = Plan;
@@ -342,7 +364,7 @@ public class Receiver
         if (parts.Length == 0) parts = new[] { "file" };
         var b = Path.GetFullPath(root ?? dest);
         var p = Path.GetFullPath(Path.Combine(new[] { b }.Concat(parts).ToArray()));
-        if (!Inside(b, p) || (placed && OsGuard.WhyProtected(p) != null)) throw new InvalidOperationException("Bad path");   // a chosen place can never be Windows itself
+        if (!Inside(b, p) || CrossesLink(b, p) || (placed && OsGuard.WhyProtected(p) != null)) throw new InvalidOperationException("Bad path");   // a chosen place can never be Windows itself; a link inside the save folder is never followed
         if (exact) return p;
         lock (claimed)   // two senders with the same file name: each gets its own name ("a.txt", "a (1).txt"), nothing is overwritten
         {
@@ -363,7 +385,7 @@ public class Receiver
         if (parts.Length == 0) throw new InvalidOperationException("Bad path");
         var b = Path.GetFullPath(root ?? dest);
         var p = Path.GetFullPath(Path.Combine(new[] { b }.Concat(parts).ToArray()));
-        if (!Inside(b, p) || (placed && OsGuard.WhyProtected(p) != null)) throw new InvalidOperationException("Bad path");
+        if (!Inside(b, p) || CrossesLink(b, p) || (placed && OsGuard.WhyProtected(p) != null)) throw new InvalidOperationException("Bad path");
         return p;
     }
 
@@ -824,7 +846,7 @@ public static class Sender
         var rows = AppInventory.Read(includeSystemComponents: true).Select(AppInventory.Line).ToList();
         var txt = Path.Combine(tmp, "installed_apps.txt"); File.WriteAllLines(txt, rows); res.Add(txt);
         var js = Path.Combine(tmp, "apps.json");
-        try   // only reads the app list; the Store edition exports it too, so a direct-download laptop can reinstall
+        if (StoreEdition.MayRunWinget) try   // only reads the app list. Store edition: winget only after the person agreed (asked in Send_Click); without it the plain text list is still sent
         {
             var psi = new ProcessStartInfo("winget", $"export -o \"{js}\" --include-versions --accept-source-agreements") { CreateNoWindow = true, UseShellExecute = false };
             using var pr = Process.Start(psi)!;
