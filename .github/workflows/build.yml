@@ -422,15 +422,16 @@ jobs:
         shell: pwsh
         run: ./tools/build_shellext.ps1
       # gated but unpackaged, so the exe can be started by CI: proves the STORE_BUILD code paths compile and run
+      # StoreFrameworkDependent=false: an unpackaged copy cannot use the Store-installed Windows App Runtime (it would wait on an install dialog), so it is bundled here only
       - name: Publish the Store edition (gated, unpackaged test copy)
         shell: pwsh
         run: |
           $proj = (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName
-          dotnet publish $proj -c Release -r win-x64 -p:Platform=x64 -p:StoreBuild=true -p:WindowsPackageType=None --self-contained true -o publish-store -bl:msbuild-store.binlog
+          dotnet publish $proj -c Release -r win-x64 -p:Platform=x64 -p:StoreBuild=true -p:StoreFrameworkDependent=false -p:WindowsPackageType=None --self-contained true -o publish-store -bl:msbuild-store.binlog
           if ($LASTEXITCODE -ne 0) {
             Write-Host '::warning::dotnet publish failed, trying Visual Studio MSBuild'
             $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-            & $vs $proj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:StoreBuild=true /p:WindowsPackageType=None /p:PublishDir="$PWD\publish-store\" /bl:msbuild-store-vs.binlog /v:m
+            & $vs $proj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:StoreBuild=true /p:StoreFrameworkDependent=false /p:WindowsPackageType=None /p:PublishDir="$PWD\publish-store\" /bl:msbuild-store-vs.binlog /v:m
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - name: The Store edition ships the phone app, like the installer (releases)
