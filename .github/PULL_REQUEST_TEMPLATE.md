@@ -5,4 +5,3 @@
 - [ ] No secrets, real names, e-mails or private logs (synthetic data only)
 - [ ] Chat security rules and the wire protocol are unchanged
 - [ ] Store-incompatible behavior is behind `StoreEdition`
-- [ ] `CHANGELOG.md` updated if a user would notice

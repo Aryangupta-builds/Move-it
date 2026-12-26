@@ -136,7 +136,7 @@ public sealed partial class MainWindow
                 t.Toggled += async (_, _) =>
                 {
                     if (reverting) return;
-                    if (t.IsOn && !await AdminReady(StoreFeature.AutoUpdates)) { reverting = true; t.IsOn = false; reverting = false; return; }
+                    if (t.IsOn && !(await AdminReady(StoreFeature.AutoUpdates) && (!header.Contains("apps") || await WingetConsent(remember: true)))) { reverting = true; t.IsOn = false; reverting = false; return; }
                     set(t.IsOn); SaveSettings(); RefreshAutoSummary();
                 };
                 inner.Children.Add(t);

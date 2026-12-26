@@ -106,7 +106,7 @@ public sealed partial class MainWindow
 
     async Task<bool> EnsureWingetTerms()
     {
-        if (StoreEdition.IsStore && !await WingetConsent()) return false;   // Store edition: winget is asked about only after this agreement
+        if (!await WingetConsent()) return false;   // winget is asked about only after this agreement
         if (wingetTermsOk) return true;
         if (!await AskOnToolPage("Install apps and updates with winget?", "winget will download and install apps and updates from its official source. By continuing you accept the package licence terms shown by each publisher. Windows may ask for permission during an install. Continue?", "Continue", "Cancel")) return false;
         wingetTermsOk = true; return true;
@@ -629,7 +629,7 @@ public sealed partial class MainWindow
                     var cBtn = new HyperlinkButton { Content = "Copy details", Padding = new Thickness(0) };
                     cBtn.Click += (_, _) => { try { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(details); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); cBtn.Content = "Copied"; } catch { } };
                     links.Children.Add(dBtn); links.Children.Add(cBtn);
-                    if (!StoreEdition.IsStore && Regex.IsMatch(r.a.Id, @"^[A-Za-z0-9._+-]+$"))   // Store edition: no cmd window from here
+                    if (Regex.IsMatch(r.a.Id, @"^[A-Za-z0-9._+-]+$"))   // same in both editions: a visible window the person opens himself
                     {
                         var wBtn = new HyperlinkButton { Content = "Open winget in a window", Padding = new Thickness(0) };
                         wBtn.Click += (_, _) => { if (!StoreEdition.MayRunWinget || !Winget.ValidId(r.a.Id)) return; try { Process.Start(new ProcessStartInfo("cmd.exe", "/k winget upgrade --id " + r.a.Id + " --exact --source winget") { UseShellExecute = true }); } catch { } };

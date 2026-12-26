@@ -22,7 +22,7 @@
 - [ ] Android install, then update over it
 
 ## Cut the release
-1. Date the `## [2.0.0]` section in `CHANGELOG.md`; merge; wait for a green branch build.
+1. Merge; wait for a green branch build.
 2. `git tag v2.0.0 && git push origin v2.0.0`
 3. Check the release assets and `.sha256` files; record WACK in `docs/store/WACK_RESULTS.md`.
 4. Store: follow `docs/store/SUBMISSION_CHECKLIST.md`.

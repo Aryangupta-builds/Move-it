@@ -1,6 +1,6 @@
 # One-click bulk app install
 
-Entry points: "Install and restore apps" (the old laptop's apps and, in the Setup edition, "Popular apps") and the Android app match.
+Entry points: "Install and restore apps" (the old laptop's apps and "Popular apps", in both editions) and the Android app match.
 
 ## Flow
 1. Tick apps, press Install.
@@ -14,22 +14,22 @@ Entry points: "Install and restore apps" (the old laptop's apps and, in the Setu
 |---|---|
 | `src/Migration/BulkInstall.cs` | queue, duplicate removal, winget arguments, state words and counters, exit codes, verification, retry decision, elevated batch |
 | `src/Migration/BulkInstallUi.cs` | edition gate, consent, progress, summary, retry |
-| `src/Migration/BulkCatalog.cs` | the ONE catalog ("Popular apps") and its edition gate |
+| `src/Migration/BulkCatalog.cs` | the ONE catalog ("Popular apps"), the same in both editions |
 | `src/Migration/AppsRestore.cs` (`Winget`) | the one winget launch policy (`HiddenStart`) |
 | `src/App/SelfTestBulk.cs` | checks of the pure rules (`MoveIt.exe --selftest`) |
 
 ## Which edition shows what
 | | Setup edition | Microsoft Store edition |
 |---|---|---|
-| "Popular apps" list | shown | **not shown**, and `BulkCatalog.All` is empty there |
-| Install from the Popular apps list | yes | **refused** by `BulkInstallFlow` (`BulkPlan.AllowedInEdition`), whichever screen asks |
+| "Popular apps" list | shown | shown (same list, same code) |
+| Install from the Popular apps list | yes | yes, after the winget agreement (`WingetConsent`) |
 | Install the old laptop's apps (its apps.json) | yes | yes, after the winget agreement. "Find in Store" rows are also offered |
-| One administrator prompt for the list | yes (account in Administrators) | no: Move It never elevates itself |
+| One administrator prompt for the list | yes (account in Administrators) | yes, the same `AdminOp.BulkInstall` |
 | App updater (winget) | hidden, silent | hidden, silent (the same code). No window per app |
 
-The gate is one function (`StoreEdition.CatalogShown`). Every screen reads the list through `BulkCatalog.All`, and the install flow checks every job again, so hiding a button is not the only protection.
+There is no edition gate any more: every screen reads `BulkCatalog.All`, which is the whole table in both editions. Nothing is ticked for the person, nothing installs before the winget agreement, and the list is the person's own choice.
 
-Why: Microsoft Store policy 10.2.3 (read on Microsoft's current policy page) says a product must not offer to install secondary software that is not developed by the publisher and does not enhance the product. A list of other makers' apps fits that wording. The old laptop's apps are the thing the migration moves, so they stay; whether certification agrees is not known. Policy 10.2.4 asks to disclose a dependency on other software at the start of the Store description (winget / App Installer). Certification is not guaranteed. To show the list in the Store edition the product owner must change `CatalogShown` and accept the risk.
+**Certification note (not verified):** Microsoft Store policy 10.2.3 restricts offering secondary software that the publisher did not develop and that does not enhance the product, and 10.2.4 asks to disclose a dependency on other software in the Store description. The list is shown in both editions on the owner's instruction (one feature set). If certification rejects it, the fix is to remove the list from BOTH editions, not to hide it in one.
 
 ## Duplicates
 A package is identified by its source and package id (case ignored), never by its display name. `BulkPlan.RemoveDuplicates` keeps the first one. The Popular apps list leaves out ids that are already in the old laptop's list. Two packages with similar names stay two packages.

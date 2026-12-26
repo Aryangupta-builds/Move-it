@@ -11,19 +11,19 @@ public static partial class SelfTest
         foreach (var f in Enum.GetValues<StoreFeature>())
         {
             Need(StoreEdition.Allows(f, false), "direct build lost " + f);
-            Need(StoreEdition.Allows(f, true) == (f is StoreFeature.AppScan or StoreFeature.AppUpdater or StoreFeature.WingetInstall or StoreFeature.DiskInfo or StoreFeature.DiskChange or StoreFeature.Hibernation or StoreFeature.GlobalLink or StoreFeature.StoreSelfUpdate or StoreFeature.AndroidApp or StoreFeature.ExplorerShare or StoreFeature.ExplorerSend or StoreFeature.ExplorerOrganize or StoreFeature.FirewallRule or StoreFeature.DriverScan), "wrong Store gate for " + f);
+            // only the two update channels differ: each edition is updated by exactly one mechanism (GitHub updater or Microsoft Store); every other feature is in both editions
+            Need(StoreEdition.Allows(f, true) == (f != StoreFeature.GitHubUpdater), "wrong Store gate for " + f);
             Need(StoreEdition.State(f, false) != FeatureState.NotSupported, "direct state missing for " + f);
             Need(!StoreEdition.NeedsAdmin(f, false, false) && !StoreEdition.NeedsAdmin(f, true, true), "administrator asked when not needed: " + f);
             Need(StoreEdition.Explain(f).Length > 40 && !StoreEdition.Explain(f).Contains("error", StringComparison.OrdinalIgnoreCase), "no friendly explanation for " + f);
         }
-        Need(!StoreEdition.WingetMayRun(true, false) && StoreEdition.WingetMayRun(true, true) && StoreEdition.WingetMayRun(false, false), "winget consent rule is wrong");
+        Need(!StoreEdition.WingetMayRun(false) && StoreEdition.WingetMayRun(true), "winget consent rule is wrong");
         // Phase 12: backup safety rules (a backup never copies a backup, a full drive stops the run)
         Need(BackupGuard.Check() == null, BackupGuard.Check() ?? "");
         // Phase 11: the Store edition has no APK file, so the official page is the source; the direct build with the file serves it from the laptop
-        Need(AndroidApp.Pick(true, true) == AndroidApp.Source.OfficialPage && AndroidApp.Pick(true, false) == AndroidApp.Source.OfficialPage, "the Store edition must always use the official page");
-        Need(AndroidApp.Pick(false, true) == AndroidApp.Source.LaptopFile && AndroidApp.Pick(false, false) == AndroidApp.Source.OfficialPage, "the direct build source is wrong");
+        Need(AndroidApp.Pick(true) == AndroidApp.Source.LaptopFile && AndroidApp.Pick(false) == AndroidApp.Source.OfficialPage, "the phone app source is wrong (it must be the same in every edition)");
         Need(!AndroidApp.ChoiceText(AndroidApp.Source.OfficialPage).Contains("no internet", StringComparison.OrdinalIgnoreCase), "the page route must not promise \"no internet\"");
-        Need(StoreEdition.State(StoreFeature.AndroidApp, true) == FeatureState.Partial && StoreEdition.State(StoreFeature.AndroidApp, false) == FeatureState.Full, "Android app gate is wrong");
+        Need(StoreEdition.State(StoreFeature.AndroidApp, true) == FeatureState.Full && StoreEdition.State(StoreFeature.AndroidApp, false) == FeatureState.Full, "Android app gate is wrong");
         // Phase 10: Explorer integration. Share and Organize work fully in both editions; "Send to" is partial in the Store edition (Share target + menu entry) and says so.
         Need(StoreEdition.State(StoreFeature.ExplorerShare, true) == FeatureState.Full && StoreEdition.State(StoreFeature.ExplorerOrganize, true) == FeatureState.Full, "Store Explorer menu gate is wrong");
         Need(StoreEdition.State(StoreFeature.ExplorerSend, true) == FeatureState.Partial && StoreEdition.State(StoreFeature.ExplorerSend, false) == FeatureState.Full, "Send to gate is wrong");

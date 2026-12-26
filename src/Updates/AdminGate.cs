@@ -25,10 +25,10 @@ public enum AdminOp
     FirewallRemove,   // remove Move It's own rules
     DiskShrink,       // resize ONE partition (smaller)
     DiskNewDrive,     // shrink or use free space, create ONE partition, format it
-    BulkInstall,      // one batch of winget installs (direct build only)
-    DriverInstall,    // Windows Update driver install (direct build only)
-    DriverRestore,    // put a saved driver back (direct build only)
-    DriverCleanup,    // remove old driver copies (direct build only)
+    BulkInstall,      // one batch of winget installs
+    DriverInstall,    // Windows Update driver install
+    DriverRestore,    // put a saved driver back
+    DriverCleanup,    // remove old driver copies
 }
 
 internal sealed record AdminOpInfo(StoreFeature Feature, string[] Must, string[] MustNot, string? Program, string[] Args);

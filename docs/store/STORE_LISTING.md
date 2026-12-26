@@ -25,8 +25,8 @@ Full policy: <PRIVACY_POLICY_URL> (the page `website/privacy.html` once the site
 PC tools: update your apps with winget, check drivers and open the official sources, see and change disks and drives, hibernation and the Move It firewall
 rule, and share from the File Explorer right-click menu.
 
-Not in the Store edition (available in the direct download from <WEBSITE_URL>): driver installs, automatic app and driver updates in the background, the
-"Popular apps" install list, the phone app inside the package, a "Send to" submenu item and the uninstall feedback form.
+Same features as the direct download from <WEBSITE_URL>. The only differences are packaging: Move It updates through the Microsoft Store, and the uninstall feedback form is part of the direct installer only.
+Things that need your permission (installing apps or drivers, automatic updates) ask first. Dependency disclosure for the description: winget (Windows Package Manager) is used only after you agree.
 
 ## Feature list (bullets for the listing)
 - Send files and folders between PCs and phones on your network
@@ -65,7 +65,7 @@ The app is a desktop (full-trust) WinUI 3 program. `runFullTrust` is needed to r
 `privateNetworkClientServer` is needed to talk to the person's other devices on the local network (ports 50507 and 50621 and a local web share).
 `internetClient` is used by "Share globally", winget and the Store update check.
 - "Share globally" starts `cloudflared.exe`, which ships inside the package. Nothing is downloaded, and it starts only when its SHA-256 matches the pinned value.
-- App updating and reinstalling the old PC's apps use winget, only after the person agrees. No "Popular apps" list is offered.
+- App updating and reinstalling the old PC's apps use winget, only after the person agrees. The "Popular apps" list is offered too; nothing installs until the person ticks apps and agrees to winget (disclosure of the App Installer / winget dependency belongs at the start of the Store description).
 - Drive changes, hibernation and the firewall rule: preview, button press, then one Windows administrator question. Windows PowerShell or powercfg does the step.
   No helper or service stays installed. Drivers are never installed.
 - No registry writes for startup or menus: a StartupTask (off until switched on) and a manifest context menu are used.
@@ -73,4 +73,4 @@ The app is a desktop (full-trust) WinUI 3 program. `runFullTrust` is needed to r
 ## Screenshots (REAL ones are still to be made: not faked here)
 Required sizes: 1366x768 and 1920x1080 (PNG). Use demo data only: invented device names ("Demo PC", "Demo Phone"), invented files (`Holiday.jpg`), no real names,
 paths or IDs. Shot list: 1 home with the three flows, 2 phone to PC send, 3 PC to PC move, 4 cleanup result, 5 backup / folder sync.
-Take them from the Store edition so that the left-out tools show their "Not in the Store edition" wording. Save to `docs/store/screenshots/` and list them here.
+Take them from the Store edition. Save to `docs/store/screenshots/` and list them here.

@@ -14,7 +14,7 @@ public sealed record CatalogApp(string Group, string Name, string Id, bool Refus
 
 public static class BulkCatalog
 {
-    // the raw table. Use All (below) to show or install: it is empty in the Store edition.
+    // the raw table. Use All (below) to show or install: the same list in every edition.
     public static readonly CatalogApp[] Entries =
     {
         new("Browsers", "Google Chrome", "Google.Chrome"),
@@ -42,11 +42,8 @@ public static class BulkCatalog
         new("Games", "Steam", "Valve.Steam"),
     };
 
-    /// pure (testable): what an edition may offer. The Store edition gets nothing (policy 10.2.3), whatever view or command asks.
-    public static IReadOnlyList<CatalogApp> For(bool store) => StoreEdition.CatalogShown(store) ? Entries : Array.Empty<CatalogApp>();
-
-    /// the list every screen must use: the Popular apps of THIS edition
-    public static IReadOnlyList<CatalogApp> All => For(StoreEdition.IsStore);
+    /// the list every screen uses: the Popular apps. One list for the Setup and the Microsoft Store edition (no edition gate). Installing from it still needs the winget agreement.
+    public static IReadOnlyList<CatalogApp> All => Entries;
 
     /// Needs the raw table: an installer's elevation data is needed for any job, whatever offered it.
     public static CatalogApp? Find(string id) => Entries.FirstOrDefault(a => a.Id.Equals(id, StringComparison.OrdinalIgnoreCase));

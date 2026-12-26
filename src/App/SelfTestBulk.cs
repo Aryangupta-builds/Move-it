@@ -35,7 +35,7 @@ public static partial class SelfTest
         var fit = BulkEngine.FitBatch(many, BulkMode.Silent);
         if (fit.Count == 0 || fit.Count > 120 || !ElevatedPs.Fits(BulkEngine.Script(fit, BulkMode.Silent, "MoveIt-bulk-00000000000000000000000000000000"))) return "the elevated batch does not fit one command line";
         if (fit.Count < many.Count && ElevatedPs.Fits(BulkEngine.Script(many.Take(fit.Count + 1).ToList(), BulkMode.Silent, "MoveIt-bulk-00000000000000000000000000000000")) && fit.Count < 120) return "the elevated batch is smaller than it needs to be";
-        if (StoreEdition.CatalogShown(true) || !StoreEdition.CatalogShown(false)) return "the Store edition must not show the Popular apps list";
+        if (BulkCatalog.All.Count != BulkCatalog.Entries.Length || BulkCatalog.All.Count == 0) return "the Popular apps list must be the same, and not empty, in every edition";
         return null;
     }
 
@@ -46,11 +46,10 @@ public static partial class SelfTest
         var restoreJob = new BulkJob { Id = "Git.Git", Name = "Git" };
         var catalogJob = new BulkJob { Id = "Mozilla.Firefox", Name = "Firefox", FromCatalog = true };
 
-        // BEHAVIOURAL: the Store edition offers and installs no catalog app; the old laptop's apps and the Setup edition keep working
-        if (BulkCatalog.For(true).Count != 0 || BulkCatalog.For(false).Count != BulkCatalog.Entries.Length || BulkCatalog.Entries.Length == 0) return "the Popular apps list is not gated by edition";
-        if (BulkPlan.AllowedInEdition(catalogJob, true) || !BulkPlan.AllowedInEdition(restoreJob, true) || !BulkPlan.AllowedInEdition(catalogJob, false)) return "the Store edition gate lets a catalog app through or blocks the old laptop's apps";
+        // BEHAVIOURAL: the Popular apps list is the same in both editions (no edition gate); the old laptop's apps are not catalog jobs
+        if (restoreJob.FromCatalog || !catalogJob.FromCatalog) return "a job does not say where it came from";
         if (!BulkCatalog.Entries[0].ToJob().FromCatalog) return "a catalog job does not say where it came from";
-        if (!StoreEdition.Allows(StoreFeature.WingetInstall, true) || StoreEdition.Allows(StoreFeature.BulkElevation, true) || StoreEdition.Allows(StoreFeature.DriverInstall, true)) return "the Store edition entry points are wrong";
+        if (!StoreEdition.Allows(StoreFeature.WingetInstall, true) || !StoreEdition.Allows(StoreFeature.BulkElevation, true) || !StoreEdition.Allows(StoreFeature.DriverInstall, true)) return "the Store edition entry points are wrong";
         if (!StoreEdition.Allows(StoreFeature.BulkElevation, false) || StoreEdition.State(StoreFeature.AppUpdater, false) != FeatureState.Full) return "the Setup edition lost a capability";
 
         // BEHAVIOURAL: one package once, by package id (never by display name)

@@ -14,7 +14,7 @@ public enum StoreFeature
     DiskChange,       // disk shrink / new drive: the person confirms a preview, then Windows asks for administrator permission once (Phase 7, DiskRun.cs)
     Hibernation,      // hibernation file on / off: read natively, changed by Windows' own powercfg after a preview, behind the Windows administrator question (Phase 8, Hibernation.cs)
     FirewallRule,     // Windows Firewall rule: read natively, added / removed by Windows' own firewall commands after a preview, behind the Windows administrator question (Phase 9, FirewallRun.cs)
-    AndroidApp,       // getting the phone app onto a phone: direct = served from this laptop; Store = QR code of the official download page, the phone downloads and installs it itself (Phase 11, AndroidApp.cs)
+    AndroidApp,       // getting the phone app onto a phone: served from this laptop by a one-time link in both editions; the phone downloads and installs it itself (AndroidApp.cs)
     ExplorerShare,    // File Explorer right-click "Share with MOVE IT > Locally / Globally". Direct: installer (registry). Store: manifest + shellext/MoveItMenu.dll (Phase 10)
     ExplorerSend,     // "Send to > Move It" (files to a laptop or phone). Direct: Send to shortcut. Store: Windows Share target + "Send to a device" in the right-click menu; no real Send to shortcut (Phase 10)
     ExplorerOrganize, // File Explorer right-click "Organize this folder": opens the Folder Organizer on that folder, nothing moves until the person previews and presses Sort now (Phase 10)
@@ -47,50 +47,39 @@ public static class StoreEdition
         [StoreFeature.AppScan]       = (FeatureState.Full,            FeatureState.Full),
         [StoreFeature.WingetInstall] = (FeatureState.Full,            FeatureState.NeedsPermission),
         [StoreFeature.AppUpdater]    = (FeatureState.Full,            FeatureState.NeedsPermission),
-        [StoreFeature.AutoUpdates]   = (FeatureState.Full,            FeatureState.NotSupported),
+        [StoreFeature.AutoUpdates]   = (FeatureState.Full,            FeatureState.NeedsPermission),   // Store: the person agrees to winget once (remembered); nothing runs before that
         [StoreFeature.DriverScan]    = (FeatureState.Full,            FeatureState.Full),   // Store: native SetupAPI list + direct Windows Update search (DriverInventory.cs, DriverWuaNative.cs), no PowerShell
-        [StoreFeature.DriverInstall] = (FeatureState.NeedsPermission, FeatureState.NotSupported),
+        [StoreFeature.DriverInstall] = (FeatureState.NeedsPermission, FeatureState.NeedsPermission),   // Windows Update installs; the Windows administrator question comes first
         [StoreFeature.DiskInfo]      = (FeatureState.Full,            FeatureState.Full),
         [StoreFeature.DiskChange]    = (FeatureState.NeedsPermission, FeatureState.NeedsPermission),   // Phase 7: native disk list (DiskInventory.cs), then shrink / new drive behind a preview, a backup box and the Windows administrator question. Set the Store state back to NotSupported if certification objects
         [StoreFeature.Hibernation]   = (FeatureState.NeedsPermission, FeatureState.NeedsPermission),   // Phase 8: native state read, one fixed powercfg command line as administrator, result read back. Set the Store state back to NotSupported if certification objects
         [StoreFeature.FirewallRule]  = (FeatureState.NeedsPermission, FeatureState.NeedsPermission),
-        [StoreFeature.AndroidApp]    = (FeatureState.Full,            FeatureState.Partial),   // Store: no APK inside the package, no laptop-served download; the official page does it
+        [StoreFeature.AndroidApp]    = (FeatureState.Full,            FeatureState.Full),      // the APK ships in both packages and is served from this laptop
         [StoreFeature.ExplorerShare] = (FeatureState.Full,            FeatureState.Full),      // Phase 10: Store menu is declared in the manifest, no registry write
         [StoreFeature.ExplorerSend]  = (FeatureState.Full,            FeatureState.Partial),   // Store: Share target + menu entry, but no "Send to" submenu item (a packaged app cannot add the shortcut)
         [StoreFeature.ExplorerOrganize] = (FeatureState.Full,         FeatureState.Full),
         [StoreFeature.GlobalLink]    = (FeatureState.Full,            FeatureState.Full),
         [StoreFeature.StoreSelfUpdate] = (FeatureState.Full,          FeatureState.Full),   // Phase 14 (StoreSelfUpdate.cs). In the direct build the code answers "Unsupported" and the GitHub updater is used
         [StoreFeature.GitHubUpdater] = (FeatureState.Full,            FeatureState.NotSupported),
-        [StoreFeature.BulkElevation] = (FeatureState.NeedsPermission, FeatureState.NotSupported),
+        [StoreFeature.BulkElevation] = (FeatureState.NeedsPermission, FeatureState.NeedsPermission),   // one Windows administrator question for the whole list, through AdminGate
     };
 
     // In the Store edition these work only when the person started Move It with "Run as administrator". Move It never asks for it by itself.
     // Empty since Phase 9: the firewall rule now uses the same preview + one Windows administrator question as the disk and hibernation changes.
     static readonly HashSet<StoreFeature> RestartAsAdmin = new();
 
-    // "Popular apps" in "Install and restore apps". Store policy 10.2.3 says a product must not offer to install secondary software that is not
-    // developed by the publisher and does not enhance the product. A generic list of other makers' apps is that, so the Store edition does not show it.
-    // The old laptop's own apps stay installable: they are what the migration moves. The Setup (direct) edition shows the list.
-    public static bool ShowAppCatalog { get; } = CatalogShown(IsStore);
-    /// pure (testable)
-    public static bool CatalogShown(bool store) => !store;
-
-    // About page in the Store edition: a link to the full version. Set to false if certification objects to it.
-    public static bool ShowFullVersionLink { get; } = true;
-    public const string FullVersionUrl = "https://github.com/Aryangupta-builds/Move-it/releases";
-
     public static FeatureState State(StoreFeature f) => State(f, IsStore);
     /// pure (testable). A feature missing from the table is not supported (fail closed).
     public static FeatureState State(StoreFeature f, bool store) =>
         Table.TryGetValue(f, out var s) ? (store ? s.Store : s.Direct) : FeatureState.NotSupported;
 
-    // Store edition: true once the person agreed (this run) that Move It may use winget. winget is not asked anything before that.
+    // true once the person agreed (remembered in the settings) that Move It may use winget. Same rule in every edition: winget is not asked anything before that.
     public static bool WingetConsented { get; set; }
 
-    // The one rule every winget start goes through (certification: winget is never run before the person agreed). The direct build is not affected.
-    public static bool MayRunWinget => WingetMayRun(IsStore, WingetConsented);
+    // The one rule every winget start goes through (winget is never run before the person agreed), in the Setup and the Store edition alike.
+    public static bool MayRunWinget => WingetMayRun(WingetConsented);
     /// pure (testable)
-    public static bool WingetMayRun(bool store, bool consented) => !store || consented;
+    public static bool WingetMayRun(bool consented) => consented;
 
     public static bool Allows(StoreFeature f) => Allows(f, IsStore);
     /// pure (testable): true when the edition can run at least a part of the operation
@@ -106,15 +95,11 @@ public static class StoreEdition
     public static string Explain(StoreFeature f) => f switch
     {
         StoreFeature.GitHubUpdater => "The Microsoft Store keeps Move It up to date by itself, so there is nothing to check here.",
-        StoreFeature.WingetInstall => "Installing programs is not available here. Open \"Install and restore apps\" to find each app in the Microsoft Store, or get it from its maker.",
-        StoreFeature.BulkElevation => "The Microsoft Store edition never asks for administrator permission by itself. Installers that need it ask on their own.",
         StoreFeature.DiskChange => "Changing drives is not available here. You can use Windows Disk Management (right-click Start > Disk Management) for this.",
-        StoreFeature.DriverInstall => "The Microsoft Store edition checks your drivers and links to the official sources, but does not install them. Windows Update installs drivers: open Settings > Windows Update and look under Optional updates.",
-        StoreFeature.AndroidApp => "The Microsoft Store edition does not carry the phone app inside it. Scan the QR code to open the official Move It download page on your phone (it needs internet), download the app there and open it. Android asks you to allow the install.",
         StoreFeature.ExplorerSend => "The Microsoft Store edition has no \"Send to\" menu item: a Store app cannot add one. Right-click the files, choose \"Share with MOVE IT\" > \"Send to a device\", or use the Share button in File Explorer and pick Move It.",
         StoreFeature.GlobalLink => "Share globally needs the internet tunnel program that ships inside Move It, and it only starts when it is exactly the file Move It was built with. If it is missing or changed, the screen says so and \"Share locally\" still works.",
         StoreFeature.StoreSelfUpdate => "Move It asks the Microsoft Store for its own updates and installs one only after you press the button. Other programs update through the Microsoft Store itself, and drivers through Windows Update.",
         StoreFeature.Hibernation => "Move It could not change the hibernation setting here. You can use Windows instead: open Command Prompt as administrator and run \"powercfg /hibernate on\" or \"powercfg /hibernate off\".",
-        _ => "This tool is not part of the Microsoft Store edition. The direct download from the Move It website has it."
+        _ => "This tool is not available in this edition of Move It."
     };
 }

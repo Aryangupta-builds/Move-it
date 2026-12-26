@@ -89,9 +89,9 @@ class StepList(unittest.TestCase):
             self.assertIsNotNone(m, op + " is not in the catalog")
             self.assertIn(m.group(1), features, op + " belongs to a feature that the Store table does not know (it would fail closed)")
 
-    def test_steps_the_store_edition_does_not_support_stay_unsupported(self):
+    def test_every_administrator_step_is_in_both_editions(self):
         for f in ("BulkElevation", "DriverInstall"):
-            self.assertRegex(self.store, r"\[StoreFeature\." + f + r"\]\s*=\s*\(FeatureState\.\w+,\s*FeatureState\.NotSupported\)")
+            self.assertRegex(self.store, r"\[StoreFeature\." + f + r"\]\s*=\s*\(FeatureState\.NeedsPermission,\s*FeatureState\.NeedsPermission\)")
 
     def test_gate_refuses_what_it_must_never_run(self):
         low = self.gate.lower()
@@ -133,7 +133,6 @@ class NoCompanion(unittest.TestCase):
         for need in ("Decision", "AdminGate", "allowElevation", "Not verified", "When to revisit"):
             self.assertIn(need, doc)
         self.assertIn("PHASE15_ADMIN_COMPANION.md", read("docs/store/STORE_EDITION.md"))
-        self.assertIn("Phase 15", read("CHANGELOG.md"))
 
 
 if __name__ == "__main__":

@@ -80,8 +80,7 @@ public static class DriverIgnore
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(id, @"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")) return "Not a Windows Update id.";
         Set(id, ignored);
-        if (StoreEdition.IsStore) return "Done inside Move It. The Microsoft Store edition does not change Windows Update itself.";
-        if (!DriverEngine.IsAdmin()) return "Done inside Move It. Move It does not run as administrator, so Windows Update itself was not changed.";
+                if (!DriverEngine.IsAdmin()) return "Done inside Move It. Move It does not run as administrator, so Windows Update itself was not changed.";
         string script = @"
 $ErrorActionPreference='Stop'
 $s=New-Object -ComObject Microsoft.Update.Session

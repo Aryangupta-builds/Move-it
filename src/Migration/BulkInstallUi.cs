@@ -14,9 +14,6 @@ public sealed partial class MainWindow
     {
         if (bulkBusy || jobs.Count == 0) return false;
         BulkPlan.RemoveDuplicates(jobs);   // one package is installed once, whichever list it came from
-        // the Store edition never installs from the Popular apps list (policy 10.2.3), also when something other than the list screen asks
-        if (jobs.RemoveAll(j => !BulkPlan.AllowedInEdition(j, StoreEdition.IsStore)) > 0 && jobs.Count == 0)
-        { await Msg("Not in the Store edition", "The Microsoft Store edition does not install apps from the Popular apps list. Apps from your old laptop can still be installed, and the direct download from the Move It website has the list."); return false; }
         if (jobs.Count == 0) return false;
         if (!StoreEdition.Allows(StoreFeature.WingetInstall)) { await Msg("Not in the Store edition", StoreEdition.Explain(StoreFeature.WingetInstall)); return false; }
         if (!await WingetConsent()) return false;

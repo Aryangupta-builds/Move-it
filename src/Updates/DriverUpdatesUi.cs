@@ -56,11 +56,11 @@ public sealed partial class MainWindow
 
         // the steps
         string? legacy = a.Kind == "gpu" ? GearCatalog.LegacyNote(a.Key, f.Device) : null;   // an old card: no installer, only the maker's page and an honest sentence
-        bool auto = a.WingetId.Length > 0 && legacy == null && StoreEdition.Allows(StoreFeature.DriverInstall);   // the Store edition never installs a maker's app: it opens the official page
+        bool auto = a.WingetId.Length > 0 && legacy == null && StoreEdition.Allows(StoreFeature.DriverInstall);   // same in every edition; the winget step itself waits for the person's consent
         var steps = new List<(string Title, string Text)>();
         if (legacy != null) steps.Add(("This graphics card is old", legacy));
         else if (auto) { steps.Add(("Download " + a.AppName, "Move It gets it from the maker through winget.")); steps.Add(("Install it", "Windows asks once for permission.")); }
-        else steps.Add(("Open the maker's page", StoreEdition.IsStore ? "It opens in your browser. Download the driver or the maker's app there; the Microsoft Store edition does not install it for you." : "It opens in your browser. Move It cannot fetch this one by itself."));
+        else steps.Add(("Open the maker's page", "It opens in your browser. Move It cannot fetch this one by itself."));
         int firstYou = steps.Count;
         if (legacy == null) foreach (var h in a.Hint) steps.Add((h, ""));
         if (legacy == null) steps.Add(("It stays up to date", a.Kind == "gpu" ? a.AppName + " looks after the graphics driver. Move It keeps " + a.AppName + " itself up to date (switch below)." : "Move It keeps the app up to date (switch below). The app updates the firmware."));
@@ -223,7 +223,7 @@ public sealed partial class MainWindow
         List<DriverItem> offered = new(), ignoredList = new();   // what the last scan found: offered = can be installed, ignored = ignored by the person
         List<DeviceDriver> devs = new(); StaleScan? staleRes = null; List<GearFound> gearList = new();
         bool scanned = false, policyOff = false, devsLoading = false, devsTried = false; DateTime scannedAt = default; string filter = "all";
-        bool canInstall = StoreEdition.Allows(StoreFeature.DriverInstall);   // false in the Store edition: Windows Update installs, Move It only checks and links
+        bool canInstall = StoreEdition.Allows(StoreFeature.DriverInstall);   // same in every edition (Windows Update installs; the Windows administrator question comes first)
         static DateTime? DrvDate(string s) => DateTime.TryParse(s, out var t) ? t : null;
 
         bool SameDevice(DeviceDriver d, DriverItem o)
@@ -400,8 +400,8 @@ public sealed partial class MainWindow
             List<GearFound> gpus, gear;
             try
             {
-                if (StoreEdition.IsStore) { gpus = GearScan.GpusFromInventory(await DriverDevices.ReadAsync(ct)); gear = new(); }   // native list, no PowerShell; accessory brands are picked by hand
-                else { gpus = await GearScan.GpusAsync(ct); gear = await GearScan.GearAsync(ct); }
+                gpus = GearScan.GpusFromInventory(await DriverDevices.ReadAsync(ct));   // native list, no PowerShell, same in every edition
+                gear = GearScan.GearFromInventory(await Task.Run(() => DriverInventory.Read(ct), ct));
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex) { if (!closed) Message("The scan could not finish", Plain.Why(ex), false, Gear, "Try again"); return; }
@@ -411,7 +411,6 @@ public sealed partial class MainWindow
             p.Children.Add(Title("Your graphics card and accessories"));
             var sub = Caption(gpus.Count + gear.Count == 0
                 ? "No known graphics card or accessory brand was found. If you use one, pick its brand in the list below."
-                : StoreEdition.IsStore ? "Each card opens the maker's official page. You download the driver or the maker's app there yourself."
                 : "Each card shows the steps. Move It downloads the maker's app. The driver itself is installed inside the maker's app.");
             sub.TextAlignment = TextAlignment.Center; p.Children.Add(sub);
             var cards = new StackPanel { Spacing = 12 };
@@ -437,7 +436,7 @@ public sealed partial class MainWindow
 
             var auto = new ToggleSwitch { Header = "Keep these maker apps up to date", OnContent = "On: Move It updates the maker apps by itself", OffContent = "Off: you update them yourself", IsOn = cfg.AutoDriversOn };
             auto.Toggled += (_, _) => { cfg.AutoDriversOn = auto.IsOn; SaveSettings(); };
-            if (StoreEdition.Allows(StoreFeature.AutoUpdates)) p.Children.Add(auto);   // the Store edition does not update maker apps by itself
+            if (StoreEdition.Allows(StoreFeature.AutoUpdates)) p.Children.Add(auto);   // shown in every edition
             var back = new Button { Content = "Back", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(back); back.Click += (_, _) => { work?.Cancel(); Intro(); }; p.Children.Add(back);
             Show(p);
         }
@@ -458,7 +457,7 @@ public sealed partial class MainWindow
                 devs = await DriverDevices.ReadAsync(ct); devsTried = true; bar.Value = 1; c.Text = "Asking Windows Update. This can take up to a minute.";
                 var res = await DriverEngine.ScanAllAsync(ct);
                 offered = res.Offered; ignoredList = res.Ignored; policyOff = res.Disabled; bar.Value = 2; c.Text = "Looking for your graphics card and accessories...";
-                try { gearList = StoreEdition.IsStore ? GearScan.GpusFromInventory(devs) : (await GearScan.GpusAsync(ct)).Concat(await GearScan.GearAsync(ct)).ToList(); } catch (OperationCanceledException) { throw; } catch { gearList = new(); }
+                try { gearList = GearScan.GpusFromInventory(devs).Concat(GearScan.GearFromInventory(await Task.Run(() => DriverInventory.Read(ct), ct))).ToList(); } catch (OperationCanceledException) { throw; } catch { gearList = new(); }
                 bar.Value = 3; c.Text = "Looking for old driver copies...";
                 if (canInstall) try { var sr = await DriverStale.ScanAsync(ct); staleRes = sr.ListFailed ? null : sr; } catch (OperationCanceledException) { throw; } catch { staleRes = null; }
                 bar.Value = 4;

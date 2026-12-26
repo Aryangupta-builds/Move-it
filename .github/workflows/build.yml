@@ -370,7 +370,8 @@ jobs:
   # The Microsoft Store edition (-p:StoreBuild=true). Branches: gated build + self-tests + smoke test, and a dry-run MSIX (placeholder identity, may fail without
   # stopping the build). Release tags: the Partner Center values are REQUIRED, the MSIX and the Windows App Certification Kit must pass.
   store:
-    needs: meta
+    needs: [meta, android]   # the Store package carries the same signed phone app as the installer
+    if: ${{ !cancelled() && needs.meta.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: windows-latest
     env:
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
@@ -394,6 +395,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if ($env:RELEASE_TAG) { python tools/store_manifest.py --release } else { python tools/store_manifest.py }
           if ($LASTEXITCODE -ne 0) { Write-Host '::error::Set the repository variables STORE_IDENTITY_NAME, STORE_PUBLISHER_DN and STORE_PUBLISHER_DISPLAY_NAME from Partner Center (docs/store/SUBMISSION_CHECKLIST.md).'; exit 1 }
+      - name: Download the signed Android app (releases only; the Store package ships it like the installer does)
+        if: needs.meta.outputs.tag != ''
+        uses: actions/download-artifact@v5
+        with:
+          name: MoveIt-Companion-release
+          path: Companion
       - name: Download cloudflared (pinned in tools/cloudflared.pin, SHA-256 checked; internet link for Share with a link)
         shell: pwsh
         env:
@@ -426,11 +433,13 @@ jobs:
             & $vs $proj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:StoreBuild=true /p:WindowsPackageType=None /p:PublishDir="$PWD\publish-store\" /bl:msbuild-store-vs.binlog /v:m
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - name: The Store edition ships no phone app
+      - name: The Store edition ships the phone app, like the installer (releases)
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
         run: |
-          $bad = Get-ChildItem publish-store -Recurse -File -Include *.apk
-          if ($bad) { $bad | ForEach-Object { Write-Host "::error::not allowed in the Store edition: $($_.FullName)" }; exit 1 }
+          # one product: the signed phone app is inside the Store package too and is served from the laptop. A release without it is refused; a non-release build has none (no signed app) and falls back to the official page.
+          if ($env:RELEASE_TAG -and -not (Test-Path publish-store/Companion/MoveIt-Companion.apk)) { Write-Host '::error::the signed Android app is missing from the Store edition'; exit 1 }
           if (-not (Test-Path publish-store/StoreAssets/StoreLogo.png)) { Write-Host '::error::StoreAssets are missing from the Store edition'; exit 1 }
       - name: Store edition size (compare between runs)
         shell: pwsh

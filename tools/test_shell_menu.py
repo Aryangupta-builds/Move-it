@@ -52,6 +52,8 @@ class ShellMenu(unittest.TestCase):
         self.assertIn('--organize', dll)
         self.assertIn('OrganizeSwitch = "--organize"', shell)
         self.assertIn('--organize ""%1""', iss)
+        self.assertIn('shell\\3SendToDevice\\command', iss)   # the direct menu has the same "Send to a device" entry as the Store menu
+        self.assertIn('MoveIt.exe"" ""%1""', iss)
         self.assertIn("ShellShare.OrganizeSwitch", app)       # the early hand-off to a running Move It also covers it
         self.assertIn("QueueOrganize", shell)
         self.assertIn("organizeStart", read("src/Cleanup/FolderToolsUi.cs"))

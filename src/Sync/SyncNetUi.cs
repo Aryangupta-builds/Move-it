@@ -81,7 +81,14 @@ public sealed partial class MainWindow
         }
         FolderSync.SaveState(keyA, keyB, state);   // saved AFTER conflicts so resolved files are remembered
         try { Directory.CreateDirectory(ReportStore.Folder); File.AppendAllText(Path.Combine(ReportStore.Folder, "folder-sync-history.txt"), $"{DateTime.Now:g} | {a.Label} <-> {b.Label} | {(two ? "two-way" : "one-way")} | copied {copied}, deletions approved {approved.Count}, conflicts {plan.Conflicts.Count} (resolved {resolved}), errors {errors.Count}\n"); } catch { }
-        await Msg(errors.Count == 0 ? "Sync finished" : "Sync finished with errors", $"Copied: {copied}\nConflicts left: {plan.Conflicts.Count - resolved}\nErrors: {errors.Count}\n{Some(errors)}");
+        int left = plan.Conflicts.Count - resolved;   // a clean sync is silent; a popup only when something needs attention
+        if (errors.Count > 0 || left > 0)
+        {
+            var lines = new List<string>();
+            if (errors.Count > 0) lines.Add($"{errors.Count} file(s) could not be synced:\n{Some(errors)}");
+            if (left > 0) lines.Add($"{left} conflict(s) still need a decision.");
+            await Msg("Sync needs your attention", string.Join("\n\n", lines));
+        }
     }
 
     // Per-file deletion choice (spec 20E). Nothing is ticked by default; unticked files stay on both sides.

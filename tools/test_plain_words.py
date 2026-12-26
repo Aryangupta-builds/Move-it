@@ -15,8 +15,11 @@ class PlainWords(unittest.TestCase):
             self.assertNotIn("winget code 0x", read(p))
             self.assertNotIn("exit code 0x", read(p))
 
-    def test_about_names_the_edition(self):
-        self.assertIn('"Full version"', read("src/App/MainWindow.xaml.cs"))
+    def test_about_is_the_same_in_every_edition(self):
+        cs = read("src/App/MainWindow.xaml.cs")
+        self.assertNotIn("Full version", cs)
+        self.assertNotIn("AboutFullLink", cs + read("src/App/MainWindow.xaml"))
+        self.assertNotIn("ShowFullVersionLink", read("src/App/StoreEdition.cs"))
 
 
 if __name__ == "__main__":

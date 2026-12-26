@@ -123,60 +123,7 @@ public static class GearScan
         ("logitech", "logitech"), ("roccat", "roccat"), ("turtle beach", "roccat"), ("rog ", "rog"), ("asus rog", "rog")
     };
 
-    static string Encode(string script) => Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-
-    static async Task<string> Ps(string script, CancellationToken ct)
-    {
-        var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8 };
-        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Encode(script) }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("PowerShell could not be started.");
-        var o = p.StandardOutput.ReadToEndAsync(); _ = p.StandardError.ReadToEndAsync();
-        using var to = CancellationTokenSource.CreateLinkedTokenSource(ct); to.CancelAfter(TimeSpan.FromSeconds(60));
-        try { await p.WaitForExitAsync(to.Token); }
-        catch (OperationCanceledException) { try { p.Kill(true); } catch { } if (ct.IsCancellationRequested) throw; return ""; }
-        return (await o).Trim();
-    }
-
-    static List<JsonElement> Rows(string json)
-    {
-        var res = new List<JsonElement>();
-        if (json.Length == 0) return res;
-        try
-        {
-            using var d = JsonDocument.Parse(json);
-            if (d.RootElement.ValueKind == JsonValueKind.Array) foreach (var e in d.RootElement.EnumerateArray()) res.Add(e.Clone());
-            else if (d.RootElement.ValueKind == JsonValueKind.Object) res.Add(d.RootElement.Clone());
-        }
-        catch { }
-        return res;
-    }
-
-    static string S(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-
-    // graphics cards: the PCI vendor number says who made the chip (10DE NVIDIA, 1002 AMD, 8086 Intel). A laptop with two cards gives two answers.
-    public static async Task<List<GearFound>> GpusAsync(CancellationToken ct)
-    {
-        var res = new List<GearFound>();
-        var json = await Ps("Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID,DriverVersion | ConvertTo-Json -Compress", ct);
-        foreach (var e in Rows(json))
-        {
-            string name = S(e, "Name"), id = S(e, "PNPDeviceID"), ver = S(e, "DriverVersion");
-            var m = Regex.Match(id, @"VEN_([0-9A-Fa-f]{4})");
-            string ven = m.Success ? m.Groups[1].Value.ToUpperInvariant() : "";
-            GearApp? app = ven switch { "10DE" => GearCatalog.Nvidia, "1002" => GearCatalog.Amd, "8086" => GearCatalog.Intel, _ => null };
-            if (app == null)
-            {
-                var n = name.ToLowerInvariant();
-                app = n.Contains("nvidia") || n.Contains("geforce") ? GearCatalog.Nvidia : n.Contains("radeon") || n.Contains("amd") ? GearCatalog.Amd : n.Contains("intel") ? GearCatalog.Intel : null;
-            }
-            if (app == null || res.Any(r => r.App.Key == app.Key)) continue;   // Microsoft Basic Display / remote adapters are skipped
-            res.Add(new GearFound(app, name, ver.Length > 0 ? "Driver " + ver : ""));
-        }
-        // a dedicated card first, the small Intel one last
-        return res.OrderBy(r => r.App.Key == "intel" ? 1 : 0).ToList();
-    }
-
-    /// Store edition: graphics cards from the native device list (vendor number in the hardware id first, the name as the fallback). No PowerShell. Pure (testable).
+    /// Graphics cards from the native device list, in every edition (vendor number in the hardware id first, the name as the fallback). No PowerShell. Pure (testable).
     public static List<GearFound> GpusFromInventory(IEnumerable<DeviceDriver> devices)
     {
         var res = new List<GearFound>();
@@ -195,14 +142,14 @@ public static class GearScan
         return res.OrderBy(r => r.App.Key == "intel" ? 1 : 0).ToList();
     }
 
-    // keyboards, mice, headsets and other USB gear: vendor number first, then the device name
-    public static async Task<List<GearFound>> GearAsync(CancellationToken ct)
+    // keyboards, mice, headsets and other USB gear: vendor number first, then the device name. Reads the native device list (no PowerShell), same in every edition. Pure (testable).
+    public static List<GearFound> GearFromInventory(IEnumerable<HardwareDevice> devices)
     {
         var res = new Dictionary<string, (GearApp App, List<string> Names)>();
-        var json = await Ps("Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match '^(USB|HID)\\\\VID_' } | Select-Object FriendlyName,InstanceId,Manufacturer | ConvertTo-Json -Compress", ct);
-        foreach (var e in Rows(json))
+        foreach (var d in devices)
         {
-            string name = S(e, "FriendlyName"), id = S(e, "InstanceId"), mk = S(e, "Manufacturer");
+            string name = d.Name, id = d.InstanceId, mk = d.Maker;
+            if (!Regex.IsMatch(id, @"^(USB|HID)\\VID_", RegexOptions.IgnoreCase)) continue;
             string key = "";
             var m = Regex.Match(id, @"VID_([0-9A-Fa-f]{4})");
             if (m.Success && Vid.TryGetValue(m.Groups[1].Value, out var k)) key = k;

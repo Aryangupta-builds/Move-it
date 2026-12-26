@@ -173,53 +173,11 @@ public static class DiskProbe
             if (k != null) foreach (var n in k.GetSubKeyNames()) if (n.Length == 1 && char.IsLetter(n[0])) lay.UsedLetters.Add(char.ToUpperInvariant(n[0]));
         }
         catch { }
-        // Store edition: Windows' own storage provider, read directly (DiskInventory.cs), no PowerShell. Setup edition: the PowerShell reader below, unchanged.
-        try { if (StoreEdition.IsStore) DiskNative.Enrich(lay); else Enrich(lay); } catch (Exception ex) { lay.Note = "Disk details could not be read: " + ex.Message; }
+        // every edition: Windows' own storage provider, read directly (DiskInventory.cs), no PowerShell
+        try { DiskNative.Enrich(lay); } catch (Exception ex) { lay.Note = "Disk details could not be read: " + ex.Message; }
         return lay;
     }
 
-    const string Script = @"
-$ErrorActionPreference='SilentlyContinue'
-$disks=@(Get-Disk | ForEach-Object { [pscustomobject]@{ Number=[int]$_.Number; Name=[string]$_.FriendlyName; Size=[int64]$_.Size; Free=[int64]$_.LargestFreeExtent; Style=[string]$_.PartitionStyle; IsSystem=[bool]$_.IsSystem; Offline=[bool]$_.IsOffline; ReadOnly=[bool]$_.IsReadOnly; Parts=[int]$_.NumberOfPartitions } })
-$parts=@(Get-Partition | Where-Object { $_.DriveLetter } | ForEach-Object {
-  $l=[string]$_.DriveLetter; $min=-1; $bl=-1
-  try { $s=Get-PartitionSupportedSize -DriveLetter $l -ErrorAction Stop; $min=[int64]$s.SizeMin } catch {}
-  try { $v=(New-Object -ComObject Shell.Application).NameSpace($l+':').Self.ExtendedProperty('System.Volume.BitLockerProtection'); if($v -ne $null){ $bl=[int]$v } } catch {}
-  [pscustomobject]@{ Letter=$l; Disk=[int]$_.DiskNumber; Type=[string]$_.Type; Min=$min; Bl=$bl }
-})
-[pscustomobject]@{ Disks=$disks; Parts=$parts } | ConvertTo-Json -Depth 4 -Compress";
-
-    static IEnumerable<JsonElement> Arr(JsonElement e) => e.ValueKind == JsonValueKind.Array ? e.EnumerateArray() : e.ValueKind == JsonValueKind.Object ? new[] { e } : Array.Empty<JsonElement>();
-
-    static void Enrich(DiskLayout lay)
-    {
-        var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
-        psi.ArgumentList.Add("-NoProfile"); psi.ArgumentList.Add("-NonInteractive"); psi.ArgumentList.Add("-ExecutionPolicy"); psi.ArgumentList.Add("Bypass");
-        psi.ArgumentList.Add("-EncodedCommand"); psi.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(Script)));
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("PowerShell did not start");
-        var outTask = p.StandardOutput.ReadToEndAsync(); p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(45000)) { try { p.Kill(true); } catch { } throw new TimeoutException("the disk tool took too long"); }
-        string json = outTask.GetAwaiter().GetResult().Trim();
-        if (json.Length == 0) throw new InvalidOperationException("the disk tool gave no answer");
-        using var doc = JsonDocument.Parse(json); var root = doc.RootElement;
-        if (root.TryGetProperty("Disks", out var disks))
-            foreach (var d in Arr(disks))
-                lay.Disks.Add(new DiskInfo(d.GetProperty("Number").GetInt32(), d.GetProperty("Name").GetString() ?? "", d.GetProperty("Size").GetInt64(), d.GetProperty("Free").GetInt64(),
-                    d.GetProperty("Style").GetString() ?? "", d.GetProperty("Parts").GetInt32(), d.GetProperty("IsSystem").GetBoolean(), d.GetProperty("Offline").GetBoolean(), d.GetProperty("ReadOnly").GetBoolean()));
-        if (root.TryGetProperty("Parts", out var parts))
-            foreach (var x in Arr(parts))
-            {
-                string l = (x.GetProperty("Letter").GetString() ?? "").ToUpperInvariant(); if (l.Length != 1) continue;
-                int i = lay.Volumes.FindIndex(v => v.Letter == l); if (i < 0) continue;
-                var old = lay.Volumes[i]; int disk = x.GetProperty("Disk").GetInt32(); var dk = lay.Disks.FirstOrDefault(q => q.Number == disk);
-                int bl = x.GetProperty("Bl").GetInt32();
-                var st = bl == 0 ? BitLockerState.Off : bl < 0 ? BitLockerState.Unknown : BitLockerState.On;
-                if (!old.Ready && st != BitLockerState.Off) st = BitLockerState.Locked;
-                lay.Volumes[i] = old with { Disk = disk, PartKind = x.GetProperty("Type").GetString() ?? "Basic", MinSize = x.GetProperty("Min").GetInt64(), Bl = st, DiskStyle = dk?.Style ?? "", DiskParts = dk?.Parts ?? 0 };
-            }
-        lay.Detailed = lay.Disks.Count > 0;
-        if (!lay.Detailed) lay.Note = "The disk tool did not list any disk.";
-    }
 }
 
 // ---------- the plan: one answer to "where does it go" ----------

@@ -30,10 +30,10 @@ class Engine(unittest.TestCase):
         self.assertIn("Winget.HiddenStart", self.e); self.assertIn("ValidId", self.e)   # arguments go one by one through the launch policy
 
 class Store(unittest.TestCase):
-    def test_catalog_hidden_in_store(self):
-        s = src("src/App/StoreEdition.cs"); self.assertIn("ShowAppCatalog { get; } = CatalogShown(IsStore)", s); self.assertIn("!store", s)
-    def test_store_has_no_bulk_elevation(self):
-        self.assertRegex(src("src/App/StoreEdition.cs"), r"BulkElevation\] = \(FeatureState\.NeedsPermission, FeatureState\.NotSupported\)")
+    def test_catalog_is_not_gated_by_edition(self):
+        s = src("src/App/StoreEdition.cs"); self.assertNotIn("ShowAppCatalog", s); self.assertNotIn("CatalogShown", s)
+    def test_store_has_bulk_elevation_through_the_same_gate(self):
+        self.assertRegex(src("src/App/StoreEdition.cs"), r"BulkElevation\] = \(FeatureState\.NeedsPermission, FeatureState\.NeedsPermission\)")
     def test_updater_opens_no_window_per_app(self):
         u = src("src/Updates/AppUpdatesUi.cs"); self.assertNotIn("RunWingetInWindow", u); self.assertNotIn('"--interactive"', u)
 
@@ -53,16 +53,15 @@ def method_body(text, signature):
 
 class StoreCatalogGate(unittest.TestCase):
     files = cs_files()
-    def test_every_screen_reads_the_gated_list(self):
-        # the raw table (Entries) may only be touched by the catalog itself and the self-check; every other file must go through All / For
+    def test_one_list_for_both_editions(self):
         users = [f for f, t in self.files.items() if "BulkCatalog.Entries" in t]
         self.assertEqual(sorted(users), ["src/App/SelfTestBulk.cs"])
-        self.assertIn("All => For(StoreEdition.IsStore)", self.files["src/Migration/BulkCatalog.cs"])
-        self.assertIn("StoreEdition.CatalogShown(store) ? Entries : Array.Empty", self.files["src/Migration/BulkCatalog.cs"])
-    def test_install_flow_refuses_catalog_jobs_in_store(self):
+        self.assertIn("All => Entries", self.files["src/Migration/BulkCatalog.cs"])
+        for f, t in self.files.items():
+            self.assertNotIn("AllowedInEdition", t, f); self.assertNotIn("CatalogShown", t, f)
+    def test_install_flow_still_needs_the_winget_agreement(self):
         flow = method_body(self.files["src/Migration/BulkInstallUi.cs"], "async Task<bool> BulkInstallFlow")
-        self.assertIn("AllowedInEdition(j, StoreEdition.IsStore)", flow)
-        self.assertLess(flow.index("AllowedInEdition"), flow.index("WingetConsent"))   # refused before winget is even asked about
+        self.assertIn("WingetConsent", flow)
     def test_catalog_jobs_are_marked_and_restore_jobs_are_not(self):
         self.assertIn("FromCatalog = true", self.files["src/Migration/BulkCatalog.cs"])
         ui = self.files["src/Migration/AppsRestoreUi.cs"]
@@ -74,7 +73,7 @@ class StoreCatalogGate(unittest.TestCase):
     def test_setup_edition_table_not_regressed(self):
         rows = dict(re.findall(r"\[StoreFeature\.(\w+)\]\s*=\s*\(FeatureState\.(\w+),\s*FeatureState\.(\w+)\)", self.files["src/App/StoreEdition.cs"]) and
                     [(m[0], m[1:]) for m in re.findall(r"\[StoreFeature\.(\w+)\]\s*=\s*\(FeatureState\.(\w+),\s*FeatureState\.(\w+)\)", self.files["src/App/StoreEdition.cs"])])
-        self.assertEqual(rows["BulkElevation"], ("NeedsPermission", "NotSupported"))
+        self.assertEqual(rows["BulkElevation"], ("NeedsPermission", "NeedsPermission"))
         self.assertEqual(rows["WingetInstall"], ("Full", "NeedsPermission"))   # the old laptop's apps stay installable in the Store edition
         self.assertEqual(rows["AppUpdater"][0], "Full")
 
@@ -122,8 +121,16 @@ class LaunchPolicy(unittest.TestCase):
     def test_store_updater_runs_the_hidden_path(self):
         self.assertIn("await RunWingetHidden(id, ct, report, install)", self.files["src/Updates/AppUpdatesUi.cs"])
         self.assertNotRegex(self.files["src/Updates/AppUpdatesUi.cs"], r"IsStore\s*\?\s*await RunWinget")
-    def test_cmd_window_for_one_app_is_not_in_the_store_edition(self):
-        self.assertIn("if (!StoreEdition.IsStore && Regex.IsMatch(r.a.Id", self.files["src/Updates/AppUpdatesUi.cs"])
+    def test_open_winget_window_is_the_same_in_both_editions(self):
+        u = self.files["src/Updates/AppUpdatesUi.cs"]
+        self.assertIn("if (Regex.IsMatch(r.a.Id", u); self.assertNotIn("!StoreEdition.IsStore && Regex", u)
+    def test_winget_consent_is_the_same_in_both_editions(self):
+        s = self.files["src/App/StoreEdition.cs"]
+        self.assertIn("WingetMayRun(bool consented) => consented", s)
+        ui = self.files["src/App/StoreEditionUi.cs"]
+        self.assertIn("if (StoreEdition.WingetConsented) return true;", ui); self.assertNotIn("!StoreEdition.IsStore ||", ui)
+    def test_no_script_that_accepts_package_terms_by_itself(self):
+        self.assertNotIn("winget import", self.files["src/Transfer/Transfer.cs"])
     def test_guard_refuses_interactive_for_every_edition(self):
         g = method_body(self.files["src/Migration/AppsRestore.cs"], "public static ProcessStartInfo HiddenStart")
         for need in ("IsNoninteractive", "throw new ArgumentException", "UseShellExecute = false", "CreateNoWindow = true", "ArgumentList.Add"): self.assertIn(need, g)

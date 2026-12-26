@@ -39,7 +39,7 @@ public sealed partial class MainWindow
             bool sameVersion = false;
             var localApps = await Task.Run(SoftwareInventory.ReadLocal);
             var settingsPlan = await Task.Run(() => AppSettingsRestore.Plan(recv, localApps));
-            if (ids.Count == 0 && settingsPlan.Count == 0 && oldApps.Count == 0 && !(canInstall && StoreEdition.ShowAppCatalog))
+            if (ids.Count == 0 && settingsPlan.Count == 0 && oldApps.Count == 0 && !canInstall)
             {
                 await Msg("Nothing to install or restore", "The received folder has no app list and no app settings from the old laptop. Run a complete migration with \"Installed apps list\" and \"Development data\" ticked first.");
                 return;
@@ -110,7 +110,7 @@ public sealed partial class MainWindow
                 }
                 if (rows.Children.Count > 0) panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 190, Content = rows });
                 var popular = new List<(CheckBox Box, CatalogApp App)>();
-                if (canInstall && StoreEdition.ShowAppCatalog)
+                if (canInstall)
                 {
                     var cat = new StackPanel { Spacing = 2 };
                     foreach (var group in BulkCatalog.All.Where(a => !ids.Contains(a.Id, StringComparer.OrdinalIgnoreCase)).GroupBy(a => a.Group))

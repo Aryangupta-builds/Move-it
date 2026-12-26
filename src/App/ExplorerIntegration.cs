@@ -7,7 +7,7 @@ public static class ExplorerIntegration
 {
     public enum Route
     {
-        InstallerRegistry,    // direct build: the installer writes the per-user (or all-users) right-click entries
+        InstallerRegistry,    // direct build: the installer writes the per-user (or all-users) right-click entries (Locally / Globally / Send to a device / Organize: the same four as the Store menu)
         InstallerSendTo,      // direct build: the installer's Send to shortcut
         ManifestMenu,         // Store: windows.fileExplorerContextMenus + the MoveItMenu.dll command (shellext/MoveItMenu.cpp)
         ManifestShareTarget,  // Store: windows.shareTarget, files arrive through ShareTargetIntake.cs
@@ -18,7 +18,7 @@ public static class ExplorerIntegration
     public static readonly ExplorerAction[] Actions =
     {
         new(StoreFeature.ExplorerShare,    "Share with MOVE IT > Locally / Globally", new[] { Route.InstallerRegistry }, new[] { Route.ManifestMenu }, "the sharing panel, then the link"),
-        new(StoreFeature.ExplorerSend,     "Send to a device",                        new[] { Route.InstallerSendTo },  new[] { Route.ManifestMenu, Route.ManifestShareTarget }, "the question \"which device receives them?\""),
+        new(StoreFeature.ExplorerSend,     "Send to a device",                        new[] { Route.InstallerRegistry, Route.InstallerSendTo },  new[] { Route.ManifestMenu, Route.ManifestShareTarget }, "the question \"which device receives them?\""),
         new(StoreFeature.ExplorerOrganize, "Organize this folder",                    new[] { Route.InstallerRegistry }, new[] { Route.ManifestMenu }, "the Folder Organizer with that folder chosen"),
     };
 

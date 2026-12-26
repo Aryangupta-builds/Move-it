@@ -69,7 +69,7 @@ public partial class App : Application
             using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var results = Task.Run(async () =>
             {
-                var all = await SelfTest.RunAll(limit.Token);
+                var all = await SelfTest.RunAll(limit.Token, includeInternal: true);
                 all.AddRange(await SelfTest.RunProtocol(limit.Token));
                 return all;
             }).GetAwaiter().GetResult();

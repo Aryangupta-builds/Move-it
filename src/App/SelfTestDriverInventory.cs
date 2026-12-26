@@ -55,9 +55,9 @@ public static partial class SelfTest
         });
         if (gpus.Count != 3 || gpus[0].App.Key != "nvidia" || gpus[^1].App.Key != "intel" || gpus.All(g => g.App.Key != "amd")) return "graphics cards were read as: " + string.Join(", ", gpus.Select(g => g.App.Key));
 
-        // gating: looking is allowed in both editions, installing is not allowed in the Store edition, and the Store edition needs no administrator for looking
+        // gating: looking is allowed in both editions, installing is allowed in both (behind the Windows administrator question), and the Store edition needs no administrator for looking
         if (!StoreEdition.Allows(StoreFeature.DriverScan, true) || !StoreEdition.Allows(StoreFeature.DriverScan, false)) return "driver scan is not allowed";
-        if (StoreEdition.Allows(StoreFeature.DriverInstall, true) || !StoreEdition.Allows(StoreFeature.DriverInstall, false)) return "driver install gate is wrong";
+        if (!StoreEdition.Allows(StoreFeature.DriverInstall, true) || !StoreEdition.Allows(StoreFeature.DriverInstall, false)) return "driver install gate is wrong (it must be the same in every edition)";
         if (StoreEdition.NeedsAdmin(StoreFeature.DriverScan, true, false)) return "the driver scan asks for administrator permission";
         return null;
     }

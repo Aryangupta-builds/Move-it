@@ -26,7 +26,9 @@ Read from source only. No Windows build, self-test, smoke test, MSIX or WACK run
 
 | Risk | What to do if rejected |
 |---|---|
-| About page links to GitHub releases as the "full version" (likely to be questioned) | Set `StoreEdition.ShowFullVersionLink` to `false` (safest to do before the first submission) |
+| About page links to GitHub releases as the "full version" | Resolved: the link and the edition wording are removed (see docs/FEATURE_PARITY.md) |
+| Driver install, bulk install and background app updates are now in the Store edition (parity work), together with maker-app installs through winget | If rejected, set the Store state of `DriverInstall` / `AutoUpdates` / `BulkElevation` to `NotSupported` and mirror it in the direct build, or discuss the exception process with Microsoft |
+| The signed phone-app APK is inside the package | If rejected, add `<Content Remove="Companion\*.apk" />` back for `StoreBuild` and make `AndroidApp.Pick` use the official page |
 | "Auto updater for apps" and app restore use winget (policy 10.2.3) | Set the Store state of `AppUpdater` / `WingetInstall` to `NotSupported` |
 | "Share globally" uses a cloudflared quick tunnel | Set `GlobalLink` to `NotSupported`, or justify in the notes |
 | Drive, hibernation, firewall changes raise a UAC prompt | Set the feature to `NotSupported` |

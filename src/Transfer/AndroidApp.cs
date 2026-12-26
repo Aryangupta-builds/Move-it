@@ -1,9 +1,9 @@
 namespace MoveIt;
 
-// Phase 11: where the Android app comes from, in one place. Move It never installs anything on a phone: the person downloads the app on the phone
-// and opens it there (Android asks its own question). There is no adb, no USB install and no APK inside the Store package (MoveIt.csproj removes it).
-//   LaptopFile    direct build: Companion\MoveIt-Companion.apk next to MoveIt.exe. A one-time link on this Wi-Fi serves it (ApkOneShot.cs, WebShare /moveit.apk). No internet needed.
-//   OfficialPage  Store edition (or a copy without the file): a QR code for Move It's official download page. The phone needs internet. The page shows the
+// Where the Android app comes from, in one place, THE SAME in the direct and the Store edition. Move It never installs anything on a phone: the person downloads the app on the phone
+// and opens it there (Android asks its own question). There is no adb and no USB install.
+//   LaptopFile    Companion\MoveIt-Companion.apk next to MoveIt.exe (part of both packages: it is Move It's own app, not third-party software). A one-time link on this Wi-Fi serves it (ApkOneShot.cs, WebShare /moveit.apk). No internet needed.
+//   OfficialPage  only when a copy has no APK file: a QR code for Move It's official download page. The phone needs internet. The page shows the
 //                 version and the SHA-256 of the file, and the file is signed (apksigner is checked in CI), so the person can compare.
 public static class AndroidApp
 {
@@ -11,10 +11,10 @@ public static class AndroidApp
 
     public enum Source { LaptopFile, OfficialPage }
 
-    /// pure (testable): the Store package never carries the APK, so there the page is the only source
-    public static Source Pick(bool store, bool apkFileNextToApp) => !store && apkFileNextToApp ? Source.LaptopFile : Source.OfficialPage;
+    /// pure (testable): the same rule in every edition. The file next to the app is served from this laptop; without it the official page is the source
+    public static Source Pick(bool apkFileNextToApp) => apkFileNextToApp ? Source.LaptopFile : Source.OfficialPage;
 
-    public static Source Current() => Pick(StoreEdition.IsStore, WebShare.ApkPath() != null);
+    public static Source Current() => Pick(WebShare.ApkPath() != null);
 
     /// the line under "No, I need the app" - true about the way the app really arrives
     public static string ChoiceText(Source s) => s == Source.LaptopFile

@@ -52,8 +52,7 @@ public sealed partial class MainWindow : Window
         ItemList.ItemsSource = items;
         items.CollectionChanged += (_, _) => RefreshItemsUi();
         AboutVersion.Text = "Version " + AppInfo.Version + " (pre-release)";   // the first public release will be Move It 2; until then this is a working version
-        AboutEdition.Text = StoreEdition.IsStore ? "Store edition: several features are limited because of Microsoft Store policies." : "Full version";
-        if (StoreEdition.IsStore && StoreEdition.ShowFullVersionLink) { AboutFullLink.NavigateUri = new Uri(StoreEdition.FullVersionUrl); AboutFullLink.Visibility = Visibility.Visible; }
+        AboutEdition.Text = "Move your files, apps and settings to a new PC or phone.";   // one product: the same text in every edition
         InitSchedule();
         rxTimer = DispatcherQueue.CreateTimer(); rxTimer.Interval = TimeSpan.FromMilliseconds(120); rxTimer.Tick += (_, _) => RxTick();
         rxPanelTimer = DispatcherQueue.CreateTimer(); rxPanelTimer.Interval = TimeSpan.FromSeconds(4);
@@ -98,7 +97,7 @@ public sealed partial class MainWindow : Window
         RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); StartAutoScheduler(); RefreshTrustedUi(); _ = WhatsNewOnStart(); };
         _ = Task.Run(RecoverIncoming);   // reads the disk (partial files, leftover folders): not on the UI thread, a slow hard disk must not delay the first screen
         ExtendsContentIntoTitleBar = true; SetTitleBar(HeaderBar);
-        SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();   // real blur behind the translucent surfaces; Windows shows a solid colour if transparency is off
+        if (!System.IO.File.Exists(NoGlassFlag)) SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();   // (Settings > Appearance > Liquid glass can turn it off) real blur behind the translucent surfaces; Windows shows a solid colour if transparency is off
         AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
         AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
@@ -341,6 +340,7 @@ public sealed partial class MainWindow : Window
     {
         try { if (File.Exists(SettingsFile)) cfg = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new(); }
         catch { cfg = new(); }
+        if (cfg.WingetConsent || cfg.AutoAppsOn) StoreEdition.WingetConsented = true;   // an earlier "Continue", or the person had already switched on automatic app updates (both editions ask once)
         // settings saved by an earlier version have the old default (on): switch it off once, a later choice is kept
         if (cfg.UtilRev < 1) { cfg.ShowUtilities = false; cfg.UtilRev = 1; SaveSettings(); }   // "More" on the home page is off by default now
         if (cfg.BrandingRev < 1) { cfg.BrandingOn = cfg.ShareBrandOn && cfg.ReportBrandOn; cfg.BrandingRev = 1; SaveSettings(); }   // the two older branding switches became one
@@ -387,20 +387,34 @@ public sealed partial class MainWindow : Window
         loadingSettings = false;
     }
 
-    // "Optimize for OLED": pure black surfaces in the dark theme, remembered in a small flag file
+    // Appearance: "Optimize for OLED" (pure black in dark mode) and "Liquid glass" (translucent cards + blur behind the window).
+    // Both are remembered in small flag files. Glass OFF = solid surfaces and no blur, for people who find the effect distracting or slow.
     static string OledFlag => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt.oled");
+    static string NoGlassFlag => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt.noglass");
     bool oledBoxAdded;
 
     void ApplyOled()
     {
         bool on = System.IO.File.Exists(OledFlag);
-        var dark = (ResourceDictionary)Application.Current.Resources.ThemeDictionaries["Default"];
-        void Set(string key, uint argb) => ((Microsoft.UI.Xaml.Media.SolidColorBrush)dark[key]).Color =
+        bool glass = !System.IO.File.Exists(NoGlassFlag);
+        var themes = Application.Current.Resources.ThemeDictionaries;
+        void Set(string theme, string key, uint argb) => ((Microsoft.UI.Xaml.Media.SolidColorBrush)((ResourceDictionary)themes[theme])[key]).Color =
             Windows.UI.Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
-        Set("BgBrush", on ? 0xFF000000u : 0xC8101114u);
-        Set("GlassBrush", on ? 0xFF000000u : 0x99262930u);
+        Set("Default", "BgBrush", on ? 0xFF000000u : glass ? 0xC8101114u : 0xFF101114u);
+        Set("Default", "GlassBrush", on ? 0xFF000000u : glass ? 0x99262930u : 0xFF262930u);
+        Set("Light", "BgBrush", glass ? 0xC8F3F5F9u : 0xFFF3F5F9u);
+        Set("Light", "GlassBrush", glass ? 0xB3FFFFFFu : 0xFFFFFFFFu);
+        try { SystemBackdrop = glass ? new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop() : null; } catch (Exception) { }
         if (oledBoxAdded) return;
         oledBoxAdded = true;
+        var glassBox = new Microsoft.UI.Xaml.Controls.CheckBox { Content = "Liquid glass effect (translucent cards and blur)", IsChecked = glass };
+        glassBox.Click += (_, _) =>
+        {
+            try { if (glassBox.IsChecked == true) System.IO.File.Delete(NoGlassFlag); else System.IO.File.WriteAllText(NoGlassFlag, "1"); }
+            catch (Exception) { }
+            ApplyOled();
+        };
+        SecAppearance.Children.Add(glassBox);
         var box = new Microsoft.UI.Xaml.Controls.CheckBox { Content = "Optimize for OLED (pure black in dark mode)", IsChecked = on };
         box.Click += (_, _) =>
         {
@@ -996,7 +1010,7 @@ public sealed partial class MainWindow : Window
                 Line($"✓ {sc.Root.Name}: {sc.Files.Count} file(s), {Fmt(sc.Bytes)}");
                 if (!included.Contains(sc.Root.Category)) included.Add(sc.Root.Category);
             }
-            if (apps) { Line(!StoreEdition.IsStore ? "✓ Installed apps list + reinstall script" : "✓ Installed apps list"); included.Add("App list"); }
+            if (apps) { Line("✓ Installed apps list"); included.Add("App list"); }
             foreach (var sc in scans.Where(x => !x.Exists)) Line($"Not found on this laptop: {sc.Root.Name}");
             if (notSelected.Count > 0) Line("Not selected: " + string.Join(", ", notSelected));
             if (empties.Count > 0)
@@ -1303,7 +1317,7 @@ public sealed partial class MainWindow : Window
         Action<Prog> prog = p => OnRxProg(p, gen);
         if (phone)
         {
-            web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = rxAnywhere ? null : AskPairAsync, ApproveUpload = AskWebUploadAsync };   // every incoming batch (Wi-Fi or internet) shows Accept / Decline on this laptop, like on Android
+            web = new WebShare(code, recvDir, DeviceName, raise, prog) { AskPair = rxAnywhere ? null : AskPairAsync, ApproveUpload = rxAnywhere ? AskWebUploadAsync : null };   // same Wi-Fi: the person already chose this by showing the QR code and the sender scanned it, so no second Accept / Decline. From anywhere (internet link) every batch still needs Accept.
             try
             {
                 web.StartWithRetry();

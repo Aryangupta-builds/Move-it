@@ -13,7 +13,8 @@ public static partial class SelfTest
 {
     public sealed record Result(string Name, bool Ok, string Detail);
 
-    public static async Task<List<Result>> RunAll(CancellationToken ct)
+    /// includeInternal: developer / CI checks that are not useful to a person (only the command line "--selftest" sets it); the Settings page leaves it off
+    public static async Task<List<Result>> RunAll(CancellationToken ct, bool includeInternal = false)
     {
         var list = new List<Result>();
         var tmp = Path.Combine(Path.GetTempPath(), "MoveIt-selftest-" + Guid.NewGuid().ToString("N")[..8]);
@@ -25,29 +26,29 @@ public static partial class SelfTest
         }
         try
         {
-            await Run("Send list keeps only what was not sent", () => Task.FromResult(SendListCheck()));
-            await Run("Credential files and folders are blocked (spec 5, 8, 26)", () => Task.FromResult(SensitiveCheck()));
-            await Run("Folder Sync refuses unsafe paths (spec 20 I)", () => Task.FromResult(PathCheck(tmp)));
-            await Run("SHA-256 helper matches the real hash (spec 22)", () => Task.FromResult(HashCheck(tmp)));
-            await Run("Old driver copies: only a replaced, unused copy is offered", () => Task.FromResult(DriverRulesCheck()));
-            await Run("Driver guard: risk labels, preflight, result codes, backup pruning", () => Task.FromResult(DriverGuardCheck()));
-            await Run("Driver inventory (Store): device list shaping, versions, hardware ids, plain problem text, read-only gating", () => Task.FromResult(DriverInventoryCheck()));
-            await Run("Apps and settings: safe winget ids, apps.json read, secrets not restored", () => Task.FromResult(AppRulesCheck(tmp)));
-            await Run("Bulk install: safe commands, honest results, one elevated batch", () => Task.FromResult(BulkCheck()));
-            await Run("Bulk install: Store catalog gate, queue, states, retry, launch policy", () => Task.FromResult(BulkRulesCheck()));
-            await Run("App updater: table reading, version compare, unclear rows, update check", () => Task.FromResult(AppUpdaterCheck()));
-            await Run("Where migrated data goes: same drives / new drive / folder, safe disk script", () => Task.FromResult(PlacementCheck()));
-            await Run("Disks and drives (Phase 7): reader words, shrink and new drive rules, safe elevated scripts, Store gate", () => Task.FromResult(DiskPhase7Check()));
-            await Run("Hibernation (Phase 8): native state read, page words, the one administrator command line, Store gate", () => Task.FromResult(HibernationPhase8Check()));
-            await Run("Firewall (Phase 9, read only): rule ownership, program path, status, broad rules, plain words", () => Task.FromResult(FirewallPhase9Check()));
-            await Run("Administrator steps (Phase 15): one door, fixed step list, script must match its step, hostile additions refused, program only from System32", () => Task.FromResult(AdminGatePhase15Check()));
-            await Run("Empty folders detected, sensitive items skipped, source untouched (spec 6)", () => Task.FromResult(ScanCheck(tmp, ct)));
-            await Run("Verified write keeps good copy, discards bad checksum (spec 22)", () => WriteCheck(tmp, ct));
-            await Run("Sync trash and old-version archive never erase (spec 20 E)", () => TrashCheck(tmp, ct));
-            await Run("Sync scan ignores temporary and partial files (spec 20)", () => SnapshotCheck(tmp, ct));
-            await Run("Small-file packing keeps the bytes identical (spec 27)", () => PackCheck());
-            await Run("Encrypted channel round trip on this PC (spec 26)", () => SecureCheck(ct));
-            await Run("Wrong pairing code cannot read the data (spec 26)", () => WrongCodeCheck(ct));
+            await Run("Transfers|Send list keeps only unsent items", () => Task.FromResult(SendListCheck()));
+            await Run("Transfers|Small files are packed without changing any byte", () => Task.FromResult(PackCheck()));
+            await Run("Security|Credential files and folders are blocked", () => Task.FromResult(SensitiveCheck()));
+            await Run("Security|Encrypted channel works on this PC", () => SecureCheck(ct));
+            await Run("Security|A wrong pairing code cannot read the data", () => WrongCodeCheck(ct));
+            await Run("Files and sync|Folder Sync refuses unsafe paths", () => Task.FromResult(PathCheck(tmp)));
+            await Run("Files and sync|File checksums are correct", () => Task.FromResult(HashCheck(tmp)));
+            await Run("Files and sync|Empty folders found, private items skipped, source untouched", () => Task.FromResult(ScanCheck(tmp, ct)));
+            await Run("Files and sync|Verified copy keeps a good file and discards a corrupted one", () => WriteCheck(tmp, ct));
+            await Run("Files and sync|Sync trash and old-version archive never erase files", () => TrashCheck(tmp, ct));
+            await Run("Files and sync|Sync ignores temporary and partial files", () => SnapshotCheck(tmp, ct));
+            await Run("Files and sync|Migrated data goes to the chosen place", () => Task.FromResult(PlacementCheck()));
+            await Run("Apps|App list and settings are read safely", () => Task.FromResult(AppRulesCheck(tmp)));
+            await Run("Apps|Bulk install uses safe commands and reports honestly", () => Task.FromResult(BulkCheck()));
+            await Run("Apps|Bulk install catalog, queue and retry rules", () => Task.FromResult(BulkRulesCheck()));
+            await Run("Apps|Update check reads versions correctly", () => Task.FromResult(AppUpdaterCheck()));
+            await Run("Drivers|Old driver copies: only replaced, unused ones are offered", () => Task.FromResult(DriverRulesCheck()));
+            await Run("Drivers|Driver safety: risk labels, preflight, result codes", () => Task.FromResult(DriverGuardCheck()));
+            await Run("Drivers|Driver list is shaped and shown correctly", () => Task.FromResult(DriverInventoryCheck()));
+            await Run("System|Disks and drives: readings, shrink and new-drive rules", () => Task.FromResult(DiskPhase7Check()));
+            await Run("System|Hibernation: state reading and wording", () => Task.FromResult(HibernationPhase8Check()));
+            await Run("System|Firewall: rule ownership, status and wording", () => Task.FromResult(FirewallPhase9Check()));
+            if (includeInternal) await Run("Internal|Administrator steps: one door, fixed step list, hostile additions refused", () => Task.FromResult(AdminGatePhase15Check()));
         }
         finally { try { Directory.Delete(tmp, true); } catch { } }
         return list;
@@ -206,7 +207,7 @@ public static partial class SelfTest
     public static string Format(List<Result> r)
     {
         var sb = new StringBuilder();
-        foreach (var x in r) sb.AppendLine((x.Ok ? "PASS  " : "FAIL  ") + x.Name + (x.Ok ? "" : "\n      " + x.Detail));
+        foreach (var x in r) sb.AppendLine((x.Ok ? "PASS  " : "FAIL  ") + x.Name.Replace("|", " - ") + (x.Ok ? "" : "\n      " + x.Detail));
         sb.AppendLine().AppendLine($"{r.Count(x => x.Ok)} of {r.Count} passed. This only covers checks that need no second laptop; the other tests stay in QA_CHECKLIST.md.");
         return sb.ToString();
     }

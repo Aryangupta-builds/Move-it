@@ -50,9 +50,6 @@ public static class BulkPlan
         return jobs.RemoveAll(j => !seen.Add(j.Source + "/" + j.Id));
     }
 
-    /// pure (testable): may this edition install this job? Catalog jobs are refused in the Store edition (policy 10.2.3). The old laptop's apps are not.
-    public static bool AllowedInEdition(BulkJob j, bool store) => !j.FromCatalog || StoreEdition.CatalogShown(store);
-
     /// pure (testable): the words shown for a state. Only Installed and Already say "installed".
     public static string Label(BulkState s, bool retryPending = false) => s switch
     {

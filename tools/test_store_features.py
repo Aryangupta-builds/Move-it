@@ -16,10 +16,18 @@ class StoreFeatures(unittest.TestCase):
         store = yml[yml.index("\n  store:"):]
         self.assertNotIn("steps.tag.outputs", store, "the store job has no 'tag' step: use needs.meta.outputs.tag")
 
-    def test_risky_tools_are_blocked(self):
+    def test_only_the_update_channel_differs(self):
+        # one product: the only feature that one edition lacks is the other edition's own updater
+        import re
         src = read("src/App/StoreEdition.cs")
-        for f in ("DriverInstall", "AutoUpdates", "GitHubUpdater"):
-            self.assertRegex(src, r"\[StoreFeature\." + f + r"\]\s*=\s*\(FeatureState\.\w+,\s*FeatureState\.NotSupported\)")
+        rows = re.findall(r"\[StoreFeature\.(\w+)\]\s*=\s*\(FeatureState\.(\w+),\s*FeatureState\.(\w+)\)", src)
+        self.assertTrue(rows)
+        for name, direct, store in rows:
+            if name == "GitHubUpdater":
+                self.assertEqual((direct, store), ("Full", "NotSupported"))
+            else:
+                self.assertNotEqual(direct, "NotSupported", name)
+                self.assertNotEqual(store, "NotSupported", name)
 
     def test_phase7_disk_change_is_permission_based_and_safe(self):
         src = read("src/App/StoreEdition.cs")
@@ -145,10 +153,10 @@ class StoreFeatures(unittest.TestCase):
 
     def test_phase11_android_app_source_is_honest_and_user_initiated(self):
         st = read("src/App/StoreEdition.cs")
-        self.assertRegex(st, r"\[StoreFeature\.AndroidApp\]\s*=\s*\(FeatureState\.Full,\s*FeatureState\.Partial\)")
+        self.assertRegex(st, r"\[StoreFeature\.AndroidApp\]\s*=\s*\(FeatureState\.Full,\s*FeatureState\.Full\)")
         app = read("src/Transfer/AndroidApp.cs")
         code = "\n".join(l for l in app.splitlines() if not l.strip().startswith("//"))
-        self.assertIn("!store && apkFileNextToApp", code)   # the Store edition never serves an APK
+        self.assertIn("apkFileNextToApp ? Source.LaptopFile", code)   # same rule in both editions
         for banned in ("adb", "Process.Start", "pm install", "Download", "HttpClient"):
             self.assertNotIn(banned, code)
         self.assertIn("Unknown sources", code)
@@ -159,7 +167,7 @@ class StoreFeatures(unittest.TestCase):
         ui = read("src/Migration/AndroidUi.cs")
         self.assertIn("AndroidApp.ChoiceText", ui)
         self.assertNotIn("Get it with a QR code, no internet needed.", ui)
-        self.assertIn("Remove=\"Companion\\*.apk\"", read("MoveIt.csproj"))   # still no APK in the package
+        self.assertNotIn("Remove=\"Companion\\*.apk\"", read("MoveIt.csproj"))   # the APK ships in the Store package too
 
 
     def test_phase12_backup_guard(self):

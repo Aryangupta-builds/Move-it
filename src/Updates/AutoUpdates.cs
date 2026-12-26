@@ -94,7 +94,7 @@ public sealed partial class MainWindow
 
     async Task AutoTick(bool force)
     {
-        if (autoBusy || !StoreEdition.Allows(StoreFeature.AutoUpdates)) return;   // Store edition: no background winget or driver work
+        if (autoBusy || !StoreEdition.Allows(StoreFeature.AutoUpdates)) return;
         if (!force)
         {
             if (cfg.AutoPaused) { AutoSkip("paused"); return; }
@@ -103,6 +103,7 @@ public sealed partial class MainWindow
             if (!DayOk()) { AutoSkip("today is not one of the chosen days"); return; }   // only on the days the person chose
             if (!AutoTimeOk()) { AutoSkip("the network is not connected or not allowed by the Network setting"); return; }
         }
+        if (!StoreEdition.MayRunWinget && (cfg.AutoAppsOn || AskActive)) { AutoSkip("Windows Package Manager was not allowed yet"); if (!force) return; }
         bool doApps = force ? cfg.AutoAppsOn : cfg.AutoAppsOn && DueDaily(cfg.AutoLastApps);
         bool doDrv = force ? cfg.AutoDriversOn : cfg.AutoDriversOn && DueDaily(cfg.AutoLastDrivers);
         bool doJunk = force ? cfg.AutoJunkOn : cfg.AutoJunkOn && (DateTime.Now - cfg.AutoLastJunk).TotalDays >= 7;
@@ -215,7 +216,7 @@ public sealed partial class MainWindow
     // one app, no window, no questions. If winget needs a licence agreement or a prompt it simply fails and the app stays as it was.
     static async Task<bool> AutoWingetUpgrade(string id, CancellationToken ct)
     {
-        if (!StoreEdition.Allows(StoreFeature.AutoUpdates)) return false;   // Store edition: no background installs
+        if (!StoreEdition.Allows(StoreFeature.AutoUpdates) || !StoreEdition.MayRunWinget) return false;   // winget only after the person agreed
         try
         {
             var psi = new ProcessStartInfo(WingetExe()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
@@ -275,7 +276,12 @@ public sealed partial class MainWindow
             ToggleSwitch Sw(string header, string on, string off, bool v, Action<bool> set)
             {
                 var t = new ToggleSwitch { Header = header, OnContent = on, OffContent = off, IsOn = v };
-                t.Toggled += (_, _) => { if (loading) return; set(t.IsOn); SaveSettings(); refreshHook(); };
+                t.Toggled += async (_, _) =>
+                {
+                    if (loading) return;
+                    if (t.IsOn && header.Contains("apps") && !await WingetConsent(remember: true)) { loading = true; t.IsOn = false; loading = false; return; }   // Store edition: winget only after the person agreed
+                    set(t.IsOn); SaveSettings(); refreshHook();
+                };
                 return t;
             }
             Border Card(string heading, params UIElement[] items)

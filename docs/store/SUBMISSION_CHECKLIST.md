@@ -13,7 +13,7 @@
 - [ ] Real screenshots (1366x768, 1920x1080, demo data) added to `docs/store/screenshots/`
 - [ ] CI is green for a release tag: direct build, Store edition (self-tests, smoke test, MSIX), WACK `PASS`, Android signed APK
 - [ ] `docs/store/MSIX_VERIFICATION.md` filled in from a real PC; `docs/store/WACK_RESULTS.md` updated
-- [ ] Version in `MoveIt.csproj`, `installer.iss`, Android `versionName`, `CHANGELOG.md` and the tag all agree (CI checks)
+- [ ] Version in `MoveIt.csproj`, `installer.iss`, Android `versionName` and the tag all agree (CI checks)
 - [ ] IARC age rating questionnaire answered as in the listing notes
 - [ ] Notes for certification pasted (capabilities explained)
 

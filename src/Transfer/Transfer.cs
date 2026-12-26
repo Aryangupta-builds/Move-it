@@ -854,12 +854,7 @@ public static class Sender
         }
         catch { }
         if (File.Exists(js)) res.Add(js);
-        if (File.Exists(js) && !StoreEdition.IsStore)   // the script accepts terms by itself: never made by the Store edition
-        {
-            var bat = Path.Combine(tmp, "restore_apps.bat");
-            File.WriteAllText(bat, "@echo off\r\nwinget import -i \"%~dp0apps.json\" --accept-package-agreements --accept-source-agreements --ignore-unavailable\r\npause\r\n");
-            res.Add(bat);
-        }
+        // no restore_apps.bat in any edition: a script that accepts package terms by itself would bypass the consent. The new laptop reinstalls through "Install and restore apps" (asks first).
         return res;
     }
 

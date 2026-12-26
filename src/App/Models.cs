@@ -35,6 +35,7 @@ public class AppSettings
     public bool NoteDone { get; set; } = true;       // notification when a transfer has finished
     public bool TrayEnabled { get; set; } = false;   // off by default: closing the window exits the app
     // "Automatic updates and cleaning": everything is off until the user turns it on; one switch pauses all of it
+    public bool WingetConsent { get; set; } = false;   // the person agreed that Move It may use winget (asked once; the Store edition never runs winget before this)
     public bool AutoAppsOn { get; set; } = false;      // update outdated apps by itself (winget, official source)
     public bool AutoDriversOn { get; set; } = false;   // look for driver updates by itself (Windows Update); installs by itself only when Move It runs as administrator
     public bool AutoJunkOn { get; set; } = false;      // clean junk files by itself (same safe list as Clean junk files), about once a week

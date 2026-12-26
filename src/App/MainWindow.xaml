@@ -1123,7 +1123,6 @@
               <TextBlock Text="Move It" Style="{StaticResource MiHeading}"/>
               <TextBlock x:Name="AboutVersion" Style="{StaticResource MiCaption}"/>
               <TextBlock x:Name="AboutEdition" Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
-              <HyperlinkButton x:Name="AboutFullLink" Content="Get the full version from GitHub" Padding="0" Visibility="Collapsed"/>
             </StackPanel>
           </StackPanel>
         </Border>
@@ -1165,7 +1164,7 @@
           </StackPanel>
         </Border>
         <TextBlock Text="Maintenance" Style="{StaticResource SettingGroupTitle}"/>
-        <local:ActionRow Glyph="&#xE9D9;" Title="Run self-check (this PC only)" Caption="Quick test of Move It on this laptop" Click="SelfTest_Click"/>
+        <local:ActionRow Glyph="&#xE9D9;" Title="Run self-check" Caption="Checks that Move It works correctly on this PC" Click="SelfTest_Click"/>
       </StackPanel>
               </StackPanel>
             </ScrollViewer>

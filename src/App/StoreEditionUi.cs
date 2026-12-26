@@ -8,7 +8,7 @@ public sealed partial class MainWindow
     /// false = the person was told how to get administrator permission, so the tool must not start
     async Task<bool> AdminReady(StoreFeature f)
     {
-        if (!StoreEdition.Allows(f)) { await Msg("Not in the Store edition", StoreEdition.Explain(f)); return false; }
+        if (!StoreEdition.Allows(f)) { await Msg("Not available", StoreEdition.Explain(f)); return false; }
         if (!StoreEdition.NeedsAdmin(f)) return true;
         if (dialogOpen) return false;
         dialogOpen = true;
@@ -30,10 +30,10 @@ public sealed partial class MainWindow
 
     bool wingetDeclined;
 
-    /// Store edition only: asked once before winget is used. askAgain = false for automatic checks, so a "no" is not asked again and again.
-    async Task<bool> WingetConsent(bool askAgain = true)
+    /// Both editions: asked once before winget is used. askAgain = false for automatic checks, so a "no" is not asked again and again.
+    async Task<bool> WingetConsent(bool askAgain = true, bool remember = false)
     {
-        if (!StoreEdition.IsStore || StoreEdition.WingetConsented) return true;
+        if (StoreEdition.WingetConsented) return true;
         if (dialogOpen || (wingetDeclined && !askAgain)) return false;
         dialogOpen = true;
         var answer = ContentDialogResult.None;
@@ -50,10 +50,11 @@ public sealed partial class MainWindow
         finally { dialogOpen = false; }
         StoreEdition.WingetConsented = answer == ContentDialogResult.Primary;
         wingetDeclined = !StoreEdition.WingetConsented;
+        if (StoreEdition.WingetConsented && remember) { cfg.WingetConsent = true; try { SaveSettings(); } catch { } }   // needed for the automatic updates the person switches on: they run when the window is closed too
         return StoreEdition.WingetConsented;
     }
 
-    /// a tool tile keeps its place in the Store edition, but explains why it is not included instead of opening
+    /// a tool tile that an edition cannot offer explains why instead of opening (every feature is in both editions now, so this is a safety net)
     RoutedEventHandler Gate(StoreFeature f, RoutedEventHandler real) =>
-        StoreEdition.Allows(f) ? real : async (_, _) => await Msg("Not in the Store edition", StoreEdition.Explain(f));
+        StoreEdition.Allows(f) ? real : async (_, _) => await Msg("Not available", StoreEdition.Explain(f));
 }

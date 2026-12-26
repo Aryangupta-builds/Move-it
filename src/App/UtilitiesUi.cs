@@ -55,7 +55,7 @@ public sealed partial class MainWindow
         ("Apps & Updates", new[]
         {
             new UtilItem("\uE72C", "Auto updater for apps", "Find and update old apps.", "update apps winget", Gate(StoreFeature.AppUpdater, AppUpdates_Click)),
-            new UtilItem("\uE964", "Auto updater for drivers", StoreEdition.IsStore ? "See your drivers and where updates come from." : "Set up device apps step by step.", "update drivers", Gate(StoreFeature.DriverScan, DriverUpdates_Click)),
+            new UtilItem("\uE964", "Auto updater for drivers", "See your drivers and where updates come from.", "update drivers", Gate(StoreFeature.DriverScan, DriverUpdates_Click)),
             new UtilItem("\uE823", "Automatic updates", "Optional. Off until you turn it on.", "schedule auto", Gate(StoreFeature.AutoUpdates, AutoUpdates_Click)),
         }),
         ("Security & System", new[]

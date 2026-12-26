@@ -304,7 +304,7 @@ public static class AppMatcher
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
             foreach (var a in args) psi.ArgumentList.Add(a);
             psi.ArgumentList.Add("--disable-interactivity");
-            if (StoreEdition.IsStore && StoreEdition.WingetConsented) psi.ArgumentList.Add("--accept-source-agreements");
+            if (StoreEdition.WingetConsented) psi.ArgumentList.Add("--accept-source-agreements");
             using var p = Process.Start(psi); if (p == null) return null;
             p.StandardInput.Close();
             var read = p.StandardOutput.ReadToEndAsync();

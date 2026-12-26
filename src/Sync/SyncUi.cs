@@ -48,8 +48,15 @@ public sealed partial class MainWindow
             }
         FolderSync.SaveState(a, b, state);   // after conflicts, so resolved files are remembered
         try { Directory.CreateDirectory(ReportStore.Folder); File.AppendAllText(Path.Combine(ReportStore.Folder, "folder-sync-history.txt"), $"{DateTime.Now:g} | {a} -> {b} | {(two ? "two-way" : "one-way")} | planned copies {plan.Copies.Count}, approved deletions {approved.Count}, conflicts {plan.Conflicts.Count} (resolved {resolved}), errors {errors.Count}\n"); } catch { }
-        await Msg(errors.Count == 0 && plan.Conflicts.Count == 0 ? "Sync finished" : "Sync finished with items to review",
-            $"Errors: {errors.Count}\n{Some(errors)}\nConflicts left: {plan.Conflicts.Count - resolved}");
+        // a clean sync is silent (the card shows the result); a popup only when something needs the person's attention
+        int left = plan.Conflicts.Count - resolved;
+        if (errors.Count > 0 || left > 0)
+        {
+            var lines = new List<string>();
+            if (errors.Count > 0) lines.Add($"{errors.Count} file(s) could not be synced:\n{Some(errors)}");
+            if (left > 0) lines.Add($"{left} conflict(s) still need a decision.");
+            await Msg("Sync needs your attention", string.Join("\n\n", lines));
+        }
         SyncPairStore.Touch(a, b, two, plan.Conflicts.Count - resolved == 0 && errors.Count == 0 ? "Finished" : "Finished with items to review", errors.Count);
         return true;
     }

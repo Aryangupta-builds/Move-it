@@ -1,72 +1,135 @@
-<p align="center"><img src="Assets/logo.png" width="120" alt="Move It logo"></p>
-<h1 align="center">Move It</h1>
-<p align="center">
-<a href="https://github.com/Aryangupta-builds/Move-it/actions/workflows/build.yml"><img src="https://github.com/Aryangupta-builds/Move-it/actions/workflows/build.yml/badge.svg" alt="Windows build"></a>
-<a href="https://github.com/Aryangupta-builds/Move-it/actions/workflows/android-companion.yml"><img src="https://github.com/Aryangupta-builds/Move-it/actions/workflows/android-companion.yml/badge.svg" alt="Android build"></a>
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+<div align="center">
+
+<img src="Assets/logo.png" width="112" alt="Move It logo">
+
+# Move It
+
+**Move your files, apps and settings to a new PC or phone, over your own Wi-Fi.**
+
+No account. No cloud storage. No ads. No analytics.
+
+<p>
+<a href="https://github.com/Aryangupta-builds/Move-it/releases"><b>Download for Windows</b></a>
+&nbsp;·&nbsp;
+<a href="https://github.com/Aryangupta-builds/Move-it/releases">Android app (APK)</a>
+&nbsp;·&nbsp;
+<a href="https://aryangupta-builds.github.io/Move-it/">Website</a>
 </p>
 
-Move your files, photos and folders between Windows laptops and Android phones over your own Wi-Fi. No account, no cloud storage, no ads, no analytics.
+<p>
+<a href="https://github.com/Aryangupta-builds/Move-it/actions/workflows/build.yml"><img src="https://github.com/Aryangupta-builds/Move-it/actions/workflows/build.yml/badge.svg" alt="Windows build status"></a>
+<a href="https://github.com/Aryangupta-builds/Move-it/actions/workflows/android-companion.yml"><img src="https://github.com/Aryangupta-builds/Move-it/actions/workflows/android-companion.yml/badge.svg" alt="Android build status"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0 license"></a>
+</p>
 
-Version 2.0.0 is still a **pre-release**.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/screens/home-dark.webp">
+  <img src="website/screens/home-light.webp" width="820" alt="Move It home screen on Windows">
+</picture>
 
-## What you can do
+</div>
 
-| | |
-|---|---|
-| **Laptop to laptop** | Send chosen files, or use Complete migration: everything is ticked already, you check one summary and start. |
-| **Phone and laptop** | Send photos, videos and folders either way. Phone to phone works with the Android app. |
-| **Share with a link** | Let another device download from a link, on your network or (if you choose) over the internet. |
-| **Backup and sync** | Back up to an external drive, restore, and keep two folders in sync. |
-| **Cleanup and tools** | Clean junk files, find big files, sort folders. The direct download can also update apps and drivers. |
+> **Status:** version 2.0.0 is a pre-release. The Microsoft Store edition is not published yet.
 
-Installed programs, passwords, sign-ins and keys are **not** copied. Move It brings your app list; the direct download can reinstall the apps that Windows' app installer (winget) knows.
+## What it does
+
+Changing laptops, or getting photos off a phone, usually means a cloud account, a cable or a pile of USB sticks. Move It sends your files straight from one device to another on your own network, and walks you through the whole move: choose what to send, pick the other device, check one summary, start.
+
+- Windows laptop to Windows laptop, Windows and Android in both directions, and phone to phone with the Android app.
+- A complete migration where everything is already ticked and you only confirm.
+- Backup, restore, folder sync and cleanup tools in the same app.
+
+Installed programs, passwords, sign-ins and keys are **not** copied. Move It carries your app list, and the app can offer to reinstall the apps that Windows' app installer (winget) knows, after you agree.
 
 ## Screenshots
 
-| Windows | Android tablet | Android phone |
-|---|---|---|
-| <img src="website/screens/home-light.webp" alt="Windows home screen"> | <img src="website/screens/tablet-light.webp" alt="Tablet home screen"> | <img src="website/screens/phone-light.webp" alt="Phone home screen"> |
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/screens/tablet-dark.webp">
+  <img src="website/screens/tablet-light.webp" width="520" alt="Move It on an Android tablet">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/screens/phone-dark.webp">
+  <img src="website/screens/phone-light.webp" width="220" alt="Move It on an Android phone">
+</picture>
+</div>
 
-<!-- Add these images, then remove the comment marks:
-<img src="website/screens/transfer.webp" alt="Transfer some files">
-<img src="website/screens/migration.webp" alt="Complete migration summary">
--->
+<!-- Still to add: real screenshots of the transfer screen, the connection step, Storage Manager and the complete migration summary
+     (suggested folder: website/screens/). They are not in the repository yet, so none is linked here. -->
 
-## Download
+## Features
+
+**Send and receive**
+- Send chosen files and folders between laptops, or between a laptop and a phone, in either direction.
+- Complete migration with one summary before anything starts.
+- Pairing code, device discovery on your network, a transfer queue, history and a report you can read afterwards.
+- Share with a link: another device downloads from a link on your network or, only if you choose, over the internet.
+
+**Backup and sync**
+- Back up to an external drive and restore from it.
+- Folder Sync keeps two folders the same.
+- Scheduled transfers.
+
+**Storage Manager**
+- Scan a drive you choose for junk, big files, old files and duplicates, review the result, then clean up.
+- Folder Organizer sorts a folder into categories, with a preview before anything moves.
+- Disk information, and changes such as shrinking a volume or creating a new one behind a preview and a Windows administrator prompt.
+
+**Apps and drivers**
+- Installed-apps list, restore and batch install from your old laptop's list and from a Popular apps list, through winget and only after you agree.
+- App updates you control, with optional automatic updates that stay off until you switch them on.
+- Driver check with version information and official maker links; driver installs go through Windows Update behind an administrator prompt.
+
+**Windows extras**
+- Right-click menu in File Explorer: Share with MOVE IT, Send to a device, Organize this folder.
+- Hibernation and Windows Firewall rule tools, each with a preview first.
+
+## How it works
+
+1. Install Move It on both devices and join the same Wi-Fi.
+2. On the sending device choose what to send. On the other one choose Receive.
+3. Pick the device, type the pairing code, check the summary and start.
+
+For a phone, the Android app can connect by scanning a QR code shown on the laptop. A link share can also be opened from any browser.
+
+## Download and install
 
 | For | Get it from |
 |---|---|
-| Windows 10 (version 1809) or newer, 64-bit | `MOVE-IT-Setup.exe` on [GitHub Releases](https://github.com/Aryangupta-builds/Move-it/releases) (full version) |
-| Microsoft Store | Not published yet |
-| Android 7.0 or newer | The APK on [GitHub Releases](https://github.com/Aryangupta-builds/Move-it/releases) only. It is not on Google Play. |
+| Windows 10 (version 1809) or newer, 64-bit | `MOVE-IT-Setup.exe` on [GitHub Releases](https://github.com/Aryangupta-builds/Move-it/releases), a signed installer |
+| Microsoft Store | Not published yet. It is planned as the same app and feature set; only the update channel differs ([details](docs/FEATURE_PARITY.md)) |
+| Android 7.0 or newer | `MoveIt-Companion.apk` on [GitHub Releases](https://github.com/Aryangupta-builds/Move-it/releases). It is not on Google Play. |
 
-If the Releases page is empty, no release has been published yet; you can build from source below.
+A brand-new signed release may still show a short Windows SmartScreen notice. If the Releases page has no release yet, none has been published; you can [build from source](#build-from-source).
 
-## Quick start
+## Requirements
 
-1. Install Move It on both devices and connect them to the same Wi-Fi.
-2. On the old or sending device choose what to send. On the other one choose Receive.
-3. Pick the device, type the pairing code, check the summary and start.
+- **Windows:** Windows 10 version 1809 (build 17763) or newer, 64-bit.
+- **Android:** Android 7.0 (API 24) or newer.
+- **Network:** both devices on the same network for direct transfer. The internet is used only by the features listed under Privacy.
 
 ## Privacy and security
 
-- Move It has no account, no analytics and no server of its own that stores your files.
-- Transfers stay on your network unless you choose an internet option.
-- These use the internet, and only when you turn them on or press the button: Share with a link (through a third-party tunnel), checking for updates, installing apps, and "Report a problem".
-- "Report a problem" posts your text **publicly**. Nothing is sent until you press Send. Do not write names, passwords or phone numbers.
-- An older Move It on the other laptop may not be able to encrypt. Move It warns you and asks before sending.
+- No account, no analytics and no server of Move It that stores your files.
+- Transfers stay on your network unless you pick an internet option.
+- The internet is used only when you turn a feature on or press its button: Share with a link (through a third-party tunnel), update checks, installing apps, and Report a problem.
+- Report a problem posts your text **publicly**, and only after you press Send. Do not write names, passwords or phone numbers.
+- Laptop-to-laptop transfers use an encrypted channel (ECDH P-256, HKDF-SHA256, AES-256-GCM) with the 6-digit pairing code mixed into the key. Repeated wrong codes are refused for a while.
+- Known limits: a 6-digit code is not a strong secret, a local link share is plain HTTP, and Move It has not been audited by a third party. Use it on a network you trust. An older Move It on the other laptop may not be able to encrypt; Move It warns you and asks before sending.
 
-Full policy: [website/privacy.html](website/privacy.html).
+Full policy: [privacy page](website/privacy.html). Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 
-## Microsoft Store edition
+## Documentation
 
-Because of Store rules it leaves out: driver installs, automatic app and driver updates, the "Popular apps" list, the winget-driven bulk elevation, and the in-app GitHub updater. It keeps the app updater and reinstalling the old laptop's apps (winget, after you agree), a read-only driver checker, and drive changes and hibernation (each after a preview and one Windows administrator question). The phone APK is not inside it. Updates come from the Store.
-The firewall step shows a preview, then Windows asks for administrator permission once; it adds one rule for your local network only. Details: [docs/store/STORE_EDITION.md](docs/store/STORE_EDITION.md).
+- [Feature parity: Setup and Store edition](docs/FEATURE_PARITY.md) and [Store edition notes](docs/store/STORE_EDITION.md)
+- [Bulk app install](docs/BULK_INSTALL.md)
+- [App updater](docs/APP_UPDATER.md)
+- [Release checklist](docs/RELEASE_CHECKLIST.md) and [Store submission checklist](docs/store/SUBMISSION_CHECKLIST.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## Build from source
 
-Windows app (needs Windows 10/11, the .NET 8 SDK and the Windows App SDK build tools):
+Windows app (Windows 10/11, the .NET 8 SDK and the Windows App SDK build tools):
 
 ```powershell
 ./tools/build.ps1                                   # direct build
@@ -74,42 +137,52 @@ python tools/store_manifest.py                      # Store edition: dry-run man
 dotnet publish -c Release -r win-x64 -p:Platform=x64 -p:StoreBuild=true --self-contained true
 ```
 
-Android app: open `android-companion/` with Gradle and the Android SDK (`assembleDebug`). It is one build with every migration feature; it is published only as an APK on GitHub Releases.
+Android app: open `android-companion/` with Gradle and the Android SDK (`assembleDebug`).
 
-Tests and self-checks:
+Checks:
 
 ```bash
 python -m unittest discover -s tools -p "test_*.py"   # release, version, pin and Store-manifest checks
-node tools/relay/relay-selftest.js                    # relay
 MoveIt.exe --selftest                                  # Windows app self-tests (and --smoketest)
 gradle testDebugUnitTest                               # Android unit tests
 ```
 
-## Repository layout
+<details>
+<summary>Repository layout</summary>
 
 - `src/` Windows app (WinUI 3), one folder per feature
 - `android-companion/` Android app (Kotlin)
 - `installer/` Inno Setup script and the custom setup window
-- `website/` web pages; `docs/` GitHub Pages redirect, the Store submission kit (`docs/store/`)
-- `store/` Microsoft Store manifest template; `StoreAssets/` generated Store logos
+- `website/` web pages; `docs/` GitHub Pages redirect and the Store submission kit (`docs/store/`)
+- `store/` Microsoft Store manifest template; `shellext/` Explorer menu for the Store package
 - `tools/` build, signing and release scripts
 - `Assets/`, `Companion/` icons and bundled binaries
 
-## Signing and releases (maintainers)
+</details>
 
-A release is a `v*` tag. CI refuses to publish unless everything is set. Required, none of it is in the repository:
+<details>
+<summary>Signing and releases (maintainers)</summary>
+
+A release is a `v*` tag. CI refuses to publish unless everything is set. None of this is in the repository:
 
 - Windows: secrets `SIGNING_CERT_PFX`, `SIGNING_CERT_PASSWORD`; `Updater.PinnedSignerSubject` in `src/Updates/Updates.cs` set to the certificate subject.
 - cloudflared pinned (version and SHA-256, verified against the official release) in `tools/cloudflared.pin`.
 - Android: secrets `MOVEIT_KEYSTORE_BASE64`, `MOVEIT_KEYSTORE_PASSWORD`, `MOVEIT_KEY_ALIAS`, `MOVEIT_KEY_PASSWORD`.
 - Microsoft Store: repository variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER_DN`, `STORE_PUBLISHER_DISPLAY_NAME` from Partner Center ([checklist](docs/store/SUBMISSION_CHECKLIST.md)).
-- `CHANGELOG.md` has a `## x.y.z` section; the versions in `MoveIt.csproj`, `installer/installer.iss` and the Android `versionName` equal the tag.
+- The versions in `MoveIt.csproj`, `installer/installer.iss` and the Android `versionName` equal the tag.
 
-## Report a problem
+</details>
 
-In the app: Settings > About > Report a problem. Or open a [GitHub issue](https://github.com/Aryangupta-builds/Move-it/issues), or write to moveitwindows@gmail.com.
-For a security problem do **not** open a public issue; follow [SECURITY.md](SECURITY.md).
+## Support
 
-## Contributing and license
+- In the app: Settings > About > Report a problem.
+- [Open a GitHub issue](https://github.com/Aryangupta-builds/Move-it/issues) for a bug or a feature idea (there are templates for both), or write to moveitwindows@gmail.com.
+- For a security problem do **not** open a public issue; follow [SECURITY.md](SECURITY.md).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Licensed under Apache-2.0 ([LICENSE](LICENSE)); third-party notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Contributing
+
+Bug reports, ideas and pull requests are welcome, from first-timers too. Small, focused pull requests are the easiest to review. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+Move It is licensed under the [Apache License 2.0](LICENSE). Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

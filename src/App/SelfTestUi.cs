@@ -46,7 +46,7 @@ public sealed partial class MainWindow
                 wait.Children.Add(CheckingAnim());
                 wait.Children.Add(new TextBlock { Text = "Checking Move It on this laptop", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
                 wait.Children.Add(new ProgressBar { IsIndeterminate = true });
-                wait.Children.Add(new TextBlock { Text = "Encryption, safe file writing, blocked folders and Folder Sync rules are tested with temporary files. Nothing of yours is touched.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+                wait.Children.Add(new TextBlock { Text = "Running automatic checks with temporary files. Your own files are not touched.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
                 stage.Content = wait;
                 List<SelfTest.Result> res;
                 try { res = await Task.Run(() => SelfTest.RunAll(CancellationToken.None)); }
@@ -67,29 +67,38 @@ public sealed partial class MainWindow
                 var pop = new Storyboard();
                 foreach (var prop in new[] { "ScaleX", "ScaleY" }) { var a = new DoubleAnimation { From = 0.2, To = 1, Duration = TimeSpan.FromMilliseconds(520), EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.6 } }; Storyboard.SetTarget(a, st); Storyboard.SetTargetProperty(a, prop); pop.Children.Add(a); }
                 p.Children.Add(badge);
-                p.Children.Add(new TextBlock { Text = all ? "Self-check passed" : "Self-check found problems", FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+                p.Children.Add(new TextBlock { Text = all ? "All checks passed" : "Some checks failed", FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
                 p.Children.Add(new TextBlock { Text = $"{pass} of {res.Count} checks passed", FontSize = 15, Foreground = new SolidColorBrush(col), HorizontalAlignment = HorizontalAlignment.Center });
                 var bar = new ProgressBar { Minimum = 0, Maximum = res.Count, Value = pass, Foreground = new SolidColorBrush(col), Margin = new Thickness(40, 2, 40, 8) };
                 p.Children.Add(bar);
-                // one row per check
+                // grouped by area; a group with a problem is listed first and shows what failed
                 var rows = new List<FrameworkElement>();
-                foreach (var r in res)
+                var groups = res.GroupBy(x => x.Name.Contains('|') ? x.Name[..x.Name.IndexOf('|')] : "General").OrderBy(g => g.All(x => x.Ok) ? 1 : 0).ToList();
+                foreach (var g in groups)
                 {
-                    var m = Regex.Match(r.Name, @"^(.*?)\s*\((spec[^)]*)\)\s*$");
-                    string title = m.Success ? m.Groups[1].Value : r.Name, spec = m.Success ? m.Groups[2].Value : "";
-                    var rc = r.Ok ? Good : Bad;
-                    var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Color.FromArgb(22, 128, 128, 128)), Opacity = 0 };
-                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    row.Children.Add(new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Background = new SolidColorBrush(rc), VerticalAlignment = VerticalAlignment.Top,
-                        Child = new FontIcon { Glyph = r.Ok ? "\uE73E" : "\uE711", FontSize = 14, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
-                    var tx = new StackPanel { Spacing = 1 };
-                    tx.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                    if (spec.Length > 0) tx.Children.Add(new TextBlock { Text = spec, Style = (Style)Application.Current.Resources["MiCaption"], Opacity = 0.6 });
-                    if (!r.Ok && r.Detail.Length > 0) tx.Children.Add(new TextBlock { Text = r.Detail, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Bad), FontSize = 12 });
-                    Grid.SetColumn(tx, 1); row.Children.Add(tx);
-                    rows.Add(row); p.Children.Add(row);
+                    int gp = g.Count(x => x.Ok);
+                    var head = new Grid { Margin = new Thickness(2, 10, 2, 0), Opacity = 0 };
+                    head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    head.Children.Add(new TextBlock { Text = g.Key, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                    var cnt = new TextBlock { Text = gp == g.Count() ? "All passed" : $"{g.Count() - gp} failed", FontSize = 12, Foreground = new SolidColorBrush(gp == g.Count() ? Good : Bad), VerticalAlignment = VerticalAlignment.Center };
+                    Grid.SetColumn(cnt, 1); head.Children.Add(cnt);
+                    rows.Add(head); p.Children.Add(head);
+                    foreach (var r in g.OrderBy(x => x.Ok ? 1 : 0))
+                    {
+                        string title = r.Name.Contains('|') ? r.Name[(r.Name.IndexOf('|') + 1)..] : r.Name;
+                        var rc = r.Ok ? Good : Bad;
+                        var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(12, 8, 12, 8), CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(22, 128, 128, 128)), Opacity = 0 };
+                        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        row.Children.Add(new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(rc), VerticalAlignment = VerticalAlignment.Top,
+                            Child = new FontIcon { Glyph = r.Ok ? "\uE73E" : "\uE711", FontSize = 11, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) } });
+                        var tx = new StackPanel { Spacing = 1 };
+                        tx.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+                        if (!r.Ok && r.Detail.Length > 0) tx.Children.Add(new TextBlock { Text = r.Detail, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Bad), FontSize = 12 });
+                        Grid.SetColumn(tx, 1); row.Children.Add(tx);
+                        rows.Add(row); p.Children.Add(row);
+                    }
                 }
-                p.Children.Add(new TextBlock { Text = "This only covers checks that need no second laptop. The tests that need two laptops stay in QA_CHECKLIST.md.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 8, 0, 0) });
+                p.Children.Add(new TextBlock { Text = "Automatic checks on this PC only. A full report is saved so you can share it if you ask for support.", Style = (Style)Application.Current.Resources["MiCaption"], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 8, 0, 0) });
                 var btns = new Grid { ColumnSpacing = 10, Margin = new Thickness(0, 6, 0, 0) };
                 btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); btns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var again = new Button { Content = "Run again", HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(again, true); again.Click += async (_, _) => await Run();
@@ -104,7 +113,7 @@ public sealed partial class MainWindow
                     if (closed) return;
                     try { Fx.Rise(rows[i], 10, 260, 0); } catch { }
                     rows[i].Opacity = 1;
-                    await Task.Delay(110);
+                    await Task.Delay(rows.Count > 40 ? 35 : 70);
                 }
             }
             await ShowToolPage("Self-check", stage, () => { _ = Run(); }, () => closed = true);

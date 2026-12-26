@@ -6,7 +6,7 @@ Please do not open a public issue for a security problem. Use GitHub's private r
 **Security tab > Report a vulnerability** on this repository ([private advisories](https://docs.github.com/en/code-security/security-advisories)).
 Include the version, what you did, what you expected and what happened. Do not include real files, real device names or real keys.
 
-You can expect a first answer within about 7 days. Fixes are released as a new signed version and noted in `CHANGELOG.md`; credit is given if you want it.
+You can expect a first answer within about 7 days. Fixes are released as a new signed version; credit is given if you want it.
 
 ## Supported versions
 

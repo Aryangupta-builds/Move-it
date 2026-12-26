@@ -21,8 +21,8 @@ public static partial class SelfTest
                 if (AdminGate.Allowed(op, store) != StoreEdition.Allows(f.Value, store)) return "a step does not follow the edition table: " + op;
         }
         if (!AdminGate.Allowed(AdminOp.HibernationSet, true) || !AdminGate.Allowed(AdminOp.FirewallAllow, true) || !AdminGate.Allowed(AdminOp.FirewallRemove, true)
-            || !AdminGate.Allowed(AdminOp.DiskShrink, true) || !AdminGate.Allowed(AdminOp.DiskNewDrive, true)) return "the Store edition lost a step that asks Windows for permission";
-        if (AdminGate.Allowed(AdminOp.BulkInstall, true) || AdminGate.Allowed(AdminOp.DriverInstall, true) || AdminGate.Allowed(AdminOp.DriverRestore, true) || AdminGate.Allowed(AdminOp.DriverCleanup, true)) return "the Store edition may start a step that it does not support";
+            || !AdminGate.Allowed(AdminOp.DiskShrink, true) || !AdminGate.Allowed(AdminOp.DiskNewDrive, true)
+            || !AdminGate.Allowed(AdminOp.BulkInstall, true) || !AdminGate.Allowed(AdminOp.DriverInstall, true) || !AdminGate.Allowed(AdminOp.DriverRestore, true) || !AdminGate.Allowed(AdminOp.DriverCleanup, true)) return "the Store edition lost a step that asks Windows for permission";
         foreach (AdminOp op in Enum.GetValues<AdminOp>()) if (!AdminGate.Allowed(op, false)) return "the direct build lost a step: " + op;
 
         // ---- the real scripts are accepted by their own step ----
@@ -41,7 +41,7 @@ public static partial class SelfTest
         if (AdminGate.Refusal(AdminOp.DiskNewDrive, shrink, false) == null) return "a shrink script was accepted as a new drive step";
         if (AdminGate.Refusal(AdminOp.DiskShrink, drive, false) == null) return "a new drive script was accepted as a shrink step";
         if (AdminGate.Refusal(AdminOp.BulkInstall, add, false) == null || AdminGate.Refusal(AdminOp.DriverCleanup, bulk, false) == null) return "a script was accepted for a step it does not belong to";
-        if (AdminGate.Refusal(AdminOp.FirewallRemove, add, true) == null || AdminGate.Refusal(AdminOp.BulkInstall, bulk, true) == null) return "the Store edition accepted a script that its table does not allow";
+        if (AdminGate.Refusal(AdminOp.FirewallRemove, add, true) == null || AdminGate.Refusal(AdminOp.DriverCleanup, bulk, true) == null) return "the Store edition accepted a script for a step it does not belong to";
 
         // ---- a hostile addition is refused, a harmless look-alike is not ----
         foreach (var extra in new[]

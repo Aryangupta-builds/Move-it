@@ -93,6 +93,10 @@ Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\she
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Globally (anywhere)"
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
 Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\2Globally\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --share --global ""%1"""
+; Send to a device (laptop or phone): same entry as the Store menu (shellext/MoveItMenu.cpp). Plain paths, exactly what the Send to shortcut starts MoveIt.exe with: the question "which device?" comes next, nothing is sent before the person picks one.
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\3SendToDevice"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Send to a device (laptop or phone)"
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\3SendToDevice"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKA; Subkey: "Software\Classes\AllFilesystemObjects\shell\MoveIt.Share\shell\3SendToDevice\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" ""%1"""
 ; right-click a folder > "Organize this folder with MOVE IT" (Phase 10): opens the Folder Organizer with that folder chosen. One folder only. Nothing is moved until the person previews and presses "Sort now". Uninstall removes it.
 Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Organize this folder with MOVE IT"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\MoveIt.exe,0"

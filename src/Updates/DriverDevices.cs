@@ -13,28 +13,8 @@ public static class DriverDevices
 {
     public static string Pc = "";   // e.g. "HP HP 650 Notebook PC", filled by Read()
 
-    static string Ps(string script)
-    {
-        var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + script.Replace("\"", "\\\"") + "\"")
-        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = System.Text.Encoding.UTF8 };
-        using var p = Process.Start(psi)!;
-        var o = p.StandardOutput.ReadToEnd(); p.WaitForExit(45000);
-        return o.Trim();
-    }
-
-    static IEnumerable<JsonElement> Items(string json)
-    {
-        if (json.Length == 0) yield break;
-        using var d = JsonDocument.Parse(json);
-        var list = d.RootElement.ValueKind == JsonValueKind.Array ? d.RootElement.EnumerateArray().Select(x => x.Clone()).ToList() : new List<JsonElement> { d.RootElement.Clone() };
-        foreach (var e in list) yield return e;
-    }
-    static string S(JsonElement e, string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? "") : "";
-
-    // Direct build: PowerShell (unchanged). Store edition: the native SetupAPI reader (DriverInventory.cs), which starts no other program.
-    public static Task<List<DeviceDriver>> ReadAsync(CancellationToken ct) => StoreEdition.IsStore ? ReadNativeAsync(ct) : ReadPowerShellAsync(ct);
-
-    static Task<List<DeviceDriver>> ReadNativeAsync(CancellationToken ct) => Task.Run(() =>
+    // One reader for every edition: the native SetupAPI reader (DriverInventory.cs), which starts no other program.
+    public static Task<List<DeviceDriver>> ReadAsync(CancellationToken ct) => Task.Run(() =>
     {
         Pc = DriverInventory.PcName();
         return Shape(DriverInventory.Read(ct)
@@ -42,18 +22,7 @@ public static class DriverDevices
             .Select(h => new DeviceDriver(h.Name, h.Maker, h.DriverVersion, h.DriverDate, h.Class, h.DriverProvider, h.HardwareIds, h.ProblemCode, h.InstanceId)));
     }, ct);
 
-    static Task<List<DeviceDriver>> ReadPowerShellAsync(CancellationToken ct) => Task.Run(() =>
-    {
-        try { var cs = Items(Ps("Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model | ConvertTo-Json -Compress")).FirstOrDefault(); if (cs.ValueKind == JsonValueKind.Object) Pc = (S(cs, "Manufacturer") + " " + S(cs, "Model")).Trim(); } catch { }
-        var res = new List<DeviceDriver>();
-        var json = Ps("Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName -and ($_.DeviceClass -in 'DISPLAY','KEYBOARD','MOUSE','MEDIA','NET','BLUETOOTH','HIDCLASS','CAMERA','IMAGE','SYSTEM') } | Select-Object DeviceName,Manufacturer,DriverVersion,@{n='D';e={if($_.DriverDate){$_.DriverDate.ToString('yyyy-MM-dd')}else{''}}},DeviceClass | ConvertTo-Json -Compress");
-        ct.ThrowIfCancellationRequested();
-        foreach (var e in Items(json))
-            res.Add(new DeviceDriver(S(e, "DeviceName"), S(e, "Manufacturer"), S(e, "DriverVersion"), S(e, "D"), S(e, "DeviceClass")));
-        return Shape(res);
-    }, ct);
-
-    /// pure (testable): the one list both readers feed. One row per device name; graphics card first, then keyboard / mouse, then the rest. Microsoft's own generic parts (hubs, virtual adapters) are hidden.
+    /// pure (testable): the one list the reader feeds. One row per device name; graphics card first, then keyboard / mouse, then the rest. Microsoft's own generic parts (hubs, virtual adapters) are hidden.
     public static List<DeviceDriver> Shape(IEnumerable<DeviceDriver> res)
     {
         string[] order = { "DISPLAY", "KEYBOARD", "MOUSE", "HIDCLASS", "MEDIA", "NET", "BLUETOOTH", "CAMERA", "IMAGE", "SYSTEM" };
@@ -114,6 +83,7 @@ public static class GpuApps
     {
         if (!StoreEdition.Allows(StoreFeature.DriverInstall)) return (false, StoreEdition.Explain(StoreFeature.DriverInstall));
         if (a.WingetId.Length == 0) return (false, "This maker has no automatic installer. The official page opens instead.");
+        if (!StoreEdition.MayRunWinget) return (false, "Windows Package Manager is used only after you agree. The official page opens instead.");
         try
         {
             var psi = new ProcessStartInfo("winget.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
