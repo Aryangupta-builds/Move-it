@@ -295,7 +295,7 @@ public sealed partial class MainWindow
         if (!anyOk) return;
         InstallBtn.Visibility = File.Exists(Path.Combine(dest, "AppList", "apps.json")) ? Visibility.Visible : Visibility.Collapsed;
         if (cfg.OpenWhenDone) OpenDest();
-        if (DesktopLook.FindManifest(dest) != null) _ = OfferApplyDesktopLook(dest, true);   // the old laptop sent its desktop shortcuts and wallpaper
+        _ = OfferAfterReceive(dest);   // the old laptop sent its desktop shortcuts and wallpaper
         else if (clean && InstallBtn.Visibility != Visibility.Visible) ShowTransferDone($"{files:N0} file{(files == 1 ? "" : "s")} saved to {dest}");
     }
 }

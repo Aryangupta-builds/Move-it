@@ -101,7 +101,7 @@ public static class OsGuard
 }
 
 // ---------- junk: what is of no use on the new laptop, and why ----------
-public enum JunkKind { Temp, Thumbs, Unfinished, CrashDump, LockFile, RecycleBin, Rebuildable }
+public enum JunkKind { Temp, Thumbs, Unfinished, CrashDump, LockFile, RecycleBin, Rebuildable, Cache, Log, Backup, ZeroByte, Installer, DuplicateCopy, UpdateLeftover }
 
 public sealed record JunkItem(string Path, string Rel, long Bytes, JunkKind Kind, bool IsDir, long Length, DateTime Written);
 
@@ -112,16 +112,75 @@ public static class MigrationJunk
     static readonly string[] UnfinishedExts = { ".crdownload", ".part", ".partial" };
     static readonly string[] RebuildDirs = { "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache" };
 
-    public static JunkKind? OfFile(string path)
+    static readonly string[] CacheDirs = { "Cache", "Code Cache", "GPUCache", "CachedData", "INetCache", "CrashDumps", "WER", "Temp", "Thumbnail Cache", "ShaderCache", "DawnCache" };
+    static readonly string[] UpdateLeftovers = { "$WINDOWS.~BT", "$WINDOWS.~WS", "$GetCurrent", "$SysReset", "Windows.old" };
+    static readonly string[] InstallerWords = { "setup", "install", "installer" };
+    static readonly System.Text.RegularExpressions.Regex CopyOf = new(@"^Copy of (?<n>.+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+    static readonly System.Text.RegularExpressions.Regex Numbered = new(@"^(?<n>.+) \(\d{1,3}\)(?<e>\.[^.]+)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
+    const long DuplicateCompareMax = 64L << 20;   // identical-copy check reads both files: only for files up to 64 MB
+
+    static bool InAppData(string path) => path.Contains(@"\AppData\", StringComparison.OrdinalIgnoreCase);
+
+    // length = size of the file when the caller has it (needed for the 0-byte rule); -1 = unknown
+    public static JunkKind? OfFile(string path, long length = -1)
     {
         var n = Path.GetFileName(path); if (n.Length == 0) return null;
         if (n.StartsWith("~$", StringComparison.Ordinal)) return JunkKind.LockFile;
         foreach (var x in ThumbNames) if (n.Equals(x, StringComparison.OrdinalIgnoreCase)) return JunkKind.Thumbs;
+        if (n.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) return JunkKind.Thumbs;   // Windows writes it again for each folder
+        if (n.StartsWith("thumbcache_", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".db", StringComparison.OrdinalIgnoreCase)) return JunkKind.Thumbs;
         var e = Path.GetExtension(n);
         foreach (var x in TempExts) if (e.Equals(x, StringComparison.OrdinalIgnoreCase)) return JunkKind.Temp;
         foreach (var x in UnfinishedExts) if (e.Equals(x, StringComparison.OrdinalIgnoreCase)) return JunkKind.Unfinished;
         if (e.Equals(".dmp", StringComparison.OrdinalIgnoreCase)) return JunkKind.CrashDump;
+        if (e.Equals(".log", StringComparison.OrdinalIgnoreCase)) return JunkKind.Log;
+        if (e.Equals(".bak", StringComparison.OrdinalIgnoreCase)) return JunkKind.Backup;
+        // a broken empty file; empty marker files that programs need (.gitkeep, __init__.py ...) stay
+        if (length == 0 && !n.StartsWith('.') && !n.Equals("__init__.py", StringComparison.OrdinalIgnoreCase) && !n.Equals("py.typed", StringComparison.OrdinalIgnoreCase)) return JunkKind.ZeroByte;
+        if (IsOldInstaller(path, n, e)) return JunkKind.Installer;
+        if (IsDuplicateCopy(path, n, e)) return JunkKind.DuplicateCopy;
         return null;
+    }
+
+    // an installer program in the top of a Downloads folder, named like an installer: the program it installed is moved by the apps list instead
+    static bool IsOldInstaller(string path, string name, string ext)
+    {
+        if (!(ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) || ext.Equals(".msi", StringComparison.OrdinalIgnoreCase) || ext.Equals(".msix", StringComparison.OrdinalIgnoreCase))) return false;
+        var parent = Path.GetFileName(Path.GetDirectoryName(path)?.TrimEnd('\\', '/') ?? "");
+        if (!parent.Equals("Downloads", StringComparison.OrdinalIgnoreCase)) return false;
+        foreach (var w in InstallerWords) if (name.Contains(w, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // "Copy of x.docx" or "x (1).docx" is junk only when the original is in the same folder and has the same content
+    static bool IsDuplicateCopy(string path, string name, string ext)
+    {
+        try
+        {
+            string? original = null; var dir = Path.GetDirectoryName(path); if (dir == null) return false;
+            var m = CopyOf.Match(name);
+            if (m.Success) original = Path.Combine(dir, m.Groups["n"].Value);
+            else { var k = Numbered.Match(name); if (k.Success) original = Path.Combine(dir, k.Groups["n"].Value + k.Groups["e"].Value); }
+            if (original == null || string.Equals(original, path, StringComparison.OrdinalIgnoreCase)) return false;
+            var a = new FileInfo(path); var b = new FileInfo(original);
+            if (!a.Exists || !b.Exists || a.Length != b.Length || a.Length > DuplicateCompareMax) return false;
+            using var fa = a.OpenRead(); using var fb = b.OpenRead();
+            var ba = new byte[81920]; var bb = new byte[81920];
+            while (true)
+            {
+                int ra = fa.Read(ba, 0, ba.Length); int rb = 0;
+                while (rb < ra) { int r = fb.Read(bb, rb, ra - rb); if (r <= 0) return false; rb += r; }
+                if (ra == 0) return true;
+                if (!ba.AsSpan(0, ra).SequenceEqual(bb.AsSpan(0, ra))) return false;
+            }
+        }
+        catch { return false; }   // cannot compare: keep the file
+    }
+
+    static bool HasAny(string dir, params string[] patterns)
+    {
+        try { foreach (var p in patterns) if (Directory.EnumerateFileSystemEntries(dir, p).Any()) return true; } catch { }
+        return false;
     }
 
     public static JunkKind? OfDir(string path)
@@ -129,13 +188,29 @@ public static class MigrationJunk
         var n = Path.GetFileName(path.TrimEnd('\\', '/')); if (n.Length == 0) return null;
         if (n.Equals("$RECYCLE.BIN", StringComparison.OrdinalIgnoreCase) || n.Equals(".Trash", StringComparison.OrdinalIgnoreCase)) return JunkKind.RecycleBin;
         foreach (var x in RebuildDirs) if (n.Equals(x, StringComparison.OrdinalIgnoreCase)) return JunkKind.Rebuildable;
+        foreach (var x in UpdateLeftovers) if (n.Equals(x, StringComparison.OrdinalIgnoreCase)) return JunkKind.UpdateLeftover;
+        // caches: only inside AppData, so a folder you named "Cache" in Documents is never touched
+        if (InAppData(path)) foreach (var x in CacheDirs) if (n.Equals(x, StringComparison.OrdinalIgnoreCase)) return JunkKind.Cache;
+        // build output and virtual environments: only when the folder next to it proves the project type (a plain "build" or "dist" folder of documents stays)
+        var parent = Path.GetDirectoryName(path.TrimEnd('\\', '/'));
+        if (parent != null)
+        {
+            if ((n.Equals(".venv", StringComparison.OrdinalIgnoreCase) || n.Equals("venv", StringComparison.OrdinalIgnoreCase)) && File.Exists(Path.Combine(path, "pyvenv.cfg"))) return JunkKind.Rebuildable;
+            if (n.Equals(".vs", StringComparison.OrdinalIgnoreCase) && HasAny(parent, "*.sln", "*.csproj", "*.vcxproj")) return JunkKind.Rebuildable;
+            if (n.Equals(".gradle", StringComparison.OrdinalIgnoreCase) && HasAny(parent, "build.gradle*", "settings.gradle*")) return JunkKind.Rebuildable;
+            if ((n.Equals("bin", StringComparison.OrdinalIgnoreCase) || n.Equals("obj", StringComparison.OrdinalIgnoreCase)) && HasAny(parent, "*.csproj", "*.vbproj", "*.fsproj", "*.vcxproj")) return JunkKind.Rebuildable;
+            if (n.Equals("target", StringComparison.OrdinalIgnoreCase) && HasAny(parent, "Cargo.toml", "pom.xml")) return JunkKind.Rebuildable;
+            if ((n.Equals("dist", StringComparison.OrdinalIgnoreCase) || n.Equals("build", StringComparison.OrdinalIgnoreCase)) && HasAny(parent, "package.json", "pyproject.toml", "setup.py", "CMakeLists.txt", "build.gradle*")) return JunkKind.Rebuildable;
+        }
         return null;
     }
 
     public static string Title(JunkKind k) => k switch
     {
         JunkKind.Temp => "Temporary files", JunkKind.Thumbs => "Picture-preview caches", JunkKind.Unfinished => "Unfinished downloads", JunkKind.CrashDump => "Crash dumps",
-        JunkKind.LockFile => "Office lock files", JunkKind.RecycleBin => "Recycle Bin folders", _ => "Rebuildable folders"
+        JunkKind.LockFile => "Office lock files", JunkKind.RecycleBin => "Recycle Bin folders", JunkKind.Cache => "App and browser caches", JunkKind.Log => "Log files",
+        JunkKind.Backup => "Backup copies (.bak)", JunkKind.ZeroByte => "Empty (0 byte) files", JunkKind.Installer => "Old installer programs", JunkKind.DuplicateCopy => "Identical copies",
+        JunkKind.UpdateLeftover => "Windows Update leftovers", _ => "Rebuildable folders"
     };
 
     public static string Why(JunkKind k) => k switch
@@ -146,6 +221,13 @@ public static class MigrationJunk
         JunkKind.CrashDump => "Memory dumps from crashed apps. Only developers need them.",
         JunkKind.LockFile => "Hidden ~$ files that Office leaves while a document is open.",
         JunkKind.RecycleBin => "Things you already deleted. Empty the Recycle Bin in Windows if you want the space back.",
+        JunkKind.Cache => "Browser and app caches are filled again by the app. Bookmarks and settings are carried separately.",
+        JunkKind.Log => "Log files only record what a program did. They are of no use on a new laptop.",
+        JunkKind.Backup => "Automatic .bak copies of other files. The original file is the one that moves.",
+        JunkKind.ZeroByte => "Files with no content (usually broken or left over).",
+        JunkKind.Installer => "Setup programs in Downloads. The app itself is installed again from the apps list.",
+        JunkKind.DuplicateCopy => "\"Copy of ...\" or \"name (1)\" files that are identical to the original next to them. The original moves.",
+        JunkKind.UpdateLeftover => "Folders Windows keeps after an update ($WINDOWS.~BT, Windows.old). Windows removes them itself.",
         _ => "node_modules, __pycache__ and similar folders are created again by the program that needs them."
     };
 

@@ -1622,8 +1622,8 @@ class MainActivity : Activity() {
         }
     } catch (e: Exception) { "" }
 
-    override fun onStart() { super.onStart(); ChatLock.back(this, ChatEngine.inPages) }
-    override fun onStop() { if (!isChangingConfigurations) ChatLock.left(); super.onStop() }
+    override fun onStart() { super.onStart() }
+    override fun onStop() { super.onStop() }
     override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); startPresence(); SendDiscoverUi.current?.resume(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
     override fun onPause() { nearOn = false; findOn = false; P2pPresence.stop(); SendDiscoverUi.current?.pause(); try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
@@ -1661,7 +1661,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { SendSelectUi.current = null; cancelPair(); SendPairUi.current = null; SendDiscoverUi.current?.pause(); SendDiscoverUi.current = null; if (isFinishing) ChatMode.closed(this); ChatLock.gone(); try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { SendSelectUi.current = null; cancelPair(); SendPairUi.current = null; SendDiscoverUi.current?.pause(); SendDiscoverUi.current = null; try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
         ChatSheet.Builder(this).setTitle("Use this phone's hotspot")
@@ -1834,15 +1834,8 @@ class MainActivity : Activity() {
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); handleIntent(i) }
 
     private fun handleIntent(i: Intent?) {
-        i?.getStringExtra("clip_copy")?.let { id ->   // the Copy button of a clipboard notification (Phase 5)
-            i.removeExtra("clip_copy")
-            android.widget.Toast.makeText(this, if (ClipInbox.copy(this, id)) "Copied" else "That clipboard item expired. Ask the other device to send it again.", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
         if (i != null && (i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE)) { handleShare(i); return }
         val d = i?.data ?: return
-        // a Local Chat invitation or code opened as a link (moveit://pair#1... / moveit://join#1...): it never pairs by itself, the pairing pages ask first
-        if (d.scheme == "moveit" && (d.host == "pair" || d.host == "join") && !d.fragment.isNullOrEmpty()) { chat.openLink("moveit://" + d.host + "#" + d.fragment); return }
         if (d.scheme == "moveit" && d.host == "pair") fill(d.getQueryParameter("host"), d.getQueryParameter("port"), d.getQueryParameter("c"), true)
     }
 
@@ -1884,10 +1877,6 @@ class MainActivity : Activity() {
     @Deprecated("ZXing legacy result callback")
     override fun onActivityResult(rq: Int, rs: Int, data: Intent?) {
         if (rq == ShareLinkScreen.REQ_FILES || rq == ShareLinkScreen.REQ_TREE) { shareLink.onResult(rq, rs, data); return }
-        if (rq == ChatFilePanel.REQ_PICK || rq == ChatFilePanel.REQ_SAVE || rq == ChatFilePanel.REQ_FOLDER || rq == ChatFilePanel.REQ_PICK_OV) { ChatFilePanel.onResult(this, rq, rs, data); return }
-        if (rq == WebChatScreen.REQ_ATTACH || rq == WebChatScreen.REQ_SAVE) { webChat.onResult(rq, rs, data); return }
-        if (rq == ChatProfileUi.REQ_PHOTO) { ChatProfileUi.onResult(this, rs, data); return }
-        if (rq == ChatLock.REQ) { ChatLock.onResult(rs == RESULT_OK); return }
         if (rq == SendSelectUi.REQ_FILES || rq == SendSelectUi.REQ_TREE) { SendSelectUi.current?.onResult(rq, rs, data); return }
         if (rq == SaveFolder.REQ) { if (rs == RESULT_OK) data?.data?.let { SaveFolder.set(this, it); android.widget.Toast.makeText(this, "Received files go to " + SaveFolder.label(this), android.widget.Toast.LENGTH_LONG).show() }; return }
         if (rq == 21) { onFilesPicked(if (rs == RESULT_OK) data else null); return }

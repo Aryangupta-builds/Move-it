@@ -505,10 +505,11 @@ public static class DesktopLook
             else m.WallpaperFile = CopyPicture(CurrentWallpaperPath() ?? "", dir, "wallpaper");
 
             m.Icons = ReadIcons();
+            bool personal = DesktopPersonalization.WriteTo(dir);   // theme, accent, taskbar, Explorer, mouse: a fixed allow-list of current-user settings
 
-            if (m.Shortcuts.Count == 0 && m.UrlFiles.Count == 0 && m.WallpaperFile.Length == 0) { note = "No desktop shortcuts and no wallpaper picture were found."; try { Directory.Delete(parent, true); } catch { } return null; }
+            if (m.Shortcuts.Count == 0 && m.UrlFiles.Count == 0 && m.WallpaperFile.Length == 0 && !personal) { note = "No desktop shortcuts and no wallpaper picture were found."; try { Directory.Delete(parent, true); } catch { } return null; }
             if (noPath > 0) note = $"{noPath} shortcut(s) could not be read (no file path and no Apps folder name) and were left out.";
-            File.WriteAllText(Path.Combine(dir, ManifestName), JsonSerializer.Serialize(m, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(dir, ManifestName), JsonSerializer.Serialize(m, AppJsonIndented.Default.LookManifest), new UTF8Encoding(false));
             return new ScanRoot { Category = "Desktop look", Name = "Desktop shortcuts and wallpaper", Path = dir, DestPrefix = Folder };
         }
         catch (Exception ex) { note = "Could not prepare the desktop shortcuts and wallpaper: " + ex.Message; return null; }
@@ -526,7 +527,7 @@ public static class DesktopLook
         {
             var fi = new FileInfo(manifestPath);
             if (!fi.Exists || fi.Length > 4 * 1024 * 1024) return null;
-            var m = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath));
+            var m = JsonSerializer.Deserialize(File.ReadAllText(manifestPath), AppJson.Default.LookManifest);
             return m != null && m.Version == 1 ? m : null;
         }
         catch { return null; }
@@ -593,9 +594,9 @@ public static class DesktopLook
     }
 
     static string LogPath => Path.Combine(LocalFolder, "applied.json");
-    static AppliedLog LoadLog() { try { return File.Exists(LogPath) ? JsonSerializer.Deserialize<AppliedLog>(File.ReadAllText(LogPath)) ?? new() : new(); } catch { return new(); } }
-    static void SaveLog(AppliedLog l) { try { Directory.CreateDirectory(LocalFolder); File.WriteAllText(LogPath, JsonSerializer.Serialize(l), new UTF8Encoding(false)); } catch { } }
-    public static bool CanUndo() { var l = LoadLog(); return l.Files.Count > 0 || l.HasPrevious; }
+    static AppliedLog LoadLog() { try { return File.Exists(LogPath) ? JsonSerializer.Deserialize(File.ReadAllText(LogPath), AppJson.Default.LookAppliedLog) ?? new() : new(); } catch { return new(); } }
+    static void SaveLog(AppliedLog l) { try { Directory.CreateDirectory(LocalFolder); File.WriteAllText(LogPath, JsonSerializer.Serialize(l, AppJson.Default.LookAppliedLog), new UTF8Encoding(false)); } catch { } }
+    public static bool CanUndo() { var l = LoadLog(); return l.Files.Count > 0 || l.HasPrevious || DesktopPersonalization.CanUndo(); }
 
     public sealed record Result(int Created, int Urls, bool WallpaperSet, string WallpaperNote, List<string> Failed, int IconsMoved);
 
@@ -751,8 +752,9 @@ public static class DesktopLook
             }
             finally { if (o != null) { try { Marshal.FinalReleaseComObject(o); } catch { } } }
         }
+        int settings = DesktopPersonalization.Undo();   // earlier theme / accent / taskbar / Explorer / mouse values
         try { if (File.Exists(LogPath)) File.Delete(LogPath); } catch { }
-        return (removed, back);
+        return (removed + settings, back);
     }
 
     // The ordinary files and folders that were on the old Desktop arrive in <save folder>\UserData\Desktop (the "Desktop" checkbox).

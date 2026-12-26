@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     {
         StopPfApk();
         PfApkDone.Visibility = Visibility.Collapsed;
+        await OnDemandBinaries.TryEnsureCompanionApkAsync();   // see AndroidUi.LoadAndroidQr
         var srv = new ApkOneShot();
         bool started;
         try { started = srv.Start(); } catch { started = false; }

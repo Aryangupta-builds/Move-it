@@ -320,7 +320,7 @@ foreach($u in $list){
     {
         lock (HistoryGate)
         {
-            try { return File.Exists(HistoryFile) ? JsonSerializer.Deserialize<List<DriverHistoryEntry>>(File.ReadAllText(HistoryFile)) ?? new() : new(); }
+            try { return File.Exists(HistoryFile) ? JsonSerializer.Deserialize(File.ReadAllText(HistoryFile), AppJson.Default.ListDriverHistoryEntry) ?? new() : new(); }
             catch { return new(); }
         }
     }
@@ -332,7 +332,7 @@ foreach($u in $list){
         {
             var all = History(); all.AddRange(add);
             if (all.Count > KeepHistory) all = all.Skip(all.Count - KeepHistory).ToList();
-            try { Directory.CreateDirectory(Root); File.WriteAllText(HistoryFile, JsonSerializer.Serialize(all)); } catch { }
+            try { Directory.CreateDirectory(Root); File.WriteAllText(HistoryFile, JsonSerializer.Serialize(all, AppJson.Default.ListDriverHistoryEntry)); } catch { }
         }
     }
 

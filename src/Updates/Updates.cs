@@ -41,7 +41,7 @@ public static class Updater
         UpdateInfo m;
         using (var doc = JsonDocument.Parse(json))
             m = doc.RootElement.TryGetProperty("tag_name", out _) ? await FromGitHubRelease(doc.RootElement, ct)
-                : JsonSerializer.Deserialize<UpdateInfo>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                : JsonSerializer.Deserialize(json, AppJsonCaseInsensitive.Default.UpdateInfoRecord)
                   ?? throw new InvalidOperationException("The update source returned no data.");
         if (!Uri.TryCreate(m.InstallerUrl, UriKind.Absolute, out var iu) || iu.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("The update source gave an installer address that is not https.");

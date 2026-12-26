@@ -41,3 +41,41 @@ Checked by reading the code. **Nothing here was measured or built on Windows yet
 - [ ] Keyboard only: Tab reaches every button on those pages and the focus rectangle is visible.
 - [ ] High contrast (Aquatic, Desert, Night sky): text and buttons stay readable.
 - [ ] Close the window, wait 10 s: no `MoveIt.exe` or `cloudflared.exe` in Task Manager. Repeat after starting a link share.
+
+
+## Size plan: 120 MB to under 55 MB (written, NOT built or measured: no .NET SDK was available)
+Where the size comes from (by reading the project; confirm with a `dotnet publish` folder listing): the self-contained .NET runtime, the bundled Windows App SDK runtime, the Windows SDK projection (`Microsoft.Windows.SDK.NET.dll`, large once ReadyToRun compiled) and `cloudflared.exe` (about 40 MB, added by CI into `Companion\`).
+
+| Change | Edition | Expected effect | Risk / how to check |
+|---|---|---|---|
+| `WindowsAppSDKSelfContained=false` (Store installs `Microsoft.WindowsAppRuntime` once) | Store | largest single saving in the package | MSIX must list the framework dependency; install on a clean VM. `-p:StoreFrameworkDependent=false` reverts. |
+| ReadyToRun excludes `Microsoft.Windows.SDK.NET.dll` | Store | tens of MB less | cold start with `tools/measure.ps1` must stay within 300 ms of before. |
+| `cloudflared.exe` not bundled, downloaded once on first "Share globally" (`OnDemandBinaries.cs`, SHA-256 + version pinned in `tools/cloudflared.pin`) | Direct | about 40 MB less | Store keeps it INSIDE the package: Store policy does not allow an app to download a program and run it. |
+| `DebugType=none`, English-only satellites for every Release build | Both | small | none |
+| PNG assets recompressed losslessly (pixel-identical, verified) | Both | about 30 KB only: the assets are not the problem | none |
+
+Not done on purpose:
+- `PublishSingleFile`: unpackaged WinUI 3 / Windows App SDK apps do not support it.
+- `PublishTrimmed`: WinUI / WinRT marshalling and the 57 reflection-based `JsonSerializer` calls make it unsafe without a full click-through. `-p:TrimExperiment=true` (partial trim) exists for measuring only; `tools/test_store_slim.py` fails if it is ever on by default. JSON source generation was not started for the same reason: it touches 57 call sites and gives nothing until trimming is proven.
+- Android APK on demand: there is no hosted, pinned release asset (URL + SHA-256) to download from yet. Add a pin file like `cloudflared.pin` first.
+
+Fill in (needs Windows): folder size, MSIX size, cold start, idle memory, before (`-p:StoreSlim=false -p:StoreFrameworkDependent=false`) and after.
+
+## Leftover pass (supersedes the "Not done on purpose" list above where it differs). Still NOT built or measured: no .NET SDK in the authoring sandbox.
+| Item | State |
+|---|---|
+| JSON source generation | **Done for every file Move It keeps on disk** (50 call sites, `src/Core/AppJson.cs`: `AppJson`, `AppJsonIndented`, `AppJsonCaseInsensitive`). **Not done on purpose:** the 8 remaining reflection calls and the 77 transfer frames use anonymous objects, which a source generator cannot describe. They stay on reflection. `MoveIt.dll` is never trimmed in `TrimMode=partial`, so those types survive. `-p:TrimExperiment=true` now also sets `JsonSerializerIsReflectionEnabledByDefault=true` (a trimmed app has reflection JSON OFF by default, and the frames would throw). |
+| Trimming | Still opt-in only (`-p:TrimExperiment=true`). Turning it on by default needs the click-through on Windows with the numbers below. |
+| Single file | Not possible for an unpackaged WinUI 3 / Windows App SDK app (native DLLs and XAML resources must sit next to the exe). Not changed. |
+| Phone app on demand | **Done, opt-in by CI flag.** `-p:CompanionApkSha256=<hash> -p:CompanionApkUrl=<release asset>` removes `MoveIt-Companion.apk` from the package; `OnDemandBinaries.TryEnsureCompanionApkAsync` fetches it once when the Android screens open (SHA-256 checked, only `github.com/Aryangupta-builds/Move-it/releases/download/.../MoveIt-Companion.apk`). No file: the official QR page, as before. Without the two flags nothing changes. |
+| ARM64 | App matching was already there (`DeviceCapabilities.Arch`, `MigrationPlan.ArchMismatch`, winget picks the installer for the OS CPU). New: the direct build can target ARM64 (`-r win-arm64 -p:Platform=ARM64`). The Store package stays x64 (a build error says so) until an ARM64 `MoveItMenu.dll` exists. |
+
+### Turn the phone app on demand ON in CI (not done in the workflow: a release gate cannot be changed without a run)
+In both publish steps, when `RELEASE_TAG` is set and `Companion/MoveIt-Companion.apk` exists, add
+`-p:CompanionApkSha256=$((Get-FileHash Companion/MoveIt-Companion.apk -Algorithm SHA256).Hash) -p:CompanionApkUrl=https://github.com/Aryangupta-builds/Move-it/releases/download/$env:RELEASE_TAG/MoveIt-Companion.apk`
+(also on the Visual Studio MSBuild fallback line), and change the Store check `publish-store/Companion/MoveIt-Companion.apk` into "the file OR the pin in MoveIt.dll". The release already attaches the same file as `MoveIt-Companion.apk`.
+
+### Measure (needs Windows), then fill the table at the top
+1. `-p:StoreSlim=false -p:StoreFrameworkDependent=false` = before. Normal Store build = after. Add `-p:CompanionApkSha256=... -p:CompanionApkUrl=...` for the third column.
+2. `tools/measure.ps1` for cold start and idle memory. ReadyToRun on, but `Microsoft.Windows.SDK.NET.dll` excluded: keep it only if cold start is within 300 ms.
+3. `-p:TrimExperiment=true`: run `--selftest` and every screen before it is ever made the default.

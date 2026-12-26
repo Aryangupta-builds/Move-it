@@ -6,13 +6,20 @@ namespace MoveIt;
 // Spec 14: files that already exist at the destination. Default keeps both; Replace makes a verified backup first.
 public sealed partial class MainWindow
 {
-    async Task<(string Mode, string Note)> ChooseConflictMode(string stageDir, string target)
+    async Task<(string Mode, string Note)> ChooseConflictMode(string stageDir, string target, bool migration = false)
     {
         if (stageDir == "" || !Directory.Exists(stageDir) || dialogOpen) return ("both", "");
         var existing = await Task.Run(() => Directory.EnumerateFiles(stageDir, "*", SearchOption.AllDirectories)
             .Select(f => Path.Combine(target, Path.GetRelativePath(stageDir, f))).Where(p => File.Exists(p)).ToList());
         if (existing.Count == 0) return ("both", "");
-        ContentDialogResult r;
+        // A Complete PC migration follows the person's choice: Auto skips identical files silently, Manual uses the saved policy (default: ask).
+        var policy = !migration ? ConflictPolicy.AskEach : MigrationPrefs.Mode == MigrationMode.Auto ? ConflictPolicy.SkipIdentical : MigrationPrefs.Conflicts;
+        ContentDialogResult r = ContentDialogResult.None;
+        if (policy == ConflictPolicy.SkipIdentical) return ("skip", "\nIdentical files were skipped; different ones were kept side by side.");
+        if (policy == ConflictPolicy.KeepBoth) return ("both", "");
+        if (policy == ConflictPolicy.ReplaceWithBackup) r = ContentDialogResult.Primary;
+        else
+        {
         dialogOpen = true;
         try
         {
@@ -25,6 +32,7 @@ public sealed partial class MainWindow
             }.ShowAsync();
         }
         finally { dialogOpen = false; }
+        }
         if (r == ContentDialogResult.Secondary) return ("skip", "\nIdentical files were skipped.");
         if (r != ContentDialogResult.Primary) return ("both", "");
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "Backups");

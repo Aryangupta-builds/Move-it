@@ -28,6 +28,7 @@ public sealed class QuickTunnel : IDisposable
     {
         foreach (var rel in new[] { Path.Combine("Companion", "cloudflared.exe"), "cloudflared.exe" })
         { var f = Path.Combine(AppContext.BaseDirectory, rel); if (File.Exists(f)) return f; }
+        if (!StoreEdition.IsStore && File.Exists(OnDemandBinaries.CloudflaredPath)) return OnDemandBinaries.CloudflaredPath;   // direct build: downloaded once (OnDemandBinaries.cs), still hash-checked before every start
         return null;
     }
 

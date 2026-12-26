@@ -15,12 +15,12 @@ public static class AutoSwitchPrefs
 
     public static Data Load()
     {
-        try { return File.Exists(Store) ? JsonSerializer.Deserialize<Data>(File.ReadAllText(Store)) ?? new() : new(); }
+        try { return File.Exists(Store) ? JsonSerializer.Deserialize(File.ReadAllText(Store), AppJson.Default.AutoSwitchData) ?? new() : new(); }
         catch { return new(); }
     }
     public static void Save(Data d)
     {
-        try { Directory.CreateDirectory(Path.GetDirectoryName(Store)!); File.WriteAllText(Store, JsonSerializer.Serialize(d)); }
+        try { Directory.CreateDirectory(Path.GetDirectoryName(Store)!); File.WriteAllText(Store, JsonSerializer.Serialize(d, AppJson.Default.AutoSwitchData)); }
         catch { }
     }
 }

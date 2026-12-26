@@ -3,6 +3,11 @@
 All notable changes to Move It. The section for a version is used as the GitHub release notes
 (a release tag fails in CI if its `## x.y.z` section is missing or empty).
 
+## Unreleased: TEMPORARY detailed transfer report + Android build fix
+
+- TEMPORARY (remove after tuning, see docs/TEMP_TRANSFER_REPORT.md): every transfer writes a very detailed report to Documents\MoveIt-TEMP-Transfer-Diagnostics (speed per second, what limited it, every file, engine decisions, findings with estimated seconds saved) so the transfer speed can be analysed and improved.
+- Android: removed the last references to the removed chat (ChatLock, ChatEngine, ChatMode, ChatFilePanel, ChatProfileUi, WebChatScreen, ClipInbox, chat.openLink) from MainActivity.kt. They no longer exist, so the Kotlin build stopped with "Unresolved reference".
+
 ## Unreleased: Storage manager, Apps & Updates, Folder Sync and More
 
 - Storage manager no longer scans the C: drive by itself: you choose the drive first. The buttons under the numbers (Organize folder dashboard, Export report, Rescan, Another drive) stay in view and are no longer cut off.

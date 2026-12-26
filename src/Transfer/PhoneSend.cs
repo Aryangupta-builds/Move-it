@@ -332,6 +332,7 @@ public static class PhoneSender
                 }
                 else if (answer[0] != 1) { done += size; continue; }
             }
+            ati.FileBegin(f.Name, size, "phone-stream, chunk " + (ChunkNow() >> 10) + "K");   // TEMP diagnostics
             FileStream? input = null;
             try { input = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan); }   // no extra FileStream buffer: blocks of 256 KB are read directly
             catch (IOException) { }

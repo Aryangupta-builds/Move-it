@@ -46,7 +46,7 @@ public sealed partial class MainWindow
         if (dialogOpen) return;
         var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "accounts.json");
         HashSet<string> done = new();
-        try { done = JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(file)) ?? new(); } catch { }
+        try { done = JsonSerializer.Deserialize(File.ReadAllText(file), AppJson.Default.HashSetString) ?? new(); } catch { }
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var list = new (string Name, string Url, string AppDir)[]
         {
@@ -70,6 +70,6 @@ public sealed partial class MainWindow
         try { await new MiDialog { Title = "Account setup", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel }, CloseButtonText = "Save and close", XamlRoot = Content.XamlRoot, RequestedTheme = RootGrid.RequestedTheme }.ShowAsync(); }
         finally { dialogOpen = false; }
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, JsonSerializer.Serialize(boxes.Where(b => b.Item2.IsChecked == true).Select(b => b.Item1)));
+        File.WriteAllText(file, JsonSerializer.Serialize(boxes.Where(b => b.Item2.IsChecked == true).Select(b => b.Item1).ToList(), AppJson.Default.ListString));
     });
 }

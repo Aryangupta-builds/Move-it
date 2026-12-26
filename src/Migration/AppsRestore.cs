@@ -55,6 +55,31 @@ public static class AppSettingsCatalog
             new("roaming", "Notepad++/themes", true, "AppSettings/NotepadPP/themes"),
             new("roaming", "Notepad++/userDefineLangs", true, "AppSettings/NotepadPP/userDefineLangs"),
         }),
+        // Chromium browsers: bookmarks only, like Chrome and Edge (sent by MigrationCatalog.Browser).
+        new("brave", "Brave bookmarks", new[] { "Brave" }, new[] { "brave" }, true, false, new AppSettingItem[]
+        {
+            new("local", "BraveSoftware/Brave-Browser/User Data/Default/Bookmarks", false, "Browser/Brave"),
+        }),
+        new("vivaldi", "Vivaldi bookmarks", new[] { "Vivaldi" }, new[] { "vivaldi" }, true, false, new AppSettingItem[]
+        {
+            new("local", "Vivaldi/User Data/Default/Bookmarks", false, "Browser/Vivaldi"),
+        }),
+        new("terminalpreview", "Windows Terminal Preview", Array.Empty<string>(), new[] { "WindowsTerminal" }, false, false, new AppSettingItem[]
+        {
+            new("local", "Packages/Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe/LocalState/settings.json", false, "AppSettings/WindowsTerminalPreview"),
+        }),
+        // PowerToys: its main settings and the Keyboard Manager remaps. No logs, no update installers. Checked for secrets like Git.
+        new("powertoys", "PowerToys", new[] { "PowerToys" }, new[] { "PowerToys" }, false, true, new AppSettingItem[]
+        {
+            new("local", "Microsoft/PowerToys/settings.json", false, "AppSettings/PowerToys"),
+            new("local", "Microsoft/PowerToys/Keyboard Manager/default.json", false, "AppSettings/PowerToys/KeyboardManager"),
+        }),
+        // Sublime Text: preferences and key bindings only (not plug-in packages, not the licence).
+        new("sublime", "Sublime Text", new[] { "Sublime Text" }, new[] { "sublime_text" }, false, true, new AppSettingItem[]
+        {
+            new("roaming", "Sublime Text/Packages/User/Preferences.sublime-settings", false, "AppSettings/SublimeText"),
+            new("roaming", "Sublime Text/Packages/User/Default (Windows).sublime-keymap", false, "AppSettings/SublimeText"),
+        }),
         // .gitconfig has your name, e-mail and aliases. It is restored only if it holds no password, token or secret (CheckSecrets).
         new("git", "Git", new[] { "Git version", "Git" }, new[] { "git" }, false, true, new AppSettingItem[]
         {
@@ -341,6 +366,14 @@ public static class AppLimits
         (new[] { "NVIDIA", "Intel(R)", "Realtek", "AMD ", "Dell ", "HP ", "Lenovo" }, "Drivers and maker tools", "Never copied. Use Move It: Settings > Auto updater for drivers on the new laptop."),
         (new[] { "Visual Studio", "JetBrains", "IntelliJ", "PyCharm", "Android Studio" }, "Developer tools", "Sign in again for the licence. Extensions come back with settings sync or by hand. Project folders are moved if they are in your user folders."),
     };
+
+    // the note for one app (the first group whose words match its name), or null
+    public static LimitNote? NoteFor(AppEntry a)
+    {
+        foreach (var (words, title, todo) in ByApp)
+            if (words.Any(w => a.Name.Contains(w, StringComparison.OrdinalIgnoreCase))) return new LimitNote(title, todo);
+        return null;
+    }
 
     public static List<LimitNote> Build(List<AppEntry> oldApps)
     {

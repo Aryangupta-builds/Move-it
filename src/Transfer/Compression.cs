@@ -32,7 +32,8 @@ public static class CzPolicy
 
     static readonly HashSet<string> Skip = new(StringComparer.OrdinalIgnoreCase)
     { ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".avif", ".jp2", ".mp4", ".m4v", ".mkv", ".mov", ".webm", ".wmv", ".flv", ".mp3", ".aac", ".m4a", ".ogg", ".opus", ".flac", ".wma",
-      ".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".zst", ".lz4", ".cab", ".msi", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".epub", ".jar", ".apk", ".aab", ".woff", ".woff2", ".dmg" };
+      ".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".zst", ".lz4", ".cab", ".msi", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".epub", ".jar", ".apk", ".aab", ".woff", ".woff2", ".dmg",
+      ".pdf", ".jxl", ".mpg", ".mpeg", ".3gp", ".avi", ".ogv", ".m2ts", ".tgz", ".tbz2", ".txz", ".lzma", ".br", ".vsix", ".nupkg", ".whl", ".crx", ".xpi", ".msix", ".appx", ".msixbundle", ".appxbundle", ".ipa" };   // already compressed inside
     static readonly HashSet<string> Likely = new(StringComparer.OrdinalIgnoreCase)
     { ".txt", ".csv", ".tsv", ".json", ".jsonl", ".xml", ".log", ".html", ".htm", ".css", ".js", ".ts", ".md", ".ini", ".cfg", ".conf", ".yaml", ".yml", ".sql", ".svg", ".rtf", ".srt", ".vtt",
       ".cs", ".cpp", ".c", ".h", ".hpp", ".py", ".java", ".kt", ".xaml", ".resx", ".csproj", ".sln", ".bat", ".ps1", ".reg", ".vcf", ".ics", ".eml", ".bmp", ".wav" };

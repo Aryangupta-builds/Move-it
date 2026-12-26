@@ -338,7 +338,7 @@ public sealed partial class MainWindow : Window
 
     void LoadSettings()
     {
-        try { if (File.Exists(SettingsFile)) cfg = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new(); }
+        try { if (File.Exists(SettingsFile)) cfg = System.Text.Json.JsonSerializer.Deserialize(File.ReadAllText(SettingsFile), AppJson.Default.AppSettingsInfo) ?? new(); }
         catch { cfg = new(); }
         if (cfg.WingetConsent || cfg.AutoAppsOn) StoreEdition.WingetConsented = true;   // an earlier "Continue", or the person had already switched on automatic app updates (both editions ask once)
         // settings saved by an earlier version have the old default (on): switch it off once, a later choice is kept
@@ -358,7 +358,7 @@ public sealed partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
-            File.WriteAllText(SettingsFile, System.Text.Json.JsonSerializer.Serialize(cfg));
+            File.WriteAllText(SettingsFile, System.Text.Json.JsonSerializer.Serialize(cfg, AppJson.Default.AppSettingsInfo));
         }
         catch { }
     }
@@ -739,12 +739,12 @@ public sealed partial class MainWindow : Window
 
     void ClearAll_Click(object s, RoutedEventArgs e)
     {
-        foreach (var c in new[] { CbDesktop, CbDocuments, CbDownloads, CbPictures, CbVideos, CbMusic, CbApps, CbBrowser, CbGames, CbDev, CbDesktopLook }) c.IsChecked = false;
+        foreach (var c in new[] { CbDesktop, CbDocuments, CbDownloads, CbPictures, CbVideos, CbMusic, CbApps, CbBrowser, CbGames, CbDev, CbDesktopLook, CbBluetooth }) c.IsChecked = false;
     }
 
     void SelectAll_Click(object s, RoutedEventArgs e)
     {
-        foreach (var c in new[] { CbDesktop, CbDocuments, CbDownloads, CbPictures, CbVideos, CbMusic, CbApps, CbBrowser, CbGames, CbDev, CbDesktopLook }) c.IsChecked = true;
+        foreach (var c in new[] { CbDesktop, CbDocuments, CbDownloads, CbPictures, CbVideos, CbMusic, CbApps, CbBrowser, CbGames, CbDev, CbDesktopLook, CbBluetooth }) c.IsChecked = true;
     }
 
     void ResetSendView()
@@ -928,7 +928,7 @@ public sealed partial class MainWindow : Window
         return s + "\n- Applications: install on the new laptop (unsupported apps: not available here)\n- Accounts: sign in yourself (Settings > Account setup)\n- App updates: check on the new laptop\n- Destination backup: not part of this migration\n- Folder Sync: separate, see its history file";
     }
 
-    sealed record MigPlan(List<(string p, string rel)> Files, List<string> EmptyDirs, int Blocked, long Bytes, List<string> Included, List<string> Excluded);
+    sealed record MigPlan(List<(string p, string rel)> Files, List<string> EmptyDirs, int Blocked, long Bytes, List<string> Included, List<string> Excluded, int JunkItems = 0, long JunkBytes = 0);
 
     // Complete migration, step by step: check the other laptop (battery, free space), scan read-only, ask about empty folders, show the final review. Returns null if blocked or cancelled.
     async Task<MigPlan?> PlanMigration(List<ScanRoot> roots, bool apps, bool skipDup, List<string> notSelected)
@@ -1047,7 +1047,7 @@ public sealed partial class MainWindow : Window
             catch (Exception ex) { await Msg("Cannot check the other laptop", Plain.Why(ex)); return null; }
             var recheck = MigrationGate.Check(Battery.Read(), latest, targetName);
             if (recheck.Result == GateResult.Blocked) { await Msg("Battery too low", recheck.Message); return null; }
-            return new MigPlan(files, includeEmpty ? empties : new List<string>(), blocked, bytes, included, notSelected);
+            return new MigPlan(files, includeEmpty ? empties : new List<string>(), blocked, bytes, included, notSelected, junkN, junkB);
         }
         finally { HideScanOverlay(); SendBtn.IsEnabled = true; SendBtn.Content = "Send"; }
     }
@@ -1071,9 +1071,16 @@ public sealed partial class MainWindow : Window
                 if (dl != null) roots.Add(dl);
                 if (dlNote.Length > 0) await Msg("Desktop shortcuts and wallpaper", dlNote);
             }
+            if (CbBluetooth.IsChecked == true)
+            {
+                var (bt, btNote) = await BluetoothMigration.StageAsync(DeviceName, CancellationToken.None);   // read only: the list of paired devices, never any pairing keys
+                if (bt != null) roots.Add(bt);
+                if (btNote.Length > 0) await Msg("Bluetooth devices", btNote);
+            }
             foreach (var (cb, label) in new[] { (CbDesktop, "Desktop"), (CbDocuments, "Documents"), (CbDownloads, "Downloads"), (CbPictures, "Pictures"), (CbVideos, "Videos"), (CbMusic, "Music"), (CbBrowser, "Browser bookmarks"), (CbGames, "Game saves"), (CbDev, "Editor settings"), (CbApps, "App list") })
                 if (cb.IsChecked != true) notSelected.Add(label);
-            if (CbDesktopLook.IsChecked != true) notSelected.Add("Desktop shortcuts and wallpaper");
+            if (CbDesktopLook.IsChecked != true) notSelected.Add("Desktop shortcuts, wallpaper and Windows look");
+            if (CbBluetooth.IsChecked != true) notSelected.Add("Bluetooth device list");
         }
         bool apps = full && CbApps.IsChecked == true;
         if (!resuming && ((!full && items.Count == 0) || (full && roots.Count == 0 && !apps))) { await Msg("Nothing selected", full ? "Tick at least one option." : "Add a file first."); return; }
@@ -1148,7 +1155,8 @@ public sealed partial class MainWindow : Window
             if (clean) PendingStore.Clear();   // otherwise the manifest stays so the rest can be resumed
             if (clean && !full) MarkScheduledDone(snapshot.Select(x => x.path));
             string listNote = !full && !resuming ? TrimSendList(snapshot.Select(x => x.path).ToList(), rep.BadPaths, rep.PeerSkipped + rep.PeerFailed) : "";
-            var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0));
+            var migSection = full ? MigrationReport.Sender(new MigrationSummary(rep.Sent, txTotal, finalOk, repaired, 0, plan?.JunkItems ?? 0, plan?.JunkBytes ?? 0, plan?.Blocked ?? 0, stillMissing)) : "";
+            var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0) + migSection);
             string details = $"Files confirmed by the other laptop: {rep.Sent}\nTotal size: {Fmt(txTotal)}"
                 + (rep.EmptyFolders > 0 ? $"\nEmpty folders created: {rep.EmptyFolders}" : "")
                 + (rep.Encrypted ? "\nThe connection was encrypted (AES-256-GCM)." : "\nNOT encrypted: the other laptop runs an older Move It. Use only on a network you trust.")
@@ -1544,7 +1552,7 @@ public sealed partial class MainWindow : Window
         string target = dest;
         try
         {
-            var (mode, note) = await ChooseConflictMode(stageDir, target);
+            var (mode, note) = await ChooseConflictMode(stageDir, target, rx?.Plan != null);
             if (stageDir != "") await Task.Run(() => MoveStaged(stageDir, target, mode));
             savedTo = target;
             if (rx?.Plan is { } placedPlan) { savedTo = placedPlan.OpenFolder ?? target; note += "\n" + placedPlan.DoneText(); }   // Phase 13: a migration went to the place the person chose
@@ -1553,7 +1561,7 @@ public sealed partial class MainWindow : Window
             RxOpenBtn.Visibility = Visibility.Visible;
             InstallBtn.Visibility = File.Exists(Path.Combine(target, "AppList", "apps.json")) ? Visibility.Visible : Visibility.Collapsed;
             if (cfg.OpenWhenDone) OpenDest();
-            if (gen == rxGen && DesktopLook.FindManifest(target) != null) _ = OfferApplyDesktopLook(target, true);   // the old laptop sent its desktop shortcuts and wallpaper
+            if (gen == rxGen) _ = OfferAfterReceive(target);   // the old laptop sent its desktop shortcuts and wallpaper
             else if (gen == rxGen && allSaved && InstallBtn.Visibility != Visibility.Visible) ShowTransferDone($"{count} file{(count == 1 ? "" : "s")} saved to {target}{note}");
         }
         catch (Exception ex)

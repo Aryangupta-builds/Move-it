@@ -24,7 +24,7 @@ public sealed partial class MainWindow
     async Task AppsRestoreFlow()
     {
         if (arBusy || dialogOpen) return;
-        arBusy = true; arLog.Clear();
+        arBusy = true; arLog.Clear(); MigrationReport.Begin();
         try
         {
             var recv = savedTo != "" ? savedTo : dest;
@@ -73,11 +73,13 @@ public sealed partial class MainWindow
             {
                 var boxes = new List<(CheckBox Box, string Id)>();
                 var rows = new StackPanel { Spacing = 2 };
+                var searchable = new List<(CheckBox Box, string Text)>();   // every app checkbox, for the search box
                 foreach (var id in ids.OrderBy(i => state.TryGetValue(i, out var x) && x == WgState.Installable ? 0 : 1).ThenBy(i => i, StringComparer.OrdinalIgnoreCase))
                 {
                     var st = state.TryGetValue(id, out var v) ? v : WgState.Unchecked;
                     var cb = new CheckBox { Content = $"{id}  •  {Winget.Label(st)}", IsChecked = st == WgState.Installable, IsEnabled = st == WgState.Installable, MinWidth = 0 };
                     if (st == WgState.Installable) boxes.Add((cb, id));
+                    searchable.Add((cb, id));
                     rows.Children.Add(cb);
                 }
                 int installable = boxes.Count, ready = ids.Count(i => state.TryGetValue(i, out var x) && x == WgState.Installed);
@@ -108,6 +110,13 @@ public sealed partial class MainWindow
                     panel.Children.Add(new Expander { Header = "Get an app from the Microsoft Store instead", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                         Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 190, Content = find } });
                 }
+                TextBox? search = null;
+                if (ids.Count + BulkCatalog.All.Count > 12 && canInstall)   // a long list: let the person find an app by name, id or group
+                {
+                    search = new TextBox { PlaceholderText = "Search apps", Margin = new Thickness(0, 0, 0, 2) };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search, "Search apps");
+                    panel.Children.Add(search);
+                }
                 if (rows.Children.Count > 0) panel.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 190, Content = rows });
                 var popular = new List<(CheckBox Box, CatalogApp App)>();
                 if (canInstall)
@@ -119,7 +128,7 @@ public sealed partial class MainWindow
                         foreach (var a in group)
                         {
                             var cb = new CheckBox { Content = a.Name, IsChecked = picked.Contains(a.Id), MinWidth = 0 };
-                            popular.Add((cb, a)); cat.Children.Add(cb);
+                            popular.Add((cb, a)); searchable.Add((cb, a.Name + " " + a.Id + " " + group.Key)); cat.Children.Add(cb);
                         }
                     }
                     panel.Children.Add(new Expander { Header = "Popular apps", IsExpanded = installable == 0 || picked.Count > 0, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -147,6 +156,16 @@ public sealed partial class MainWindow
                 }
                 foreach (var b in boxes.Select(x => x.Box).Concat(popular.Select(x => x.Box))) { b.Checked += (_, _) => Recount(); b.Unchecked += (_, _) => Recount(); }
                 Recount();
+                if (search != null)
+                {
+                    var box = search;
+                    box.TextChanged += (_, _) =>
+                    {
+                        var q = box.Text.Trim();
+                        foreach (var (cb, text) in searchable)
+                            cb.Visibility = q.Length == 0 || text.Contains(q, StringComparison.OrdinalIgnoreCase) || (cb.Content as string ?? "").Contains(q, StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
+                    };
+                }
                 var r = await dlg.ShowAsync();
                 if (autoAll) { autoAll = false; r = ContentDialogResult.Primary; }
                 if (verBox != null) sameVersion = verBox.IsChecked == true;
@@ -173,6 +192,8 @@ public sealed partial class MainWindow
                     if (!await Confirm("Restore app settings?", txt, "Restore", "Cancel")) continue;
                     var rr = await Task.Run(() => AppSettingsRestore.Apply(plan));
                     foreach (var l in rr.Lines) arLog.AppendLine(l);
+                    if (rr.Restored > 0) MigrationReport.Record(ReportGroup.AutoApplied, $"{rr.Restored} app settings file(s) restored (older files kept as .moveit-backup)");
+                    if (rr.Failed > 0) MigrationReport.Record(ReportGroup.NeedsManualStep, $"{rr.Failed} app settings file(s) could not be restored");
                     await Msg("Settings restored", $"{rr.Restored} restored, {rr.Same} already the same, {rr.Skipped} left out, {rr.Failed} failed." + (rr.Failed > 0 ? "\n\n" + Some(rr.Lines.Where(l => l.StartsWith("Failed"))) : ""));
                     settingsPlan = await Task.Run(() => AppSettingsRestore.Plan(recv, localApps));
                     continue;
@@ -191,6 +212,12 @@ public sealed partial class MainWindow
                 }
             }
             catch { }
+
+            if (MigrationReport.HasEntries)   // what was installed, restored and left for you, in one place
+            {
+                var mp = MigrationReport.SaveReceiver();
+                await Msg("Migration report", MigrationReport.Receiver() + (mp != null ? "\nSaved: " + mp : ""));
+            }
 
             // drivers are never copied: offer the Phase 10 updater
             if (StoreEdition.Allows(StoreFeature.DriverScan) && await Confirm("Drivers", "Drivers are never copied from the old laptop. Check this laptop for driver updates now? (Same as Settings > Auto updater for drivers.)", "Check drivers", "Not now"))

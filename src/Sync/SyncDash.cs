@@ -27,10 +27,10 @@ public static class SyncPairStore
     static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "sync_pairs.json");
     static bool Same(SyncPair p, string a, string b) => string.Equals(p.A, a, StringComparison.OrdinalIgnoreCase) && string.Equals(p.B, b, StringComparison.OrdinalIgnoreCase);
 
-    public static List<SyncPair> Load() { try { return File.Exists(FilePath) ? JsonSerializer.Deserialize<List<SyncPair>>(File.ReadAllText(FilePath)) ?? new() : new(); } catch { return new(); } }
+    public static List<SyncPair> Load() { try { return File.Exists(FilePath) ? JsonSerializer.Deserialize(File.ReadAllText(FilePath), AppJson.Default.ListSyncPair) ?? new() : new(); } catch { return new(); } }
     public static void Save(List<SyncPair> l)
     {
-        try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!); var tmp = FilePath + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(l)); File.Move(tmp, FilePath, true); } catch { }
+        try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!); var tmp = FilePath + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(l, AppJson.Default.ListSyncPair)); File.Move(tmp, FilePath, true); } catch { }
     }
     public static string RemoteKey(string name, string root) => "moveit://" + name + "/" + root;
     public static void Add(string a, string b, bool two, string? remoteName = null, string? remoteRoot = null)

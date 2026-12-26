@@ -169,7 +169,7 @@ public static class HistoryStore
     {
         lock (gate)
         {
-            try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(FilePath)) ?? new(); }
+            try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize(File.ReadAllText(FilePath), AppJson.Default.ListHistoryEntry) ?? new(); }
             catch { }
             return new();
         }
@@ -181,7 +181,7 @@ public static class HistoryStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(l));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(l, AppJson.Default.ListHistoryEntry));
             File.Move(tmp, FilePath, true);
         }
         catch { }

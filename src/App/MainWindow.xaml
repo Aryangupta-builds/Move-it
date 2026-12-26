@@ -392,6 +392,13 @@
                         <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Desktop shortcuts and wallpaper" FontWeight="SemiBold"/><TextBlock x:Name="SzDesktopLook" Style="{StaticResource MiCaption}" Text=""/></StackPanel>
                       </Grid>
                     </CheckBox>
+                    <CheckBox x:Name="CbBluetooth" MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10,6,0,6" Checked="Cat_Changed" Unchecked="Cat_Changed" AutomationProperties.Name="Bluetooth device list (you pair them again on the new laptop; no pairing keys are sent)">
+                      <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="12" Background="#FF3B82F6"><FontIcon Glyph="&#xE702;" FontSize="18" Foreground="White"/></Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Bluetooth device list" FontWeight="SemiBold"/><TextBlock x:Name="SzBluetooth" Style="{StaticResource MiCaption}" Text=""/></StackPanel>
+                      </Grid>
+                    </CheckBox>
                     <Rectangle Height="1" Fill="{ThemeResource GlassStroke}" Margin="0,6"/>
                     <CheckBox x:Name="CbPickFiles" Content="Let me choose individual files (optional)."/>
                     <CheckBox x:Name="CbSkipDup" Content="Skip exact duplicate files (same content). Takes longer to scan."/>
@@ -401,6 +408,7 @@
                 <Button Content="Send as queue (selected files and folders)" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Queue_Click"/>
                 <Button Content="Scheduled transfers" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Schedule_Click"/>
                 <Button Content="Send clipboard text" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="ClipSend_Click"/>
+                <Button Content="Migration wizard (Auto or Manual)" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Wizard_Click" AutomationProperties.Name="Migration wizard, choose Auto or Manual"/>
                 <Button Content="Migration Center" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Dashboard_Click"/>
                 <Button Content="Resume interrupted transfer" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="Resume_Click"/>
                 <Button x:Name="TestLinkBtn" Content="Test connection speed" Style="{StaticResource MiButton}" HorizontalAlignment="Stretch" Click="TestLink_Click"/>

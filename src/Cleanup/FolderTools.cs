@@ -211,8 +211,8 @@ public static class FolderIcons
 
     // which folders got an icon from MoveIt: path -> preset id or "custom"
     static string Store => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "folder_icons.json");
-    static Dictionary<string, string> Load() { try { return File.Exists(Store) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Store)) ?? new() : new(); } catch { return new(); } }
-    static void SaveAll(Dictionary<string, string> d) { try { Directory.CreateDirectory(Path.GetDirectoryName(Store)!); File.WriteAllText(Store, JsonSerializer.Serialize(d)); } catch { } }
+    static Dictionary<string, string> Load() { try { return File.Exists(Store) ? JsonSerializer.Deserialize(File.ReadAllText(Store), AppJson.Default.DictionaryStringString) ?? new() : new(); } catch { return new(); } }
+    static void SaveAll(Dictionary<string, string> d) { try { Directory.CreateDirectory(Path.GetDirectoryName(Store)!); File.WriteAllText(Store, JsonSerializer.Serialize(d, AppJson.Default.DictionaryStringString)); } catch { } }
     static void Remember(string f, string id) { var d = Load(); d[Path.GetFullPath(f)] = id; SaveAll(d); }
     static void Forget(string f) { var d = Load(); if (d.Remove(Path.GetFullPath(f))) SaveAll(d); }
     public static string? Current(string f) => Load().TryGetValue(Path.GetFullPath(f), out var id) ? id : null;
@@ -318,7 +318,7 @@ public static class FolderOrganizer
     {
         lock (jGate)
         {
-            try { var p = JournalPath(folder); if (File.Exists(p)) { var j = JsonSerializer.Deserialize<OrgJournal>(File.ReadAllText(p)); if (j != null) { j.Folder = Norm(folder); return j; } } } catch { }
+            try { var p = JournalPath(folder); if (File.Exists(p)) { var j = JsonSerializer.Deserialize(File.ReadAllText(p), AppJson.Default.OrgJournalInfo); if (j != null) { j.Folder = Norm(folder); return j; } } } catch { }
             return new OrgJournal { Folder = Norm(folder) };
         }
     }
@@ -331,7 +331,7 @@ public static class FolderOrganizer
                 Directory.CreateDirectory(JournalDir);
                 if (j.Moves.Count > MaxJournalMoves) j.Moves.RemoveRange(0, j.Moves.Count - MaxJournalMoves);   // bounded size: the oldest entries go first
                 var p = JournalPath(j.Folder); var tmp = p + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(j)); File.Move(tmp, p, true);                  // write + replace = never a half-written journal
+                File.WriteAllText(tmp, JsonSerializer.Serialize(j, AppJson.Default.OrgJournalInfo)); File.Move(tmp, p, true);                  // write + replace = never a half-written journal
             }
             catch { }
         }

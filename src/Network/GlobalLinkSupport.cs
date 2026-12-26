@@ -41,7 +41,7 @@ public static class GlobalLinkSupport
     {
         GlobalLinkStatus.Ready => "",
         GlobalLinkStatus.NotInEdition => "Share globally is not part of this edition of Move It.",
-        GlobalLinkStatus.NotBundled => "The internet tunnel program is not inside this copy of Move It.",
+        GlobalLinkStatus.NotBundled => StoreEdition.IsStore ? "The internet tunnel program is not inside this copy of Move It." : "The internet tunnel program has not been downloaded yet. Move It offers to download it (about 40 MB, checked against a fixed number) when you start \"Share globally\".",
         GlobalLinkStatus.NotPinned => "The internet tunnel program in this copy of Move It was not checked at build time, so Move It will not start it.",
         _ => "The internet tunnel program in this copy of Move It is not the one it was built with (the file changed), so Move It will not start it. Reinstall Move It.",
     };

@@ -254,7 +254,7 @@ public static class FolderSync
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(a).ToLowerInvariant() + "|" + Path.GetFullPath(b).ToLowerInvariant())))[..16];
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt", "sync", id + ".json");
     }
-    public static SyncState? LoadState(string a, string b) { try { var p = StatePath(a, b); return File.Exists(p) ? JsonSerializer.Deserialize<SyncState>(File.ReadAllText(p)) : null; } catch { return null; } }
+    public static SyncState? LoadState(string a, string b) { try { var p = StatePath(a, b); return File.Exists(p) ? JsonSerializer.Deserialize(File.ReadAllText(p), AppJson.Default.SyncStateInfo) : null; } catch { return null; } }
     public static void SaveState(string a, string b, SyncState s)
-    { try { var p = StatePath(a, b); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p + ".tmp", JsonSerializer.Serialize(s)); File.Move(p + ".tmp", p, true); } catch { } }
+    { try { var p = StatePath(a, b); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p + ".tmp", JsonSerializer.Serialize(s, AppJson.Default.SyncStateInfo)); File.Move(p + ".tmp", p, true); } catch { } }
 }

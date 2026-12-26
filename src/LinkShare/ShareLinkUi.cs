@@ -413,6 +413,7 @@ public sealed partial class MainWindow
         if (lsStarting) { QuickDone(false); return; }
         lsQuickWait = false;
         if (lsPicked.Count == 0) { QuickDone(false); RenderSharePick(); return; }
+        if (!local && !QuickTunnel.Available && !await EnsureTunnelProgramAsync()) { QuickDone(false); return; }   // direct build: download the pinned tunnel program once
         if (!local && !QuickTunnel.Available) { QuickDone(false); return; }
         lsStarting = true;
         try

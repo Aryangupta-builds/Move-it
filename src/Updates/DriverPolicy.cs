@@ -59,7 +59,7 @@ public static class DriverIgnore
     {
         lock (Gate)
         {
-            try { return File.Exists(Store) ? new HashSet<string>(JsonSerializer.Deserialize<List<string>>(File.ReadAllText(Store)) ?? new(), StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase); }
+            try { return File.Exists(Store) ? new HashSet<string>(JsonSerializer.Deserialize(File.ReadAllText(Store), AppJson.Default.ListString) ?? new(), StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase); }
             catch { return new(StringComparer.OrdinalIgnoreCase); }
         }
     }
@@ -70,7 +70,7 @@ public static class DriverIgnore
         {
             var s = Load();
             if (ignored) s.Add(id); else s.Remove(id);
-            try { Directory.CreateDirectory(Path.GetDirectoryName(Store)!); File.WriteAllText(Store, JsonSerializer.Serialize(s.OrderBy(x => x).ToList())); } catch { }
+            try { Directory.CreateDirectory(Path.GetDirectoryName(Store)!); File.WriteAllText(Store, JsonSerializer.Serialize(s.OrderBy(x => x).ToList(), AppJson.Default.ListString)); } catch { }
         }
     }
 

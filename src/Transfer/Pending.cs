@@ -24,14 +24,14 @@ public static class PendingStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             var m = new PendingTransfer { Target = target, Started = DateTime.Now, Files = files.Select(f => new[] { f.p, f.rel }).ToList(), EmptyDirs = dirs?.ToList() ?? new() };
-            var tmp = FilePath + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(m)); File.Move(tmp, FilePath, true);
+            var tmp = FilePath + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(m, AppJson.Default.PendingTransferInfo)); File.Move(tmp, FilePath, true);
         }
         catch { }
     }
 
     public static PendingTransfer? Load()
     {
-        try { return File.Exists(FilePath) ? JsonSerializer.Deserialize<PendingTransfer>(File.ReadAllText(FilePath)) : null; } catch { return null; }
+        try { return File.Exists(FilePath) ? JsonSerializer.Deserialize(File.ReadAllText(FilePath), AppJson.Default.PendingTransferInfo) : null; } catch { return null; }
     }
 
     public static void Clear() { try { File.Delete(FilePath); } catch { } }

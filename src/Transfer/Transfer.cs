@@ -396,6 +396,12 @@ public class Receiver
         var ct = cts.Token; bool busy; lock (gate) busy = acts.Count >= MaxSessions;
         var b = Battery.Read();
         var pinfo = new Dictionary<string, object> { ["ok"] = true, ["v"] = 2, ["name"] = deviceName, ["os"] = Environment.OSVersion.VersionString, ["bat"] = b.Percent, ["charging"] = b.Charging, ["hasBattery"] = b.HasBattery, ["free"] = Net.FreeSpace(dest), ["busy"] = busy, ["pl"] = 1, ["freeAll"] = Net.FreeAllFixed() };   // "pl" 1 + "freeAll": this laptop asks where a migration goes (Phase 13), so the sender must not compare the size with the system drive alone
+        try   // capabilities for MoveItBrain (extra fields: an older Move It on the other side simply ignores them)
+        {
+            var caps = await DeviceCapabilities.CachedAsync();
+            pinfo["bt"] = (int)caps.Bluetooth; pinfo["build"] = caps.OsBuild; pinfo["arch"] = caps.Arch; pinfo["mon"] = caps.Monitors; pinfo["dpi"] = caps.Dpi; pinfo["drives"] = string.Join(",", caps.FreeByDrive.Select(k => k.Key + ":" + k.Value));
+        }
+        catch { }
         if (h.TryGetProperty("net", out var netv) && netv.ValueKind == JsonValueKind.Number && netv.GetInt32() == 1) pinfo["inst"] = InstanceId;   // answered only when the asker announced "net" 1: a random id of this running Move It, so a route switch can check it reaches the same laptop
         await Net.SendMsg(s, pinfo, ct);
         var buf = new byte[Net.Chunk];
@@ -615,7 +621,7 @@ public class Receiver
                     {
                         string prel = m.GetProperty("path").GetString() ?? "file", pfin; long psize = m.GetProperty("size").GetInt64(); idx++;
                         f = null; part = null; resumable = false;
-                        var pshown = Path.GetFileName(prel);
+                        var pshown = Path.GetFileName(prel); ati.FileBegin(prel, psize, "parallel-chunks (receiving, " + ati.Tuning.Streams + " streams allowed)");   // TEMP diagnostics
                         try
                         {
                             pfin = Safe(prel, false, sdest, myClaims);
@@ -651,6 +657,7 @@ public class Receiver
                     string rel = m.GetProperty("path").GetString() ?? "file", fin = "";
                     long left = m.GetProperty("size").GetInt64(), size = left; idx++;
                     f = null; bool skip = false, abandoned = false; string? why = null;
+                    ati.FileBegin(rel, size, (czFile ? "compressed" : "plain") + ", single-stream (receiving), chunk " + (rxChunk >> 10) + "K");   // TEMP diagnostics
                     using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                     long offset = 0; resumable = false;
                     bool wantRs = size >= Net.ResumeMin && m.TryGetProperty("rs", out var rsv) && rsv.ValueKind == JsonValueKind.Number && rsv.GetInt32() == 1;
@@ -961,6 +968,7 @@ public static class Sender
                     var czTry = await Task.Run(() => CzPolicy.Decide(p, len, czTun.CompressionLevel, czWireNow, czCpu, czEff, czSt, czPeerMax), linked.Token);   // reads a small sample of the file: never on the window's thread
                     if (czTry.Use) czDec = czTry;
                 }
+                ati.FileBegin(rel, len, (czDec != null ? "compressed (level " + czDec.Level + ")" : "plain") + (pcOk && ati.Tuning.Streams >= 2 && PcPolicy.Fits(len, ChunkNow()) ? ", parallel-chunks x" + ati.Tuning.Streams : ", single-stream") + ", chunk " + (ChunkNow() >> 10) + "K");   // TEMP diagnostics
                 bool pcWant = pcOk && ati.Tuning.Streams >= 2 && PcPolicy.Fits(len, ChunkNow()) && (czDec == null || pczOk);   // big file: verified chunks over several streams (a compressed file only when the receiver answered "pcz")
                 if (pcWant)
                 {
@@ -1156,7 +1164,7 @@ public static class Sender
         bool Bool(string n) => r.TryGetProperty(n, out var e) && e.ValueKind == JsonValueKind.True;
         try { await Net.SendMsg(s, new { t = "bye" }, CancellationToken.None); } catch { }
         return new PeerInfo(r.TryGetProperty("name", out var nm) ? nm.GetString() ?? "" : "", r.TryGetProperty("os", out var os) ? os.GetString() ?? "" : "",
-            Int("bat", -1), Bool("charging"), !r.TryGetProperty("hasBattery", out _) || Bool("hasBattery"), Lng("free"), Bool("busy")) { Inst = r.TryGetProperty("inst", out var ins) && ins.ValueKind == JsonValueKind.String ? ins.GetString() : null, Placement = Int("pl", 0) == 1, FreeAll = Lng("freeAll") };
+            Int("bat", -1), Bool("charging"), !r.TryGetProperty("hasBattery", out _) || Bool("hasBattery"), Lng("free"), Bool("busy")) { Inst = r.TryGetProperty("inst", out var ins) && ins.ValueKind == JsonValueKind.String ? ins.GetString() : null, Placement = Int("pl", 0) == 1, FreeAll = Lng("freeAll"), Bt = Int("bt", 0), Build = Int("build", 0), Arch = r.TryGetProperty("arch", out var ar) && ar.ValueKind == JsonValueKind.String ? ar.GetString() ?? "" : "", Monitors = Int("mon", 0), Dpi = Int("dpi", 0), Drives = r.TryGetProperty("drives", out var dr) && dr.ValueKind == JsonValueKind.String ? dr.GetString() ?? "" : "" };
     }
 
     // Measured, not theoretical: 5 pings, then up to `mb` MB each way. Receiver caps the payload at 64 MB. Nothing is stored on disk.
@@ -1204,6 +1212,6 @@ public record SendReport(int Sent, int Unreadable, int Changed, int PeerSkipped,
     public int NotSent => Unreadable + Changed + PeerSkipped + PeerFailed;
     public bool Clean => NotSent == 0;
 }
-public record PeerInfo(string Name, string Os, int Battery, bool Charging, bool HasBattery, long FreeBytes, bool Busy) { public string? Inst { get; init; } public bool Placement { get; init; } public long FreeAll { get; init; } = -1; }   // Inst = random id of the other Move It run ("net" 1), null for an older version
+public record PeerInfo(string Name, string Os, int Battery, bool Charging, bool HasBattery, long FreeBytes, bool Busy) { public string? Inst { get; init; } public bool Placement { get; init; } public long FreeAll { get; init; } = -1; public int Bt { get; init; } public int Build { get; init; } public string Arch { get; init; } = ""; public int Monitors { get; init; } public int Dpi { get; init; } public string Drives { get; init; } = ""; }   // Inst = random id of the other Move It run ("net" 1), null for an older version
 // Latency/jitter in ms (-1 = not available), speeds in bytes per second. LostPings is the number of pings that timed out (not a true packet-loss figure).
 public record SpeedResult(double LatencyMs, double JitterMs, int LostPings, double UploadBps, double DownloadBps, TimeSpan Duration) { public string? PeerInst { get; init; } public string? PeerName { get; init; } }

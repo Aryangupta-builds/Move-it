@@ -44,7 +44,7 @@ static class ShellShare
         {
             using var p = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
             p.Connect(waitMs);
-            JsonSerializer.Serialize(p, message);
+            JsonSerializer.Serialize(p, message, AppJson.Default.StringArray);
             return true;
         }
         catch { return false; }
@@ -60,7 +60,7 @@ static class ShellShare
                 using var p = new NamedPipeServerStream(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await p.WaitForConnectionAsync();
                 using var limit = new CancellationTokenSource(5000);
-                var got = await JsonSerializer.DeserializeAsync<string[]>(p, cancellationToken: limit.Token) ?? Array.Empty<string>();
+                var got = await JsonSerializer.DeserializeAsync(p, AppJson.Default.StringArray, limit.Token) ?? Array.Empty<string>();
                 if (got.Contains(WakeSwitch)) { ShowRunning(); continue; }
                 if (got.Contains(OrganizeSwitch))   // one existing folder only: anything else is ignored
                 {

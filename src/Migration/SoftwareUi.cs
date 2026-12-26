@@ -41,14 +41,14 @@ public sealed partial class MainWindow
         var f = SwFilter.SelectedItem as string ?? "All"; var q = (SwSearch.Text ?? "").Trim();
         var shown = swRows.Where(r => (f == "All" || SwLabel(r.Status) == f) && (q == "" || r.App.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.App.Publisher.Contains(q, StringComparison.OrdinalIgnoreCase)));
         SwList.ItemsSource = shown.Select(SwLine).ToList();
-        SwSummary.Text = swRows.Count == 0 ? SwSummary.Text : SoftwareInventory.Summary(swRows) + $"  Showing {((System.Collections.IList)SwList.ItemsSource).Count} of {swRows.Count}.";
+        SwSummary.Text = swRows.Count == 0 ? SwSummary.Text : SoftwareInventory.Summary(swRows) + "  " + AppCategorizer.Summary(AppCategorizer.Sort(swRows.Where(r => r.Status is AppStatus.ReinstallRequired or AppStatus.ManualSetup or AppStatus.OlderVersionHere).Select(r => r.App))) + $"  Showing {((System.Collections.IList)SwList.ItemsSource).Count} of {swRows.Count}.";
     }
 
     string SwLine(AppRow r)
     {
         var a = r.App; var note = swNotes.TryGetValue(a.Name, out var n) ? "  [" + n + "]" : "";
         var type = string.Join(", ", new[] { a.Kind, a.Source }.Where(x => x != ""));
-        return $"{SwLabel(r.Status)}  •  {a.Name} {a.Version}{(a.Publisher != "" ? "  (" + a.Publisher + ")" : "")}{(type != "" ? "  · " + type : "")}{(r.Here != "" ? "  — here: " + r.Here : "")}{note}";
+        return $"{SwLabel(r.Status)}  •  [{AppCategorizer.Label(AppCategorizer.Categorize(a))}]  {a.Name} {a.Version}{(a.Publisher != "" ? "  (" + a.Publisher + ")" : "")}{(type != "" ? "  · " + type : "")}{(r.Here != "" ? "  — here: " + r.Here : "")}{note}";
     }
 
     async void SwCheck_Click(object s, RoutedEventArgs e)

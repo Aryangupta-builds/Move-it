@@ -12,8 +12,8 @@ public static class FolderAuto
     static readonly object gate = new();
     static readonly Dictionary<string, (FileSystemWatcher W, Timer T)> live = new(StringComparer.OrdinalIgnoreCase);
 
-    static List<AutoFolder> Load() { try { return File.Exists(Store) ? JsonSerializer.Deserialize<List<AutoFolder>>(File.ReadAllText(Store)) ?? new() : new(); } catch { return new(); } }
-    static void Save(List<AutoFolder> l) { try { Directory.CreateDirectory(Path.GetDirectoryName(Store)!); File.WriteAllText(Store, JsonSerializer.Serialize(l)); } catch { } }
+    static List<AutoFolder> Load() { try { return File.Exists(Store) ? JsonSerializer.Deserialize(File.ReadAllText(Store), AppJson.Default.ListAutoFolder) ?? new() : new(); } catch { return new(); } }
+    static void Save(List<AutoFolder> l) { try { Directory.CreateDirectory(Path.GetDirectoryName(Store)!); File.WriteAllText(Store, JsonSerializer.Serialize(l, AppJson.Default.ListAutoFolder)); } catch { } }
 
     public static bool IsOn(string folder) => Load().Any(a => string.Equals(a.Folder, folder, StringComparison.OrdinalIgnoreCase));
 

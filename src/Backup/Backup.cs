@@ -43,7 +43,7 @@ public static class BackupService
     public static void Save(string backupDir, BackupManifest m)
     {
         var to = Path.Combine(backupDir, ManifestName); var tmp = to + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(m, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(m, AppJsonIndented.Default.BackupManifestInfo));
         File.Move(tmp, to, true);
     }
 
@@ -93,7 +93,7 @@ public static class BackupService
         try
         {
             if (IsLegacyDrive(backupDir)) return LoadLegacyDrive(backupDir);
-            var m = JsonSerializer.Deserialize<BackupManifest>(File.ReadAllText(Path.Combine(backupDir, ManifestName)));
+            var m = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(backupDir, ManifestName)), AppJson.Default.BackupManifestInfo);
             return m?.Entries == null ? null : m;
         }
         catch { return null; }

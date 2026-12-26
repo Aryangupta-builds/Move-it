@@ -40,6 +40,7 @@ public sealed partial class MainWindow
             foreach (var j in jobs) j.tb.Text = "Scanning...";
             SzDesktopLook.Text = "Scanning...";
             SzApps.Text = "Scanning...";
+            SzBluetooth.Text = "Scanning...";
             foreach (var j in jobs)
             {
                 var res = await Task.Run(() => j.roots.Select(r => Scanner.Scan(r, CancellationToken.None)).ToList());
@@ -52,6 +53,8 @@ public sealed partial class MainWindow
             catBytes[CbDesktopLook] = dlk.wallpaperBytes;
             SzDesktopLook.Text = dlk.shortcuts + dlk.urls == 0 && dlk.wallpaperBytes == 0 ? "Nothing found" : $"{dlk.shortcuts} shortcut(s)" + (dlk.urls > 0 ? $" + {dlk.urls} link(s)" : "") + (dlk.wallpaperBytes > 0 ? $"  ·  wallpaper {AppInfo.Fmt(dlk.wallpaperBytes)}" : "");
             UpdateSelectedTotal();
+            int btCount = await BluetoothMigration.CountAsync();
+            SzBluetooth.Text = btCount == 0 ? "Nothing found" : $"{btCount} paired device(s)";
             int apps = await Task.Run(() => SoftwareInventory.ReadLocal().Count);
             SzApps.Text = $"{apps} app(s) found";
             catScanned = true;

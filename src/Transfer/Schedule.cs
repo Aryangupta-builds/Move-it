@@ -19,13 +19,13 @@ public static class ScheduleStore
     static readonly object gate = new();
 
     public static List<ScheduledJob> Load()
-    { lock (gate) { try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize<List<ScheduledJob>>(File.ReadAllText(FilePath)) ?? new(); } catch { } return new(); } }
+    { lock (gate) { try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize(File.ReadAllText(FilePath), AppJson.Default.ListScheduledJob) ?? new(); } catch { } return new(); } }
 
     public static void Save(List<ScheduledJob> l)
     {
         lock (gate)
         {
-            try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!); var tmp = FilePath + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(l)); File.Move(tmp, FilePath, true); } catch { }
+            try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!); var tmp = FilePath + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(l, AppJson.Default.ListScheduledJob)); File.Move(tmp, FilePath, true); } catch { }
         }
     }
 

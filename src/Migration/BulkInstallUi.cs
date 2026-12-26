@@ -172,6 +172,11 @@ public sealed partial class MainWindow
             foreach (var j in l) sb.Append($"\n• {j.Name}" + (j.Note == "" ? "" : $": {j.Note}"));
         }
         Group("Installed", j => j.State is BulkState.Installed or BulkState.Restart);
+        foreach (var j in jobs)   // the Migration Report (MigrationReport.cs)
+        {
+            if (j.State is BulkState.Installed or BulkState.Restart) MigrationReport.Record(ReportGroup.Installed, j.Name + (j.State == BulkState.Restart ? " (restart needed)" : ""));
+            else if (j.State is BulkState.Failed or BulkState.NeedsManual or BulkState.NeedsAdmin or BulkState.Unverified) MigrationReport.Record(ReportGroup.NeedsManualStep, j.Name + ": " + (j.State == BulkState.NeedsAdmin ? "needs administrator permission" : j.State == BulkState.NeedsManual ? "install from the maker or the Microsoft Store" : j.State == BulkState.Unverified ? "installer finished, please check it is installed" : "install failed, try again"));
+        }
         Group("Already installed", j => j.State == BulkState.Already);
         Group("Failed", j => j.State == BulkState.Failed);
         Group("Installer finished, but Move It could not confirm it (not counted as installed)", j => j.State == BulkState.Unverified);

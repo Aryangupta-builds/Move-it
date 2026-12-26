@@ -274,6 +274,7 @@ public sealed class AdaptiveSession : IDisposable
     Adaptive.TcpFacts? prevTcp; Bottleneck bn = Bottleneck.Unknown; string why = "Starting"; bool disposed;
     volatile TransferTuning tuning; volatile int netCap = 4; readonly long granted;
     readonly CancellationTokenSource probeCts = new();
+    readonly TransferTelemetry? tel;   // TEMPORARY diagnostics (TransferTelemetry.cs): remove together with every other "tel" line
 
     /// <summary>Largest chunk this session may ever use: allocate buffers of this size once, then use Tuning.ChunkBytes per chunk.</summary>
     public int Capacity { get; }
@@ -296,6 +297,7 @@ public sealed class AdaptiveSession : IDisposable
         tier = Math.Clamp(StartTier(hw), lo, hi);
         Capacity = Math.Clamp(ChunkByTier[hi], Adaptive.MinChunk, this.protoMax);
         tuning = Build(hw, -1);
+        tel = TransferTelemetry.Create(role, sock, folder); tel?.Setup(hw, lo, hi, tier, Capacity, granted, this.protoMax, tuning);   // TEMP
         startMs = Environment.TickCount64;
         PublishStatus(hw, 0);
     }
@@ -303,7 +305,11 @@ public sealed class AdaptiveSession : IDisposable
     // ---- inputs from the transfer loop (all cheap, no allocation) ----
     public void DiskWait(long ticks) { if (ticks > 0) Interlocked.Add(ref diskTicks, ticks); }
     public void NetWait(long ticks) { if (ticks > 0) Interlocked.Add(ref netTicks, ticks); }
-    public void FileDone() => Interlocked.Increment(ref files);
+    public void FileDone() { Interlocked.Increment(ref files); tel?.FileDone(); }   // tel = TEMP diagnostics
+    /// <summary>TEMPORARY diagnostics: a file starts (name, size, how it is sent). No effect on the transfer.</summary>
+    public void FileBegin(string name, long size, string mode) => tel?.FileBegin(name, size, mode);
+    /// <summary>TEMPORARY diagnostics: a free-text event (a data stream died, a retry round ...).</summary>
+    public void Note(string text) => tel?.Note(text);
 
     /// <summary>Total bytes that crossed the wire so far (skipped or already-present bytes must NOT be included).</summary>
     public void Observe(long wireTotal)
@@ -317,6 +323,7 @@ public sealed class AdaptiveSession : IDisposable
             double bps = Math.Max(0, wireTotal - lastBytes) * 1000.0 / dt;
             lastMs = now; lastBytes = wireTotal; wireBytes = wireTotal;
             buckets[nb % Window] = bps; nb++; if (bps > peak) peak = bps;
+            tel?.Sample(bps, wireTotal, Interlocked.Read(ref diskTicks), Interlocked.Read(ref netTicks), tuning);   // TEMP
             if (nb >= 5 && now - lastEval >= EvalMs) Evaluate(now);
         }
     }
@@ -458,6 +465,7 @@ public sealed class AdaptiveSession : IDisposable
     void Apply(Adaptive.HwState hw, double med, string tech, double diskFrac, double netFrac, bool congested)
     {
         tuning = Build(hw, med);
+        tel?.Decision(why, bn, tech, diskFrac, netFrac, med, congested, tuning);   // TEMP
         StreamsChanged.Pulse();   // parked sender workers wake at once instead of polling
         string cpu = hw.Cpu >= 0 ? $"CPU {hw.Cpu:0}%" : "CPU n/a";
         string t2 = $"{cpu}, free RAM {hw.AvailRam >> 20} MB, waiting on disk {diskFrac * 100:0}% / on network {netFrac * 100:0}%" + (tech.Length > 0 ? ", " + tech : "") + (hw.Throttled ? ", CPU held back by Windows" : "") + (hw.Saver ? ", battery saver on" : "");
@@ -475,6 +483,7 @@ public sealed class AdaptiveSession : IDisposable
     {
         lock (gate) { if (disposed) return; disposed = true; }
         try { probeCts.Cancel(); probeCts.Dispose(); } catch { }
+        tel?.Finish(wireBytes, Interlocked.Read(ref diskTicks), Interlocked.Read(ref netTicks), peak);   // TEMP: writes the detailed report
         Adaptive.MemBudget.Release(granted);
         Adaptive.EndSession();
     }

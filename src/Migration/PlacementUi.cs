@@ -36,6 +36,18 @@ public sealed partial class MainWindow
         {
             var env = PlaceEnv.Current();
             var lay = await Task.Run(DiskProbe.Read);
+            if (MigrationPrefs.Mode == MigrationMode.Auto)   // Smart Autopilot: no question when a safe place exists. Same drives first, else <your profile>\Migrated\<old laptop>\<drive>; otherwise the dialog below asks.
+            {
+                var (autoA, _) = PlacementEngine.PlanSameDrives(o, lay, env);
+                if (autoA != null) return autoA;
+                try
+                {
+                    var migrated = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Migrated");
+                    var (autoF, autoProblems) = PlacementEngine.PlanFolder(o, migrated, lay);
+                    if (autoF != null && autoProblems.Count == 0) return autoF;
+                }
+                catch { }
+            }
             while (true)
             {
                 var (planA, probA) = PlacementEngine.PlanSameDrives(o, lay, env);

@@ -61,6 +61,7 @@ public sealed partial class MainWindow
     {
         try
         {
+            await OnDemandBinaries.TryEnsureCompanionApkAsync();   // direct/Store copy without the .apk inside: fetch the pinned file once; on failure the official page is used
             var png = await LogoQr.PngAsync(aUrl, 8);
             var ms = new InMemoryRandomAccessStream(); await ms.WriteAsync(png.AsBuffer()); ms.Seek(0);
             var bi = new BitmapImage(); await bi.SetSourceAsync(ms); aQr = bi;

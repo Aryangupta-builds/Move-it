@@ -602,7 +602,7 @@ sealed class PcSendRun : IDisposable
                 }
             }
             catch (OperationCanceledException) { }
-            catch (Exception) { Volatile.Write(ref dead[wi], true); cn.Dispose(); ati.StreamsChanged.Pulse(); }   // a parked worker may now take its place   // this stream died: the others go on, the repair round sends what is missing
+            catch (Exception exT) { ati.Note("data stream " + wi + " died: " + exT.GetType().Name + ": " + exT.Message); Volatile.Write(ref dead[wi], true); cn.Dispose(); ati.StreamsChanged.Pulse(); }   // a parked worker may now take its place   // this stream died: the others go on, the repair round sends what is missing
             finally
             {
                 if (zb != null) System.Buffers.ArrayPool<byte>.Shared.Return(zb);
@@ -665,6 +665,7 @@ sealed class PcSendRun : IDisposable
                 long w = Interlocked.Read(ref wire);
                 if (st == "ok") return new(PcTxOutcome.Sent, w, null, czBad != 0 ? "Compression self-check failed: the remaining chunks of this file were sent without compression" : null);
                 if (st == "bad") return new(PcTxOutcome.Failed, w, "checksum mismatch");
+                ati.Note("repair round " + round + ": the receiver answered '" + st + "'");   // TEMP diagnostics
                 if (st != "miss" || round >= ati.Tuning.MaxRetries)
                 { await ParallelSend.SendFail(s, co, false, false); return new(PcTxOutcome.Failed, w, "some chunks could not be delivered"); }
                 recvDone = PcPolicy.ParseBitmap(a.TryGetProperty("done", out var dv) && dv.ValueKind == JsonValueKind.String ? dv.GetString() : null, n);   // only these are sent again

@@ -52,7 +52,11 @@ public partial class WebShare
     public bool Cable;                        // the link is a USB cable (tethering), not WiFi: only changes the wording on the phone page
     bool androidBusy;                         // a companion upload is running: a short break in the connection is tolerated
     // Companion\MoveIt-Companion.apk next to MoveIt.exe (built by the android-companion workflow, copied in by the project file / installer)
-    public static string? ApkPath() { var p = Path.Combine(AppContext.BaseDirectory, "Companion", "MoveIt-Companion.apk"); return File.Exists(p) ? p : null; }
+    public static string? ApkPath()
+    {
+        var p = Path.Combine(AppContext.BaseDirectory, "Companion", "MoveIt-Companion.apk"); if (File.Exists(p)) return p;
+        var d = OnDemandBinaries.ApkPath; return OnDemandBinaries.CanDownloadApk && File.Exists(d) ? d : null;   // the copy fetched on demand (SHA-256 checked when it was fetched and again before every use of TryEnsure)
+    }
     public bool Companion { get; private set; }   // true once a MoveItAndroid/ client talked to us (a browser never sets this)
     public string PhoneSpeed = "";   // text from the phone after a migration (shown in the report)
     public string CurCat { get; private set; } = "";
@@ -257,7 +261,7 @@ public partial class WebShare
                         catch { okPair = false; }
                         finally { PairGuard.Asked(c.Client.RemoteEndPoint, okPair); Interlocked.Exchange(ref pairBusy, 0); }
                         if (okPair) allowedIps[IpOf(c)] = true;
-                        if (okPair) await Reply(s, 200, "application/json", "{\"ok\":true,\"code\":" + System.Text.Json.JsonSerializer.Serialize(code) + "}");
+                        if (okPair) await Reply(s, 200, "application/json", "{\"ok\":true,\"code\":" + System.Text.Json.JsonSerializer.Serialize(code, AppJson.Default.String) + "}");
                         else await Reply(s, 403, "application/json", "{\"ok\":false}");
                         return;
                     }
@@ -277,7 +281,7 @@ public partial class WebShare
                             }
                             catch { await Reply(s, 400, "application/json", "{\"ok\":false}"); return; }   // encryption was asked for: never fall back to plain uploads
                         }
-                        await Reply(s, 200, "application/json", "{\"ok\":true,\"name\":" + System.Text.Json.JsonSerializer.Serialize(devName) + encPart + "}"); return;
+                        await Reply(s, 200, "application/json", "{\"ok\":true,\"name\":" + System.Text.Json.JsonSerializer.Serialize(devName, AppJson.Default.String) + encPart + "}"); return;
                     }
                     if (route == "/status")
                     {

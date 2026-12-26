@@ -93,9 +93,10 @@ public static class Scanner
                     }
                     if (Sensitive.IsBlockedFile(e)) { r.Blocked++; continue; }
                     if (OsGuard.IsProtectedFile(e)) { r.OsSkipped++; continue; }
-                    if (JunkRules.Skip && MigrationJunk.OfFile(e) is JunkKind fk)
+                    long jl = -1; try { jl = ((FileInfo)fsi).Length; } catch { }
+                    if (JunkRules.Skip && MigrationJunk.OfFile(e, jl) is JunkKind fk)
                     {
-                        long jl = 0; try { jl = ((FileInfo)fsi).Length; } catch { }
+                        if (jl < 0) jl = 0;
                         NoteJunk(r, root, e, fk, false, jl, jl, fsi.LastWriteTimeUtc); continue;
                     }
                     if (e.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
@@ -138,6 +139,8 @@ public static class MigrationCatalog
         {
             new ScanRoot { Category = "Browser data", Name = "Chrome bookmarks", Path = System.IO.Path.Combine(la, "Google", "Chrome", "User Data", "Default", "Bookmarks"), DestPrefix = "Browser/Chrome", Trusted = true },
             new ScanRoot { Category = "Browser data", Name = "Edge bookmarks", Path = System.IO.Path.Combine(la, "Microsoft", "Edge", "User Data", "Default", "Bookmarks"), DestPrefix = "Browser/Edge", Trusted = true },
+            new ScanRoot { Category = "Browser data", Name = "Brave bookmarks", Path = System.IO.Path.Combine(la, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Bookmarks"), DestPrefix = "Browser/Brave", Trusted = true },
+            new ScanRoot { Category = "Browser data", Name = "Vivaldi bookmarks", Path = System.IO.Path.Combine(la, "Vivaldi", "User Data", "Default", "Bookmarks"), DestPrefix = "Browser/Vivaldi", Trusted = true },
         };
     }
 
