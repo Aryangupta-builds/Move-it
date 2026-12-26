@@ -27,7 +27,7 @@ public static partial class SelfTest
         try
         {
             await Run("Transfers|Send list keeps only unsent items", () => Task.FromResult(SendListCheck()));
-            await Run("Transfers|Small files are packed without changing any byte", () => Task.FromResult(PackCheck()));
+            await Run("Transfers|Small files are packed without changing any byte", () => PackCheck());
             await Run("Security|Credential files and folders are blocked", () => Task.FromResult(SensitiveCheck()));
             await Run("Security|Encrypted channel works on this PC", () => SecureCheck(ct));
             await Run("Security|A wrong pairing code cannot read the data", () => WrongCodeCheck(ct));

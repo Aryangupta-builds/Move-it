@@ -44,7 +44,7 @@ def main(argv):
         for e in errs: print(f"::error::{e}")
         return 1
     values = {k: (v or DRY[k]) for k, v in values.items()}
-    if not release: print("::warning::Store manifest rendered with PLACEHOLDER identity (dry run). It is not valid for submission.")
+    if not release: print("::notice::Store manifest rendered with PLACEHOLDER identity (dry run). It is not valid for submission.")
     ver = re.search(r"<Version>([^<]+)</Version>", (ROOT / "MoveIt.csproj").read_text(encoding="utf-8")).group(1)
     xml = render((ROOT / "store/Package.appxmanifest.template").read_text(encoding="utf-8"), values, ver)
     (ROOT / "Package.appxmanifest").write_text(xml, encoding="utf-8")
