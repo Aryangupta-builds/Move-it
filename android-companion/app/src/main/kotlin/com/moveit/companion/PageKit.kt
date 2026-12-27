@@ -1,6 +1,5 @@
 package com.moveit.companion
 
-import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
@@ -38,6 +37,26 @@ internal object Motion {
     val decel: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)
     val accel: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.7f, 0f, 1f, 0.5f)
     val settle: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.34f, 1.25f, 0.64f, 1f)
+    /** a damped spring (about 4 percent over the target, then rest): releases, switch thumbs, the segmented pill */
+    val spring = android.animation.TimeInterpolator { t -> if (t >= 1f) 1f else (1.0 - kotlin.math.exp(-8.0 * t) * kotlin.math.cos(8.0 * t)).toFloat() }
+}
+
+/** press feedback: the view sinks a little under the finger and springs back (nothing with "remove animations") */
+internal fun View.pressSpring(down: Float = 0.97f, onPress: ((Boolean) -> Unit)? = null) {
+    val still = reducedMotion(context)
+    setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                onPress?.invoke(true)
+                if (!still && v.isEnabled) v.animate().scaleX(down).scaleY(down).setStartDelay(0L).setDuration(90L).setInterpolator(Motion.decel).withLayer().start()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                onPress?.invoke(false)
+                if (!still) v.animate().scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(420L).setInterpolator(Motion.spring).withLayer().start()
+            }
+        }
+        false   // the click itself is handled as before
+    }
 }
 
 /** Windows ToggleSwitch: 44 x 24 pill, outlined and grey when off, filled with the accent when on. */
@@ -47,7 +66,8 @@ class WinSwitch(c: Context) : View(c) {
     var onChange: ((Boolean) -> Unit)? = null
     private var pos = 0f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ev = ArgbEvaluator()
+    private val box = RectF()
+    private var anim: ValueAnimator? = null
     private val reduced = reducedMotion(c)
 
     init { isClickable = true; setOnClickListener { setChecked(!checked, true) } }
@@ -56,8 +76,9 @@ class WinSwitch(c: Context) : View(c) {
         val was = checked
         checked = v
         val to = if (v) 1f else 0f
-        if (reduced) { pos = to; invalidate() }
-        else ValueAnimator.ofFloat(pos, to).apply { duration = 200L; interpolator = Motion.decel; addUpdateListener { pos = it.animatedValue as Float; invalidate() }; start() }
+        anim?.cancel()
+        if (reduced || !isAttachedToWindow) { pos = to; invalidate() }
+        else anim = ValueAnimator.ofFloat(pos, to).apply { duration = 380L; interpolator = Motion.spring; addUpdateListener { pos = it.animatedValue as Float; invalidate() }; start() }
         if (notify && was != v) onChange?.invoke(v)
     }
 
@@ -70,19 +91,55 @@ class WinSwitch(c: Context) : View(c) {
         val d = resources.displayMetrics.density
         val w = width.toFloat(); val h = height.toFloat(); val r = h / 2f
         val off = Theme.hint
-        p.style = Paint.Style.FILL; p.color = ev.evaluate(pos, Theme.field, Theme.acc) as Int
-        g.drawRoundRect(RectF(0f, 0f, w, h), r, r, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * d; p.color = ev.evaluate(pos, off, Theme.acc) as Int
-        g.drawRoundRect(RectF(0.75f * d, 0.75f * d, w - 0.75f * d, h - 0.75f * d), r, r, p)
-        val kr = (6f + 1.5f * pos) * d
+        val k = pos.coerceIn(0f, 1f)   // the spring goes a little past the end: colours stop at the end, the thumb does not
+        p.style = Paint.Style.FILL; p.color = blend(Theme.field, Theme.acc, k)
+        box.set(0f, 0f, w, h); g.drawRoundRect(box, r, r, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * d; p.color = blend(off, Theme.acc, k)
+        box.set(0.75f * d, 0.75f * d, w - 0.75f * d, h - 0.75f * d); g.drawRoundRect(box, r, r, p)
+        val kr = (6f + 1.5f * k) * d
         val cx = r + (w - 2 * r) * pos
-        p.style = Paint.Style.FILL; p.color = ev.evaluate(pos, off, Theme.onAcc) as Int
+        p.style = Paint.Style.FILL; p.color = blend(off, Theme.onAcc, k)
         g.drawCircle(cx, h / 2f, kr, p)
     }
 }
 
+// colour between a and b without boxed numbers (ArgbEvaluator allocates on every frame)
+private fun blend(a: Int, b: Int, k: Float): Int {
+    fun mix(x: Int, y: Int) = (x + (y - x) * k).toInt()
+    return Color.argb(mix(Color.alpha(a), Color.alpha(b)), mix(Color.red(a), Color.red(b)), mix(Color.green(a), Color.green(b)), mix(Color.blue(a), Color.blue(b)))
+}
+
 /** Windows RadioButtons in one row (System / Light / Dark): a rounded track, the chosen item is filled with the accent. */
 class Segmented(c: Context, private val items: List<String>, private var sel: Int, private val onPick: (Int) -> Unit) : LinearLayout(c) {
+    private var pill = sel.toFloat()   // where the accent pill is now, in items
+    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pillBox = RectF()
+    private var slide: ValueAnimator? = null
+
+    // the pill is drawn under the labels, so it can slide from one to the other
+    override fun dispatchDraw(canvas: Canvas) {
+        val first = getChildAt(0)
+        if (first != null) {
+            val d = resources.displayMetrics.density
+            val left = first.left + pill * first.width
+            pillBox.set(left, first.top.toFloat(), left + first.width, first.bottom.toFloat())
+            pillPaint.color = Theme.acc
+            canvas.drawRoundRect(pillBox, 15 * d, 15 * d, pillPaint)
+        }
+        super.dispatchDraw(canvas)
+    }
+
+    private fun choose(i: Int) {
+        sel = i
+        for (n in 0 until childCount) (getChildAt(n) as TextView).let { t ->
+            t.setTextColor(if (n == i) Theme.onAcc else Theme.ink); t.setTypeface(null, if (n == i) Typeface.BOLD else Typeface.NORMAL); t.isSelected = n == i
+        }
+        slide?.cancel()
+        if (reducedMotion(context)) { pill = i.toFloat(); invalidate(); onPick(i); return }
+        slide = ValueAnimator.ofFloat(pill, i.toFloat()).apply { duration = 360L; interpolator = Motion.spring; addUpdateListener { pill = it.animatedValue as Float; invalidate() }; start() }
+        postDelayed({ if (sel == i) onPick(i) }, 200L)   // the pick may rebuild the screen (theme): let the pill arrive first
+    }
+
     init {
         orientation = HORIZONTAL
         val d = resources.displayMetrics.density
@@ -100,9 +157,8 @@ class Segmented(c: Context, private val items: List<String>, private var sel: In
                 text = t; gravity = Gravity.CENTER; textSize = 13.5f; maxLines = 1
                 setTextColor(if (on) Theme.onAcc else Theme.ink); setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
                 setPadding((8 * d).toInt(), (9 * d).toInt(), (8 * d).toInt(), (9 * d).toInt())
-                background = GradientDrawable().apply { cornerRadius = 15 * d; setColor(if (on) Theme.acc else Color.TRANSPARENT) }
-                isClickable = true; contentDescription = t
-                setOnClickListener { if (sel != i) { sel = i; build(); onPick(i) } }
+                isClickable = true; isSelected = on; contentDescription = t
+                setOnClickListener { if (sel != i) choose(i) }
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         }
     }
@@ -111,7 +167,8 @@ class Segmented(c: Context, private val items: List<String>, private var sel: In
 internal fun MainActivity.rip(d: Drawable): Drawable = RippleDrawable(ColorStateList.valueOf(0x223E91FF), d, null)
 
 internal fun MainActivity.box(fill: Int, radius: Int, stroke: Int = Theme.line): GradientDrawable =
-    GradientDrawable().apply { cornerRadius = dp(radius).toFloat(); setColor(fill); if (stroke != 0) setStroke(dp(1), stroke) }
+    if (Theme.glass && stroke != 0 && stroke == Theme.line) Theme.surface(this, fill, radius)
+    else GradientDrawable().apply { cornerRadius = dp(radius).toFloat(); setColor(fill); if (stroke != 0) setStroke(dp(1), stroke) }
 
 /** layout params: w and h are dp when positive (or -1 / -2 for match / wrap), margins are dp */
 internal fun MainActivity.lp(w: Int = -1, h: Int = -2, top: Int = 0, bottom: Int = 0, start: Int = 0, end: Int = 0) =
@@ -141,6 +198,7 @@ internal fun MainActivity.actionRow(kind: String, title: String, caption: String
     addView(GlyphIcon(this@actionRow, "chevron").apply { tint = Theme.hint }, lp(14, 14, start = 8))
     isClickable = true; contentDescription = title
     setOnClickListener { click() }
+    pressSpring(0.98f)
 }
 
 /** Windows ToggleSwitch row: title and caption on the left, the switch on the right. The whole row is tappable. */
@@ -172,13 +230,7 @@ internal fun MainActivity.optionCard(kind: String, tile: Int, title: String, cap
     addView(GlyphIcon(this@optionCard, "chevron").apply { tint = Theme.hint }, lp(16, 16, start = 8))
     isClickable = true; contentDescription = title
     setOnClickListener { click() }
-    if (!reducedMotion(this@optionCard)) setOnTouchListener { v, e ->
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110L).setInterpolator(Motion.decel).start()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(Motion.settle).start()
-        }
-        false
-    }
+    pressSpring()
 }
 
 /** Round icon button of the header (history, settings, more): 40 x 36, radius 18, like the Windows header buttons. */
@@ -187,6 +239,7 @@ internal fun MainActivity.headerIconButton(kind: String, desc: String, click: ()
     contentDescription = desc; isClickable = true
     addView(GlyphIcon(this@headerIconButton, kind).apply { tint = Theme.ink }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
     setOnClickListener { click() }
+    pressSpring(0.92f)
 }
 
 /**
@@ -195,8 +248,8 @@ internal fun MainActivity.headerIconButton(kind: String, desc: String, click: ()
  */
 internal fun MainActivity.winBigCard(icon: View, iconDp: Int, title: String, caption: String, titleSp: Float = 18f, click: () -> Unit): LinearLayout {
     val bg = box(Theme.card, Theme.R_BIG)
-    // OLED (pure black): a thick white border so the card stands out from the black screen
-    fun restStroke() { if (Theme.dark && Theme.oled) bg.setStroke(dp(2), Color.WHITE) else bg.setStroke(dp(1), Theme.line) }
+    // at rest: the glass rim, or a hairline without glass (on OLED too: the rim / hairline is what separates the card from black)
+    fun restStroke() { if (bg is GlassRect) { bg.setStroke(0, 0); bg.rim = true } else bg.setStroke(dp(1), Theme.line) }
     restStroke()
     val big = tablet                                   // tablets: icon about 1.5x (max 112 dp), title 22 sp, caption 15 sp, padding 28 dp
     val ic = if (big) minOf((iconDp * 1.5f).toInt(), 112) else iconDp
@@ -209,14 +262,7 @@ internal fun MainActivity.winBigCard(icon: View, iconDp: Int, title: String, cap
         if (caption.isNotEmpty()) addView(label(caption, if (big) 15f else 12f, Theme.grey).apply { gravity = Gravity.CENTER }, lp(top = if (big) 8 else 6))
         isClickable = true; contentDescription = title
         setOnClickListener { click() }
-        val reduced = reducedMotion(this@winBigCard)
-        setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { bg.setStroke(dp(1), Theme.acc); if (!reduced) v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110L).setInterpolator(Motion.decel).start() }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { restStroke(); if (!reduced) v.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(Motion.settle).start() }
-            }
-            false
-        }
+        pressSpring { down -> if (down) bg.setStroke(dp(1), Theme.acc) else restStroke() }
     }
 }
 

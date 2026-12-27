@@ -6,7 +6,7 @@
 - Not run yet: Windows build, `--selftest`, `--smoketest`, Android Gradle tests, WACK, every manual test below.
 
 ## Needed before the first tag (people only)
-- [ ] Secrets `SIGNING_CERT_PFX`, `SIGNING_CERT_PASSWORD`; `Updater.PinnedSignerSubject` set
+- [ ] Secrets `SIGNING_CERT_PFX`, `SIGNING_CERT_PASSWORD`; GitHub variable `SIGNER_SUBJECT` set (the certificate Subject; built into the updater as `Updater.PinnedSignerSubject`)
 - [ ] Secrets `MOVEIT_KEYSTORE_BASE64`, `MOVEIT_KEYSTORE_PASSWORD`, `MOVEIT_KEY_ALIAS`, `MOVEIT_KEY_PASSWORD`
 - [ ] Variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER_DN`, `STORE_PUBLISHER_DISPLAY_NAME` (Partner Center)
 - [ ] Play Console account; final product name confirmed

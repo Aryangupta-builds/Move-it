@@ -51,6 +51,9 @@ public static partial class SelfTest
         Need(!Authenticode.SignerMatches("CN=Someone Else, O=Example, C=US", pin), "other publisher accepted");
         Need(!Authenticode.SignerMatches("CN=Example Publisher, O=Example, C=US, OU=Extra", pin), "longer subject accepted");
         Need(!Authenticode.SignerMatches(null, pin) && !Authenticode.SignerMatches("CN=x", ""), "null subject or empty pin accepted");
+        Need(Updater.PinnedFrom("CN=Built", "CN=Source") == "CN=Built", "build-time signer subject did not win");
+        Need(Updater.PinnedFrom("  ", "CN=Source") == "CN=Source" && Updater.PinnedFrom(null, " CN=Source ") == "CN=Source", "source signer subject not used as the fallback");
+        Need(Updater.PinnedFrom(null, null) == "" && Updater.PinnedFrom("", "") == "", "an unset signer subject must stay empty (fail closed)");
         // an installer without a signature is refused, and with no pinned publisher nothing is trusted
         var exe = Path.Combine(tmp, "unsigned-setup.exe"); File.WriteAllText(exe, "not a signed program");
         Need(Authenticode.Check(exe, pin) == Authenticode.Verdict.Unsigned, "unsigned file was not reported as Unsigned");

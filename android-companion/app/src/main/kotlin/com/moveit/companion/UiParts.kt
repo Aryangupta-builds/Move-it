@@ -35,6 +35,15 @@ class RingView(c: Context) : View(c) {
     private val blue = 0xFF2563EB.toInt()
     private val green = 0xFF16A34A.toInt()
     private val red = 0xFFDC2626.toInt()
+    // made once: nothing is allocated inside onDraw
+    private val box = RectF()
+    private val fill = RectF()
+    private val mark = Path()
+    private var light: android.graphics.LinearGradient? = null
+    private val lightAt = android.graphics.Matrix()
+    private var lastFrame = 0L
+    private var label = "0%"; private var labelFor = 0
+    private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     /** 0f..1f. Call on the UI thread. */
     fun setProgress(v: Float) { target = v.coerceIn(0f, 1f); invalidate() }
@@ -44,7 +53,7 @@ class RingView(c: Context) : View(c) {
         val sw = 6 * d
         val size = minOf(width, height).toFloat()
         val cx = width / 2f; val cy = height / 2f; val r = size / 2f - sw * 1.3f
-        val box = RectF(cx - r, cy - r, cx + r, cy + r)
+        box.set(cx - r, cy - r, cx + r, cy + r)
         p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
         p.color = if (onDark) 0x33FFFFFF else Theme.track
         if (mode != PROGRESS) g.drawCircle(cx, cy, r, p)
@@ -52,7 +61,8 @@ class RingView(c: Context) : View(c) {
             DONE -> {
                 p.color = green; g.drawCircle(cx, cy, r, p)
                 val s = r * 0.42f
-                g.drawPath(Path().apply { moveTo(cx - s, cy + s * 0.05f); lineTo(cx - s * 0.3f, cy + s * 0.7f); lineTo(cx + s, cy - s * 0.65f) }, p)
+                mark.rewind(); mark.moveTo(cx - s, cy + s * 0.05f); mark.lineTo(cx - s * 0.3f, cy + s * 0.7f); mark.lineTo(cx + s, cy - s * 0.65f)
+                g.drawPath(mark, p)
             }
             ERROR -> {
                 p.color = red; g.drawCircle(cx, cy, r, p)
@@ -68,25 +78,30 @@ class RingView(c: Context) : View(c) {
             }
             else -> {
                 // a large number over a thick bar; a soft light runs along the filled part so a slow file still looks alive
-                shown += (target - shown) * 0.18f
+                val now = SystemClock.uptimeMillis()
+                val dt = if (lastFrame == 0L) 16f else minOf(now - lastFrame, 50L).toFloat()
+                lastFrame = now
+                shown += (target - shown) * (1f - Math.pow(0.82, dt / 16.7).toFloat())   // the same glide at 60 and 120 Hz
                 if (abs(target - shown) < 0.002f) shown = target
                 val h = 16 * d; val left = 4 * d; val right = width - 4 * d; val top = height - h - 8 * d
                 p.style = Paint.Style.FILL; p.color = if (onDark) 0x33FFFFFF else Theme.track
-                g.drawRoundRect(RectF(left, top, right, top + h), h / 2, h / 2, p)
+                fill.set(left, top, right, top + h); g.drawRoundRect(fill, h / 2, h / 2, p)
                 if (shown > 0f) {
                     val end = left + maxOf(h, (right - left) * shown)
-                    val fill = RectF(left, top, end, top + h)
+                    fill.set(left, top, end, top + h)
                     p.color = blue; g.drawRoundRect(fill, h / 2, h / 2, p)
                     if (shown < 1f) {
                         val w = 80 * d
                         val x = left - w + (SystemClock.uptimeMillis() % 1600) / 1600f * (end - left + w)
-                        p.shader = android.graphics.LinearGradient(x, 0f, x + w, 0f, intArrayOf(0x00FFFFFF, 0x66FFFFFF, 0x00FFFFFF), null, android.graphics.Shader.TileMode.CLAMP)
+                        val shine = light ?: android.graphics.LinearGradient(0f, 0f, w, 0f, intArrayOf(0x00FFFFFF, 0x66FFFFFF, 0x00FFFFFF), null, android.graphics.Shader.TileMode.CLAMP).also { light = it }
+                        lightAt.setTranslate(x, 0f); shine.setLocalMatrix(lightAt); p.shader = shine
                         g.drawRoundRect(fill, h / 2, h / 2, p); p.shader = null
                     }
                 }
                 p.color = if (onDark) 0xFFFFFFFF.toInt() else Theme.ink; p.textAlign = Paint.Align.CENTER
-                p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.textSize = minOf(56 * d, top * 0.75f)
-                g.drawText("${(shown * 100).toInt()}%", cx, top / 2f - (p.descent() + p.ascent()) / 2, p)
+                p.typeface = medium; p.textSize = minOf(56 * d, top * 0.75f)
+                val pct = (shown * 100).toInt(); if (pct != labelFor) { labelFor = pct; label = "$pct%" }
+                g.drawText(label, cx, top / 2f - (p.descent() + p.ascent()) / 2, p)
                 if (shown < 1f && isShown) postInvalidateOnAnimation()
             }
         }

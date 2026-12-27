@@ -4,7 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 namespace MoveIt;
 
 // Authenticode check for a downloaded installer: the signature must be valid for the whole chain (WinVerifyTrust, no user interface)
-// AND the signer must be the publisher pinned in Updater.PinnedSignerSubject. Nothing is run before both pass. The SHA-256 check stays too (it is done first).
+// AND the signer must be the publisher pinned in Updater.PinnedSignerSubject (built from MOVEIT_SIGNER_SUBJECT or Updater.SourceSignerSubject). Nothing is run before both pass. The SHA-256 check stays too (it is done first).
 public static class Authenticode
 {
     public enum Verdict { Trusted, Unsigned, InvalidSignature, WrongPublisher, NotPinned }

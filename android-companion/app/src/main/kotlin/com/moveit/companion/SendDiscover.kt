@@ -66,7 +66,7 @@ class RadarView(c: Context) : View(c) {
         g.drawRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, 2.5f * d, 2.5f * d, p)
         p.color = Theme.acc
         g.drawRoundRect(cx - w / 2f + 1.6f * d, cy - h / 2f + 2.2f * d, cx + w / 2f - 1.6f * d, cy + h / 2f - 2.2f * d, 1.2f * d, 1.2f * d, p)
-        if (scanning && !reduced && isShown) postInvalidateDelayed(40L)   // about 25 frames a second is enough for slow rings and saves battery
+        if (scanning && !reduced && isShown) postInvalidateOnAnimation()   // at the display's refresh rate
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { sweepShader = null }
@@ -75,7 +75,7 @@ class RadarView(c: Context) : View(c) {
         val acc = Theme.acc and 0x00FFFFFF
         // no tinted disc behind the rings: the radar stays the same colour as the screen (black in dark mode)
         p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d; p.color = Theme.line
-        for (k in floatArrayOf(0.43f, 0.71f, 1f)) g.drawCircle(cx, cy, r * k, p)
+        g.drawCircle(cx, cy, r * 0.43f, p); g.drawCircle(cx, cy, r * 0.71f, p); g.drawCircle(cx, cy, r, p)
         p.style = Paint.Style.FILL
         if (scanning && !reduced) {
             // a 60 degree wedge, faint at its tail and clear at its front; one turn in 4 seconds
@@ -95,7 +95,7 @@ class RadarView(c: Context) : View(c) {
         val h = (if (tabletSize) 14f else 20f) * d * s
         p.color = Color.WHITE; g.drawRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, 3f * d, 3f * d, p)
         p.color = Theme.acc; g.drawRoundRect(cx - w / 2f + 2f * d, cy - h / 2f + 2.6f * d, cx + w / 2f - 2f * d, cy + h / 2f - 2.6f * d, 1.5f * d, 1.5f * d, p)
-        if (scanning && !reduced && isShown) postInvalidateDelayed(33L)
+        if (scanning && !reduced && isShown) postInvalidateOnAnimation()
     }
 }
 

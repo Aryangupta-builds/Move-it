@@ -31,9 +31,13 @@ class Pins(unittest.TestCase):
     def test_parse(self): self.assertEqual(rc.parse_pins("# c\nA=1\n\nB = 2"), {"A": "1", "B": "2"})
 
 class Signer(unittest.TestCase):
-    def test_empty_rejected(self): self.assertTrue(rc.signer_pinned('const string PinnedSignerSubject = "";'))
-    def test_set_ok(self): self.assertEqual(rc.signer_pinned('const string PinnedSignerSubject = "CN=Example Publisher, O=Example, C=US";'), [])
+    def test_empty_rejected(self): self.assertTrue(rc.signer_pinned('const string SourceSignerSubject = "";'))
+    def test_set_ok(self): self.assertEqual(rc.signer_pinned('const string SourceSignerSubject = "CN=Example Publisher, O=Example, C=US";'), [])
     def test_missing(self): self.assertTrue(rc.signer_pinned("nothing here"))
+    def test_env_pins_when_source_empty(self): self.assertEqual(rc.signer_pinned('const string SourceSignerSubject = "";', "CN=Example Publisher, O=Example, C=US"), [])
+    def test_env_wins(self): self.assertEqual(rc.pinned_subject('const string SourceSignerSubject = "CN=Old";', " CN=New "), "CN=New")
+    def test_blank_env_ignored(self): self.assertTrue(rc.signer_pinned('const string SourceSignerSubject = "";', "   "))
+    def test_subject_keeps_commas(self): self.assertEqual(rc.pinned_subject("", "CN=A, O=B, C=US"), "CN=A, O=B, C=US")
 
 class Notes(unittest.TestCase):
     log = "# Changelog\n\n## [2.0.0] - 2026-01-01\n- first\n- second\n\n## [1.9.0]\n- old\n"

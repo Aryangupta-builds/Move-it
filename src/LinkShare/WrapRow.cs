@@ -6,7 +6,7 @@ namespace MoveIt;
 
 // A small wrapping row: children sit side by side and move to the next line when the width is not enough (WinUI 3 has no WrapPanel in the base library).
 // Used for the button row of the live "Share with a link" screen so no button is ever clipped (1366 x 768, 125 % / 150 % scaling, long link text).
-// Written, NOT compiled, NOT tested.
+// Read through for errors, NOT yet compiled (WinUI builds only on Windows): the Windows CI build is the first compile.
 public sealed class WrapRow : Panel
 {
     public double HSpacing { get; set; } = 10;

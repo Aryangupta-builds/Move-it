@@ -18,10 +18,15 @@ class ScanView(c: Context) : View(c) {
     private val logo = BitmapFactory.decodeResource(resources, R.drawable.ic_launcher)
     private val blue = 0xFF2563EB.toInt()      // blue
     private val violet = 0xFF06B6D4.toInt()   // cyan
+    private val r = RectF()
+    private val logoBox = RectF()
+    private var beam: LinearGradient? = null   // made once, moved with a matrix
+    private val beamAt = android.graphics.Matrix()
+    private val still = reducedMotion(c)
 
     override fun onDraw(g: Canvas) {
         val d = resources.displayMetrics.density
-        val now = SystemClock.uptimeMillis()
+        val now = if (still) 600L else SystemClock.uptimeMillis()
         val cx = width / 2f; val cy = height / 2f; val size = min(width, height).toFloat()
 
         p.style = Paint.Style.STROKE; p.strokeWidth = 2 * d
@@ -32,20 +37,22 @@ class ScanView(c: Context) : View(c) {
         }
 
         val h = size * 0.66f; val w = h * (if (tablet) 0.74f else 0.5f)
-        val r = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        r.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
         val corner = (if (tablet) 14 else 22) * d
         p.style = Paint.Style.FILL; p.color = Theme.card; g.drawRoundRect(r, corner, corner, p)
 
         if (logo != null) {
             val lw = w * 0.46f
             p.style = Paint.Style.FILL; p.shader = null; p.alpha = 255
-            g.drawBitmap(logo, null, RectF(cx - lw / 2, cy - lw / 2, cx + lw / 2, cy + lw / 2), p)
+            logoBox.set(cx - lw / 2, cy - lw / 2, cx + lw / 2, cy + lw / 2)
+            g.drawBitmap(logo, null, logoBox, p)
         }
         val s = (now % 2400) / 1200f
         val f = if (s < 1) s else 2 - s
         val y = r.top + 14 * d + f * (h - 28 * d)
         val top = maxOf(r.top + 6 * d, y - 36 * d)
-        p.shader = LinearGradient(0f, top, 0f, y + 1, 0x002563EB, 0x992563EB.toInt(), Shader.TileMode.CLAMP)
+        val shine = beam ?: LinearGradient(0f, 0f, 0f, 36 * d, 0x002563EB, 0x992563EB.toInt(), Shader.TileMode.CLAMP).also { beam = it }
+        beamAt.setTranslate(0f, y - 36 * d); shine.setLocalMatrix(beamAt); p.shader = shine
         g.drawRect(r.left + 6 * d, top, r.right - 6 * d, y, p)
         p.shader = null; p.color = blue
         g.drawRect(r.left + 6 * d, y, r.right - 6 * d, y + 2 * d, p)
@@ -54,6 +61,6 @@ class ScanView(c: Context) : View(c) {
         p.strokeWidth = 4 * d; p.strokeCap = Paint.Cap.ROUND
         g.drawLine(cx - 12 * d, r.top + 9 * d, cx + 12 * d, r.top + 9 * d, p)
 
-        if (isShown) postInvalidateOnAnimation()
+        if (isShown && !still) postInvalidateOnAnimation()
     }
 }

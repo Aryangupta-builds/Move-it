@@ -21,6 +21,7 @@ class TickView(c: Context, private val green: Int = 0xFF22C55E.toInt()) : View(c
     private val measure = PathMeasure()
     private var p = 0f   // 0..1 whole animation: first 55% the circle, the rest the tick
     private var anim: ValueAnimator? = null
+    private val seg = Path()   // the part of the tick drawn so far, reused every frame
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         val s = minOf(w, h).toFloat()
@@ -35,6 +36,7 @@ class TickView(c: Context, private val green: Int = 0xFF22C55E.toInt()) : View(c
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         anim?.cancel()
+        if (reducedMotion(context)) { p = 1f; invalidate(); return }
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 750L; interpolator = DecelerateInterpolator(1.4f)
             addUpdateListener { p = it.animatedValue as Float; invalidate() }
@@ -51,7 +53,7 @@ class TickView(c: Context, private val green: Int = 0xFF22C55E.toInt()) : View(c
         g.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, 360f * circleP, false, ring)
         val tp = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
         if (tp > 0f) {
-            val seg = Path()
+            seg.rewind()
             measure.getSegment(0f, tickLen * tp, seg, true)
             g.drawPath(seg, tick)
         }

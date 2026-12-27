@@ -825,7 +825,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             addView(back, FrameLayout.LayoutParams(a.dp(48), a.dp(48), Gravity.TOP or Gravity.START).also { it.setMargins(a.dp(16), a.dp(16), 0, 0) })
         })
         d.setOnCancelListener { nearby?.stop(); nearby = null; waiting = null; backTo() }
-        d.window?.setLayout(-1, -1)
+        d.window?.let { it.setLayout(-1, -1); it.statusBarColor = Theme.bg; it.navigationBarColor = Theme.bg }   // no grey bars around a pure black (OLED) screen
         d.show()
         waiting = d
         if (ips.isNotEmpty()) {

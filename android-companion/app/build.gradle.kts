@@ -30,8 +30,13 @@ android {
     }
     buildTypes {
         // Signed with the production key when the secrets exist, otherwise left unsigned (an unsigned release is never published).
+        // On a release run (tag build or MOVEIT_REQUIRE_SIGNING=true) a missing or incomplete signing setup FAILS the build, see the check below.
         release {
+            // R8 stays OFF on purpose for 2.0.0: this APK is sideloaded (GitHub Releases, not Google Play), the release was never run with R8 on a real phone,
+            // and JSch (loads its algorithms by name), zxing and the cloudflared JNI library would all need testing with shrinking on.
+            // To try it later: set this to true and keep proguard-rules.pro (keep rules for JSch and zxing are already there), then QA every screen.
             isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -40,6 +45,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+// A release must never be built unsigned or with a half-set key. Releases set MOVEIT_REQUIRE_SIGNING=true (android-companion.yml) or run on a tag.
+gradle.taskGraph.whenReady {
+    val releaseRequested = allTasks.any { it.name == "assembleRelease" || it.name == "bundleRelease" }
+    val required = System.getenv("MOVEIT_REQUIRE_SIGNING") == "true" || System.getenv("GITHUB_REF_TYPE") == "tag"
+    if (releaseRequested && required) {
+        val missing = listOf("MOVEIT_KEYSTORE_FILE", "MOVEIT_KEYSTORE_PASSWORD", "MOVEIT_KEY_ALIAS", "MOVEIT_KEY_PASSWORD")
+            .filter { System.getenv(it).isNullOrBlank() }
+        if (missing.isNotEmpty()) throw GradleException("Release signing is required but these are not set: " + missing.joinToString(", "))
+        val ks = file(System.getenv("MOVEIT_KEYSTORE_FILE"))
+        if (!ks.isFile) throw GradleException("Release signing is required but the keystore file does not exist: $ks")
+    }
 }
 
 dependencies {

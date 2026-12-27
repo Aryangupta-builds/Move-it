@@ -10,6 +10,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Choreographer
 import android.view.View
 import java.util.Random
 import kotlin.math.PI
@@ -22,8 +23,8 @@ import kotlin.math.sin
  *    deep blue / violet / cyan in dark mode, pastel in light mode (same colours, positions and speeds as AuroraBg)
  *  - IDLE / OK / BAD change the clouds smoothly (blue-violet, green, red), like ParticleFlow's Blue / Green / Red palettes
  *  - a few tiny glowing dust particles float up slowly; while [flow] is true they fly in from the top edge towards [focusY]
- * Cheap on purpose (old phones): 3 gradient draws, at most ~22 idle dots, redraw about 30 times a second, nothing runs while the
- * view is hidden or the window has no focus, and with "remove animations" on the picture is still (no drift, no dots).
+ * Cheap on purpose (old phones): 3 gradient draws, at most ~22 idle dots, one redraw per display refresh (Choreographer), nothing runs
+ * while the view is hidden or the window has no focus; with "remove animations" on, or OLED without Liquid Glass, the picture is still.
  */
 class AuroraView(c: Context) : View(c) {
     companion object { const val IDLE = 0; const val OK = 1; const val BAD = 2 }
@@ -68,6 +69,9 @@ class AuroraView(c: Context) : View(c) {
     private var last = 0L
     private var acc = 0f
     private var clock = 0f
+    private val spare = ArrayList<Dot>()   // finished dots are used again: no new objects while the animation runs
+    private var scheduled = false
+    private val frame = Choreographer.FrameCallback { scheduled = false; invalidate() }
     private var unit: RadialGradient? = null   // white centre fading out with a gaussian-like fall-off; tinted per cloud with a colour filter
 
     private fun lerp(a: Int, b: Int, k: Float): Int {
@@ -78,7 +82,8 @@ class AuroraView(c: Context) : View(c) {
     }
 
     private fun spawn(w: Float, h: Float, d: Float) {
-        val o = Dot()
+        val o = if (spare.isEmpty()) Dot() else spare.removeAt(spare.size - 1)
+        o.age = 0f; o.conv = false
         val set = dust[mode]
         o.col = if (Theme.dark) set[rnd.nextInt(set.size)] else lerp(set[rnd.nextInt(set.size)], cur[rnd.nextInt(3)], 0.55f)
         o.size = (1.1f + rnd.nextFloat() * 1.9f) * d
@@ -117,17 +122,20 @@ class AuroraView(c: Context) : View(c) {
         val now = SystemClock.uptimeMillis()
         val dt = if (last == 0L) 0.016f else minOf((now - last) / 1000f, 0.05f)
         last = now
-        if (!reduced) clock += dt
+        val oledBlack = Theme.dark && Theme.oled
+        val still = reduced || (oledBlack && !Theme.glass)
+        if (!still) clock += dt
         g.drawColor(Theme.bg)
 
         // colours glide towards the current mode (and theme)
         val target = palette[mode][if (Theme.dark) 0 else 1]
         var moving = false
+        val glide = 1f - Math.pow(0.94, (dt * 30f).toDouble()).toFloat()   // the same speed at 30, 60 or 120 Hz
         for (i in 0..2) {
-            cur[i] = lerp(cur[i], target[i], 0.06f)
+            cur[i] = lerp(cur[i], target[i], glide)
             if (cur[i] != target[i]) {
                 val diff = Math.abs(Color.red(cur[i]) - Color.red(target[i])) + Math.abs(Color.green(cur[i]) - Color.green(target[i])) + Math.abs(Color.blue(cur[i]) - Color.blue(target[i]))
-                if (diff < 24) cur[i] = target[i] else moving = true
+                if (diff < 24) cur[i] = target[i] else moving = true   // lerp truncates, so snap when close
             }
         }
 
@@ -138,21 +146,22 @@ class AuroraView(c: Context) : View(c) {
             val cx = c.ax * w + c.dx * d * k
             val cy = c.ay * h + c.dy * d * k
             val peak = if (Theme.dark) c.peakDark else c.peakLight
-            cloud(g, c.slot, cx, cy, c.size * m * 1.1f / 2f, peak * (if (flow) 1.1f else 1f))
+            // on OLED the clouds are only a faint glow behind the glass, so most of the screen stays (nearly) off
+            cloud(g, c.slot, cx, cy, c.size * m * 1.1f / 2f, peak * (if (flow) 1.1f else 1f) * (if (oledBlack) (if (Theme.glass) 0.45f else 0.2f) else 1f))
         }
         blob.shader = null; blob.colorFilter = null
 
         // dust
-        if (!reduced) {
+        if (!still) {
             acc += dt * (if (flow) 26f else 2.2f)
             val cap = if (flow) 90 else 22
             while (acc >= 1f) { acc -= 1f; if (dots.size < cap) spawn(w, h, d) }
             val strength = if (Theme.dark) 1f else 0.8f
-            val iter = dots.iterator()
-            while (iter.hasNext()) {
-                val o = iter.next()
+            var i = dots.size - 1
+            while (i >= 0) {
+                val o = dots[i--]
                 o.age += dt
-                if (o.age >= o.life) { iter.remove(); continue }
+                if (o.age >= o.life) { dots[i + 1] = dots[dots.size - 1]; dots.removeAt(dots.size - 1); spare.add(o); continue }
                 val k = o.age / o.life
                 val a: Float
                 if (o.conv) {
@@ -169,10 +178,19 @@ class AuroraView(c: Context) : View(c) {
             }
         } else dots.clear()
 
-        // about 30 frames a second is plenty for slow clouds; nothing is scheduled while hidden, without window focus or with animations off
-        if (isShown && hasWindowFocus()) {
-            if (!reduced) postInvalidateDelayed(33L) else if (moving) postInvalidateOnAnimation()
-        }
+        // one frame per display refresh; nothing is scheduled while hidden or without window focus, or for a still picture
+        if (isShown && hasWindowFocus() && (!still || moving)) schedule()
+    }
+
+    private fun schedule() {
+        if (scheduled || !isAttachedToWindow) return
+        scheduled = true
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
+
+    override fun onDetachedFromWindow() {
+        Choreographer.getInstance().removeFrameCallback(frame); scheduled = false
+        super.onDetachedFromWindow()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {

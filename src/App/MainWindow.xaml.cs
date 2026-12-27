@@ -51,7 +51,7 @@ public sealed partial class MainWindow : Window
         DeviceGrid.ItemsSource = devices;
         ItemList.ItemsSource = items;
         items.CollectionChanged += (_, _) => RefreshItemsUi();
-        AboutVersion.Text = "Version " + AppInfo.Version + " (pre-release)";   // the first public release will be Move It 2; until then this is a working version
+        AboutVersion.Text = "Version " + AppInfo.Version;
         AboutEdition.Text = "Move your files, apps and settings to a new PC or phone.";   // one product: the same text in every edition
         InitSchedule();
         rxTimer = DispatcherQueue.CreateTimer(); rxTimer.Interval = TimeSpan.FromMilliseconds(120); rxTimer.Tick += (_, _) => RxTick();
@@ -392,6 +392,22 @@ public sealed partial class MainWindow : Window
     static string OledFlag => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt.oled");
     static string NoGlassFlag => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MoveIt.noglass");
     bool oledBoxAdded;
+    // menus, flyouts and dialogs in dark mode: black tint in OLED mode (solid black without glass) instead of the grey #202226
+    static void ApplyFlyoutBlack(bool oled, bool glass)
+    {
+        foreach (var dict in Application.Current.Resources.MergedDictionaries.Prepend(Application.Current.Resources))
+        {
+            if (dict is XamlControlsResources || !dict.ThemeDictionaries.TryGetValue("Default", out var o) || o is not ResourceDictionary d) continue;
+            foreach (var key in new[] { "MenuFlyoutPresenterBackground", "FlyoutPresenterBackground", "ComboBoxDropDownBackground", "AutoSuggestBoxSuggestionsListBackground", "ContentDialogBackground", "ContentDialogTopOverlay" })
+            {
+                if (!d.TryGetValue(key, out var v) || v is not Microsoft.UI.Xaml.Media.AcrylicBrush a) continue;
+                var tint = oled ? Windows.UI.Color.FromArgb(255, 5, 5, 7) : Windows.UI.Color.FromArgb(255, 0x20, 0x22, 0x26);
+                a.TintColor = tint; a.FallbackColor = tint;
+                a.TintOpacity = oled && !glass ? 1 : key == "ContentDialogTopOverlay" ? 0.35 : 0.62;
+                a.TintLuminosityOpacity = oled && !glass ? 1 : 0.78;
+            }
+        }
+    }
 
     void ApplyOled()
     {
@@ -400,8 +416,17 @@ public sealed partial class MainWindow : Window
         var themes = Application.Current.Resources.ThemeDictionaries;
         void Set(string theme, string key, uint argb) => ((Microsoft.UI.Xaml.Media.SolidColorBrush)((ResourceDictionary)themes[theme])[key]).Color =
             Windows.UI.Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+        // OLED + glass: the window stays pure black (no backdrop behind it, see BgBrush alpha FF) while cards and flyouts keep a deep see-through tint and their rim.
+        // OLED without glass: pure black cards too, hairline borders, no acrylic.
         Set("Default", "BgBrush", on ? 0xFF000000u : glass ? 0xC8101114u : 0xFF101114u);
-        Set("Default", "GlassBrush", on ? 0xFF000000u : glass ? 0x99262930u : 0xFF262930u);
+        Set("Default", "GlassBrush", on ? (glass ? 0x7A121418u : 0xFF050507u) : glass ? 0x99262930u : 0xFF262930u);
+        if (themes["Default"] is ResourceDictionary dk && dk["GlassRim"] is Microsoft.UI.Xaml.Media.LinearGradientBrush rim && rim.GradientStops.Count == 2)
+        {   // without glass the rim becomes a flat 1 px hairline (#1F232B on OLED)
+            rim.GradientStops[0].Color = glass ? Windows.UI.Color.FromArgb(0x40, 255, 255, 255) : on ? Windows.UI.Color.FromArgb(255, 0x1F, 0x23, 0x2B) : Windows.UI.Color.FromArgb(0x24, 255, 255, 255);
+            rim.GradientStops[1].Color = glass ? Windows.UI.Color.FromArgb(0x12, 255, 255, 255) : on ? Windows.UI.Color.FromArgb(255, 0x1F, 0x23, 0x2B) : Windows.UI.Color.FromArgb(0x24, 255, 255, 255);
+        }
+        ApplyFlyoutBlack(on, glass);
+        UpdateCaptionButtons();
         Set("Light", "BgBrush", glass ? 0xC8F3F5F9u : 0xFFF3F5F9u);
         Set("Light", "GlassBrush", glass ? 0xB3FFFFFFu : 0xFFFFFFFFu);
         try { SystemBackdrop = glass ? new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop() : null; } catch (Exception) { }
@@ -483,7 +508,7 @@ public sealed partial class MainWindow : Window
     // ---------- updates (safe workflow: user starts it, https only, SHA-256 checked, user confirms before the installer runs) ----------
     UpdateInfo? pendingUpdate;
     // About > "Check for updates": the only update control. It asks GitHub for the latest published release and, when a newer one exists,
-    // offers to download it (https only, SHA-256 checked, you confirm before the installer runs). While Move It is a pre-release there is no release yet.
+    // offers to download it (https only, SHA-256 checked, you confirm before the installer runs). If no release is published, it says so.
     async void UpdateCheck_Click(object s, RoutedEventArgs e)
     {
         UpdateGetBtn.Visibility = Visibility.Collapsed; pendingUpdate = null;

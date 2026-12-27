@@ -12,6 +12,9 @@ on:
         default: ''
 permissions:
   contents: write
+env:
+  # The release certificate's Subject, pinned into the updater at build time (MoveIt.csproj builds it into MoveIt.dll). Set it under Settings > Variables > Actions.
+  MOVEIT_SIGNER_SUBJECT: ${{ vars.SIGNER_SUBJECT }}
 jobs:
   # decides once whether this run is a release (a v* tag, or release_tag given by hand)
   meta:
@@ -340,7 +343,8 @@ jobs:
             Write-Host "$f : $($sig.Status) / $($sig.SignerCertificate.Subject) / $($sig.SignerCertificate.Thumbprint)"
             if ($sig.Status -ne 'Valid') { Write-Host "::error::$f is not validly signed (status: $($sig.Status)). No release is created."; exit 1 }
           }
-          $pinned = (Select-String -Path src/Updates/Updates.cs -Pattern 'PinnedSignerSubject\s*=\s*"([^"]*)"').Matches[0].Groups[1].Value
+          $pinned = (python tools/release_checks.py signer-subject).Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $pinned) { Write-Host '::error::no signer subject is pinned (variable SIGNER_SUBJECT).'; exit 1 }
           foreach ($f in 'installer-out/MOVE-IT-Setup.exe', 'publish/MoveIt.exe') {
             $subj = (Get-AuthenticodeSignature $f).SignerCertificate.Subject
             if ($subj -ne $pinned) { Write-Host "::error::$f is signed by '$subj' but Updater.PinnedSignerSubject is '$pinned'. The in-app updater would reject this release."; exit 1 }

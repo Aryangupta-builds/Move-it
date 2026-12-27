@@ -10,7 +10,8 @@ namespace MoveIt;
 // (new { ok = true, ... }), which a source generator cannot describe; they stay on the reflection serializer. MoveIt.dll itself is never trimmed
 // (partial trim mode only trims assemblies that opt in), so those anonymous types are kept, and MoveIt.csproj switches reflection JSON on
 // explicitly for the trim experiment (a trimmed app has it OFF by default).
-// Written, NOT compiled, NOT tested: build on Windows. If the generator reports SYSLIB1xxx for a type, that type has a member it cannot see.
+// Checked: all source files compile in a plain net8.0 project (no WinUI) with the generator running and zero SYSLIB1xxx diagnostics. The full WinUI build still has to be run on Windows.
+// If the generator ever reports SYSLIB1xxx for a type, that type has a member it cannot see.
 [JsonSerializable(typeof(string), TypeInfoPropertyName = "String")]
 [JsonSerializable(typeof(string[]), TypeInfoPropertyName = "StringArray")]
 [JsonSerializable(typeof(List<string>), TypeInfoPropertyName = "ListString")]

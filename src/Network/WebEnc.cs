@@ -46,6 +46,8 @@ sealed class WebDecStream : Stream
     readonly Stream net; readonly AesGcm aes; readonly byte[] pre; int preOff, preLen;
     ulong rc; byte[] rbuf = Array.Empty<byte>(); int rpos;
 
+    public Stream Inner => net;
+
     public WebDecStream(Stream net, byte[] pre, int preOff, int preLen, byte[] key)
     { this.net = net; this.pre = pre; this.preOff = preOff; this.preLen = Math.Max(0, preLen); aes = new AesGcm(key, 16); }
 

@@ -37,7 +37,7 @@ Read from source only. No Windows build, self-test, smoke test, MSIX or WACK run
 ## Steps left for the maintainer
 
 1. Partner Center account, reserve the name, set `STORE_IDENTITY_NAME`, `STORE_PUBLISHER_DN`, `STORE_PUBLISHER_DISPLAY_NAME`.
-2. `Updater.PinnedSignerSubject` is still empty: a release tag fails its signer check until it is set.
+2. No signer subject is pinned yet (GitHub variable `SIGNER_SUBJECT`, or `Updater.SourceSignerSubject`): a release tag fails its signer check until it is set.
 3. Run the CI `store` job; on a PC run `appcert.exe test -appxpackagepath <msix> -reportoutputpath wack-report.xml` and record it in `WACK_RESULTS.md`.
 4. Fill `MSIX_VERIFICATION.md` on a real PC, including one launch with the internet off.
 5. Publish the privacy policy, add screenshots, answer the age rating, paste the capability justifications.

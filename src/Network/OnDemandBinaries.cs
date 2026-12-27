@@ -9,7 +9,7 @@ namespace MoveIt;
 // download it ONCE from the official cloudflare release (the exact version pinned in tools/cloudflared.pin, built into MoveIt.dll as "CloudflaredVersion"), and keeps it only when
 // its SHA-256 is exactly the pinned one ("CloudflaredSha256"). It is then started by the same GlobalLinkSupport check as before (hash again right before the start).
 // The Store edition NEVER downloads a program: there cloudflared.exe stays inside the package (Store policy: an app must not fetch code and run it).
-// Written, NOT compiled, NOT tested.
+// Read through (size ceiling, SHA-256 while writing, rename only on an exact match); NOT yet compiled with the app (needs the Windows build).
 public static class OnDemandBinaries
 {
     const long MaxBytes = 200L * 1024 * 1024;   // a sane ceiling; the real file is about 40 MB

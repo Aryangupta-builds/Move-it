@@ -206,8 +206,8 @@ class MainActivity : Activity() {
     private companion object {
         const val R_OK = 0; const val R_NET = 1; const val R_FAIL = 2; const val R_CANCEL = 3   // result of sending one file
         const val K_OK = 1; const val K_PROBLEM = 2; const val K_CANCEL = 3                    // kind of finished screen
-        const val BIG_FILE = 8L * 1024 * 1024; const val RANGES = 4   // a file this big is sent as RANGES parts at the same time (when only 1-2 files are sent)
-        const val PACK_SMALL = 3L * 1024 * 1024; const val PACK_BYTES = 12L * 1024 * 1024; const val PACK_FILES = 48   // small files are sent in packs (one connection, many files)
+        const val BIG_FILE = 8L * 1024 * 1024; const val RANGES = 4   // a file this big is sent as several parts at the same time
+        const val PACK_SMALL = 4L * 1024 * 1024; const val PACK_BYTES = 24L * 1024 * 1024; const val PACK_FILES = 96   // small files are sent in packs (one request, many files)
         const val PARALLEL = 6                                                                 // files sent at the same time
     }
 
@@ -270,7 +270,7 @@ class MainActivity : Activity() {
         stepsView = StepsView(this); stepsView.step = 1
         col.addView(stepsView, LinearLayout.LayoutParams(-1, dp(76)).also { it.topMargin = dp(18) })
         pillV = st
-        st.background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
+        st.background = box(CARD, 20)
         st.setPadding(dp(16), dp(9), dp(16), dp(9))
         col.addView(st, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(8); it.gravity = Gravity.CENTER_HORIZONTAL })
 
@@ -456,7 +456,7 @@ class MainActivity : Activity() {
 
     // ---------------- phone to phone ----------------
     internal fun showP2pHost() {
-        hideMainViews(); p2pV?.visibility = View.VISIBLE; backAction = { p2p.back() }; aurora.visibility = View.GONE; mainView.scrollTo(0, 0); p2pV?.let { fadeIn(it) }
+        hideMainViews(); p2pV?.visibility = View.VISIBLE; backAction = { p2p.back() }; auroraBackdrop(); mainView.scrollTo(0, 0); p2pV?.let { fadeIn(it) }
     }
 
     /** Windows-style chooser header for the phone-to-phone pages: the wide centred column, no header title, a big centred title and a grey line under it */
@@ -493,7 +493,11 @@ class MainActivity : Activity() {
 
     internal fun scanQr(prompt: String, onText: (String) -> Unit) { qrPrompt = prompt; qrCallback = onText; startQrScan() }
 
+    private var lastTab = -1     // the last bottom-bar page shown
+    private var slideDir = 0     // the next page slides in from the right (1), the left (-1) or from below (0)
+
     private fun updateNav(sel: Int) {
+        if (sel >= 0) { slideDir = if (lastTab < 0) 0 else Integer.signum(sel - lastTab); lastTab = sel } else slideDir = 0
         navSel = sel
         val bar = navBar ?: return
         bar.visibility = if (sel < 0) View.GONE else View.VISIBLE
@@ -514,6 +518,7 @@ class MainActivity : Activity() {
             addView(GlyphIcon(this@MainActivity, kinds[i]), LinearLayout.LayoutParams(dp(24), dp(24)))
             addView(TextView(this@MainActivity).apply { text = t; textSize = ts(11f); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0); maxLines = 1 })
             isClickable = true; setOnClickListener { when (i) { 0 -> showHome(); 1 -> showTransfers(); 2 -> showDevices(); 3 -> showHistory(); else -> showSettings() } }
+            pressSpring(0.94f)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         return bar
     }
@@ -526,7 +531,7 @@ class MainActivity : Activity() {
         homeV?.visibility = View.GONE; transV?.visibility = View.GONE; devV?.visibility = View.GONE; histV?.visibility = View.GONE; setV?.visibility = View.GONE; p2pV?.visibility = View.GONE
         pillV?.visibility = View.GONE; stepsView.visibility = View.GONE; showScan(false); updateNav(-1)
         pageV?.visibility = View.GONE; titleV?.visibility = View.GONE
-        headView?.visibility = View.VISIBLE; backPill?.visibility = View.VISIBLE; headRight?.visibility = View.GONE; aurora.visibility = View.GONE
+        headView?.visibility = View.VISIBLE; backPill?.visibility = View.VISIBLE; headRight?.visibility = View.GONE; auroraBackdrop()
         pageWide = false; setColumn(false)
         backAction = { showHome() }
     }
@@ -537,7 +542,7 @@ class MainActivity : Activity() {
         drawHomeDevices()
         hideMainViews(); homeV?.visibility = View.VISIBLE; updateNav(0); homeV?.let { fadeIn(it) }
         if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT   // Home stays upright, as before
-        headView?.visibility = View.VISIBLE; backPill?.visibility = View.GONE; headRight?.visibility = View.VISIBLE; titleV?.visibility = View.GONE; aurora.visibility = View.GONE
+        headView?.visibility = View.VISIBLE; backPill?.visibility = View.GONE; headRight?.visibility = View.VISIBLE; titleV?.visibility = View.GONE; auroraBackdrop()
         setColumn(true)
         cardsPop()
         mainView.scrollTo(0, 0)
@@ -807,10 +812,9 @@ class MainActivity : Activity() {
     internal fun showSheet(title: String, msg: String, buttons: List<Triple<String, Boolean, () -> Unit>>, danger: Boolean = false, cancelable: Boolean = true): android.app.Dialog {
         val dlg = android.app.Dialog(this)
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        val r = dp(ChatSheet.RADIUS_DP).toFloat()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(10), dp(22), dp(24))
-            background = GradientDrawable().apply { cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f); setColor(Theme.sheet); setStroke(dp(1), LINE) }
+            background = Theme.surface(this@MainActivity, Theme.sheet, ChatSheet.RADIUS_DP, topOnly = true)
         }
         box.addView(View(this).apply { background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(LINE) } }, LinearLayout.LayoutParams(dp(40), dp(4)).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.bottomMargin = dp(14) })
         box.addView(TextView(this).apply { text = title; textSize = ts(20f); setTextColor(WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER })
@@ -825,7 +829,7 @@ class MainActivity : Activity() {
         dlg.setCancelable(cancelable)
         dlg.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL); setLayout(minOf(dp(640), resources.displayMetrics.widthPixels), -2); setDimAmount(0.6f)
-            attributes = attributes.also { it.windowAnimations = android.R.style.Animation_InputMethod }
+            attributes = attributes.also { it.windowAnimations = R.style.MoveItSheet }
         }
         dlg.show()
         Theme.blur(dlg.window)
@@ -1172,6 +1176,11 @@ class MainActivity : Activity() {
             addView(Segmented(this@MainActivity, listOf("System", "Light", "Dark"), Theme.pref(this@MainActivity)) { i ->
                 sp.edit().putInt("theme", i).apply(); recreate()
             }, lp(top = 8))
+            addView(android.widget.Switch(this@MainActivity).apply {
+                text = "Liquid glass effect (translucent cards and blur)"; setTextColor(Theme.ink)
+                isChecked = Theme.glass
+                setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("glass", on).apply(); Theme.init(this@MainActivity); recreate() }
+            })
             addView(android.widget.Switch(this@MainActivity).apply {
                 text = "Optimize for OLED (pure black in dark mode)"; setTextColor(Theme.ink)
                 isChecked = sp.getBoolean("oled", false)
@@ -1896,20 +1905,30 @@ class MainActivity : Activity() {
     /** short fade and slide when a screen appears (the phone's "remove animations" setting switches it off by itself) */
     // a page eases in: fades up from 18 dp on the Windows decelerate curve (skipped when the phone has "remove animations" on)
     internal fun fadeIn(v: View) {
-        if (reducedMotion(this)) { v.alpha = 1f; v.translationY = 0f; return }
-        try { v.animate().cancel(); v.alpha = 0f; v.translationY = dp(18).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(360L).setInterpolator(Motion.decel).withLayer().start() } catch (e: Exception) { v.alpha = 1f; v.translationY = 0f }
+        val dir = slideDir; slideDir = 0
+        fun rest() { v.alpha = 1f; v.translationX = 0f; v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f }
+        if (reducedMotion(this)) { rest(); return }
+        try {
+            v.animate().cancel(); rest()
+            v.alpha = 0f
+            if (dir != 0) v.translationX = dir * dp(12).toFloat() else v.translationY = dp(12).toFloat()
+            v.scaleX = 0.99f; v.scaleY = 0.99f
+            v.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(320L).setInterpolator(Motion.decel).withLayer().start()
+        } catch (e: Exception) { rest() }
     }
     private fun rounded(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     private fun dot(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
     private fun ripple(d: Drawable): Drawable = RippleDrawable(ColorStateList.valueOf(0x222563EB), d, null)
+    // the soft Aurora clouds behind the pages: what the glass cards let through. Without glass the screen is one solid colour.
+    private fun auroraBackdrop() { aurora.visibility = if (Theme.glass) View.VISIBLE else View.GONE }
     private fun showScan(v: Boolean) { scanBtn.visibility = if (v) View.VISIBLE else View.GONE }
     private fun fx(m: Int, flow: Boolean) { aurora.mode = m; aurora.flow = flow; immersive.mode = m; immersive.flow = flow }
 
     // a section is a white rounded card with a thin border
     internal fun section() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20))
-        background = GradientDrawable().apply { cornerRadius = dp(Theme.R_CARD).toFloat(); setColor(CARD); setStroke(dp(1), LINE) }
-        elevation = dp(2).toFloat()
+        background = box(CARD, Theme.R_CARD)
+        elevation = if (Theme.glass) 0f else dp(2).toFloat()   // a shadow would show through a see-through card
     }
 
     // text field: light rounded box with a thin border that turns blue while you type
@@ -1929,6 +1948,7 @@ class MainActivity : Activity() {
         text = t; setTextColor(WHITE); isAllCaps = false; textSize = ts(15f); setTypeface(null, Typeface.BOLD); setPadding(dp(20), dp(12), dp(20), dp(12))
         stateListAnimator = null; elevation = 0f; minHeight = 0; minimumHeight = dp(44)   // touch target >= 44 dp
         layoutParams = LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) }; gravity = Gravity.CENTER; setOnClickListener { click() }
+        pressSpring()
     }
     // Windows primary button: solid accent, radius 22, min height 44
     internal fun primaryButton(t: String, click: () -> Unit) = baseButton(t, click).apply {
@@ -2233,7 +2253,7 @@ class MainActivity : Activity() {
     }
     private fun closeOverlay() {
         choosing = false; phase = 0; scanShown = false
-        overlayScreen.visibility = View.GONE; immersive.visibility = View.GONE; aurora.visibility = View.GONE; mainView.visibility = View.VISIBLE; panel.removeAllViews(); updateNav(navSel)
+        overlayScreen.visibility = View.GONE; immersive.visibility = View.GONE; auroraBackdrop(); mainView.visibility = View.VISIBLE; panel.removeAllViews(); updateNav(navSel)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); fx(AuroraView.IDLE, false); showScan(connected)
     }
     private fun cLabel(t: String, size: Float, color: Int) = TextView(this).apply { text = t; textSize = ts(size); setTextColor(color); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
@@ -2567,11 +2587,6 @@ class MainActivity : Activity() {
         return false
     }
 
-    private fun readStatus(s: Socket): Int = try {
-        val line = s.getInputStream().bufferedReader().readLine() ?: ""
-        line.split(" ").getOrNull(1)?.toIntOrNull() ?: 0
-    } catch (e: Exception) { 0 }
-
     // opens a file of the phone at byte position off (off = 0: normal stream). Used by the parallel parts of a big file.
     private fun openAt(uri: Uri, off: Long): java.io.InputStream? {
         if (off <= 0L) return contentResolver.openInputStream(uri)
@@ -2591,139 +2606,120 @@ class MainActivity : Activity() {
         return ins
     }
 
-    // sends ONE file over its own plain socket: big send buffer, no per-chunk HTTP overhead.
+    private val conns = ConnPool(openSocks)   // kept-alive upload connections of the running transfer
+
+    // sends ONE file (or one part of it) over a plain socket that stays open for the next one: no per-file handshake and slow start.
     // R_NET = the connection broke (worth sending again), R_FAIL = refused / unreadable (sending again will not help)
     private fun sendOne(j: Job, n: Int, count: Int, sent: Long, total: Long, off: Long, len: Long, fileId: String, onBytes: (Long) -> Unit): Int {
-        var sock: Socket? = null
-        try {
-            val s = Socket(); sock = s; openSocks.add(s)
-            s.tcpNoDelay = true
-            try { s.trafficClass = 0x08 } catch (ignored: Exception) { }   // "I want throughput"
-            s.sendBufferSize = 1 shl 20          // must be set before connect() so that a big TCP window is negotiated
-            s.connect(InetSocketAddress(host, port.toInt()), 6000)
-            s.soTimeout = 60000
-            val h = StringBuilder()
-            h.append("POST /up HTTP/1.1\r\nHost: ").append(host).append(':').append(port).append("\r\n")
-            h.append("User-Agent: ").append(ua.filter { it.code in 32..126 }).append("\r\n")
-            val we = webEnc; val conn = if (we != null) WebEnc.newConn(we) else null
-            h.append("Content-Length: ").append(if (we != null) WebEnc.cipherLen(len) else len).append("\r\n")
-            if (we != null && conn != null) h.append("X-Sid: ").append(we.sid).append("\r\nX-CN: ").append(conn.first).append("\r\nX-PlainLen: ").append(len).append("\r\n")
-            if (fileId.isNotEmpty()) h.append("X-FileId: ").append(fileId).append("\r\nX-FileSize: ").append(j.size).append("\r\nX-FileOffset: ").append(off).append("\r\n")
-            h.append("X-Code: ").append(code).append("\r\nX-Batch: ").append(batch).append("\r\n")
-            h.append("X-Name: ").append(URLEncoder.encode(j.name, "UTF-8").replace("+", "%20")).append("\r\n")
-            h.append("X-Index: ").append(n).append("\r\nX-Count: ").append(count).append("\r\n")
-            h.append("X-Offset: ").append(sent).append("\r\nX-BatchTotal: ").append(total).append("\r\nX-Cat: ").append(j.cat).append("\r\n")
-            if (j.rel.isNotEmpty()) h.append("X-Rel: ").append(URLEncoder.encode(j.rel, "UTF-8").replace("+", "%20").replace("%2F", "/")).append("\r\n")
-            h.append("Connection: close\r\n\r\n")
-            val raw = s.getOutputStream()
-            raw.write(h.toString().toByteArray(Charsets.US_ASCII))
-            val out: java.io.OutputStream = if (conn != null) SecureOut(raw, conn.second) else raw   // from here on the body is encrypted (when the laptop supports it)
-            var wrote = 0L
-            if (j.bytes != null) { out.write(j.bytes); wrote = j.bytes.size.toLong(); onBytes(wrote) }
-            else openAt(j.uri!!, off)?.use { ins ->
-                // READ-AHEAD: one thread reads the phone storage into a few buffers while this thread pushes the previous buffer into Wi-Fi
-                // (before, both waited for each other). Four 512 KB buffers go round and round, so memory stays small.
-                class Blk(val b: ByteArray, var n: Int)
-                val full = java.util.concurrent.ArrayBlockingQueue<Blk>(5); val free = java.util.concurrent.ArrayBlockingQueue<Blk>(4)
-                repeat(4) { free.add(Blk(ByteArray(512 * 1024), 0)) }
-                val eof = Blk(ByteArray(0), -1)
-                val stopRd = java.util.concurrent.atomic.AtomicBoolean(false)
-                fun give(b: Blk) { while (!stopRd.get() && !full.offer(b, 200, java.util.concurrent.TimeUnit.MILLISECONDS)) { } }
-                val reader = Thread {
-                    try {
-                        var left = len
-                        while (left > 0 && !cancelled && !stopRd.get()) {
-                            val blk = free.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
-                            val t1 = System.nanoTime()
-                            val r = ins.read(blk.b, 0, minOf(blk.b.size.toLong(), left).toInt())
-                            rdNs.addAndGet(System.nanoTime() - t1)
-                            if (r < 0) break
-                            blk.n = r; left -= r; rdBytes.addAndGet(r.toLong())
-                            give(blk)
-                        }
-                    } catch (ignored: Exception) { }
-                    give(eof)   // always tell the sender that the reading is over (normal end or error)
+        var fresh = false
+        while (true) {
+            var c: KaConn? = null; var reused = false
+            try {
+                val conn0 = conns.take(host, port.toInt(), fresh); c = conn0; reused = conn0.reused
+                val h = StringBuilder()
+                h.append("POST /up HTTP/1.1\r\nHost: ").append(host).append(':').append(port).append("\r\n")
+                h.append("User-Agent: ").append(ua.filter { it.code in 32..126 }).append("\r\n")
+                val we = webEnc; val enc = if (we != null) WebEnc.newConn(we) else null   // a new key for every request, also on a reused line
+                h.append("Content-Length: ").append(if (we != null) WebEnc.cipherLen(len) else len).append("\r\n")
+                if (we != null && enc != null) h.append("X-Sid: ").append(we.sid).append("\r\nX-CN: ").append(enc.first).append("\r\nX-PlainLen: ").append(len).append("\r\n")
+                if (fileId.isNotEmpty()) h.append("X-FileId: ").append(fileId).append("\r\nX-FileSize: ").append(j.size).append("\r\nX-FileOffset: ").append(off).append("\r\n")
+                h.append("X-Code: ").append(code).append("\r\nX-Batch: ").append(batch).append("\r\n")
+                h.append("X-Name: ").append(URLEncoder.encode(j.name, "UTF-8").replace("+", "%20")).append("\r\n")
+                h.append("X-Index: ").append(n).append("\r\nX-Count: ").append(count).append("\r\n")
+                h.append("X-Offset: ").append(sent).append("\r\nX-BatchTotal: ").append(total).append("\r\nX-Cat: ").append(j.cat).append("\r\n")
+                if (j.rel.isNotEmpty()) h.append("X-Rel: ").append(URLEncoder.encode(j.rel, "UTF-8").replace("+", "%20").replace("%2F", "/")).append("\r\n")
+                h.append("Connection: keep-alive\r\n\r\n")
+                val raw = conn0.out
+                raw.write(h.toString().toByteArray(Charsets.US_ASCII))
+                val out: java.io.OutputStream = if (enc != null) SecureOut(raw, enc.second) else raw   // from here on the body is encrypted (when the laptop supports it)
+                var wrote = 0L
+                val bytes = j.bytes
+                if (bytes != null) { out.write(bytes); wrote = bytes.size.toLong(); onBytes(wrote) }
+                else openAt(j.uri!!, off)?.use { ins ->
+                    ReadAhead { cancelled }.run({ p -> p.copy(ins, len) { r, ns -> rdNs.addAndGet(ns); rdBytes.addAndGet(r.toLong()) } }) { b, size, _ ->
+                        val t2 = System.nanoTime()
+                        out.write(b, 0, size)
+                        wrNs.addAndGet(System.nanoTime() - t2)
+                        wrote += size; onBytes(wrote)
+                    }
                 }
-                reader.isDaemon = true; reader.start()
-                while (wrote < len && !cancelled) {
-                    val blk = full.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
-                    if (blk.n < 0) break
-                    val t2 = System.nanoTime()
-                    out.write(blk.b, 0, blk.n)
-                    wrNs.addAndGet(System.nanoTime() - t2)
-                    wrote += blk.n; onBytes(wrote)
-                    free.offer(blk)
-                }
-                stopRd.set(true)
-                try { reader.join(2000) } catch (ignored: InterruptedException) { }
-            }
-            out.flush()
-            if (cancelled) return R_CANCEL
-            val rc = readStatus(s)
-            if (rc == 409) { cancelled = true; return R_CANCEL }
-            return if (rc == 200 && wrote == len) R_OK else if (rc == 0) R_NET else R_FAIL
-        } catch (e: Exception) {
-            if (cancelled) return R_CANCEL
-            // the laptop may have answered "cancelled" and closed the line while we were still writing
-            val rc = try { sock?.soTimeout = 2000; if (sock != null) readStatus(sock) else 0 } catch (x: Exception) { 0 }
-            if (rc == 409) { cancelled = true; return R_CANCEL }
-            return R_NET
-        } finally { try { sock?.close() } catch (ignored: Exception) { }; sock?.let { openSocks.remove(it) } }
+                if (cancelled) return R_CANCEL
+                if (wrote != len) return R_FAIL   // the file could not be read to the end
+                out.flush()
+                val rc = conn0.readReply().status
+                if (rc == 409) { cancelled = true; return R_CANCEL }
+                if (rc == 0 && reused) { fresh = true; continue }   // the old line was already dead: once more on a new one
+                return if (rc == 200) R_OK else if (rc == 0) R_NET else R_FAIL
+            } catch (e: Exception) {
+                if (cancelled) return R_CANCEL
+                // the laptop may have answered "cancelled" (or "full") and closed the line while we were still writing
+                val rc = try { c?.let { it.socket.soTimeout = 2000; it.readReply().status } ?: 0 } catch (x: Exception) { 0 }
+                c?.keep = false
+                if (rc == 409) { cancelled = true; return R_CANCEL }
+                if (rc == 0 && reused) { fresh = true; continue }
+                return R_NET
+            } finally { c?.let { conns.done(it) } }
+        }
     }
 
     private fun packSize(j: Job): Long = j.bytes?.size?.toLong() ?: j.size
 
-    // PACK: sends MANY small files over ONE connection (one request, no handshake and no slow start per file). Laptop route: /pack.
+    // PACK: sends MANY small files in ONE request (no handshake and no slow start per file). Laptop route: /pack.
     // Returns R_OK (the reply was read; `failed` = file numbers the laptop could not write) or R_NET (broken line / refused: caller sends again or falls back to single files).
     private fun sendPack(items: List<IndexedValue<Job>>, count: Int, total: Long, onBytes: (Long) -> Unit, failed: MutableSet<Int>): Int {
-        var sock: Socket? = null
-        try {
-            val metas = ArrayList<ByteArray>(); var body = 0L
-            for (iv in items) {
-                val j = iv.value
-                val rel = if (j.rel.isEmpty()) "" else URLEncoder.encode(j.rel, "UTF-8").replace("+", "%20").replace("%2F", "/")
-                val m = (iv.index + 1).toString() + "\n" + URLEncoder.encode(j.name, "UTF-8").replace("+", "%20") + "\n" + rel + "\n" + packSize(j)
-                val mb = m.toByteArray(Charsets.UTF_8); metas.add(mb); body += 4 + mb.size + packSize(j)
-            }
-            val s = Socket(); sock = s; openSocks.add(s)
-            s.tcpNoDelay = true
-            s.sendBufferSize = 1 shl 20
-            s.connect(InetSocketAddress(host, port.toInt()), 6000)
-            s.soTimeout = 60000
-            val we = webEnc; val conn = if (we != null) WebEnc.newConn(we) else null
-            val encHead = if (we != null && conn != null) "X-Sid: ${we.sid}\r\nX-CN: ${conn.first}\r\nX-PlainLen: $body\r\n" else ""
-            val h = "POST /pack HTTP/1.1\r\nHost: $host:$port\r\nUser-Agent: ${ua.filter { it.code in 32..126 }}\r\nContent-Length: ${if (we != null) WebEnc.cipherLen(body) else body}\r\n" + encHead +
-                "X-Code: $code\r\nX-Batch: $batch\r\nX-Cat: ${items[0].value.cat}\r\nX-Count: $count\r\nX-BatchTotal: $total\r\nConnection: close\r\n\r\n"
-            val raw = java.io.BufferedOutputStream(s.getOutputStream(), 256 * 1024)
-            raw.write(h.toByteArray(Charsets.US_ASCII))
-            val out: java.io.OutputStream = if (conn != null) SecureOut(raw, conn.second) else raw
-            val buf = ByteArray(256 * 1024); var cum = 0L
-            for ((k, iv) in items.withIndex()) {
-                if (cancelled) return R_CANCEL
-                val j = iv.value
-                out.write(java.nio.ByteBuffer.allocate(4).putInt(metas[k].size).array()); out.write(metas[k])
-                var w = 0L
-                if (j.bytes != null) { out.write(j.bytes); w = j.bytes.size.toLong(); cum += w; onBytes(cum) }
-                else openAt(j.uri!!, 0L)?.use { ins ->
-                    while (w < j.size && !cancelled) {
-                        val r = ins.read(buf, 0, minOf(buf.size.toLong(), j.size - w).toInt())
-                        if (r < 0) break
-                        out.write(buf, 0, r); w += r; cum += r; onBytes(cum)
-                    }
+        var fresh = false
+        while (true) {
+            var c: KaConn? = null; var reused = false
+            try {
+                val metas = ArrayList<ByteArray>(); var body = 0L
+                for (iv in items) {
+                    val j = iv.value
+                    val rel = if (j.rel.isEmpty()) "" else URLEncoder.encode(j.rel, "UTF-8").replace("+", "%20").replace("%2F", "/")
+                    val m = (iv.index + 1).toString() + "\n" + URLEncoder.encode(j.name, "UTF-8").replace("+", "%20") + "\n" + rel + "\n" + packSize(j)
+                    val mb = m.toByteArray(Charsets.UTF_8); metas.add(mb); body += 4 + mb.size + packSize(j)
                 }
-                if (w != j.size && j.bytes == null) return R_NET   // the file changed while sending: the single-file path decides what to do with it
-            }
-            out.flush()
-            if (cancelled) return R_CANCEL
-            val txt = s.getInputStream().bufferedReader().readText()
-            val status = txt.substringAfter("HTTP/1.1 ", "").take(3).toIntOrNull() ?: 0
-            if (status != 200) return R_NET
-            val fa = JSONObject(txt.substringAfter("\r\n\r\n")).optJSONArray("failed")
-            if (fa != null) for (i in 0 until fa.length()) failed.add(fa.getInt(i))
-            return R_OK
-        } catch (e: Exception) {
-            return if (cancelled) R_CANCEL else R_NET
-        } finally { try { sock?.close() } catch (ignored: Exception) { }; sock?.let { openSocks.remove(it) } }
+                val conn0 = conns.take(host, port.toInt(), fresh); c = conn0; reused = conn0.reused
+                val we = webEnc; val enc = if (we != null) WebEnc.newConn(we) else null
+                val encHead = if (we != null && enc != null) "X-Sid: ${we.sid}\r\nX-CN: ${enc.first}\r\nX-PlainLen: $body\r\n" else ""
+                val h = "POST /pack HTTP/1.1\r\nHost: $host:$port\r\nUser-Agent: ${ua.filter { it.code in 32..126 }}\r\nContent-Length: ${if (we != null) WebEnc.cipherLen(body) else body}\r\n" + encHead +
+                    "X-Code: $code\r\nX-Batch: $batch\r\nX-Cat: ${items[0].value.cat}\r\nX-Count: $count\r\nX-BatchTotal: $total\r\nConnection: keep-alive\r\n\r\n"
+                val raw = conn0.out
+                raw.write(h.toByteArray(Charsets.US_ASCII))
+                val out: java.io.OutputStream = if (enc != null) SecureOut(raw, enc.second) else raw
+                // the reader thread lays names, lengths and file data into the blocks, so many small files leave in one write
+                val complete = ReadAhead { cancelled }.run({ p ->
+                    var good = true
+                    for ((k, iv) in items.withIndex()) {
+                        val j = iv.value
+                        p.put(java.nio.ByteBuffer.allocate(4).putInt(metas[k].size).array(), false); p.put(metas[k], false)
+                        val bytes = j.bytes
+                        if (bytes != null) p.put(bytes, true)
+                        else good = openAt(j.uri!!, 0L)?.use { ins -> p.copy(ins, j.size) { r, ns -> rdNs.addAndGet(ns); rdBytes.addAndGet(r.toLong()) } } ?: false
+                        if (!good) break   // the file changed or cannot be opened: the single-file path decides what to do with it
+                    }
+                    good
+                }) { b, size, mark ->
+                    val t2 = System.nanoTime()
+                    out.write(b, 0, size)
+                    wrNs.addAndGet(System.nanoTime() - t2)
+                    onBytes(mark)
+                }
+                if (cancelled) return R_CANCEL
+                if (!complete) return R_NET
+                out.flush()
+                val reply = conn0.readReply()
+                if (reply.status == 0 && reused) { fresh = true; continue }
+                if (reply.status != 200) { conn0.keep = false; return R_NET }
+                val fa = JSONObject(reply.body).optJSONArray("failed")
+                if (fa != null) for (i in 0 until fa.length()) failed.add(fa.getInt(i))
+                return R_OK
+            } catch (e: Exception) {
+                c?.keep = false
+                if (cancelled) return R_CANCEL
+                if (reused) { fresh = true; continue }
+                return R_NET
+            } finally { c?.let { conns.done(it) } }
+        }
     }
 
     // keeps the Wi-Fi chip out of power-saving while files are sent (phones slow Wi-Fi down on purpose otherwise)
@@ -3076,7 +3072,7 @@ class MainActivity : Activity() {
 
     private fun upload(plan: JSONObject) {
         boostWifi(true); pinToLan(true)
-        try { uploadInner(plan) } finally { uploading = false; boostWifi(false); pinToLan(false) }
+        try { uploadInner(plan) } finally { conns.closeAll(); Blocks.clear(); uploading = false; boostWifi(false); pinToLan(false) }
     }
 
     private fun uploadInner(plan: JSONObject) {
@@ -3168,7 +3164,8 @@ class MainActivity : Activity() {
         // ADAPTIVE CONCURRENCY (many files): up to 8 worker threads exist, but only "allowed" of them work at a time. A controller looks at the
         // real speed every 3 seconds: if the last change (one more or one less file at a time) made it clearly faster it goes on in that direction,
         // if clearly slower it turns around, otherwise it holds. Never below 2 or above 8.
-        val allowed = AtomicInteger(par); val busy = AtomicInteger(0)
+        val allowed = AtomicInteger(par); val gate = Gate(par)   // a waiting worker wakes the moment a place is free
+        val spare = java.util.concurrent.Semaphore(tunedParts)   // extra connections that big files in a mixed batch may borrow
         if (jobs.size >= 8) Thread {
             var lastBytes = sentAll.get(); var lastRate = -1.0; var dir = 1
             while (running && !cancelled && !lostA.get() && doneFiles.get() < jobs.size) {
@@ -3179,17 +3176,19 @@ class MainActivity : Activity() {
                     else if (rate <= lastRate * 1.08) { lastRate = rate; continue }
                 }
                 lastRate = rate
-                allowed.set((allowed.get() + dir).coerceIn(2, 12))
+                val was = allowed.get(); val next = (was + dir).coerceIn(2, 12)
+                if (next > was) gate.release(next - was) else if (next < was) gate.shrink(was - next)
+                allowed.set(next)
             }
         }.also { it.isDaemon = true; it.start() }
         for (w in 0 until minOf(12, jobs.size)) {
             val t = Thread {
                 try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) } catch (ignored: Exception) { }   // sender threads get CPU first
                 while (!cancelled && !lostA.get()) {
-                    if (busy.get() >= allowed.get()) { try { nap(150) } catch (ignored: InterruptedException) { }; continue }
-                    val iv = queue.poll() ?: break
-                    busy.incrementAndGet()
+                    val got1 = try { gate.tryAcquire(500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (ignored: InterruptedException) { false }
+                    if (!got1) continue   // only to look at "cancelled" again
                     try {
+                    val iv = queue.poll() ?: break
                     // PACK: many small files of one category go together over ONE connection
                     if (jobs.size >= 8 && iv.index !in noPack && iv.value.uri != null && iv.value.bytes == null && iv.value.size < PACK_SMALL) {
                         val first = iv.value
@@ -3230,7 +3229,15 @@ class MainActivity : Activity() {
                         queue.add(iv); noPack.add(iv.index); continue   // a pack of one is just a normal file
                     }
                     val j = iv.value; val n = iv.index + 1
-                    val nParts = if (j.uri != null && j.bytes == null && j.size >= BIG_FILE && jobs.size <= 2 && tunedParts >= 2) (if (jobs.size == 2) maxOf(2, tunedParts / 2) else tunedParts) else 1   // chosen by the link test
+                    // parts of a big file (number chosen by the link test). In a mixed batch a big file borrows from the shared spare budget.
+                    val splittable = j.uri != null && j.bytes == null && j.size >= BIG_FILE && tunedParts >= 2
+                    var borrowed = 0
+                    val nParts = when {
+                        !splittable -> 1
+                        jobs.size == 1 -> tunedParts
+                        jobs.size == 2 -> maxOf(2, tunedParts / 2)
+                        else -> { while (borrowed < maxOf(1, tunedParts / 2 - 1) && spare.tryAcquire()) borrowed++; 1 + borrowed }
+                    }
                     val res: Int
                     if (nParts <= 1) res = sendPart(j, n, 0L, j.size, "")
                     else {
@@ -3246,13 +3253,14 @@ class MainActivity : Activity() {
                             t2.start(); ts.add(t2)
                         }
                         for (t2 in ts) { try { t2.join() } catch (ignored: InterruptedException) { } }
+                        spare.release(borrowed)
                         res = if (results.any { it == R_CANCEL }) R_CANCEL else if (results.all { it == R_OK }) R_OK else if (results.any { it == R_NET }) R_NET else R_FAIL
                     }
                     if (res == R_CANCEL || cancelled || lostA.get()) break
                     if (res == R_OK) okA.incrementAndGet() else failedA.incrementAndGet()
                     doneFiles.incrementAndGet(); catDone[j.cat]?.incrementAndGet()
                     tick(j.name, true)
-                    } finally { busy.decrementAndGet() }
+                    } finally { gate.release() }
                 }
             }
             t.start(); workers.add(t)

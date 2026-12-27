@@ -13,9 +13,16 @@ public static class Updater
     public const string LatestReleaseApi = "https://api.github.com/repos/Aryangupta-builds/Move-it/releases/latest";
 
     // The publisher that signs every release (the Subject of the Authenticode certificate, for example "CN=Example Publisher, O=Example, C=US").
-    // The ONE place it is pinned. An update is installed only if its SHA-256 matches AND its signature is valid AND the signer is exactly this subject.
-    // Empty = nothing is trusted: updates are refused (fail closed). Set it to the subject of the release certificate before the first release.
-    public const string PinnedSignerSubject = "";
+    // An update is installed only if its SHA-256 matches AND its signature is valid AND the signer is exactly this subject.
+    // Two ways to pin it, the build value wins: CI sets the environment variable MOVEIT_SIGNER_SUBJECT (GitHub variable SIGNER_SUBJECT), which MoveIt.csproj builds into
+    // MoveIt.dll as assembly metadata "PinnedSignerSubject"; or the subject is written into SourceSignerSubject below.
+    // Both empty = nothing is trusted: updates are refused (fail closed), and a release tag fails its signer check (tools/release_checks.py signer).
+    public const string SourceSignerSubject = "";
+    public static string PinnedSignerSubject { get; } = PinnedFrom(OnDemandBinaries.ReadMeta("PinnedSignerSubject"), SourceSignerSubject);
+
+    // pure: the build value when there is one, else the source value, else "" (never anything else, never a guess)
+    internal static string PinnedFrom(string? built, string? source) =>
+        !string.IsNullOrWhiteSpace(built) ? built.Trim() : (source ?? "").Trim();
 
     static readonly HttpClient http = CreateClient();
     static HttpClient CreateClient()
@@ -35,7 +42,7 @@ public static class Updater
             throw new InvalidOperationException("The update source must be a valid https:// address.");
         using var resp = await http.GetAsync(u, ct);
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
-            throw new InvalidOperationException("No release has been published yet. Move It is still a pre-release, so there is nothing to download. When the first release is out, this button finds it.");
+            throw new InvalidOperationException("No published release was found at the update source, so there is nothing to download. Check your internet connection and try again later.");
         resp.EnsureSuccessStatusCode();
         var json = await resp.Content.ReadAsStringAsync(ct);
         UpdateInfo m;

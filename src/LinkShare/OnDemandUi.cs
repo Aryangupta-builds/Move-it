@@ -2,7 +2,7 @@ using Microsoft.UI.Xaml;
 
 namespace MoveIt;
 
-// "Share globally" in the direct build: ask once, download the pinned tunnel program, then carry on. Written, NOT compiled, NOT tested.
+// "Share globally" in the direct build: ask once, download the pinned tunnel program, then carry on. Read through for errors, NOT yet compiled (WinUI builds only on Windows): the Windows CI build is the first compile.
 public sealed partial class MainWindow
 {
     bool odBusy;

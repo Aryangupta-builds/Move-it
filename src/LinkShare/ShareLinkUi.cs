@@ -19,7 +19,7 @@ namespace MoveIt;
 // password on/off, list of downloads with progress, red "Stop sharing".
 // This laptop is the server (LinkShare.cs), QuickTunnel.cs gives the public https address.
 // The link dies on Stop, on expiry, on Back (after asking) and when the app closes.
-// Written, NOT compiled, NOT tested over a real tunnel.
+// Read through for errors, NOT yet compiled (WinUI builds only on Windows) and NOT yet tested over a real tunnel: do the two-device tunnel QA before release.
 public sealed partial class MainWindow
 {
     Grid SharePage = null!; StackPanel shareBody = null!;

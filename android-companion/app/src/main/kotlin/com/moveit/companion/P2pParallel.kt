@@ -17,11 +17,12 @@ import java.util.concurrent.atomic.AtomicReference
 // ===== PARALLEL STREAMS (extension "pc"), phone -> phone, big files of a migration =====
 // The file is cut into 2..4 ranges; every range has its own TCP connection and its own AES-GCM key (so a key and nonce pair is never used twice).
 // Extra connection: "MIPC" + int file number + int range number (plain), then encrypted: (int n + n bytes)... int 0 + SHA-256 of the range, or int -1 = abandoned.
-// Main connection afterwards: int 0 + SHA-256 of the joined range hashes, or int -1. Written, NOT compiled, NOT tested.
+// Main connection afterwards: int 0 + SHA-256 of the joined range hashes, or int -1. Code-reviewed (ranges, SHA-256 per range and joined, socket cleanup); NOT compiled here (no Android SDK), so run the Gradle tests on CI.
 
 object P2pParallel {
     const val MIN_SIZE = 64L shl 20
     const val MAX_STREAMS = 4
+    private const val MAX_WAITING = 16
     val MAGIC = byteArrayOf(0x4D, 0x49, 0x50, 0x43)   // "MIPC"
 
     /** receiver: an extra connection that the accept thread of P2pReceiver recognised ("MIPC" and the two numbers are already read) */
@@ -29,7 +30,10 @@ object P2pParallel {
     private val extras = java.util.concurrent.LinkedBlockingQueue<Extra>()
 
     /** receiver: hands over an extra connection. Takes over the socket (it is closed by [receive], or here when nobody takes it). */
-    fun offer(s: Socket, file: Int, range: Int) { extras.offer(Extra(s, file, range)) }
+    fun offer(s: Socket, file: Int, range: Int) {
+        extras.offer(Extra(s, file, range))
+        while (extras.size > MAX_WAITING) { try { extras.poll()?.sock?.close() } catch (e: Exception) { } }   // nobody took the oldest: close it instead of leaking the socket
+    }
 
     private fun key(base: ByteArray, file: Int, stream: Int): ByteArray {
         val d = MessageDigest.getInstance("SHA-256")
@@ -76,7 +80,7 @@ object P2pParallel {
                     RandomAccessFile(source, "r").use { raf ->
                         raf.seek(start(size, k, i))
                         while (left > 0) {
-                            val n = try { raf.read(buf, 0, minOf(ati.chunk.toLong(), left).toInt()) } catch (e: IOException) { -1 }
+                            val n = try { raf.read(buf, 0, minOf(minOf(ati.chunk, buf.size).toLong(), left).toInt()) } catch (e: IOException) { -1 }
                             if (n <= 0) break
                             if (!ati.gate(n, stopped, { })) throw IOException("Cancelled")
                             out.writeInt(n); out.write(buf, 0, n); d.update(buf, 0, n); left -= n

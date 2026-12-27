@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- enter / exit of bottom sheets and dialog cards. The system scales these by the phone's animation setting. -->
+    <style name="MoveItSheet">
+        <item name="android:windowEnterAnimation">@anim/moveit_sheet_in</item>
+        <item name="android:windowExitAnimation">@anim/moveit_sheet_out</item>
+    </style>
+    <style name="MoveItDialog">
+        <item name="android:windowEnterAnimation">@anim/moveit_dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/moveit_dialog_out</item>
+    </style>
+</resources>

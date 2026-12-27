@@ -9,7 +9,7 @@ namespace MoveIt;
 //
 // Security boundary, as it really is: visitor <-https-> Cloudflare <-tunnel (cloudflared)-> this laptop (127.0.0.1, plain http inside the laptop).
 // Cloudflare carries (and technically can see) the traffic; nothing is stored in a cloud; the link works only while this laptop is on, online and Move It runs.
-// Written, NOT compiled, NOT tested over a real tunnel.
+// Read through for errors, NOT yet compiled (WinUI builds only on Windows) and NOT yet tested over a real tunnel: do the two-device tunnel QA before release.
 public sealed partial class MainWindow
 {
     bool lsTunnelLost;          // the tunnel of the running global link ended: the public address is dead, the server is still up

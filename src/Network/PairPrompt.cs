@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace MoveIt;
 
@@ -131,16 +132,20 @@ public sealed partial class MainWindow
     Task<bool> DevicePrompt(bool? windows, string title, string text, UIElement? extra)
     {
         var done = new TaskCompletionSource<bool>();
-        var logo = new Microsoft.UI.Xaml.Shapes.Path
-        {
-            Data = (Microsoft.UI.Xaml.Media.Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Microsoft.UI.Xaml.Media.Geometry), windows == true
-                ? "M0,0 H11 V11 H0 Z M13,0 H24 V11 H13 Z M0,13 H11 V24 H0 Z M13,13 H24 V24 H13 Z"
-                : "F1 M2,19 A10,10 0 0 1 22,19 Z M5.4,5 L6.8,4.2 L9.7,9.2 L8.3,10 Z M17.2,4.2 L18.6,5 L15.7,10 L14.3,9.2 Z M6.8,14.5 a1.2,1.2 0 1 0 2.4,0 a1.2,1.2 0 1 0 -2.4,0 Z M14.8,14.5 a1.2,1.2 0 1 0 2.4,0 a1.2,1.2 0 1 0 -2.4,0 Z"),
-            Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(windows == true ? Windows.UI.Color.FromArgb(255, 0, 120, 212) : Windows.UI.Color.FromArgb(255, 61, 220, 132)),
-            Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, Width = 88, Height = 88, HorizontalAlignment = HorizontalAlignment.Center
-        };
+        // Android: the same logo picture the rest of the app uses (round antennas, clean dome). Windows: four squares.
+        FrameworkElement logo = windows == true
+            ? new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = (Microsoft.UI.Xaml.Media.Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Microsoft.UI.Xaml.Media.Geometry), "M0,0 H11 V11 H0 Z M13,0 H24 V11 H13 Z M0,13 H11 V24 H0 Z M13,13 H24 V24 H13 Z"),
+                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 120, 212)),
+                Stretch = Stretch.Uniform, Width = 88, Height = 88
+            }
+            : new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/android-logo.png")), Stretch = Stretch.Uniform, Width = 112, Height = 112 };
+        logo.HorizontalAlignment = HorizontalAlignment.Center;
         var panel = new StackPanel { Spacing = 16, MaxWidth = 420, Padding = new Thickness(24), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-        var overlay = new Grid { Background = RootGrid.Background };
+        // Looks like the home screen (same background colour, pure black with OLED on) but fully solid: the page behind never shows through.
+        var solid = RootGrid.Background is SolidColorBrush sb ? Windows.UI.Color.FromArgb(255, sb.Color.R, sb.Color.G, sb.Color.B) : Windows.UI.Color.FromArgb(255, 16, 17, 20);
+        var overlay = new Grid { Background = new SolidColorBrush(solid) };
         Button B(string label, string style, bool result)
         {
             var b = new Button { Content = label, Width = 160, Height = 44, CornerRadius = new CornerRadius(22), Style = (Style)Application.Current.Resources[style] };

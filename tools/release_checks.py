@@ -3,10 +3,11 @@
 
   versions [--tag vX.Y.Z]   MoveIt.csproj, installer.iss, Android versionName (and the tag) must all agree
   pins [--require]          tools/cloudflared.pin must hold real values (--require: UNSET is an error, used on release tags)
-  signer                    Updates.cs must pin a non-empty signer subject (used on release tags)
+  signer                    a non-empty signer subject must be pinned: env MOVEIT_SIGNER_SUBJECT or Updates.cs SourceSignerSubject (release tags)
+  signer-subject            prints the pinned subject (used by the signature verification step)
   notes VERSION OUT         writes the CHANGELOG.md section of VERSION to OUT (error if it is missing or empty)
 Exit code 0 = ok, 1 = problem (messages start with ::error:: so GitHub shows them)."""
-import re, sys
+import os, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,10 +61,16 @@ def validate_pins(d, require):
         elif not re.fullmatch(rx, v): errs.append(f"{k} has an invalid value")
     return errs
 
-def signer_pinned(updates_cs):
-    m = re.search(r'PinnedSignerSubject\s*=\s*"([^"]*)"', updates_cs)
-    if not m: return ["PinnedSignerSubject not found in src/Updates/Updates.cs"]
-    if not m.group(1).strip(): return ["Updater.PinnedSignerSubject is empty: set it to the release certificate's subject before releasing (the updater would refuse every update)"]
+def pinned_subject(updates_cs, env_value=""):
+    """The subject the release will pin: the build value (MOVEIT_SIGNER_SUBJECT) wins, else Updater.SourceSignerSubject. None = the source constant is missing."""
+    if (env_value or "").strip(): return env_value.strip()
+    m = re.search(r'SourceSignerSubject\s*=\s*"([^"]*)"', updates_cs)
+    return m.group(1).strip() if m else None
+
+def signer_pinned(updates_cs, env_value=""):
+    s = pinned_subject(updates_cs, env_value)
+    if s is None: return ["SourceSignerSubject not found in src/Updates/Updates.cs"]
+    if not s: return ["No signer subject is pinned: set the GitHub variable SIGNER_SUBJECT (or Updater.SourceSignerSubject) to the release certificate's subject before releasing (the updater would refuse every update)"]
     return []
 
 def release_notes(changelog, version):
@@ -85,7 +92,11 @@ def main(argv):
     elif cmd == "pins":
         errs = validate_pins(parse_pins(_read("tools/cloudflared.pin")), "--require" in rest)
     elif cmd == "signer":
-        errs = signer_pinned(_read("src/Updates/Updates.cs"))
+        errs = signer_pinned(_read("src/Updates/Updates.cs"), os.environ.get("MOVEIT_SIGNER_SUBJECT", ""))
+    elif cmd == "signer-subject":
+        s = pinned_subject(_read("src/Updates/Updates.cs"), os.environ.get("MOVEIT_SIGNER_SUBJECT", ""))
+        if not s: print("::error::no signer subject is pinned"); return 1
+        print(s); return 0
     elif cmd == "notes" and len(rest) == 2:
         body = release_notes(_read("CHANGELOG.md"), rest[0])
         if body is None: errs = [f"CHANGELOG.md has no (non-empty) '## {rest[0]}' section"]

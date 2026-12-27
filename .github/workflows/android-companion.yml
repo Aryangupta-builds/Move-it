@@ -72,6 +72,7 @@ jobs:
           MOVEIT_KEYSTORE_PASSWORD: ${{ secrets.MOVEIT_KEYSTORE_PASSWORD }}
           MOVEIT_KEY_ALIAS: ${{ secrets.MOVEIT_KEY_ALIAS }}
           MOVEIT_KEY_PASSWORD: ${{ secrets.MOVEIT_KEY_PASSWORD }}
+          MOVEIT_REQUIRE_SIGNING: ${{ inputs.require_signed && 'true' || '' }}
         run: |
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           MOVEIT_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" gradle assembleRelease --no-daemon --stacktrace

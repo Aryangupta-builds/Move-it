@@ -29,7 +29,7 @@ No account. No cloud storage. No ads. No analytics.
 
 </div>
 
-> **Status:** version 2.0.0 is a pre-release. The Microsoft Store edition is not published yet.
+> **Status:** version 2.0.0. The Microsoft Store edition is not published yet.
 
 ## What it does
 
@@ -165,7 +165,7 @@ gradle testDebugUnitTest                               # Android unit tests
 
 A release is a `v*` tag. CI refuses to publish unless everything is set. None of this is in the repository:
 
-- Windows: secrets `SIGNING_CERT_PFX`, `SIGNING_CERT_PASSWORD`; `Updater.PinnedSignerSubject` in `src/Updates/Updates.cs` set to the certificate subject.
+- Windows: secrets `SIGNING_CERT_PFX`, `SIGNING_CERT_PASSWORD`; GitHub variable `SIGNER_SUBJECT` (Settings > Variables > Actions) set to the certificate subject, exactly as `Get-AuthenticodeSignature` prints it (or `Updater.SourceSignerSubject` in `src/Updates/Updates.cs`).
 - cloudflared pinned (version and SHA-256, verified against the official release) in `tools/cloudflared.pin`.
 - Android: secrets `MOVEIT_KEYSTORE_BASE64`, `MOVEIT_KEYSTORE_PASSWORD`, `MOVEIT_KEY_ALIAS`, `MOVEIT_KEY_PASSWORD`.
 - Microsoft Store: repository variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER_DN`, `STORE_PUBLISHER_DISPLAY_NAME` from Partner Center ([checklist](docs/store/SUBMISSION_CHECKLIST.md)).

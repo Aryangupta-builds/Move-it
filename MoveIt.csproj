@@ -82,6 +82,12 @@
       <_Parameter1>CompanionApkUrl</_Parameter1>
       <_Parameter2>$(CompanionApkUrlBuilt)</_Parameter2>
     </AssemblyAttribute>
+    <!-- The updater's pinned publisher (Authenticode certificate Subject). CI passes it as the ENVIRONMENT variable MOVEIT_SIGNER_SUBJECT, not as -p:, because a subject contains commas
+         and MSBuild reads a comma on the command line as a separator. Empty = the value in Updater.SourceSignerSubject is used, and if that is empty too every update is refused. -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PinnedSignerSubject</_Parameter1>
+      <_Parameter2>$(MOVEIT_SIGNER_SUBJECT)</_Parameter2>
+    </AssemblyAttribute>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>CloudflaredSha256</_Parameter1>
       <_Parameter2>$(CloudflaredPinnedSha256)</_Parameter2>

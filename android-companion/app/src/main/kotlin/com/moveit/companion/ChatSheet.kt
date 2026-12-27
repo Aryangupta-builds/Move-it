@@ -29,7 +29,7 @@ import java.lang.ref.WeakReference
 internal object ChatSheet {
     private val RED = 0xFFE5484D.toInt()
 
-    /** the corner radius of every Android dialog and sheet (the same card look as the Windows flyouts); solid colours, no see-through glass */
+    /** the corner radius of every Android dialog and sheet (the same card look as the Windows flyouts) */
     const val RADIUS_DP = 24
 
     /** one row of a menu: [icon] is a GlyphIcon name (or null), [danger] draws it red */
@@ -157,13 +157,8 @@ internal object ChatSheet {
             val wide = wide(a)
             val dm = a.resources.displayMetrics
             val anchorView = if (b.popup && wide) anchor() else null
-            val shape = GradientDrawable().apply {
-                setColor(Theme.sheet)
-                val r = a.dp(RADIUS_DP).toFloat()
-                // one radius for all four corners on a tablet, so the shadow takes exactly the same round shape
-                if (wide) cornerRadius = r else cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-                if (wide) setStroke(a.dp(1), Theme.line)
-            }
+            // one radius for all four corners on a tablet, so the shadow takes exactly the same round shape
+            val shape = Theme.surface(a, Theme.sheet, RADIUS_DP, topOnly = !wide)
             val card = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = shape; setPadding(a.dp(10), a.dp(if (wide) 10 else 8), a.dp(10), a.dp(10)); elevation = if (wide) a.dp(8).toFloat() else 0f; isClickable = true }
             if (!wide) card.addView(View(a).apply { background = a.box(Theme.stepOff, 3, 0) }, a.lp(36, 4).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.bottomMargin = a.dp(6) })
             b.title?.let { card.addView(a.label(it.toString(), 18f, Theme.ink, true), a.lp(top = 6, bottom = 6).also { p -> p.marginStart = a.dp(8); p.marginEnd = a.dp(8) }) }
@@ -235,7 +230,8 @@ internal object ChatSheet {
             win.setElevation(0f)   // the square shadow of the system dialog window is off: only the round card has one
             win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             win.setDimAmount(if (anchorView != null) 0.10f else 0.40f)
-            if (!wide) { win.setGravity(Gravity.BOTTOM); win.setWindowAnimations(android.R.style.Animation_InputMethod) }
+            win.setWindowAnimations(if (!wide) R.style.MoveItSheet else R.style.MoveItDialog)
+            if (!wide) win.setGravity(Gravity.BOTTOM)
             val width = if (!wide) -1 else if (anchorView != null) a.dp(300) else minOf(a.dp(440), dm.widthPixels - a.dp(32))
             if (anchorView != null) {
                 // under the button, its right edge on the button's right edge; above it when there is no room below
