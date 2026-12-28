@@ -246,13 +246,23 @@ public static class PhoneSender
         Action<string> status, IProgress<PhoneProgress> progress, CancellationToken ct)
     {
         var chosen = await Task.Run(() => items.Select(i => (Info: new FileInfo(i.Path), i.Folder)).Where(x => x.Info.Exists).ToList(), ct);   // up to 195,000 files: never on the window's thread
+        // virus check (Settings, on by default): a file with a finding is not sent and is named in the final message
+        var held = new List<ScanHit>();
+        if (MalwareGate.Enabled && chosen.Count > 0)
+        {
+            status("Running safety check...");
+            var (ok, hits) = await MalwareGate.FilterAsync(chosen.Select(x => (x.Info.FullName, x.Info.Name)).ToList(), null, ct);
+            var okSet = new HashSet<string>(ok.Select(x => x.p), StringComparer.OrdinalIgnoreCase);
+            chosen = chosen.Where(x => okSet.Contains(x.Info.FullName)).ToList(); held = hits;
+        }
+        string Note(string r) => held.Count == 0 ? r : r + "\n\n" + MalwareGate.Summary(held);
         var files = chosen.Select(x => x.Info).ToList();
-        if (files.Count == 0) return "The chosen files no longer exist.";
+        if (files.Count == 0) return held.Count > 0 ? Note("Nothing was sent.") : "The chosen files no longer exist.";
         var resume = new Resume();
         for (int tries = 0; ;)
         {
             resume.Accepted = false;
-            try { return await SendOnce(chosen, files, resume); }
+            try { return Note(await SendOnce(chosen, files, resume)); }
             catch (Exception ex) when (resume.Supported && !ct.IsCancellationRequested && (ex is IOException || ex is SocketException || ex is OperationCanceledException))
             {
                 if (resume.Accepted) tries = 0;

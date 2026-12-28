@@ -1187,6 +1187,14 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("oled", on).apply(); Theme.init(this@MainActivity); recreate() }
             })
         })
+        // Safety: virus check before sending
+        add(0, settingsGroup("Safety", "Check files before they leave this ${deviceWord}.") {
+            addView(android.widget.Switch(this@MainActivity).apply {
+                text = "Safety check before sending (a little slower, not antivirus)"; setTextColor(Theme.ink)
+                isChecked = MalwareGate.enabled(this@MainActivity)
+                setOnCheckedChangeListener { _, on -> MalwareGate.setEnabled(this@MainActivity, on) }
+            }, lp(top = 8))
+        })
         // General
         add(0, settingsGroup("General", "The name other devices see.") {
             addView(label("The name other devices see", 12f, GREY, false), lp(top = 12))
@@ -3085,11 +3093,13 @@ class MainActivity : Activity() {
                 "contacts" -> if (has(Manifest.permission.READ_CONTACTS)) { val v = buildVcf(); if (v.isNotEmpty()) jobs += Job("contacts", "contacts.vcf", "", v.size.toLong(), null, v) }
             }
         }
+        // virus check (Settings, on by default): a file with a finding is left out of this send and named at the end
+        val held = if (MalwareGate.enabled(this)) MalwareGate.filter(this, jobs, { it.name }, { it.size }, { it.uri }) else emptyList()
         val total = jobs.sumOf { it.size }
         if (jobs.isEmpty()) {
             try { post("/done", null, "X-Failed" to "0") } catch (ignored: Exception) { }
             say("Nothing to send.", 0x5522C55E)
-            end(K_OK, "Nothing to send", listOf("The laptop plan had no files.")); return
+            end(K_OK, "Nothing to send", if (held.isEmpty()) listOf("The laptop plan had no files.") else MalwareGate.summary(held)); return
         }
         val catTotal = LinkedHashMap<String, Int>()
         for (id in listOf("images", "videos", "audio", "contacts")) { val n = jobs.count { it.cat == id }; if (n > 0) catTotal[id] = n }
@@ -3282,11 +3292,11 @@ class MainActivity : Activity() {
             }
             failed == 0 -> {
                 say("Done. ${jobs.size} file(s) sent.", 0x5522C55E)
-                end(K_OK, "Transfer complete", listOf("${jobs.size} file(s) sent", "${fmtBytes(total)} in ${fmtTime(secs)}", "They are on the laptop in the Android-Migration folder."), speedTxt)
+                end(K_OK, "Transfer complete", listOf("${jobs.size} file(s) sent", "${fmtBytes(total)} in ${fmtTime(secs)}", "They are on the laptop in the Android-Migration folder.") + MalwareGate.summary(held), speedTxt)
             }
             else -> {
                 say("Finished: ${jobs.size - failed} sent, $failed failed.", 0x55EF4444)
-                end(K_PROBLEM, "Finished with problems", listOf("${jobs.size - failed} of ${jobs.size} files arrived.", "$failed file(s) failed. Start again to send them."), speedTxt)
+                end(K_PROBLEM, "Finished with problems", listOf("${jobs.size - failed} of ${jobs.size} files arrived.", "$failed file(s) failed. Start again to send them.") + MalwareGate.summary(held), speedTxt)
             }
         }
     }

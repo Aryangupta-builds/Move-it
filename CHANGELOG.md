@@ -3,6 +3,11 @@
 All notable changes to Move It. The section for a version is used as the GitHub release notes
 (a release tag fails in CI if its `## x.y.z` section is missing or empty).
 
+## Unreleased: safety check before sending
+
+- New Settings switch "Safety check before sending" (Windows and Android, on by default). This is a small extra check for a few well-known risky patterns, not antivirus software. Files with a finding are not sent, not changed and not deleted; they are listed with the reason on the result screen and in the report. Turn it off for a faster move.
+- Works for complete migration, file transfer, the send queue and Windows to phone, and for Android to laptop. It runs offline on the sending device. Extra hashes can be added in `blocklist.txt` (Windows: `%LOCALAPPDATA%\MoveIt\Security\`, Android: the app's files folder).
+
 ## Unreleased: TEMPORARY detailed transfer report + Android build fix
 
 - TEMPORARY (remove after tuning, see docs/TEMP_TRANSFER_REPORT.md): every transfer writes a very detailed report to Documents\MoveIt-TEMP-Transfer-Diagnostics (speed per second, what limited it, every file, engine decisions, findings with estimated seconds saved) so the transfer speed can be analysed and improved.

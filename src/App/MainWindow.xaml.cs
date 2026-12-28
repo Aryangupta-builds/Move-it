@@ -142,7 +142,7 @@ public sealed partial class MainWindow : Window
         SettingsBtn.Visibility = page == SettingsPage || page == SetupPage ? Visibility.Collapsed : Visibility.Visible;
         HistoryBtn.Visibility = page == HistoryPage || page == SetupPage ? Visibility.Collapsed : Visibility.Visible;
         UpdateHeaderStage();
-        if (page == HomePage) { ResetLink(); exReturn = false; sendFlow = migrationIntent = rxFlow = false; RxSessionCancel(); }   // the Wireless / Cable choice is asked again next time
+        if (page == HomePage) { RxCancelLink(); ResetLink(); exReturn = false; sendFlow = migrationIntent = rxFlow = false; RxSessionCancel(); }   // the Wireless / Cable choice is asked again next time
         if (page == TxChoosePage) { exReturn = false; sendFlow = false; }
         if (page == RxChoosePage) rxFlow = false;
         if (page == SendPickPage) RenderSendPick();
@@ -262,7 +262,7 @@ public sealed partial class MainWindow : Window
         if (current == NearbyPage) { ShowPage(nearbyFromPick ? SendPickPage : TxChoosePage); return; }   // from the file picker: the selection is still there
         if (current == SendPickPage) { ShowPage(SendIntentPage); return; }
         if (current == SendIntentPage) { sendFlow = false; ShowPage(HomePage); return; }
-        if (current == RxRadarPage) { ShowPage(HomePage); return; }
+        if (current == RxRadarPage) { RxCancelLink(); ShowPage(HomePage); return; }
         if (current == ScanPage && sendFlow) { StopAll(); ResetLink(); ShowPage(SendIntentPage); return; }
         if (current == LinkPage) { LinkBack(); return; }
         if (current == SharePage) { await ShareBack(); return; }
@@ -372,8 +372,8 @@ public sealed partial class MainWindow : Window
         ThemeRadio.SelectedIndex = cfg.Theme == "Light" ? 1 : cfg.Theme == "Dark" ? 2 : 0;
         NameBox.Text = cfg.DeviceName; NameBox.PlaceholderText = Environment.MachineName;
         StartupSwitch.IsOn = StartupReg.IsEnabled(); TraySwitch.IsOn = cfg.TrayEnabled;
-        ShareCardSwitch.IsOn = cfg.ShareCardOn; ShareBrandSwitch.IsOn = cfg.BrandingOn; LinkShare.Branding = cfg.BrandingOn;
-        FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; AutoResumeSwitch.IsOn = cfg.AutoResume; Net.AllowPlainFallback = cfg.AllowPlain;
+        ShareBrandSwitch.IsOn = cfg.BrandingOn; LinkShare.Branding = cfg.BrandingOn;
+        FolderText.Text = dest; OpenSwitch.IsOn = cfg.OpenWhenDone; MobileSwitch.IsOn = cfg.MobileShare; PlainSwitch.IsOn = cfg.AllowPlain; AutoResumeSwitch.IsOn = cfg.AutoResume; VirusCheckSwitch.IsOn = cfg.VirusCheck; MalwareGate.Enabled = cfg.VirusCheck; Net.AllowPlainFallback = cfg.AllowPlain;
         PerfCombo.SelectedIndex = Math.Clamp(cfg.PerfMode, 0, 3); Adaptive.Selected = (PerfProfile)PerfCombo.SelectedIndex;
         CompressCombo.SelectedIndex = Math.Clamp(cfg.CompressMode, 0, 4); CzPolicy.Mode = (CzMode)CompressCombo.SelectedIndex;
         JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
@@ -385,8 +385,6 @@ public sealed partial class MainWindow : Window
         MigMineTitle.Text = named ? DeviceName : "This laptop";
         NameSaveBtn.IsEnabled = false;
         UtilSwitch.IsOn = cfg.ShowUtilities; UpdateUtilitiesHome();
-        SetFirewallRow.Visibility = StoreEdition.Allows(StoreFeature.FirewallRule) ? Visibility.Visible : Visibility.Collapsed;
-        SetHibernateRow.Visibility = StoreEdition.Allows(StoreFeature.Hibernation) ? Visibility.Visible : Visibility.Collapsed;
         InfoModeBox.SelectedIndex = cfg.InfoAdvanced ? 1 : 0; ApplyInfoMode();
         RefreshAutoSummary();
         loadingSettings = false;
@@ -1153,6 +1151,14 @@ public sealed partial class MainWindow : Window
                 return l;
             });
             token.ThrowIfCancellationRequested();
+            // Virus check (Settings, on by default): files with a finding are left out of this send and listed at the end. A resumed send was already checked the first time.
+            var scanHits = new List<ScanHit>();
+            if (cfg.VirusCheck && !resuming)
+            {
+                TxStat.Text = "Running safety check…";
+                var (okFiles, hits) = await MalwareGate.FilterAsync(files, (d, n) => DispatcherQueue.TryEnqueue(() => TxStat.Text = $"Running safety check… {d} of {n}"), token);
+                files = okFiles; scanHits = hits;
+            }
             txFiles = files.Count;
             TxStat.Text = "Establishing Connection…";
             try { using var cto = new CancellationTokenSource(TimeSpan.FromSeconds(8)); using var link = CancellationTokenSource.CreateLinkedTokenSource(cto.Token, token); netPeerInst = (await Sender.Probe(targetIp, targetCode, link.Token)).Inst; TxStat.Text = "Connected (" + ActiveLink(targetIp) + "). Starting…"; }
@@ -1184,9 +1190,9 @@ public sealed partial class MainWindow : Window
             if (clean) session.Complete(); else session.Fail(SessionErrorKind.Other, "Some items were not sent.");
             if (clean) PendingStore.Clear();   // otherwise the manifest stays so the rest can be resumed
             if (clean && !full) MarkScheduledDone(snapshot.Select(x => x.path));
-            string listNote = !full && !resuming ? TrimSendList(snapshot.Select(x => x.path).ToList(), rep.BadPaths, rep.PeerSkipped + rep.PeerFailed) : "";
+            string listNote = !full && !resuming ? TrimSendList(snapshot.Select(x => x.path).ToList(), rep.BadPaths.Concat(scanHits.Select(h => h.Path)).ToList(), rep.PeerSkipped + rep.PeerFailed) : "";
             var migSection = full ? MigrationReport.Sender(new MigrationSummary(rep.Sent, txTotal, finalOk, repaired, 0, plan?.JunkItems ?? 0, plan?.JunkBytes ?? 0, plan?.Blocked ?? 0, stillMissing)) : "";
-            var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0) + migSection);
+            var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0) + migSection + (scanHits.Count > 0 ? "\n" + MalwareGate.Summary(scanHits, 500) + "\n" : ""));
             string details = $"Files confirmed by the other laptop: {rep.Sent}\nTotal size: {Fmt(txTotal)}"
                 + (rep.EmptyFolders > 0 ? $"\nEmpty folders created: {rep.EmptyFolders}" : "")
                 + (rep.Encrypted ? "\nThe connection was encrypted (AES-256-GCM)." : "\nNOT encrypted: the other laptop runs an older Move It. Use only on a network you trust.")
@@ -1195,14 +1201,15 @@ public sealed partial class MainWindow : Window
                 + (rep.Problems.Any(x => x.StartsWith("Warning:")) ? "\n" + string.Join("\n", rep.Problems.Where(x => x.StartsWith("Warning:")).Take(4)) : "")
                 + (clean ? "" : $"\n\nNOT sent ({rep.NotSent}):\n - " + string.Join("\n - ", rep.Problems.Take(8)) + (rep.Problems.Count > 8 ? $"\n - … and {rep.Problems.Count - 8} more (see the report)" : ""))
                 + (plan != null && plan.Blocked > 0 ? $"\n\n{plan.Blocked} item(s) were left out for safety (passwords, keys, tokens)." : "")
+                + (scanHits.Count > 0 ? "\n\n" + MalwareGate.Summary(scanHits) : "")
                                 + (full && plan != null ? MigrationSummary(plan, clean) : "")
                 + (listNote != "" ? "\n\n" + listNote : "")
                 + (saved != null ? "\n\nReport saved: " + saved : "");
-            ShowTxResult(clean ? "\uE73E" : "\uE7BA", clean ? Res("OkBrush") : Res("WarnBrush"), clean ? "Transfer Complete" : "Completed with problems",
+            ShowTxResult(clean && scanHits.Count == 0 ? "\uE73E" : "\uE7BA", clean && scanHits.Count == 0 ? Res("OkBrush") : Res("WarnBrush"), clean ? (scanHits.Count == 0 ? "Transfer Complete" : "Complete, some files kept back") : "Completed with problems",
                 clean ? $"Sent to {targetName}" : $"{Math.Max(rep.NotSent, stillMissing.Count)} item(s) were not sent", details, !clean);
             txReportPath = saved ?? "";
             FillTxSummary(rep.Sent, txTotal, rep.NotSent);
-            if (clean && full && plan != null && finalOk == files.Count) await OfferFreeUpOldLaptop(files);   // only after EVERY file was verified on the new laptop
+            if (clean && full && plan != null && finalOk == files.Count && scanHits.Count == 0) await OfferFreeUpOldLaptop(files);   // only after EVERY file was verified on the new laptop
         }
         catch (RemoteCancelledException)
         {
@@ -1817,7 +1824,7 @@ public sealed partial class MainWindow : Window
     void StepNext_Click(object s, RoutedEventArgs e)
     {
         if (step < LastStep) { ShowStep(step + 1); return; }
-        cfg.DeviceName = SetupName.Text.Trim(); cfg.MobileShare = SetupMobile.IsOn; cfg.ShowUtilities = useMore; cfg.UtilRev = 1; cfg.SetupDone = true; SaveSettings();   // the answer on the first step decides if "More tools" shows on the home page
+        cfg.DeviceName = SetupName.Text.Trim(); cfg.MobileShare = SetupMobile.IsOn; cfg.WingetConsent = SetupWinget.IsOn; StoreEdition.WingetConsented = SetupWinget.IsOn; cfg.ShowUtilities = useMore; cfg.UtilRev = 1; cfg.SetupDone = true; SaveSettings();   // the answer on the first step decides if "More tools" shows on the home page
         RefreshSettingsUi(); UpdateUtilitiesHome(); ShowPage(HomePage);
     }
 

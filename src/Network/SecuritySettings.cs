@@ -28,6 +28,13 @@ public sealed partial class MainWindow
         cfg.AutoResume = AutoResumeSwitch.IsOn; SaveSettings();
     }
 
+    // Virus check before sending (MalwareGate.cs): on by default; off makes a big move faster because nothing is read an extra time.
+    void VirusCheck_Toggled(object s, RoutedEventArgs e)
+    {
+        if (loadingSettings) return;
+        cfg.VirusCheck = VirusCheckSwitch.IsOn; MalwareGate.Enabled = cfg.VirusCheck; SaveSettings();
+    }
+
     void Plain_Toggled(object s, RoutedEventArgs e)
     {
         if (loadingSettings) return;
