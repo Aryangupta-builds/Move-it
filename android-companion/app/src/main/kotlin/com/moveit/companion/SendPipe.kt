@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** 512 KB upload blocks, reused across files and worker threads (no new 2 MB of arrays for every photo) */
 internal object Blocks {
     const val SIZE = 512 * 1024
-    private const val KEEP = 48
+    private const val KEEP = 16
     private val pool = ConcurrentLinkedQueue<ByteArray>()
     private val held = AtomicInteger()
     fun take(): ByteArray = pool.poll()?.also { held.decrementAndGet() } ?: ByteArray(SIZE)
@@ -88,7 +88,7 @@ internal class ReadAhead(private val cancelled: () -> Boolean) {
         val end = Blk(ByteArray(0))
         var ok = false
         val reader = Thread {
-            try { if (produce(this)) { emit(); ok = true } } catch (ignored: Exception) { }
+            try { if (produce(this)) { emit(); ok = true } } catch (ignored: Throwable) { }   // Throwable: a memory error here must end this upload, not the whole app
             // always tell the sender that the reading is over (normal end or error)
             try { while (!stop && !full.offer(end, 200, TimeUnit.MILLISECONDS)) { } } catch (ignored: InterruptedException) { }
         }

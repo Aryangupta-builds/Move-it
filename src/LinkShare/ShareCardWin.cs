@@ -13,10 +13,9 @@ namespace MoveIt;
 // Two switches in Settings > Link sharing: the card (cfg.ShareCardOn) and the short "Shared with MOVE IT" line before the link (cfg.ShareBrandOn).
 public sealed partial class MainWindow
 {
-    // cfg.BrandingOn (Settings > Link sharing > "MOVE IT branding") only controls the extra "Shared with MOVE IT" text line. The card picture is always branded.
+    // cfg.BrandingOn (Settings > General > "MOVE IT branding") controls the "Shared with MOVE IT" text line AND the MOVE IT logo, name and footer on the card picture. The card itself is always offered.
     string ShareText(string url) => cfg.BrandingOn ? "Shared with MOVE IT\n" + url : url;
 
-    void ShareCard_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.ShareCardOn = ShareCardSwitch.IsOn; SaveSettings(); }
     void ShareBrand_Toggled(object s, RoutedEventArgs e) { if (loadingSettings) return; cfg.BrandingOn = ShareBrandSwitch.IsOn; LinkShare.Branding = cfg.BrandingOn; SaveSettings(); }
 
     async Task<bool> CopyShareCardAsync(string url, bool withLink = true)
@@ -50,11 +49,14 @@ public sealed partial class MainWindow
             var ink = F(Pick(0xFF0E1120, 0xFFF2F2F4)); var muted = F(Pick(0xFF5F6577, 0xFF9191A0));
             var ink2 = F(Pick(0xFF41475A, 0xFFB9B9C2)); uint blue = Pick(0xFF2563EB, 0xFF4F8DFF);
 
-            var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20 };
-            brand.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 96, Height = 96 });
-            brand.Children.Add(new TextBlock { Text = "MOVE IT", FontSize = 46, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ink, VerticalAlignment = VerticalAlignment.Center });
-            var headBox = new Grid { Width = 1080 }; brand.HorizontalAlignment = HorizontalAlignment.Center; headBox.Children.Add(brand);
-            Put(headBox, 0, 80);
+            if (cfg.BrandingOn)   // branding off: no MOVE IT logo or name on the card
+            {
+                var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20 };
+                brand.Children.Add(new Image { Source = new BitmapImage(new Uri("ms-appx:///Assets/logo.png")), Width = 96, Height = 96 });
+                brand.Children.Add(new TextBlock { Text = "MOVE IT", FontSize = 46, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ink, VerticalAlignment = VerticalAlignment.Center });
+                var headBox = new Grid { Width = 1080 }; brand.HorizontalAlignment = HorizontalAlignment.Center; headBox.Children.Add(brand);
+                Put(headBox, 0, 80);
+            }
             Line(n == 1 ? "A file for you" : $"{n:N0} files for you", 214, 76, G(1, 0, (blue, 0), (0xFF8B5CF6, 0.55), (0xFFF43F5E, 1)), true, 60, 960);
 
             // white card: preview (or padlock) + name + size; below it the QR code and the link, so the picture alone is enough to open the files
@@ -105,7 +107,7 @@ public sealed partial class MainWindow
             // the link itself, attached under the card
             Put(new Border { Width = 856, Height = 100, CornerRadius = new CornerRadius(50), Background = ink }, 112, 1670);
             Line(url.Contains("://") ? url[(url.IndexOf("://") + 3)..] : url, 1698, 30, F(Pick(0xFFFFFFFF, 0xFF09090B)), true, 140, 800);
-            Line("Shared with MOVE IT", 1830, 28, muted);
+            if (cfg.BrandingOn) Line("Shared with MOVE IT", 1830, 28, muted);
 
             stage = new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };   // a Canvas does not clip a card taller than the window
             Canvas.SetLeft(card, -4000); stage.Children.Add(card);

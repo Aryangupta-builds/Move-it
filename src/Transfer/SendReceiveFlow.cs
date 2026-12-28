@@ -266,13 +266,13 @@ public sealed partial class MainWindow
         row.Children.Add(ABtn("Pairing code and IP (laptop sender)", () => RxFromLaptop_Click(this, new RoutedEventArgs())));
         // the two QR buttons: a light runs around the capsule border while the link is made, then the QR page opens with the QR already on it
         BusyCapsule? rxLocalCap = null, rxGlobalCap = null;
-        rxLocalCap = new BusyCapsule(ABtn("Local link + QR code", () => RxLinkQr(rxLocalCap!, false)));
-        rxGlobalCap = new BusyCapsule(ABtn("Global link + QR code", () => RxLinkQr(rxGlobalCap!, true))); rxGlobalCap.Btn.IsEnabled = QuickTunnel.Available;
+        rxLocalCap = new BusyCapsule(ABtn("QR code: same Wi-Fi", () => RxLinkQr(rxLocalCap!, false)));
+        rxGlobalCap = new BusyCapsule(ABtn("QR code: any network", () => RxLinkQr(rxGlobalCap!, true))); rxGlobalCap.Btn.IsEnabled = QuickTunnel.Available;
         rxLinkCaps = new[] { rxLocalCap, rxGlobalCap };
         row.Children.Add(rxLocalCap); row.Children.Add(rxGlobalCap);
         row.Children.Add(ABtn("More ways to receive", () => ShowPage(RxChoosePage)));
         other.Children.Add(row);
-        other.Children.Add(ATb("Local link: same Wi-Fi, plain http. Global link: https through a tunnel provider; this laptop must stay on and online. Every incoming batch from a global link needs your Accept.", "MiCaption", 0.8, true));
+        other.Children.Add(ATb("QR code: same Wi-Fi: for a phone on the same Wi-Fi as this laptop. QR code: any network: works from anywhere, through a secure tunnel; this laptop must stay on and online. Every incoming batch from the any-network QR needs your Accept.", "MiCaption", 0.8, true));
         right.Children.Add(ShareCard(other));
         var body = FitLayout.TwoColumns(rrRadar, right, 900, 5, 6, 28);
         body.MaxWidth = 1100; body.HorizontalAlignment = HorizontalAlignment.Center; body.Margin = new Thickness(12, 8, 12, 28);
@@ -307,10 +307,25 @@ public sealed partial class MainWindow
             if (current == RxRadarPage) ShowPage(RxPage);
             else if (current != RxPage) StopAll();   // the person left while the link was being made: do not leave a hidden receiver running
         };
+        var mine = rxPending;
         rxDefer = true;
         rxAnywhere = global;
-        ApplyLink(LinkUse.ReceivePhone, null);
-        StartReceiving(true);
+        // let the button's light start drawing first; the start-up work below can block the UI thread for a moment
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (rxPending != mine) return;   // Back / Retry was pressed in the meantime: nothing is started
+            ApplyLink(LinkUse.ReceivePhone, null);
+            StartReceiving(true);
+        });
+    }
+
+    // Back (or Retry) while a link is still being made: stop everything now, so nothing keeps running or shows up again later
+    void RxCancelLink()
+    {
+        bool had = rxPending != null || rxDefer;
+        rxPending = null; rxDefer = false;
+        foreach (var c in rxLinkCaps) c.Stop();
+        if (had) { StopAll(); RxSessionCancel(); }
     }
 
     void FinishRxPending() { var a = rxPending; rxPending = null; a?.Invoke(); }

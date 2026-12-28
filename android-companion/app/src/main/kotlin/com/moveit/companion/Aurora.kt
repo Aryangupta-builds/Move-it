@@ -117,69 +117,9 @@ class AuroraView(c: Context) : View(c) {
         g.save(); g.translate(cx, cy); g.scale(radius / 1000f, radius / 1000f); g.drawCircle(0f, 0f, 1000f, blob); g.restore()
     }
 
+    // Plain flat background, the same as the Windows app (no clouds, no dust, no animation, nothing scheduled).
     override fun onDraw(g: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
-        val now = SystemClock.uptimeMillis()
-        val dt = if (last == 0L) 0.016f else minOf((now - last) / 1000f, 0.05f)
-        last = now
-        val oledBlack = Theme.dark && Theme.oled
-        val still = reduced || (oledBlack && !Theme.glass)
-        if (!still) clock += dt
         g.drawColor(Theme.bg)
-
-        // colours glide towards the current mode (and theme)
-        val target = palette[mode][if (Theme.dark) 0 else 1]
-        var moving = false
-        val glide = 1f - Math.pow(0.94, (dt * 30f).toDouble()).toFloat()   // the same speed at 30, 60 or 120 Hz
-        for (i in 0..2) {
-            cur[i] = lerp(cur[i], target[i], glide)
-            if (cur[i] != target[i]) {
-                val diff = Math.abs(Color.red(cur[i]) - Color.red(target[i])) + Math.abs(Color.green(cur[i]) - Color.green(target[i])) + Math.abs(Color.blue(cur[i]) - Color.blue(target[i]))
-                if (diff < 24) cur[i] = target[i] else moving = true   // lerp truncates, so snap when close
-            }
-        }
-
-        // the three clouds: size = fraction * 1.1 * the longer screen side, drifting 0 -> (dx, dy) -> 0 with an ease (AuroraBg.Layout)
-        val m = maxOf(w, h)
-        for (c in clouds) {
-            val k = 0.5f - 0.5f * cos(2.0 * PI * clock / c.secs).toFloat()
-            val cx = c.ax * w + c.dx * d * k
-            val cy = c.ay * h + c.dy * d * k
-            val peak = if (Theme.dark) c.peakDark else c.peakLight
-            // on OLED the clouds are only a faint glow behind the glass, so most of the screen stays (nearly) off
-            cloud(g, c.slot, cx, cy, c.size * m * 1.1f / 2f, peak * (if (flow) 1.1f else 1f) * (if (oledBlack) (if (Theme.glass) 0.45f else 0.2f) else 1f))
-        }
-        blob.shader = null; blob.colorFilter = null
-
-        // dust
-        if (!still) {
-            acc += dt * (if (flow) 26f else 2.2f)
-            val cap = if (flow) 90 else 22
-            while (acc >= 1f) { acc -= 1f; if (dots.size < cap) spawn(w, h, d) }
-            val strength = if (Theme.dark) 1f else 0.8f
-            var i = dots.size - 1
-            while (i >= 0) {
-                val o = dots[i--]
-                o.age += dt
-                if (o.age >= o.life) { dots[i + 1] = dots[dots.size - 1]; dots.removeAt(dots.size - 1); spare.add(o); continue }
-                val k = o.age / o.life
-                val a: Float
-                if (o.conv) {
-                    val e = k * k * (3f - 2f * k)
-                    o.x = o.sx + (o.tx - o.sx) * e; o.y = o.sy + (o.ty - o.sy) * e
-                    a = (if (k < 0.15f) k / 0.15f else if (k > 0.8f) (1f - k) / 0.2f else 1f) * 0.85f
-                } else {
-                    o.x += o.vx * dt; o.y += o.vy * dt
-                    a = sin(k * PI).toFloat() * 0.55f
-                }
-                dotPaint.color = o.col
-                dotPaint.alpha = (a * 70 * strength).toInt().coerceIn(0, 255); g.drawCircle(o.x, o.y, o.size * 3.2f, dotPaint)   // soft glow
-                dotPaint.alpha = (a * 255 * strength).toInt().coerceIn(0, 255); g.drawCircle(o.x, o.y, o.size, dotPaint)          // bright core
-            }
-        } else dots.clear()
-
-        // one frame per display refresh; nothing is scheduled while hidden or without window focus, or for a still picture
-        if (isShown && hasWindowFocus() && (!still || moving)) schedule()
     }
 
     private fun schedule() {

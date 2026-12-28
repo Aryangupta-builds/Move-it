@@ -5,12 +5,15 @@ namespace MoveIt;
 static class SearchText
 {
     static readonly HashSet<string> Filler = new(("how to do i a an the is are can my me of in on for with what where please want need " +
-        "kaise kare karein karen karu karun karna kru hai he hain ko se ka ki ke mein mai main mera meri kya kahan kaha hota hoga why it its up does not nahi nahin ho raha rahi rha hua hui gaya").Split(' '));
+        "kaise kare karein karen karu karun karna kru hai he hain ko se ka ki ke mein mai main mera meri kya kahan kaha hota hoga why it its up does not nahi nahin ho raha rahi rha hua hui gaya " +
+        "to and or do does did when while from this that these those am be been get got getting should could would will have has had was were at by into again still very too just so then there here about tell give " +
+        "cant cannot cant wont dont doesnt didnt isnt arent wasnt couldnt im ive thing things way ways some any all no yes also " +
+        "ye yeh wo woh is liye kar ke karo kro de do dena dijiye batao bata bataiye dikhao dikha chahiye chahta chahti hum mujhe mujhko tum aap aur par pe bhi hi to toh tha thi the jata jati jaye jaaye ja raha rahe rhi rhe nhi nhin").Split(' '));
     static readonly Dictionary<string, string> Same = new()
     {
         ["bheje"] = "send", ["bhejen"] = "send", ["bhejna"] = "send", ["bhejein"] = "send", ["bheju"] = "send", ["transfer"] = "send",
         ["mangaye"] = "receive", ["lena"] = "receive", ["recieve"] = "receive", ["badle"] = "change", ["badlen"] = "change", ["badalna"] = "change",
-        ["files"] = "file", ["photo"] = "file", ["photos"] = "file", ["hibernate"] = "hibernation", ["mobile"] = "phone", ["tablet"] = "phone", ["computer"] = "laptop", ["pc"] = "laptop",
+        ["bhejo"] = "send", ["bhej"] = "send", ["bhejdo"] = "send", ["kholo"] = "open", ["khole"] = "open", ["hatao"] = "remove", ["hata"] = "remove", ["delete"] = "remove", ["uninstall"] = "remove", ["files"] = "file", ["photo"] = "file", ["photos"] = "file", ["hibernate"] = "hibernation", ["mobile"] = "phone", ["tablet"] = "phone", ["computer"] = "laptop", ["pc"] = "laptop",
     };
 
     // words that mean the same thing for a setting: every word of a group becomes the first word of the group, on both sides (query and text)
@@ -27,12 +30,13 @@ static class SearchText
         G("clipboard", "clipboard clip paste");
         G("name", "name rename nickname hostname");
         G("network", "wifi wlan network internet ethernet connection connect connecting connected");
-        G("speed", "speed fast faster slow performance perf turbo efficiency");
+        G("speed", "speed fast faster slow slower performance perf turbo efficiency lag laggy");
         G("notify", "notify notification alert toast popup");
         G("update", "update upgrade version");
         G("password", "password passcode pin");
         G("privacy", "privacy private security secure encrypt encryption");
-        G("problem", "fail failing failed failure error issue stuck problem kharab");
+        G("problem", "fail failing failed failure error issue stuck problem kharab crash crashes crashing crashed hang hanging freeze freezing frozen broken bug glitch");
+        G("qr", "qr barcode");
         G("space", "space storage jagah");
         G("phone", "phone android iphone ios");
         G("language", "language lang");
@@ -40,7 +44,7 @@ static class SearchText
     }
 
     // words that only say WHAT to do ("change", "turn", "show"): they never have to be found, they only add to the score
-    static readonly HashSet<string> Soft = new("change set turn switch toggle enable disable off show hide option setting mode button feature file make use get let allow".Split(' '));
+    static readonly HashSet<string> Soft = new("change set turn switch toggle enable disable off on show hide option setting mode button feature file make use get let allow work working works open band chalu".Split(' '));
 
     static readonly char[] Seps = { ' ', ',', '.', '?', '!', '/', '-', '(', ')', ':', ';', '\u203A', '\u2022' };
 

@@ -36,9 +36,9 @@ internal fun reducedMotion(c: Context): Boolean =
 internal object Motion {
     val decel: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)
     val accel: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.7f, 0f, 1f, 0.5f)
-    val settle: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.34f, 1.25f, 0.64f, 1f)
+    val settle: android.view.animation.Interpolator get() = android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)   // same as decel: no overshoot
     /** a damped spring (about 4 percent over the target, then rest): releases, switch thumbs, the segmented pill */
-    val spring = android.animation.TimeInterpolator { t -> if (t >= 1f) 1f else (1.0 - kotlin.math.exp(-8.0 * t) * kotlin.math.cos(8.0 * t)).toFloat() }
+    val spring: android.animation.TimeInterpolator = android.view.animation.PathInterpolator(0.1f, 0.9f, 0.2f, 1f)   // plain decelerate, no bounce
 }
 
 /** press feedback: the view sinks a little under the finger and springs back (nothing with "remove animations") */
@@ -52,7 +52,7 @@ internal fun View.pressSpring(down: Float = 0.97f, onPress: ((Boolean) -> Unit)?
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 onPress?.invoke(false)
-                if (!still) v.animate().scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(420L).setInterpolator(Motion.spring).withLayer().start()
+                if (!still) v.animate().scaleX(1f).scaleY(1f).setStartDelay(0L).setDuration(150L).setInterpolator(Motion.decel).withLayer().start()
             }
         }
         false   // the click itself is handled as before
@@ -78,7 +78,7 @@ class WinSwitch(c: Context) : View(c) {
         val to = if (v) 1f else 0f
         anim?.cancel()
         if (reduced || !isAttachedToWindow) { pos = to; invalidate() }
-        else anim = ValueAnimator.ofFloat(pos, to).apply { duration = 380L; interpolator = Motion.spring; addUpdateListener { pos = it.animatedValue as Float; invalidate() }; start() }
+        else anim = ValueAnimator.ofFloat(pos, to).apply { duration = 200L; interpolator = Motion.decel; addUpdateListener { pos = it.animatedValue as Float; invalidate() }; start() }
         if (notify && was != v) onChange?.invoke(v)
     }
 
@@ -136,7 +136,7 @@ class Segmented(c: Context, private val items: List<String>, private var sel: In
         }
         slide?.cancel()
         if (reducedMotion(context)) { pill = i.toFloat(); invalidate(); onPick(i); return }
-        slide = ValueAnimator.ofFloat(pill, i.toFloat()).apply { duration = 360L; interpolator = Motion.spring; addUpdateListener { pill = it.animatedValue as Float; invalidate() }; start() }
+        slide = ValueAnimator.ofFloat(pill, i.toFloat()).apply { duration = 200L; interpolator = Motion.decel; addUpdateListener { pill = it.animatedValue as Float; invalidate() }; start() }
         postDelayed({ if (sel == i) onPick(i) }, 200L)   // the pick may rebuild the screen (theme): let the pill arrive first
     }
 

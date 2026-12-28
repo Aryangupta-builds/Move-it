@@ -23,8 +23,6 @@ public sealed partial class MainWindow
             ["settings"] = () => OpenSettingsAt(0),
             ["history"] = () => OpenHistory_Click(this, null!),
         };
-        if (StoreEdition.Allows(StoreFeature.Hibernation)) d["hibernation"] = () => Hibernation_Click(this, null!);
-        if (StoreEdition.Allows(StoreFeature.FirewallRule)) d["firewall"] = () => FirewallTool_Click(this, null!);
         if (StoreEdition.Allows(StoreFeature.AppUpdater)) d["appupdates"] = () => AppUpdates_Click(this, null!);
         if (StoreEdition.Allows(StoreFeature.DriverScan)) d["drivers"] = () => DriverUpdates_Click(this, null!);
         return d;

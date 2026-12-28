@@ -32,7 +32,7 @@ public sealed partial class MainWindow
             b.Click += (_, _) => FromDash(open, AppsDash_Click); return b;
         }
         // a card: title with its icon on top, a list in the middle (the only part that scrolls), the button at the bottom
-        (Border card, StackPanel body) ListCard(string heading, string glyph, Windows.UI.Color col, string buttonText, RoutedEventHandler open)
+        (Border card, StackPanel body) ListCard(string heading, string glyph, Windows.UI.Color col, string buttonText, RoutedEventHandler open, Action? custom = null)
         {
             var g = new Grid { RowSpacing = 12 };
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -44,7 +44,9 @@ public sealed partial class MainWindow
             Grid.SetColumn(ht, 1); head.Children.Add(ht);
             var body = new StackPanel { Spacing = 8 };
             var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, Padding = new Thickness(0, 0, 8, 0) };
-            var btn = Open(buttonText, open);
+            Button btn;
+            if (custom != null) { btn = new Button { Content = buttonText, HorizontalAlignment = HorizontalAlignment.Stretch }; ToolStyle(btn); btn.Click += (_, _) => custom(); }   // this button acts right here
+            else btn = Open(buttonText, open);
             Grid.SetRow(scroll, 1); Grid.SetRow(btn, 2);
             g.Children.Add(head); g.Children.Add(scroll); g.Children.Add(btn);
             var card = new Border { Style = (Style)Application.Current.Resources["SettingCard"], Padding = new Thickness(18, 16, 18, 16), Child = g };
@@ -68,7 +70,40 @@ public sealed partial class MainWindow
         Func<Task>? scanApps = null; Border? appsCard = null;
         if (StoreEdition.Allows(StoreFeature.AppUpdater))
         {
-            var (card, body) = ListCard("Outdated apps", "\uE72C", StepAnim.Blue, "Choose and update apps", AppUpdates_Click);
+            Button? updBtn = null; var picks = new List<(CheckBox cb, AppUpd a, TextBlock st)>(); bool updating = false;
+            var statusLine = Text("", 0.8); statusLine.Visibility = Visibility.Collapsed;
+            async void UpdateSelected()
+            {
+                if (updating) return;
+                var sel = picks.Where(x => x.cb.IsChecked == true && x.cb.IsEnabled).ToList();
+                if (sel.Count == 0) { statusLine.Text = "Tick at least one app first."; statusLine.Visibility = Visibility.Visible; return; }
+                if (!await AdminReady(StoreFeature.AppUpdater) || !await WingetConsent()) return;
+                updating = true; if (updBtn != null) updBtn.IsEnabled = false;
+                foreach (var x in picks) x.cb.IsEnabled = false;
+                var byId = new Dictionary<string, TextBlock>();
+                foreach (var x in sel) { x.st.Visibility = Visibility.Visible; x.st.Text = "Waiting..."; byId.TryAdd(x.a.Id, x.st); }
+                statusLine.Visibility = Visibility.Visible; statusLine.Text = "Updating " + sel.Count + " app(s). You can leave this page: it keeps going in the background.";
+                List<BgResult>? results = null;
+                try { results = await RunBackground("Updating", sel.Select(x => new BgJob(x.a.Name, x.a.Id, false, x.a.Available)).ToList(), (job, text, frac) => { if (byId.TryGetValue(job.Id, out var t)) t.Text = text; }); }
+                catch (Exception ex) { statusLine.Text = "The update could not start: " + Plain.Why(ex); }
+                if (results == null && !statusLine.Text.StartsWith("The update could not")) statusLine.Text = "An update is already running. Wait until it is finished.";
+                if (results != null)
+                {
+                    foreach (var x in sel)
+                    {
+                        var res = results.FirstOrDefault(q => q.Job.Id == x.a.Id);
+                        if (res == null) { x.st.Visibility = Visibility.Collapsed; continue; }
+                        x.st.Text = res.Ok ? "Updated" : res.Message;
+                        if (res.Ok) x.cb.IsChecked = false;
+                    }
+                    statusLine.Text = bgStatus;
+                }
+                foreach (var x in picks) x.cb.IsEnabled = !(x.st.Text == "Updated");
+                if (updBtn != null) updBtn.IsEnabled = true;
+                updating = false;
+            }
+            var (card, body) = ListCard("Outdated apps", "\uE72C", StepAnim.Blue, "Update selected apps", AppUpdates_Click, UpdateSelected);
+            updBtn = ((Grid)card.Child).Children.OfType<Button>().Last();
             appsCard = card;
             scanApps = async () =>
             {
@@ -81,12 +116,28 @@ public sealed partial class MainWindow
                     var output = await RunWinget(ct, "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity");
                     if (ct.IsCancellationRequested) return;
                     var scan = AppUpdateScan.Parse(output);
-                    body.Children.Clear();
+                    body.Children.Clear(); picks.Clear();
                     if (scan.Rows.Count > 0)
                     {
-                        body.Children.Add(Text($"{scan.Rows.Count} app update(s) available"));
+                        body.Children.Add(Text($"{scan.Rows.Count} app update(s) available. Tick the ones to update."));
+                        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
+                        var all = new HyperlinkButton { Content = "Select all", Padding = new Thickness(0) }; all.Click += (_, _) => { foreach (var x in picks) if (x.cb.IsEnabled) x.cb.IsChecked = true; };
+                        var none = new HyperlinkButton { Content = "Select none", Padding = new Thickness(0) }; none.Click += (_, _) => { foreach (var x in picks) if (x.cb.IsEnabled) x.cb.IsChecked = false; };
+                        links.Children.Add(all); links.Children.Add(none); body.Children.Add(links);
+                        body.Children.Add(statusLine);
                         foreach (var r in scan.Rows)
-                            body.Children.Add(ItemRow(AppIcon(new AppUpd(r.Name, r.Id, r.Version, r.Available)), r.Name, $"{r.Version}  →  {r.Available}"));
+                        {
+                            var a = new AppUpd(r.Name, r.Id, r.Version, r.Available);
+                            var cb = new CheckBox { IsChecked = false, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+                            var st = Text("", 0.8); st.Visibility = Visibility.Collapsed; st.FontSize = 12;
+                            var line = new Grid { ColumnSpacing = 6 };
+                            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                            var rowUi = ItemRow(AppIcon(a), r.Name, $"{r.Version}  →  {r.Available}");
+                            Grid.SetColumn(rowUi, 1); line.Children.Add(cb); line.Children.Add(rowUi);
+                            var wrap = new StackPanel { Spacing = 2 }; wrap.Children.Add(line); wrap.Children.Add(st);
+                            body.Children.Add(wrap); picks.Add((cb, a, st));
+                        }
                     }
                     else body.Children.Add(Text(scan.Reading == ScanReading.NoUpdates ? "No app updates found." : "The update list could not be read."));
                 }
