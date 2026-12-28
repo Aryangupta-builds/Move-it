@@ -46,13 +46,18 @@ public static class Net
     public static async Task HashPrefix(string path, long n, System.Security.Cryptography.IncrementalHash h, CancellationToken ct)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, true);
-        var b = new byte[1 << 20]; long left = n;
-        while (left > 0)
+        var b = System.Buffers.ArrayPool<byte>.Shared.Rent(1 << 20);
+        try
         {
-            int r = await fs.ReadAsync(b.AsMemory(0, (int)Math.Min(b.Length, left)), ct);
-            if (r == 0) throw new IOException("Partial file is shorter than expected");
-            h.AppendData(b, 0, r); left -= r;
+            long left = n;
+            while (left > 0)
+            {
+                int r = await fs.ReadAsync(b.AsMemory(0, (int)Math.Min(1 << 20, left)), ct);
+                if (r == 0) throw new IOException("Partial file is shorter than expected");
+                h.AppendData(b, 0, r); left -= r;
+            }
         }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(b); }
     }
     public static void CleanPartials()   // partial files nobody resumed within 7 days
     {
@@ -100,8 +105,14 @@ public static class Net
     public static async Task SendMsg(Stream s, object o, CancellationToken ct)
     {
         var d = JsonSerializer.SerializeToUtf8Bytes(o);
-        var m = new byte[4 + d.Length]; BinaryPrimitives.WriteInt32BigEndian(m, d.Length); d.CopyTo(m, 4);   // one write = one encrypted record (was two): less overhead for many small files
-        await s.WriteAsync(m, ct); await s.FlushAsync(ct);
+        int len = 4 + d.Length;
+        var m = System.Buffers.ArrayPool<byte>.Shared.Rent(len);
+        try
+        {
+            BinaryPrimitives.WriteInt32BigEndian(m, d.Length); d.CopyTo(m, 4);   // one write = one encrypted record (was two): less overhead for many small files
+            await s.WriteAsync(m.AsMemory(0, len), ct); await s.FlushAsync(ct);
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(m); }
     }
 
     public static async Task<JsonElement> RecvMsg(Stream s, CancellationToken ct)

@@ -82,24 +82,31 @@ public static class CzPolicy
         try
         {
             using var h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, FileOptions.RandomAccess);
-            int pieces = len < (256 << 10) ? 1 : 3; var src = new byte[SamplePiece]; var dst = new byte[BrotliEncoder.GetMaxCompressedLength(SamplePiece)]; var back = new byte[SamplePiece];
-            long raw = 0, comp = 0, ticks = 0; int q = Quality(level);
-            for (int i = 0; i < pieces; i++)
+            int pieces = len < (256 << 10) ? 1 : 3;
+            int maxDst = BrotliEncoder.GetMaxCompressedLength(SamplePiece);
+            var pool = System.Buffers.ArrayPool<byte>.Shared;
+            var src = pool.Rent(SamplePiece); var dst = pool.Rent(maxDst); var back = pool.Rent(SamplePiece);
+            try
             {
-                long at = pieces == 1 ? 0 : i == 0 ? 0 : i == 1 ? Math.Max(0, (len - SamplePiece) / 2) : Math.Max(0, len - SamplePiece);
-                int want = (int)Math.Min(SamplePiece, len - at), got = 0;
-                while (got < want) { int r = RandomAccess.Read(h, src.AsSpan(got, want - got), at + got); if (r == 0) break; got += r; }
-                if (got != want || got == 0) return false;
-                if (i == 0 && LooksCompressed(src.AsSpan(0, got))) { looksCompressed = true; return true; }
-                long t0 = Stopwatch.GetTimestamp();
-                if (!BrotliEncoder.TryCompress(src.AsSpan(0, got), dst, out int w, q, 20)) return false;
-                ticks += Stopwatch.GetTimestamp() - t0;
-                if (!BrotliDecoder.TryDecompress(dst.AsSpan(0, w), back, out int bw) || bw != got || !back.AsSpan(0, got).SequenceEqual(src.AsSpan(0, got))) return false;   // decompression validation of the sample
-                raw += got; comp += w;
+                long raw = 0, comp = 0, ticks = 0; int q = Quality(level);
+                for (int i = 0; i < pieces; i++)
+                {
+                    long at = pieces == 1 ? 0 : i == 0 ? 0 : i == 1 ? Math.Max(0, (len - SamplePiece) / 2) : Math.Max(0, len - SamplePiece);
+                    int want = (int)Math.Min(SamplePiece, len - at), got = 0;
+                    while (got < want) { int r = RandomAccess.Read(h, src.AsSpan(got, want - got), at + got); if (r == 0) break; got += r; }
+                    if (got != want || got == 0) return false;
+                    if (i == 0 && LooksCompressed(src.AsSpan(0, got))) { looksCompressed = true; return true; }
+                    long t0 = Stopwatch.GetTimestamp();
+                    if (!BrotliEncoder.TryCompress(src.AsSpan(0, got), dst.AsSpan(0, maxDst), out int w, q, 20)) return false;
+                    ticks += Stopwatch.GetTimestamp() - t0;
+                    if (!BrotliDecoder.TryDecompress(dst.AsSpan(0, w), back.AsSpan(0, SamplePiece), out int bw) || bw != got || !back.AsSpan(0, got).SequenceEqual(src.AsSpan(0, got))) return false;   // decompression validation of the sample
+                    raw += got; comp += w;
+                }
+                if (raw == 0) return false;
+                ratio = (double)comp / raw; encBps = raw / Math.Max(ticks / (double)Stopwatch.Frequency, 1e-6);
+                return true;
             }
-            if (raw == 0) return false;
-            ratio = (double)comp / raw; encBps = raw / Math.Max(ticks / (double)Stopwatch.Frequency, 1e-6);
-            return true;
+            finally { pool.Return(src); pool.Return(dst); pool.Return(back); }
         }
         catch { return false; }
     }

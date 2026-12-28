@@ -33,17 +33,11 @@ public sealed partial class MainWindow : Window
         AndroidScroll.SizeChanged += (_, _) => FitBody(AndroidScroll, AndroidBody);
         ToolScroll.SizeChanged += (_, _) => FitBody(ToolScroll, ToolBody);
         AnchorOrb(SendParticle, SendStageFull, SendStage);   // the orb sits in the middle of the 280 px spacer, the line and the text are right below it
-        try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
         Title = "MoveIt";
         BuildLinkPage(); BuildSharePage(); BuildExplorerPanel(); BuildNearbyPage(); BuildSendReceiveFlow();
-        // pages that are only a little too tall for a 16:9 window shrink a little instead of scrolling (FitLayout.cs)
-        foreach (var pg in new Panel[] { HomePage, TxChoosePage, RxChoosePage, ScanPage, RxAndroidPage, SendPage, HistoryPage, SendIntentPage, SendPickPage, RxRadarPage, LinkPage, RxPage, SoftwarePage, MigrationPage }) { try { FitLayout.ShrinkPage(pg); } catch { } }
-        // the intro / setup pages use the whole screen: a taller step is drawn a little smaller (down to 60 %) instead of scrolling
-        try { FitLayout.ShrinkPage(SetupInner, 0.6); } catch { }
         // real lists scroll inside their own card, so the page itself does not grow (Phase 5)
         FitLayout.FollowHeight(HistoryPage, 150, 200, h => HistList.MaxHeight = h);
         FitLayout.FollowHeight(SoftwarePage, 380, 180, h => SwList.MaxHeight = h);
-        foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, ToolPage }) Fx.Fade(el);
         Fx.Fade(RxBottom, 0.35);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 800));
         (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();   // always open maximized
@@ -77,7 +71,6 @@ public sealed partial class MainWindow : Window
         };
         LoadSettings();
         HookAskUpdates();
-        StartAutoScheduler();
         Net.PlainWarning = host =>
         {
             var tcs = new TaskCompletionSource<bool>();
@@ -94,7 +87,17 @@ public sealed partial class MainWindow : Window
         tray.StopShare = () => ShareClose("Sharing stopped from the tray menu. The link no longer works.");
         if (cfg.TrayEnabled) tray.Show();
         RootGrid.ActualThemeChanged += (_, _) => UpdateCaptionButtons();
-        RootGrid.Loaded += (_, _) => { UpdateCaptionButtons(); StartAutoScheduler(); RefreshTrustedUi(); _ = WhatsNewOnStart(); };
+        RootGrid.Loaded += (_, _) =>
+        {
+            UpdateCaptionButtons();
+            StartAutoScheduler();
+            RefreshTrustedUi();
+            _ = WhatsNewOnStart();
+            try { Nearby.Wake = kind => DispatcherQueue.TryEnqueue(() => WakeFor(kind)); Nearby.Start(() => DeviceName); } catch { }
+            foreach (var pg in new Panel[] { HomePage, TxChoosePage, RxChoosePage, ScanPage, RxAndroidPage, SendPage, HistoryPage, SendIntentPage, SendPickPage, RxRadarPage, LinkPage, RxPage, SoftwarePage, MigrationPage }) { try { FitLayout.ShrinkPage(pg); } catch { } }
+            try { FitLayout.ShrinkPage(SetupInner, 0.6); } catch { }
+            foreach (UIElement el in new UIElement[] { SetupPage, HomePage, ScanPage, SendPage, TxChoosePage, RxChoosePage, RxAndroidPage, RxPage, HistoryPage, SettingsPage, MigrationPage, SoftwarePage, AndroidPage, ToolPage }) Fx.Fade(el);
+        };
         _ = Task.Run(RecoverIncoming);   // reads the disk (partial files, leftover folders): not on the UI thread, a slow hard disk must not delay the first screen
         ExtendsContentIntoTitleBar = true; SetTitleBar(HeaderBar);
         if (!System.IO.File.Exists(NoGlassFlag)) SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();   // (Settings > Appearance > Liquid glass can turn it off) real blur behind the translucent surfaces; Windows shows a solid colour if transparency is off
@@ -376,7 +379,9 @@ public sealed partial class MainWindow : Window
         JunkSkipSwitch.IsOn = cfg.SkipJunk; JunkRules.Skip = cfg.SkipJunk; NoteFileSwitch.IsOn = cfg.NoteShowFile; NoteDoneSwitch.IsOn = cfg.NoteDone; Toasts.ShowFile = cfg.NoteShowFile; Toasts.DoneOn = cfg.NoteDone;
         // a name the person chose replaces the generic "This laptop" label everywhere
         bool named = !string.IsNullOrWhiteSpace(cfg.DeviceName);
-        HomeInfo.Text = (named ? "" : "This laptop: ") + $"{DeviceName}  •  {Net.LocalIp()}";
+        string prefix = named ? "" : "This laptop: ";
+        HomeInfo.Text = prefix + DeviceName;
+        _ = Task.Run(() => Net.LocalIp()).ContinueWith(t => { if (t.IsCompletedSuccessfully) DispatcherQueue.TryEnqueue(() => HomeInfo.Text = prefix + $"{DeviceName}  •  {t.Result}"); }, TaskScheduler.Default);
         MigMineTitle.Text = named ? DeviceName : "This laptop";
         NameSaveBtn.IsEnabled = false;
         UtilSwitch.IsOn = cfg.ShowUtilities; UpdateUtilitiesHome();
