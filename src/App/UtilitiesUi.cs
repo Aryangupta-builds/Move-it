@@ -22,8 +22,6 @@ public sealed partial class MainWindow
         "Auto updater for apps" => StoreEdition.Allows(StoreFeature.AppUpdater),
         "Auto updater for drivers" => StoreEdition.Allows(StoreFeature.DriverScan),
         "Automatic updates" => StoreEdition.Allows(StoreFeature.AutoUpdates),
-        "Hibernation" => StoreEdition.Allows(StoreFeature.Hibernation),
-        "Windows Firewall" => StoreEdition.Allows(StoreFeature.FirewallRule),
         _ => true
     };
 
@@ -60,9 +58,7 @@ public sealed partial class MainWindow
         }),
         ("Security & System", new[]
         {
-            new UtilItem("\uE72E", "Windows Firewall", "Allow Move It on your local network.", "firewall allow network blocked phone cannot connect", Gate(StoreFeature.FirewallRule, FirewallTool_Click), AsksAdmin),
             new UtilItem("\uE839", "Check connections", "See if this laptop can reach other devices.", "network wifi cable test", Links_Click),
-            new UtilItem("\uE708", "Hibernation", "See and change hibernation and its file.", "hibernate hiberfil sleep fast startup power", Gate(StoreFeature.Hibernation, Hibernation_Click), AsksAdmin),
             new UtilItem("\uE9D2", "Self-check", "Test that Move It works on this laptop.", "test diagnose", SelfTest_Click),
         }),
     };

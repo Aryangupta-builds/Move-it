@@ -27,6 +27,7 @@ public class AppSettings
     public bool AutoReceiveClipboard { get; set; } = false;   // Phase 5: a clipboard item from a paired device is copied by itself only if this is on (default off: a notification with a Copy button is shown instead)
     public string LastSeenVersion { get; set; } = "";   // the version whose "What's new" the person has seen (empty = never)
     public List<string> TrustedSenders { get; set; } = new();   // laptops the person allowed with "Don't ask again": they may send without the Allow question (still needs the pairing code)
+    public bool VirusCheck { get; set; } = true;     // check files for malware on this laptop before sending; a file with a finding is skipped and listed at the end. Off = faster, nothing is checked
     public bool AutoResume { get; set; } = true;     // when the connection drops: find the other laptop again (also on another route) and continue by itself. Off = the person presses "Resume interrupted transfer"
     public bool AllowPlain { get; set; } = false;    // spec 26: opt-in only: unencrypted TCP with an older MoveIt that cannot encrypt
     public int SecurityRev { get; set; } = 0;        // 1 = the old "unencrypted allowed" default has been switched off once

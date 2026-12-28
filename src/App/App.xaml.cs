@@ -48,10 +48,13 @@ public partial class App : Application
             Log("AppDomain.UnhandledException", e.ExceptionObject as Exception);
             if (e.IsTerminating && e.ExceptionObject is Exception ux) Say($"Move It stopped because of an error.\n\n{ux.GetType().Name}: {ux.Message}\n\nDetails: {LogPath}");
         };
-        TaskScheduler.UnobservedTaskException += (_, e) => Log("UnobservedTaskException", e.Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log("UnobservedTaskException", e.Exception); e.SetObserved(); };
         UnhandledException += (_, e) =>
         {
             Log("Application.UnhandledException", e.Exception);
+            // a stray error on the UI thread (a progress update for a control that is already gone, a late callback) must not end a running transfer:
+            // keep going and leave the details in the log. Only memory / corruption errors still stop the app.
+            if (e.Exception is not (OutOfMemoryException or AccessViolationException or System.Runtime.InteropServices.SEHException)) { e.Handled = true; return; }
             Say($"Move It stopped because of an error.\n\n{e.Exception?.GetType().Name}: {e.Message}\n\nDetails: {LogPath}");
         };
         // "Share with MOVE IT" starts one process per selected item: hand over before the XAML is loaded

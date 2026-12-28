@@ -107,13 +107,19 @@
                   <StackPanel x:Name="SMHost" Spacing="10" Margin="0,14,0,0"/>
                 </StackPanel>
                 <StackPanel x:Name="Step3" Spacing="12" Visibility="Collapsed">
-                  <TextBlock Text="Allow network access" Style="{StaticResource MiTitle}" TextAlignment="Center" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Permissions" Style="{StaticResource MiTitle}" TextAlignment="Center" HorizontalAlignment="Center"/>
                   <Border Style="{StaticResource GlassCard}">
                     <StackPanel Spacing="12">
                       <TextBlock TextWrapping="Wrap" Opacity="0.85" Text="Windows Firewall blocks other devices from reaching apps by default. Move It needs access on your private WiFi so the two laptops can find each other and your phone can connect. Everything stays on your local network and nothing goes to the internet."/>
                       <TextBlock TextWrapping="Wrap" Opacity="0.85" Text="Tap the button, then choose Yes on the Windows prompt. You only do this once."/>
                       <Button x:Name="FwBtn" Content="Allow network access" Style="{StaticResource MiPrimaryButton}" HorizontalAlignment="Stretch" Height="52" Click="Firewall_Click"/>
                       <TextBlock x:Name="FwStatus" Opacity="0.85" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Border>
+                  <Border Style="{StaticResource GlassCard}">
+                    <StackPanel Spacing="4">
+                      <ToggleSwitch x:Name="SetupWinget" IsOn="True" Header="Let Move It use Windows Package Manager (winget)"/>
+                      <TextBlock Text="Used to find and update apps from Microsoft's community source. The app names are sent to that source together with your region, and you accept the source's terms. Nothing is installed without your choice: you always see the list first. Asked only here, never again." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                     </StackPanel>
                   </Border>
                 </StackPanel>
@@ -922,15 +928,8 @@
         <Border Style="{StaticResource SettingCard}">
           <Grid ColumnSpacing="16">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT branding" TextWrapping="Wrap"/><TextBlock Text="Off removes the MOVE IT logo and name from Excel reports, the &quot;Shared with MOVE IT&quot; line before a link and the footer of the download page. The share card picture always keeps its MOVE IT look." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
+            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT branding" TextWrapping="Wrap"/><TextBlock Text="Off removes the MOVE IT logo and name from Excel reports, the &quot;Shared with MOVE IT&quot; line before a link, the footer of the download page and the MOVE IT logo on the share card picture." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/></StackPanel>
             <ToggleSwitch x:Name="ShareBrandSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT branding" Toggled="ShareBrand_Toggled"/>
-          </Grid>
-        </Border>
-        <Border Style="{StaticResource SettingCard}">
-          <Grid ColumnSpacing="16">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock Text="MOVE IT card picture" TextWrapping="Wrap"/><TextBlock Text="Offer a picture card with the link: a padlock when it has a password, otherwise a preview of the file." Style="{StaticResource MiCaption}"/></StackPanel>
-            <ToggleSwitch x:Name="ShareCardSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="MOVE IT card picture" Toggled="ShareCard_Toggled"/>
           </Grid>
         </Border>
       </StackPanel>
@@ -1004,6 +1003,16 @@
               <ComboBoxItem Content="Balanced"/>
               <ComboBoxItem Content="Strong"/>
             </ComboBox>
+          </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCard}">
+          <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="Safety check before sending" TextWrapping="Wrap"/>
+          <TextBlock Text="Before sending, Move It looks at each file on this laptop for a few well-known risky patterns. A file with a finding is not sent, not changed and not deleted; it is listed with the reason when the transfer ends. This is a small extra check, not antivirus software and not a replacement for Windows Security or any security app. It makes a big move a little slower. Turn it off to send everything without checking." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <ToggleSwitch x:Name="VirusCheckSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Safety check before sending" Toggled="VirusCheck_Toggled"/>
           </Grid>
         </Border>
         <Border Style="{StaticResource SettingCard}">
@@ -1118,9 +1127,7 @@
       </StackPanel>
       <StackPanel x:Name="SecSystem" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="Security &amp; System" Style="{StaticResource SettingPageTitle}"/>
-        <local:ActionRow x:Name="SetFirewallRow" Glyph="&#xE72E;" Title="Windows Firewall" Caption="Allow Move It on your local network. Asks for permission." Click="FirewallTool_Click"/>
         <local:ActionRow Glyph="&#xE839;" Title="Check connections" Caption="See if this laptop can reach other devices." Click="Links_Click"/>
-        <local:ActionRow x:Name="SetHibernateRow" Glyph="&#xE708;" Title="Hibernation" Caption="See and change hibernation and its file. Asks for permission." Click="Hibernation_Click"/>
       </StackPanel>
       <StackPanel x:Name="SecAbout" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="About" Style="{StaticResource SettingPageTitle}"/>

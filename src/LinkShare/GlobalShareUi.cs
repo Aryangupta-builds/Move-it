@@ -38,7 +38,7 @@ public sealed partial class MainWindow
             await LoadShareQr(); if (!Current()) return;
             Toasts.ShareOn($"{s.Items.Count:N0} file(s) can be downloaded with your link. Press Stop sharing to close it.");
             if (current == SharePage || lsQuick != null) RenderShareLive();
-            QuickDone(true);   // the Send radar's "Global link + QR code" button waits for this: the live page opens with the QR on it
+            QuickDone(true);   // the Send radar's "QR code: any network" button waits for this: the live page opens with the QR on it
         });
         t.Failed = msg => DispatcherQueue.TryEnqueue(() =>
         {

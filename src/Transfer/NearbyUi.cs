@@ -44,8 +44,8 @@ public sealed partial class MainWindow
         row.Children.Add(ABtn("Use a cable (laptop)", () => { if (NearbyUseSelection()) TxToLaptop_Click(this, new RoutedEventArgs()); }));
         // the two QR buttons: a light runs around the capsule border while the link is made, then the live page opens with the QR already on it
         BusyCapsule? nbLocalCap = null, nbGlobalCap = null;
-        nbLocalCap = new BusyCapsule(ABtn("Local link + QR code", () => NearbyLink(ShareRoute.LocalLink, nbLocalCap!)));
-        nbGlobalCap = new BusyCapsule(ABtn("Global link + QR code", () => NearbyLink(ShareRoute.GlobalLink, nbGlobalCap!))); nbGlobalCap.Btn.IsEnabled = QuickTunnel.Available;
+        nbLocalCap = new BusyCapsule(ABtn("QR code: same Wi-Fi", () => NearbyLink(ShareRoute.LocalLink, nbLocalCap!)));
+        nbGlobalCap = new BusyCapsule(ABtn("QR code: any network", () => NearbyLink(ShareRoute.GlobalLink, nbGlobalCap!))); nbGlobalCap.Btn.IsEnabled = QuickTunnel.Available;
         nbLinkCaps = new[] { nbLocalCap, nbGlobalCap };
         row.Children.Add(nbLocalCap); row.Children.Add(nbGlobalCap);
         other.Children.Add(row);
@@ -179,6 +179,7 @@ public sealed partial class MainWindow
             if (current == NearbyPage) ShowPage(SharePage);
             else if (current != SharePage) ShareStop();   // the person left while the link was being made
         };
-        ShareBegin(route == ShareRoute.LocalLink);
+        // let the button's light start drawing first; the start-up work can block the UI thread for a moment
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => ShareBegin(route == ShareRoute.LocalLink));
     }
 }

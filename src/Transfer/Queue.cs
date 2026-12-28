@@ -55,9 +55,13 @@ public sealed class TransferQueue
             try
             {
                 var files = await Task.Run(() => q.Folder ? Sender.Walk(q.Path, q.Name).ToList() : new List<(string, string)> { (q.Path, q.Name) }, ct);   // off the UI thread
+                List<ScanHit> held = new();
+                if (MalwareGate.Enabled) (files, held) = await MalwareGate.FilterAsync(files, null, ct);   // virus check: a file with a finding is not sent
+                if (files.Count == 0 && held.Count > 0) { q.Status = QStatus.Failed; q.Error = "Kept back by the safety check: " + held[0].Threat; onChange(); continue; }
                 var rep = await Sender.Send(host, code, deviceName, files, new Progress<Prog>(p => { q.Progress = p.Total == 0 ? 100 : (int)(100.0 * p.Done / p.Total); onChange(); }), ct);
                 q.Status = rep.Clean ? QStatus.Done : QStatus.Failed;   // partly sent = not "Done"
                 if (!rep.Clean) q.Error = string.Join("; ", rep.Problems.Take(3));
+                else if (held.Count > 0) { q.Status = QStatus.Failed; q.Error = $"{held.Count} file(s) kept back by the safety check: {held[0].Path}: {held[0].Threat}"; }
                 if (rep.Clean) q.Progress = 100;
             }
             catch (OperationCanceledException) { q.Status = QStatus.Cancelled; break; }
