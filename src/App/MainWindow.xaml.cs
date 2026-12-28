@@ -1192,7 +1192,8 @@ public sealed partial class MainWindow : Window
             if (clean && !full) MarkScheduledDone(snapshot.Select(x => x.path));
             string listNote = !full && !resuming ? TrimSendList(snapshot.Select(x => x.path).ToList(), rep.BadPaths.Concat(scanHits.Select(h => h.Path)).ToList(), rep.PeerSkipped + rep.PeerFailed) : "";
             var migSection = full ? MigrationReport.Sender(new MigrationSummary(rep.Sent, txTotal, finalOk, repaired, 0, plan?.JunkItems ?? 0, plan?.JunkBytes ?? 0, plan?.Blocked ?? 0, stillMissing)) : "";
-            var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0) + migSection + (scanHits.Count > 0 ? "\n" + MalwareGate.Summary(scanHits, 500) + "\n" : ""));
+            if (scanHits.Count > 0) migSection += "\n" + MalwareGate.Summary(scanHits, 500) + "\n";
+            var saved = ReportStore.Save(ReportStore.Build(full ? "Complete migration" : "File transfer", DeviceName, targetName, started, DateTime.Now, txTotal, rep, status, ActiveLink(targetIp) + " (TCP)", plan?.Included, plan?.Excluded, plan?.Blocked ?? 0) + migSection);
             string details = $"Files confirmed by the other laptop: {rep.Sent}\nTotal size: {Fmt(txTotal)}"
                 + (rep.EmptyFolders > 0 ? $"\nEmpty folders created: {rep.EmptyFolders}" : "")
                 + (rep.Encrypted ? "\nThe connection was encrypted (AES-256-GCM)." : "\nNOT encrypted: the other laptop runs an older Move It. Use only on a network you trust.")
