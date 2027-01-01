@@ -110,19 +110,20 @@ public static partial class SelfTest
     {
         var side = new LocalSide(Path.Combine(tmp, "w")); var data = RandomNumberGenerator.GetBytes(200_000);
         var mt = DateTime.UtcNow.AddDays(-3).Ticks; var sha = Convert.ToHexString(SHA256.HashData(data));
-        await side.Write("d/a.bin", new MemoryStream(data), data.Length, mt, () => Task.FromResult<string?>(sha), null, ct);
+        await side.Write("d/a.bin", new MemoryStream(data), data.Length, mt, () => Task.FromResult<string?>(sha), null, WriteIntent.New, ct);
         var path = Path.Combine(tmp, "w", "d", "a.bin");
         if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) return "good copy not written correctly";
         if (Math.Abs(File.GetLastWriteTimeUtc(path).Ticks - mt) > TimeSpan.TicksPerSecond * 2) return "modified time not kept";
         try
         {
-            await side.Write("d/a.bin", new MemoryStream(RandomNumberGenerator.GetBytes(1000)), 1000, mt, () => Task.FromResult<string?>(new string('0', 64)), null, ct);
+            var replace = new WriteIntent(false, new FileSig(data.Length, File.GetLastWriteTimeUtc(path).Ticks), "selftest_" + Guid.NewGuid().ToString("N"), sha);
+            await side.Write("d/a.bin", new MemoryStream(RandomNumberGenerator.GetBytes(1000)), 1000, mt, () => Task.FromResult<string?>(new string('0', 64)), null, replace, ct);
             return "bad checksum was accepted";
         }
         catch (IOException) { }
         if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) return "the good file was replaced by a bad copy";
         if (File.Exists(path + ".moveit-tmp")) return "temporary file left behind";
-        try { await side.Write("d/short.bin", new MemoryStream(new byte[10]), 50, mt, () => Task.FromResult<string?>(null), null, ct); return "short copy was accepted"; }
+        try { await side.Write("d/short.bin", new MemoryStream(new byte[10]), 50, mt, () => Task.FromResult<string?>(null), null, WriteIntent.New, ct); return "short copy was accepted"; }
         catch (IOException) { }
         return File.Exists(Path.Combine(tmp, "w", "d", "short.bin")) ? "short copy was saved" : null;
     }

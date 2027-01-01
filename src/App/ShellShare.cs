@@ -91,7 +91,7 @@ static class ShellShare
                 if (got.Contains(OrganizeSwitch))   // one existing folder only: anything else is ignored
                 {
                     var one = Paths(got.Prepend("").ToArray()).Where(Directory.Exists).Take(1).ToArray();
-                    if (one.Length > 0) Deliver(one, false, "organize");
+                    if (one.Length > 0) Deliver(one, false, "organize", 0);
                     continue;
                 }
                 bool share = got.Contains(ShareSwitch);

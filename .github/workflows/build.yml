@@ -118,15 +118,16 @@ jobs:
         shell: pwsh
         run: |
           $proj = (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName
-          dotnet publish $proj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o publish -bl:msbuild.binlog
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host '::warning::dotnet publish failed, trying Visual Studio MSBuild (has the AppxPackage / PRI tasks)'
-            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          # Visual Studio MSBuild first: it has the XAML compiler / AppxPackage / PRI tasks that "dotnet publish" cannot run on the runner (MSB3073).
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if ($vs) {
             Write-Host "VS MSBuild: $vs"
-            if (-not $vs) { exit 1 }
             & $vs $proj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:PublishDir="$PWD\publish\" /bl:msbuild-vs.binlog /v:m
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host 'Visual Studio MSBuild not found, using dotnet publish'
+            dotnet publish $proj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o publish -bl:msbuild.binlog
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Diagnose XAML compiler
         if: failure()
         shell: pwsh
@@ -434,13 +435,16 @@ jobs:
         shell: pwsh
         run: |
           $proj = (Get-ChildItem -Recurse -Filter MoveIt.csproj | Select-Object -First 1).FullName
-          dotnet publish $proj -c Release -r win-x64 -p:Platform=x64 -p:StoreBuild=true -p:StoreFrameworkDependent=false -p:WindowsPackageType=None --self-contained true -o publish-store -bl:msbuild-store.binlog
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host '::warning::dotnet publish failed, trying Visual Studio MSBuild'
-            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          # Visual Studio MSBuild first (XAML compiler / PRI tasks); dotnet publish only when it is not installed.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if ($vs) {
+            Write-Host "VS MSBuild: $vs"
             & $vs $proj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:StoreBuild=true /p:StoreFrameworkDependent=false /p:WindowsPackageType=None /p:PublishDir="$PWD\publish-store\" /bl:msbuild-store-vs.binlog /v:m
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host 'Visual Studio MSBuild not found, using dotnet publish'
+            dotnet publish $proj -c Release -r win-x64 -p:Platform=x64 -p:StoreBuild=true -p:StoreFrameworkDependent=false -p:WindowsPackageType=None --self-contained true -o publish-store -bl:msbuild-store.binlog
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: The Store edition ships the phone app, like the installer (releases)
         shell: pwsh
         env:
