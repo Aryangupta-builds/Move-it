@@ -7,6 +7,12 @@ namespace MoveIt;
 // Spec 20: a "side" of a Folder Sync pair. It is either a folder this PC can reach (LocalSide) or a folder on the other laptop reached
 // over the MoveIt connection (RemoteSide, same pairing code and encryption as a normal transfer). The planner and the applier only
 // talk to this interface, so the safety rules (no silent deletes, no overwrite without a plan) are the same for both.
+/// An old partial copy did not match the file and was deleted. The source stream had already been read past its start, so the caller opens the source again and copies from scratch.
+public sealed class PartialDiscardedException : IOException
+{
+    public PartialDiscardedException() : base("An old partial copy did not match the file. It was discarded; the file is copied again at the next sync.") { }
+}
+
 public sealed class SyncRead : IDisposable
 {
     public Stream Stream = Stream.Null; public long Size; public long MTimeTicks;
@@ -241,7 +247,7 @@ public sealed class LocalSide : ISyncSide
                     }
                     if (!same)   // the partial copy is not the start of this file any more: start over
                     {
-                        if (!src.CanSeek) { discard = true; throw new IOException("An old partial copy did not match the file. It was discarded; the file is copied again at the next sync."); }
+                        if (!src.CanSeek) { discard = true; throw new PartialDiscardedException(); }   // the source cannot rewind: the partial is deleted and the caller opens the source again
                         src.Seek(0, SeekOrigin.Begin); o.SetLength(0); o.Seek(0, SeekOrigin.Begin); h.GetHashAndReset(); got = 0;
                     }
                     else o.Seek(have, SeekOrigin.Begin);

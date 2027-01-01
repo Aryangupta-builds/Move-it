@@ -199,6 +199,10 @@ public static class SyncGroupEngine
                 else await to.Write(rel, r.Stream, r.Size, r.MTimeTicks, r.Sha, null, new WriteIntent(mustBeNew, replaces, archiveStamp, expectHash), ct);
                 return;
             }
+            catch (PartialDiscardedException) when (attempt < 3 && !ct.IsCancellationRequested)
+            {
+                // the mismatching partial copy is gone now: open the source again and copy the whole file in this same run
+            }
             catch (Exception ex) when (attempt < 3 && Locked(ex) && !ct.IsCancellationRequested)
             {
                 await Task.Delay(attempt * 700, ct);
