@@ -20,6 +20,7 @@ public static class ExplorerIntegration
         new(StoreFeature.ExplorerShare,    "Share with MOVE IT > Locally / Globally", new[] { Route.InstallerRegistry }, new[] { Route.ManifestMenu }, "the sharing panel, then the link"),
         new(StoreFeature.ExplorerSend,     "Send to a device",                        new[] { Route.InstallerRegistry, Route.InstallerSendTo },  new[] { Route.ManifestMenu, Route.ManifestShareTarget }, "the question \"which device receives them?\""),
         new(StoreFeature.ExplorerOrganize, "Organize this folder",                    new[] { Route.InstallerRegistry }, new[] { Route.ManifestMenu }, "the Folder Organizer with that folder chosen"),
+        new(StoreFeature.ExplorerSyncFolders, "Sync Selected Folders",                new[] { Route.InstallerRegistry }, new[] { Route.ManifestMenu }, "the Sync Setup page with the folders listed (nothing syncs until confirmed)"),
     };
 
     public static Route[] RoutesFor(ExplorerAction a, bool store) => store ? a.Store : a.Direct;

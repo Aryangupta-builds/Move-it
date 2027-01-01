@@ -74,7 +74,7 @@ public sealed partial class MainWindow
                 title = title?.Trim();
                 if (string.IsNullOrEmpty(title) || title.Length < 2) return null;
                 var e = new SettingEntry { Title = title, Caption = caption?.Trim() ?? "", Section = sec, SectionName = section, Target = target };
-                e.T = SearchText.Words(e.Title); e.C = SearchText.Words(e.Caption); e.S = SearchText.Words(section);
+                e.T = SearchText.Words(e.Title); e.C = SearchText.Words(e.Caption + " " + SettingsCatalog.WordsFor(e.Title)); e.S = SearchText.Words(section);   // Phase 2: catalog words for a REAL setting
                 list.Add(e);
                 return e;
             }
@@ -200,7 +200,8 @@ public sealed partial class MainWindow
         {
             var none = new StackPanel { Spacing = 4, Padding = new Thickness(4, 8, 4, 8) };
             none.Children.Add(new TextBlock { Text = "Nothing found for \u201C" + text.Trim() + "\u201D", Style = (Style)res["MiSubhead"] });
-            none.Children.Add(new TextBlock { Text = "Try one or two key words, for example: theme, save folder, tray, utilities, clipboard, startup.", Style = (Style)res["MiCaption"], TextWrapping = TextWrapping.Wrap });
+            none.Children.Add(new TextBlock { Text = "Try one or two key words. Tap one to search for it:", Style = (Style)res["MiCaption"], TextWrapping = TextWrapping.Wrap });
+            none.Children.Add(SuggestionChips());
             SetResults.Children.Add(none);
             return;
         }
@@ -358,6 +359,20 @@ public sealed partial class MainWindow
             if (toks.Any(t => ot.Any(o => o == t || (t.Length >= 4 && o.StartsWith(t, StringComparison.Ordinal))))) return i;
         }
         return -1;
+    }
+
+    // Phase 2: tappable example searches. They only fill the search box; the search itself is the normal one.
+    WrapRow SuggestionChips()
+    {
+        var row = new WrapRow();
+        foreach (var word in SettingsCatalog.Suggestions())
+        {
+            var chip = new Button { Content = word, Style = (Style)Application.Current.Resources["MiButton"], Padding = new Thickness(12, 4, 12, 4), CornerRadius = new CornerRadius(14) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip, "Search for " + word);
+            chip.Click += (_, _) => { SetSearch.Text = word; SetSearch.Focus(FocusState.Programmatic); };
+            row.Children.Add(chip);
+        }
+        return row;
     }
 
     void GoToSetting(SettingEntry e)

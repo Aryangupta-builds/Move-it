@@ -236,6 +236,12 @@ public sealed partial class MainWindow : Window
             if (tray is { Visible: false }) { tray.Show(); if (tray.Visible && !cfg.TrayEnabled) trayForShare = true; }
             if (tray is { Visible: true }) { e.Cancel = true; AppWindow.Hide(); return; }
         }
+        // Folder Sync groups set to run by themselves: closing the window keeps Move It in the tray, so they keep working (Exit in the tray menu stops them)
+        if (!exitRequested && !closeConfirmed && SyncGroupRunner.HasAutomaticGroups())
+        {
+            if (tray is { Visible: false }) tray.Show();
+            if (tray is { Visible: true }) { e.Cancel = true; AppWindow.Hide(); Toasts.Notify("Move It is still running", "It keeps your folders in sync. Use Exit in the tray menu to stop it."); return; }
+        }
         if (queueRunning) { e.Cancel = true; return; }   // close the queue window first (that cancels it)
         if (!closeConfirmed && bgBusy && !(rxReceiving || Sending))
         {

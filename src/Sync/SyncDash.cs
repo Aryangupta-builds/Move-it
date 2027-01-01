@@ -210,6 +210,9 @@ public sealed partial class MainWindow
             for (int n = 0; n < pairs.Count; n++) { var t = new TextBlock(); states.Add(t); host.Children.Add(PairCard(n, t)); }
             if (pairs.Count > 0) host.Children.Add(ToolHead("Add a pair"));
             host.Children.Add(NewPair());
+            var groupsBtn = new Button { Content = "Sync three or more folders…", HorizontalAlignment = HorizontalAlignment.Left }; ToolStyle(groupsBtn);
+            groupsBtn.Click += (_, _) => FromDash(SyncGroups_Click, SyncDash_Click);
+            host.Children.Add(groupsBtn);
             host.Children.Add(BuildKeptFoldersCard(null));
 
             var list = pairs;

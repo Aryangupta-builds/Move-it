@@ -112,7 +112,8 @@ public sealed partial class MainWindow
     async Task<string> ConflictChoice(ISyncSide a, ISyncSide b, SyncChange c, bool offerAll)
     {
         string Info(FileSig? g) => g == null ? "not available" : $"{Fmt(g.Size)}, changed {new DateTime(g.MTimeTicks, DateTimeKind.Utc).ToLocalTime():g}";
-        var sa = await a.Stat(c.Rel, CancellationToken.None); var sb = await b.Stat(c.Rel, CancellationToken.None);
+        FileSig? sa = null, sb = null;
+        try { sa = await a.Stat(c.Rel, CancellationToken.None); sb = await b.Stat(c.Rel, CancellationToken.None); } catch { }   // a file that cannot be inspected is shown as "not available"
         string pick = "";
         var all = new CheckBox { Content = "Use this choice for the remaining conflicts", Visibility = offerAll ? Visibility.Visible : Visibility.Collapsed };
         ContentDialog? dlg = null; var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };

@@ -116,11 +116,14 @@ public sealed partial class MainWindow
             if (!ev.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
             ev.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
             ev.DragUIOverride.Caption = "Add to the files to send";
+            SendZoneHighlight(true);
         };
+        SendPickPage.DragLeave += (_, _) => SendZoneHighlight(false);
         SendPickPage.Drop += async (_, ev) =>
         {
             if (!ev.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
             var def = ev.GetDeferral();
+            SendZoneHighlight(false);
             try { foreach (var si in await ev.DataView.GetStorageItemsAsync()) SpAdd(si.Path); }
             catch { spNote = "Could not read the dropped items."; }
             finally { def.Complete(); }
@@ -175,55 +178,7 @@ public sealed partial class MainWindow
         if (current == SendPickPage) RenderSendPick();
     }
 
-    void RenderSendPick()
-    {
-        int gone = spPaths.RemoveAll(p => !File.Exists(p) && !Directory.Exists(p));   // moved or deleted since they were chosen
-        if (gone > 0) spNote = $"{gone:N0} item(s) were moved or deleted and were removed from the list.";
-        spBody.Children.Clear(); lsRowSub.Clear(); lsSummaryText = null;
-
-        var head = new StackPanel { Spacing = 4 };
-        head.Children.Add(ATb("Transfer some files", "MiTitle", 1, true));
-        head.Children.Add(ATb("Choose what to send. Next, Move It looks for nearby laptops and phones by itself. Your original files are never changed or deleted.", "MiBody", 0.85, true));
-        spBody.Children.Add(head);
-        if (ShareStatusCard(RenderSendPick) is { } running) spBody.Children.Add(running);
-        if (spNote != "") { var n = ATb(spNote, "MiCaption", 1, true); n.Foreground = Res("WarnBrush"); spBody.Children.Add(n); spNote = ""; }
-
-        var fc = new StackPanel { Spacing = 12 };
-        var top = new Grid { ColumnSpacing = 12 };
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.Children.Add(ATb("Selected items", "MiSubhead", 1, false));
-        lsSummaryText = new TextBlock { Style = Sty("MiCaption"), VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(lsSummaryText, 1); top.Children.Add(lsSummaryText);
-        var clear = ABtn("Clear all", () => { spPaths.Clear(); RenderSendPick(); });
-        clear.IsEnabled = spPaths.Count > 0; Grid.SetColumn(clear, 2); top.Children.Add(clear);
-        fc.Children.Add(top);
-        if (spPaths.Count == 0) fc.Children.Add(ATb("Drop files or folders here, or press Ctrl+V to paste.", "MiSubhead", 0.8, true));
-        else
-        {
-            var list = new StackPanel { Spacing = 6 };
-            foreach (var path in spPaths.Take(100))
-            {
-                var p = path;
-                list.Children.Add(ShareFileRow(p, () => { spPaths.Remove(p); RenderSendPick(); }));
-            }
-            if (spPaths.Count > 100) list.Children.Add(ATb($"and {spPaths.Count - 100:N0} more item(s), also included", "MiCaption", 0.8, true));
-            fc.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = list, MaxHeight = 260, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        }
-        var add = new WrapRow { HSpacing = 10, VSpacing = 10 };
-        add.Children.Add(ABtn("Add files", async () => await SpPick(false)));
-        add.Children.Add(ABtn("Add a folder", async () => await SpPick(true)));
-        fc.Children.Add(add);
-        fc.Margin = new Thickness(20);
-        var box = new Grid { MinHeight = 260 };
-        box.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Stroke = new SolidColorBrush(Microsoft.UI.Colors.Gray), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 5, 4 }, RadiusX = 20, RadiusY = 20 });
-        box.Children.Add(fc);
-        spBody.Children.Add(box);
-
-        if (spPaths.Count > 0) spBody.Children.Add(ABtn("Find device", SpFind, true));
-        ShareRefreshInfo();
-    }
+    // RenderSendPick (the premium "Send Files" page) lives in SendFilesUi.cs
 
     async void SpFind()
     {
@@ -236,7 +191,7 @@ public sealed partial class MainWindow
 
     // ---------- RECEIVE: radar ----------
     StackPanel rrEmpty = null!;
-    TextBlock rrTitle = null!, rrNote = null!;
+    TextBlock rrTitle = null!, rrNote = null!, rrIdentity = null!, rrIdentityNote = null!;
     DeviceRadar rrRadar = null!;   // Controls/DeviceRadar.cs: one circle per device
     CancellationTokenSource? rrCts;
     DispatcherTimer? rrTimer;
@@ -250,7 +205,20 @@ public sealed partial class MainWindow
         var right = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
         rrRadar = new DeviceRadar { ActionVerb = "Connect to " };
         rrRadar.DeviceChosen += key => { var d = SessionManager.Shared.Devices.Devices.FirstOrDefault(x => DevKey(x) == key); if (d != null) RxPick(d); };
-        rrTitle = ATb("", "MiTitle", 1, true); right.Children.Add(rrTitle);
+        right.Children.Add(ATb("Receive Files", "MiTitle", 1, true));
+        // who this device is for the others: the name they see and the address they would use
+        var idRow = new Grid { ColumnSpacing = 14 };
+        idRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        idRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        idRow.Children.Add(ATile("\uE701", "TileBlue", 44));
+        var idText = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        rrIdentity = new TextBlock { Style = Sty("MiHeading"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+        rrIdentityNote = new TextBlock { Style = Sty("MiCaption"), Opacity = 0.8, TextWrapping = TextWrapping.Wrap };
+        idText.Children.Add(rrIdentity); idText.Children.Add(rrIdentityNote);
+        Grid.SetColumn(idText, 1); idRow.Children.Add(idText);
+        var idCard = ShareCard(idRow); idCard.Padding = new Thickness(16);
+        right.Children.Add(idCard);
+        rrTitle = ATb("", "MiSubhead", 1, true); right.Children.Add(rrTitle);   // the live connection status: searching, N devices found
         right.Children.Add(ATb("Phones and tablets with Move It open, and laptops that are searching for a receiver, appear as circles on the radar. Point at a circle to see its full name, click it to connect. Seeing a device gives it no access to your files.", "MiCaption", 0.85, true));
         rrNote = ATb("", "MiCaption", 1, true); rrNote.Visibility = Visibility.Collapsed; right.Children.Add(rrNote);
 
@@ -345,6 +313,9 @@ public sealed partial class MainWindow
         var registry = SessionManager.Shared.Devices;
         registry.Clear();
         rrNote.Visibility = Visibility.Collapsed;
+        rrIdentity.Text = DeviceName;
+        string rrAddr = ""; try { rrAddr = Net.LocalIp(); } catch { }
+        rrIdentityNote.Text = "This is the name other devices see" + (rrAddr.Length > 0 ? "  \u2022  " + rrAddr : "");
         rrCts = new CancellationTokenSource(); var stop = rrCts.Token;
         rrStarted = Environment.TickCount64;
         rrRadar.DeviceLabel = DeviceName; rrRadar.Update(Array.Empty<RadarDevice>()); rrRadar.Start();

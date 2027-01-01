@@ -50,6 +50,7 @@
           <com:ComServer>
             <com:SurrogateServer DisplayName="Move It menu">
               <com:Class Id="7C1B6E2A-5D3F-4B8E-9A41-2F6D8C0E5B17" Path="MoveItMenu.dll" ThreadingModel="STA" />
+              <com:Class Id="9D4E2B7C-1A6F-4C3D-8E52-3B7A9F0C6D28" Path="MoveItMenu.dll" ThreadingModel="STA" />
             </com:SurrogateServer>
           </com:ComServer>
         </com:Extension>
@@ -60,6 +61,7 @@
             </desktop4:ItemType>
             <desktop5:ItemType Type="Directory">
               <desktop5:Verb Id="MoveItShare" Clsid="7C1B6E2A-5D3F-4B8E-9A41-2F6D8C0E5B17" />
+              <desktop5:Verb Id="MoveItSyncFolders" Clsid="9D4E2B7C-1A6F-4C3D-8E52-3B7A9F0C6D28" />
             </desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>
         </desktop4:Extension>

@@ -230,6 +230,7 @@ class MainActivity : Activity() {
     // ---------------- screen ----------------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        val showIntro = OnboardingGate.shouldShow(this)   // Phase 4: decided before anything else writes settings (existing users are marked done silently)
         installCrashReporter()
         Theme.init(this)
         if (!tablet) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT   // phones stay upright, tablets may turn
@@ -384,6 +385,7 @@ class MainActivity : Activity() {
         showHome()
         handleIntent(intent)
         showLastCrash()
+        if (showIntro && (intent?.action == null || intent?.action == Intent.ACTION_MAIN)) OnboardingUi.showIntro(this)
     }
 
     // If the app ever crashes, the error text is kept and shown the next time the app opens (with a Copy button).
@@ -672,7 +674,7 @@ class MainActivity : Activity() {
     /** Transfer Some Files, step 1: choose the files once (big box), then Continue searches nearby devices with the radar */
     internal fun chooseSendFiles() {
         selectedForPc = null
-        showPage("Send", { chooseSend() }, wide = tablet) {
+        showPage("Send Files", { chooseSend() }, wide = tablet) {
             SendSelectUi(this@MainActivity, this, onContinue = { showSendDiscovery() }, onCancel = { chooseSend() }).build()
         }
     }
@@ -1242,6 +1244,7 @@ class MainActivity : Activity() {
             addView(actionRow("sliders", "Background and battery", if (bg) "Background transfers: allowed" else "Background transfers: not allowed") {
                 try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e: Exception) { }
             }, lp(top = 8))
+            addView(actionRow("bell", "Permission setup", "See what is allowed and why Move It asks.") { OnboardingUi.showPermissionSetup(this@MainActivity) }, lp(top = 8))
             addView(actionRow("shield", "App permissions", "") { try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (e: Exception) { } }, lp(top = 8))
             addView(actionRow("info", "Connection log", "Why receiving did not start, in plain lines.") {
                 ChatSheet.Builder(this@MainActivity).setTitle("Connection log")
@@ -1320,14 +1323,14 @@ class MainActivity : Activity() {
         if (wide && settingsSel < 0) settingsSel = 0
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        val index = ArrayList<Triple<Int, String, String>>()   // category, setting title, all its words
+        val index = ArrayList<SettingsSearch.Entry>()   // Phase 2: one entry per real row on the screen (category, title, all its words)
         for ((cat, card) in cards) {
             val group = card as? LinearLayout ?: continue
             group.background = box(Theme.card, 12)
             for (k in 0 until group.childCount) {
                 val child = group.getChildAt(k)
                 val texts = textsIn(child)
-                if (texts.isNotEmpty()) index.add(Triple(cat, texts[0].text.toString(), texts.joinToString(" ") { it.text.toString() }))
+                if (texts.isNotEmpty()) index.add(SettingsSearch.Entry(cat, texts[0].text.toString(), texts.joinToString(" ") { it.text.toString() }))
                       val row = child as? LinearLayout ?: continue
                 val isSwitch = row.childCount == 2 && row.getChildAt(1) is WinSwitch
                 val isAction = row.childCount == 3 && row.getChildAt(0) is GlyphIcon
@@ -1343,9 +1346,15 @@ class MainActivity : Activity() {
                 results.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
                 results.removeAllViews()
                 if (q.isEmpty()) return
-                val hits = index.filter { it.third.contains(q, true) || names[it.first].contains(q, true) }
-                if (hits.isEmpty()) results.addView(label("No setting matches. Try another word.", 13f, Theme.grey))
-                for (h in hits) results.addView(actionRow(icons[h.first], h.second, names[h.first]) { settingsSel = h.first; showSettings() }, lp(bottom = 8))
+                val hits = SettingsSearch.rank(q, index, names)
+                if (hits.isEmpty()) {
+                    results.addView(label("No setting matches \u201C$q\u201D.", 14f, Theme.ink, true), lp(bottom = 4))
+                    results.addView(label("Try one key word. Tap one to search for it:", 13f, Theme.grey), lp(bottom = 8))
+                    for (w in SettingsSearch.SUGGESTIONS) results.addView(ghostButton(w) { search.setText(w); search.setSelection(w.length) }, lp(bottom = 6))
+                } else {
+                    results.addView(label(if (hits.size == 1) "1 setting" else "${hits.size} settings", 12f, Theme.grey), lp(bottom = 8))
+                }
+                for (h in hits) results.addView(actionRow(icons[h.entry.category], h.entry.title, names[h.entry.category]) { settingsSel = h.entry.category; showSettings() }, lp(bottom = 8))
             }
             override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
             override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
@@ -1641,7 +1650,7 @@ class MainActivity : Activity() {
 
     override fun onStart() { super.onStart() }
     override fun onStop() { super.onStop() }
-    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); startPresence(); SendDiscoverUi.current?.resume(); ui.postDelayed({ if (!running && !isFinishing) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
+    override fun onResume() { super.onResume(); refreshDevState(); startNearby(); startFindResponder(); startPresence(); SendDiscoverUi.current?.resume(); OnboardingUi.onResume(); ui.postDelayed({ if (!running && !isFinishing && !OnboardingUi.holdsPrompts()) askNotifOnce() }, 1000); ui.postDelayed({ if (!running && !isFinishing && !OnboardingUi.holdsPrompts() && OnboardingUi.batteryAskAllowed(this)) askBatteryOnce() }, 12000); try { qrView?.resume() } catch (e: Throwable) { }; redrawIfThemeChanged(); if (!cable && !running) setMode(false); if (::p2p.isInitialized) p2p.refreshPerms(); try { backup.onResume() } catch (e: Exception) { } }
     override fun onPause() { nearOn = false; findOn = false; P2pPresence.stop(); SendDiscoverUi.current?.pause(); try { qrView?.pause() } catch (e: Throwable) { }; super.onPause() }   // refreshes the Wi-Fi line when the user comes back from Settings
 
     // HOTSPOT BY THE APP: Android lets an app start a private "local-only" hotspot (no internet, nothing to switch on by hand).
@@ -1678,7 +1687,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() { SendSelectUi.current = null; cancelPair(); SendPairUi.current = null; SendDiscoverUi.current?.pause(); SendDiscoverUi.current = null; try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
+    override fun onDestroy() { OnboardingUi.onDestroy(this); SendSelectUi.current = null; cancelPair(); SendPairUi.current = null; SendDiscoverUi.current?.pause(); SendDiscoverUi.current = null; try { BackupRun.detach() } catch (e: Exception) { }; try { P2pDirect.leave(this) } catch (e: Exception) { }; try { hotRes?.close() } catch (e: Exception) { }; if (::p2p.isInitialized) p2p.stopAll(); try { shareLink.stopAll() } catch (e: Exception) { }; super.onDestroy() }
 
     private fun showHotspotHelp() {
         ChatSheet.Builder(this).setTitle("Use this phone's hotspot")
@@ -2163,11 +2172,16 @@ class MainActivity : Activity() {
 
     @Deprecated("legacy permission callback")
     override fun onRequestPermissionsResult(rq: Int, perms: Array<out String>, res: IntArray) {
+        OnboardingUi.noteResult(this, perms, res)   // Phase 5: one record of what was refused, whichever screen asked
+        if (OnboardingUi.onResult(rq)) return   // Phase 4: the setup screen re-reads the real permission state
         if (rq == 9) {
             if (res.isNotEmpty() && res[0] == PackageManager.PERMISSION_GRANTED) startQrScan()
             else {
                 say("Camera permission is off. Allow Camera for Move It in the phone's Settings, or type the address and code.", 0x55EF4444)
                 if (qrCallback != null) android.widget.Toast.makeText(this, "Camera permission is off. Type the address instead.", android.widget.Toast.LENGTH_LONG).show()
+                // Android no longer shows its question after a refusal it will not repeat: the only way back is the phone's settings, so offer it
+                if (!shouldShowRequestPermissionRationale(Manifest.permission.CAMERA))
+                    showSheet("Camera is off", "To scan a QR code, allow Camera for Move It in the phone's settings. You can also type the code shown on the other device.", listOf(Triple("Open settings", true, { OnboardingUi.openAppSettings(this) }), Triple("Type the code", false, { })))
             }
             return
         }
@@ -2511,6 +2525,7 @@ class MainActivity : Activity() {
 
     @Deprecated("legacy back handling")
     override fun onBackPressed() {
+        if (OnboardingUi.onBack()) return
         if (qrLayer != null) { closeQr(); return }
         if (overlayScreen.visibility != View.VISIBLE) {
             if (p2pV?.visibility == View.VISIBLE) { p2p.back(); return }

@@ -10,30 +10,50 @@ namespace MoveIt;
 //   "Send to > Move It"    all paths in one start -> the question "which device?" (QueueShared)
 //   "Share with MOVE IT"   the right-click entry (installer.iss): --share and ONE path, one start per selected item -> the sharing panel (QueueShare)
 //   "Organize this folder" (Phase 10) --organize and ONE folder -> the Folder Organizer with that folder already chosen (QueueOrganize). Nothing is moved until the person previews and presses "Sort now".
+//   "Sync Selected Folders" (Upgrade Phase 3) --sync [--synccount N | --synctoolong] and the folders -> the Sync Setup page (QueueSync, SyncGroupUi.cs). Nothing syncs until the person reviews and confirms.
 //   Windows Share (Store edition, ShareTargetIntake.cs): the shared files arrive as paths; they are treated exactly like "Send to > Move It".
 // If Move It already runs, the new process hands the paths to it over a pipe that only this Windows user can open. Nothing is sent by itself.
 static class ShellShare
 {
     public const string ShareSwitch = "--share";
     public const string WakeSwitch = "--wake";   // a second start without files: "bring your window forward" (it may be hidden in the tray, where no window can be found by title)
+    public const string SyncSwitch = "--sync";            // "Sync Selected Folders": the selected folders, opens the Sync Setup page
+    public const string SyncCountSwitch = "--synccount";   // followed by how many items Explorer selected, so a lost or invalid item is noticed instead of silently ignored
+    public const string SyncTooLongSwitch = "--synctoolong";   // the selection did not fit on a command line: the setup page opens empty and asks the person to add the folders
     public const string OrganizeSwitch = "--organize";   // "Organize this folder": one folder, opens the Folder Organizer on it
     public static string[] Injected = Array.Empty<string>();   // paths that did not come on the command line (Windows Share, Store edition)
     public const string LocalSwitch = "--local", GlobalSwitch = "--global";   // "Share with MOVE IT > Locally / Globally": which link to make straight away
-    public static string Mode(string[] args) => args.Contains(OrganizeSwitch) ? "organize" : args.Contains(GlobalSwitch) ? "global" : args.Contains(LocalSwitch) ? "local" : "";
+    public static string Mode(string[] args) => args.Contains(OrganizeSwitch) ? "organize" : args.Contains(SyncSwitch) ? "sync" : args.Contains(GlobalSwitch) ? "global" : args.Contains(LocalSwitch) ? "local" : "";
     static string PipeName => "MoveIt.Share." + Process.GetCurrentProcess().SessionId;
 
     // what arrived before the window existed (several items right-clicked while Move It was closed)
     static readonly object gate = new();
-    static readonly List<(string[] Paths, bool Share, string Mode)> early = new();
+    static readonly List<(string[] Paths, bool Share, string Mode, int Declared)> early = new();
     static MainWindow? window;
     static bool earlyWake;   // a wake that arrived before the window existed
 
-    public static string[] Paths(string[] args) =>
+    // 0 = Explorer did not say how many (one start per item), -1 = too many to pass, N = N items were selected
+    public static int SyncDeclared(string[] args)
+    {
+        if (args.Contains(SyncTooLongSwitch)) return -1;
+        int i = Array.IndexOf(args, SyncCountSwitch);
+        return i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out var n) && n > 0 && n < 100000 ? n : 0;
+    }
+
+    public static string[] Paths(string[] args) =
         args.Skip(1).Where(a => Path.IsPathFullyQualified(a) && !a.StartsWith(@"\\.\") && (File.Exists(a) || Directory.Exists(a))).ToArray();
 
     // true when the running Move It got the message (it then brings its own window forward)
-    public static bool Forward(string[] paths, bool share, string mode = "") =>
-        Send(mode == "organize" ? paths.Prepend(OrganizeSwitch).ToArray() : share ? paths.Prepend(mode == "global" ? GlobalSwitch : mode == "local" ? LocalSwitch : ShareSwitch).Prepend(ShareSwitch).ToArray() : paths, 20000);   // many selected items queue here one after the other
+    public static bool Forward(string[] paths, bool share, string mode = "", int declared = 0) =>
+        Send(mode == "sync" ? SyncMessage(paths, declared) : mode == "organize" ? paths.Prepend(OrganizeSwitch).ToArray() : share ? paths.Prepend(mode == "global" ? GlobalSwitch : mode == "local" ? LocalSwitch : ShareSwitch).Prepend(ShareSwitch).ToArray() : paths, 20000);   // many selected items queue here one after the other
+
+    static string[] SyncMessage(string[] paths, int declared)
+    {
+        var m = new List<string> { SyncSwitch };
+        if (declared < 0) m.Add(SyncTooLongSwitch); else if (declared > 0) { m.Add(SyncCountSwitch); m.Add(declared.ToString()); }
+        m.AddRange(paths);
+        return m.ToArray();
+    }
 
     // a plain second start: ask the running Move It to show its window (also when it sits in the tray)
     public static bool Wake() => Send(new[] { WakeSwitch }, 5000);
@@ -62,6 +82,12 @@ static class ShellShare
                 using var limit = new CancellationTokenSource(5000);
                 var got = await JsonSerializer.DeserializeAsync(p, AppJson.Default.StringArray, limit.Token) ?? Array.Empty<string>();
                 if (got.Contains(WakeSwitch)) { ShowRunning(); continue; }
+                if (got.Contains(SyncSwitch))   // existing folders only: files in the selection are counted as left out by the setup page
+                {
+                    var dirs = Paths(got.Prepend("").ToArray()).Where(Directory.Exists).ToArray();
+                    Deliver(dirs, false, "sync", SyncDeclared(got));
+                    continue;
+                }
                 if (got.Contains(OrganizeSwitch))   // one existing folder only: anything else is ignored
                 {
                     var one = Paths(got.Prepend("").ToArray()).Where(Directory.Exists).Take(1).ToArray();
@@ -70,7 +96,7 @@ static class ShellShare
                 }
                 bool share = got.Contains(ShareSwitch);
                 var paths = Paths(got.Prepend("").ToArray());
-                if (paths.Length > 0 || share) Deliver(paths, share, Mode(got));
+                if (paths.Length > 0 || share) Deliver(paths, share, Mode(got), 0);
             }
             catch { await Task.Delay(500); }
         }
@@ -86,12 +112,12 @@ static class ShellShare
         }
     }
 
-    static void Deliver(string[] paths, bool share, string mode)
+    static void Deliver(string[] paths, bool share, string mode, int declared)
     {
         lock (gate)
         {
-            if (window == null) early.Add((paths, share, mode));
-            else Post(window, paths, share, mode);
+            if (window == null) early.Add((paths, share, mode, declared));
+            else Post(window, paths, share, mode, declared);
         }
     }
 
@@ -101,13 +127,13 @@ static class ShellShare
         {
             window = w;
             if (earlyWake) { earlyWake = false; w.DispatcherQueue.TryEnqueue(() => w.WakeUp()); }
-            foreach (var (paths, share, mode) in early) Post(w, paths, share, mode);
+            foreach (var (paths, share, mode, declared) in early) Post(w, paths, share, mode, declared);
             early.Clear();
         }
     }
 
-    static void Post(MainWindow w, string[] paths, bool share, string mode) =>
-        w.DispatcherQueue.TryEnqueue(() => { if (mode == "organize") w.QueueOrganize(paths); else if (share) w.QueueShare(paths, mode); else w.QueueShared(paths); });
+    static void Post(MainWindow w, string[] paths, bool share, string mode, int declared) =>
+        w.DispatcherQueue.TryEnqueue(() => { if (mode == "sync") w.QueueSync(paths, declared); else if (mode == "organize") w.QueueOrganize(paths); else if (share) w.QueueShare(paths, mode); else w.QueueShared(paths); });
 }
 
 public sealed partial class MainWindow

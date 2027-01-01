@@ -13,10 +13,11 @@ def read(p):
 
 class ShellMenu(unittest.TestCase):
     def test_manifest_and_dll_use_the_same_id(self):
-        dll = re.search(r'uuid\("([0-9A-F-]{36})"\)', read("shellext/MoveItMenu.cpp")).group(1)
+        dlls = re.findall(r'uuid\("([0-9A-F-]{36})"\)', read("shellext/MoveItMenu.cpp"))
+        self.assertEqual(len(dlls), 2)   # the "Share with MOVE IT" cascade and the top-level "Sync Selected Folders with MOVE IT"
         manifest = read("store/Package.appxmanifest.template")
         ids = re.findall(r'(?:Clsid|Class Id)="([0-9A-F-]{36})"', manifest)
-        self.assertEqual(ids, [dll] * 3)
+        self.assertEqual(sorted(ids), sorted([dlls[0]] * 3 + [dlls[1]] * 2))   # two COM classes, three share verbs, two sync entries (class + Directory verb)
         xml.dom.minidom.parseString(manifest)
 
     def test_ci_builds_the_dll_first(self):
@@ -32,9 +33,9 @@ class ShellMenu(unittest.TestCase):
         self.assertEqual(re.findall(r"<uap:DataFormat>(\w+)</uap:DataFormat>", m), ["StorageItems"])   # files and folders only: no text, no bitmaps
         self.assertNotIn("Registry", m)
 
-    def test_phase10_dll_offers_four_commands_and_organize_only_for_one_folder(self):
+    def test_phase10_dll_offers_its_commands_and_organize_only_for_one_folder(self):
         c = read("shellext/MoveItMenu.cpp")
-        for title in ("Locally (same Wi-Fi)", "Globally (anywhere)", "Send to a device (laptop or phone)", "Organize this folder"):
+        for title in ("Locally (same Wi-Fi)", "Globally (anywhere)", "Send to a device (laptop or phone)", "Organize this folder", "Sync Selected Folders with MOVE IT"):
             self.assertIn(title, c)
         self.assertIn("static const ULONG Count = 4;", c)
         self.assertIn("ECS_HIDDEN", c)

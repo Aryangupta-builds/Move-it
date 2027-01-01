@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     long nbStarted;
     IReadOnlyList<string>? nearbyPaths;   // a selection that came with the person (Explorer panel); null = files are chosen on the next page
     PhoneFound? phoneTarget;              // the phone picked here: the PC to Phone page offers it first
+    TextBlock nbSel = null!; Border nbSelChip = null!;   // "what is being sent" chip above the device list
 
     void BuildNearbyPage()
     {
@@ -25,7 +26,14 @@ public sealed partial class MainWindow
         var right = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
         nbRadar = new DeviceRadar { ActionVerb = "Send to " };
         nbRadar.DeviceChosen += key => { var d = SessionManager.Shared.Devices.Devices.FirstOrDefault(x => NbKey(x) == key); if (d != null) NearbyPick(d); };
-        nbTitle = ATb("", "MiTitle", 1, true); right.Children.Add(nbTitle);
+        right.Children.Add(ATb("Choose a device", "MiTitle", 1, true));
+        nbSel = new TextBlock { Style = Sty("MiCaption"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var nbSelRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        nbSelRow.Children.Add(new FontIcon { Glyph = "\uE8A5", FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+        nbSelRow.Children.Add(nbSel);
+        nbSelChip = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 6, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128)), Child = nbSelRow };
+        right.Children.Add(nbSelChip);
+        nbTitle = ATb("", "MiSubhead", 1, true); right.Children.Add(nbTitle);   // the live status: searching, N devices found
         right.Children.Add(ATb("Laptop: open Move It and tap Receive, then Pairing code. Phone or tablet: open Move It and tap PC to Phone. Point at a circle to see the full name, click it to send.", "MiCaption", 0.85, true));
         right.Children.Add(ATb("While this page is open, laptops on their Receive screen can see that this laptop is searching (its name only).", "MiCaption", 0.85, true));
         nbNote = ATb("", "MiCaption", 1, true); nbNote.Visibility = Visibility.Collapsed; right.Children.Add(nbNote);
@@ -71,6 +79,7 @@ public sealed partial class MainWindow
     void StartNearby()
     {
         StopNearby();
+        NearbyShowSelection();
         var registry = SessionManager.Shared.Devices;
         registry.Clear();
         nbNote.Visibility = Visibility.Collapsed;
@@ -88,6 +97,17 @@ public sealed partial class MainWindow
         nbTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         nbTimer.Tick -= NearbyTick; nbTimer.Tick += NearbyTick; nbTimer.Start();
         RenderNearby();
+    }
+
+    // the files that go with the person to the device search: how many and how big (sizes come from the counting that ran on the Send Files page; nothing is estimated)
+    void NearbyShowSelection()
+    {
+        var paths = nearbyPaths;
+        if (paths == null || paths.Count == 0) { nbSelChip.Visibility = Visibility.Collapsed; return; }
+        long total = 0; int files = 0; bool pending = false;
+        foreach (var p in paths) { if (lsInfo.TryGetValue(p, out var i)) { total += i.Size; files += i.Count; } else pending = true; }
+        nbSel.Text = $"Sending {paths.Count:N0} item{(paths.Count == 1 ? "" : "s")}, {files:N0} file{(files == 1 ? "" : "s")}, {Fmt(total)}" + (pending ? " …" : "");
+        nbSelChip.Visibility = Visibility.Visible;
     }
 
     void StopNearby()

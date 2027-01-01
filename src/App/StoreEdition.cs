@@ -17,6 +17,7 @@ public enum StoreFeature
     AndroidApp,       // getting the phone app onto a phone: served from this laptop by a one-time link in both editions; the phone downloads and installs it itself (AndroidApp.cs)
     ExplorerShare,    // File Explorer right-click "Share with MOVE IT > Locally / Globally". Direct: installer (registry). Store: manifest + shellext/MoveItMenu.dll (Phase 10)
     ExplorerSend,     // "Send to > Move It" (files to a laptop or phone). Direct: Send to shortcut. Store: Windows Share target + "Send to a device" in the right-click menu; no real Send to shortcut (Phase 10)
+    ExplorerSyncFolders, // File Explorer right-click on two or more folders > "Sync Selected Folders": opens the Sync Setup page; nothing syncs until the person confirms (Upgrade Phase 3)
     ExplorerOrganize, // File Explorer right-click "Organize this folder": opens the Folder Organizer on that folder, nothing moves until the person previews and presses Sort now (Phase 10)
     GlobalLink,       // "Share globally" (needs the cloudflared program inside the app; Phase 13: GlobalLinkSupport checks it is there and is the pinned file before it is ever started)
     StoreSelfUpdate,  // Phase 14: Move It's own update. Store edition: asks the Microsoft Store (StoreContext), tells the person once, installs only after a button press. Direct build: GitHubUpdater does this job
@@ -58,6 +59,7 @@ public static class StoreEdition
         [StoreFeature.ExplorerShare] = (FeatureState.Full,            FeatureState.Full),      // Phase 10: Store menu is declared in the manifest, no registry write
         [StoreFeature.ExplorerSend]  = (FeatureState.Full,            FeatureState.Partial),   // Store: Share target + menu entry, but no "Send to" submenu item (a packaged app cannot add the shortcut)
         [StoreFeature.ExplorerOrganize] = (FeatureState.Full,         FeatureState.Full),
+        [StoreFeature.ExplorerSyncFolders] = (FeatureState.Full,      FeatureState.Full),   // Upgrade Phase 3: Store = manifest menu command (whole selection in one start); direct = registry verb, one start per folder, merged by the running app
         [StoreFeature.GlobalLink]    = (FeatureState.Full,            FeatureState.Full),
         [StoreFeature.StoreSelfUpdate] = (FeatureState.Full,          FeatureState.Full),   // Phase 14 (StoreSelfUpdate.cs). In the direct build the code answers "Unsupported" and the GitHub updater is used
         [StoreFeature.GitHubUpdater] = (FeatureState.Full,            FeatureState.NotSupported),

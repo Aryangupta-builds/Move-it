@@ -78,13 +78,8 @@ public sealed partial class MainWindow
             {
                 string name = string.IsNullOrEmpty(firstName) ? "" : Uri.UnescapeDataString(firstName);
                 string from = rxAnywhere ? $"Someone on the internet ({who})" : who;
-                var panel = new StackPanel { Spacing = 8 };
-                panel.Children.Add(new TextBlock { Text = $"{from} wants to send {(count > 0 ? count + " file(s)" : "files")}, {Fmt(total)}, to this laptop.", TextWrapping = TextWrapping.Wrap });
-                if (name != "") panel.Children.Add(new TextBlock { Text = "First file: " + name, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
-                panel.Children.Add(new TextBlock { Text = "Nothing is saved until you accept. Only accept it if you expect it.", TextWrapping = TextWrapping.Wrap, Opacity = 0.75 });
                 bool? windows = WebShare.SenderIsWindows;
-                panel.HorizontalAlignment = HorizontalAlignment.Center;
-                tcs.TrySetResult(await DevicePrompt(windows, "Accept these files?", "", panel));
+                tcs.TrySetResult(await ReceivePrompt(windows, from, count, total, name, "Nothing is saved until you accept. Only accept it if you expect it.", null));
             }
             catch { tcs.TrySetResult(false); }
             finally { pairDialogOpen = false; }

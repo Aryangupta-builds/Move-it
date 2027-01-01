@@ -117,6 +117,7 @@ public sealed partial class MainWindow
     // total line + the grey line of every folder row
     void ShareRefreshInfo()
     {
+        if (current == SendPickPage) { SendFilesRefresh(); return; }   // the premium Send Files page draws its own summary (SendFilesUi.cs)
         if (lsSummaryText == null) return;
         long total = 0; int files = 0; bool pending = false;
         var shown = current == ExplorerPage ? exPaths : current == SendPickPage ? spPaths : lsPicked;

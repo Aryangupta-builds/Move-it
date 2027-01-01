@@ -47,6 +47,7 @@ public sealed partial class MainWindow
             new UtilItem("\uE777", "Restore a backup", "Bring files back from a backup.", "restore recover backup", BackupRestore_Click),
             new UtilItem("\uE895", "Folder Sync", "Keep two folders the same.", "sync", Sync_Click),
             new UtilItem("\uE9D9", "Folder Sync dashboard", "Run or pause saved pairs, see history.", "sync pairs history", SyncDash_Click),
+            new UtilItem("\uE895", "Sync groups (several folders)", "Keep several folders in step. Also from File Explorer.", "sync group folders explorer conflicts", SyncGroups_Click),
             new UtilItem("\uE968", "Folder Sync with the other laptop", "Sync over the Move It connection.", "sync remote", SyncRemote_Click),
             new UtilItem("\uE73E", "Allow Folder Sync on this laptop", "Let the other laptop sync one folder.", "sync allow", AllowSync_Click),
         }),

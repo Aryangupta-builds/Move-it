@@ -71,6 +71,8 @@ Type: files; Name: "{autodesktop}\MOVE IT.lnk"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+; the right-click helper (built by tools\build_shellext.ps1). Optional: without it the plain registry verb below is used. restartreplace: Explorer keeps the DLL loaded, so an update is finished after a restart instead of failing.
+Source: "..\shellext\bin\MoveItMenu.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist restartreplace uninsrestartdelete
 
 [Icons]
 Name: "{autoprograms}\Move It"; Filename: "{app}\MoveIt.exe"; Tasks: startmenu
@@ -102,6 +104,16 @@ Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize"; ValueType
 Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\MoveIt.exe,0"
 Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"
 Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.Organize\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --organize ""%1"""
+; With MoveItMenu.dll installed, Explorer asks it (ExplorerCommandHandler) and the entry is shown ONLY when two or more folders are selected, with the whole selection in one start. Without the DLL, the plain verb below is used (it cannot count, so it also shows for one folder).
+Root: HKA; Subkey: "Software\Classes\CLSID\{{9D4E2B7C-1A6F-4C3D-8E52-3B7A9F0C6D28}\InProcServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\MoveItMenu.dll"; Flags: uninsdeletekey; Check: ShellDllPresent
+Root: HKA; Subkey: "Software\Classes\CLSID\{{9D4E2B7C-1A6F-4C3D-8E52-3B7A9F0C6D28}\InProcServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Check: ShellDllPresent
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.SyncFolders"; ValueType: string; ValueName: "ExplorerCommandHandler"; ValueData: "{{9D4E2B7C-1A6F-4C3D-8E52-3B7A9F0C6D28}"; Check: ShellDllPresent
+; select two or more folders, right-click > "Sync selected folders with MOVE IT" (Upgrade Phase 3): opens the Sync Setup page with the folders listed. Nothing syncs until the person chooses the direction and confirms.
+; Explorer starts one MoveIt.exe per selected folder (MultiSelectModel Player); the running Move It waits until they stop arriving and shows ONE setup page. The page lists every folder it received and has an Add folder button. Uninstall removes it.
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.SyncFolders"; ValueType: string; ValueName: "MUIVerb"; ValueData: "Sync selected folders with MOVE IT"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.SyncFolders"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\MoveIt.exe,0"
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.SyncFolders"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"
+Root: HKA; Subkey: "Software\Classes\Directory\shell\MoveIt.SyncFolders\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MoveIt.exe"" --sync ""%1"""; Check: not ShellDllPresent
 
 [Run]
 ; keep TCP 50507 for Move It: Windows (Hyper-V / WSL) can otherwise reserve it. Does nothing if it is already taken.
@@ -127,6 +139,12 @@ Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""MoveIt""
 Filename: "netsh"; Parameters: "int ipv4 delete excludedportrange protocol=tcp startport=50507 numberofports=1 store=persistent"; Flags: runhidden; RunOnceId: "port"; Check: IsAdminInstallMode
 
 [Code]
+// true when the right-click helper DLL was installed (Files are installed before Registry entries are written)
+function ShellDllPresent: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\MoveItMenu.dll'));
+end;
+
 const
   AccentDark = $FF913E;    { #3E91FF - Inno Setup colours are BGR }
   AccentLight = $EB6325;   { #2563EB }

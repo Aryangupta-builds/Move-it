@@ -58,7 +58,7 @@ public partial class App : Application
             Say($"Move It stopped because of an error.\n\n{e.Exception?.GetType().Name}: {e.Message}\n\nDetails: {LogPath}");
         };
         // "Share with MOVE IT" starts one process per selected item: hand over before the XAML is loaded
-        if (Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch) || Environment.GetCommandLineArgs().Contains(ShellShare.OrganizeSwitch)) ClaimOrHandOff();
+        if (Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch) || Environment.GetCommandLineArgs().Contains(ShellShare.OrganizeSwitch) || Environment.GetCommandLineArgs().Contains(ShellShare.SyncSwitch)) ClaimOrHandOff();
         try { InitializeComponent(); Boot.Write("App.xaml loaded"); }
         catch (Exception ex) { Fail("App.xaml failed to load", ex); throw; }
     }
@@ -147,7 +147,7 @@ public partial class App : Application
         bool share = args.Contains(ShellShare.ShareSwitch);
         // The running Move It takes the files and brings its own window forward (also from the tray). It is asked over the pipe, not by looking for
         // a window titled "MoveIt": a window hidden in the tray, or one that is still being built, is not found that way.
-        bool reached = paths.Length > 0 || share ? ShellShare.Forward(paths, share, ShellShare.Mode(args)) : ShellShare.Wake();
+        bool reached = paths.Length > 0 || share || args.Contains(ShellShare.SyncSwitch) ? ShellShare.Forward(paths, share, ShellShare.Mode(args), ShellShare.SyncDeclared(args)) : ShellShare.Wake();
         if (reached) { if (ShareTargetIntake.Skipped > 0) Say(ShareTargetIntake.Skipped + " shared item(s) are not files or folders on this PC (for example cloud-only items), so Move It cannot send them.", 0x40); Environment.Exit(0); return; }
         // a copy is running but does not answer: before this fix the start ended here without a word, which looks like "the exe does nothing"
         Say("Move It is already running, but it did not answer (it may be stuck, or it is still starting).\n\nOpen Task Manager > Details, end every MoveIt.exe, then start Move It again.", 0x40);
@@ -168,6 +168,7 @@ public partial class App : Application
             var shared = ShellShare.Paths(Environment.GetCommandLineArgs()).Concat(ShellShare.Injected).ToArray();   // files chosen in File Explorer
             bool shareLink = Environment.GetCommandLineArgs().Contains(ShellShare.ShareSwitch);
             bool organize = ShellShare.Mode(Environment.GetCommandLineArgs()) == "organize";
+            bool syncFolders = ShellShare.Mode(Environment.GetCommandLineArgs()) == "sync";
             Boot.Write("Toasts.Init");
             Toasts.Init();
             Boot.Write("creating the main window");
@@ -177,13 +178,14 @@ public partial class App : Application
             {
                 Boot.Write("window shown");
                 if (shareLink) w.QueueShare(shared, ShellShare.Mode(Environment.GetCommandLineArgs()));
+                else if (syncFolders) w.QueueSync(shared.Where(Directory.Exists).ToArray(), ShellShare.SyncDeclared(Environment.GetCommandLineArgs()));
                 else if (organize) w.QueueOrganize(shared);
                 else if (shared.Length > 0) w.QueueShared(shared);
                 if (ShareTargetIntake.Skipped > 0) w.TellShareSkipped(ShareTargetIntake.Skipped);
                 ShellShare.Attach(w);
             }
             // folders set to "sort in the background" start watching again. Done after the window is up and off the UI thread (a folder on a sleeping disk or a lost network drive must not delay the first screen)
-            _ = Task.Run(() => { try { FolderAuto.StartAll(); } catch { } });
+            _ = Task.Run(() => { try { FolderAuto.StartAll(); } catch { } try { SyncGroupRunner.StartAll(); } catch { } });
         }
         catch (Exception ex)
         {

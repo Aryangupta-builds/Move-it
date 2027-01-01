@@ -21,6 +21,7 @@ public static partial class SelfTest
         }
         await Run("Store edition gating and updater publisher rules", () => { var d = Path.Combine(Path.GetTempPath(), "moveit-st-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); try { StoreAndSignerCheck(d); } finally { try { Directory.Delete(d, true); } catch { } } return Task.CompletedTask; });
         await Run("MIP4 keys, round trip, wrong code and tampering", () => Mip4Check(ct));
+        await Run("Folder Sync groups: baseline, deletion approval, conflicts, one-way, unplugged folder", () => SyncGroupCheck(ct));
         await Run("Web upload encryption, wrong code and tampering", () => WebEncCheck(ct));
         await Run("LinkShare token and Range edge cases", () => LinkRanges(ct));
         await Run("LinkShare password lockout", () => LinkLockout(ct));

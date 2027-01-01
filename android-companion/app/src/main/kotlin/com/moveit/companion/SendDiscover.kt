@@ -154,7 +154,17 @@ class SendDiscoverUi(private val a: MainActivity, private val host: LinearLayout
 
         val n = SendSelection.items.size
         r.addView(a.label("Choose a device", 28f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp(top = 8))
-        r.addView(a.label((if (n == 1) "1 file" else "$n files") + "  •  " + a.fmtBytes(SendSelection.totalBytes()) + ". Open MOVE IT on the other device, on the same Wi-Fi.", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4, bottom = 20))
+        r.addView(a.label("Open MOVE IT on the other device, on the same Wi-Fi.", 14f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 4, bottom = 12))
+        // what goes along: count and total size of the chosen files (the same numbers as the file screen)
+        val chip = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(14), a.dp(8), a.dp(16), a.dp(8))
+            background = GradientDrawable().apply { cornerRadius = a.dp(20).toFloat(); setColor(Theme.field) }
+            contentDescription = "Sending " + (if (n == 1) "1 file" else "$n files") + ", " + a.fmtBytes(SendSelection.totalBytes())
+        }
+        chip.addView(GlyphIcon(a, "file").apply { tint = Theme.acc }, LinearLayout.LayoutParams(a.dp(18), a.dp(18)).also { it.marginEnd = a.dp(8) })
+        chip.addView(a.label("Sending " + (if (n == 1) "1 file" else "$n files") + "  \u2022  " + a.fmtBytes(SendSelection.totalBytes()), 13f, Theme.ink, true))
+        r.addView(chip, a.lp(w = -2, bottom = 20).also { it.gravity = Gravity.CENTER_HORIZONTAL })
 
         r.addView(buildRadarCard(), a.lp(bottom = 8))
         r.addView(buildListColumn(), a.lp(bottom = 4))

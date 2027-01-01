@@ -152,12 +152,14 @@ class SendSelectUi(
         val r = root ?: return
         r.removeAllViews()
         val items = SendSelection.items
-        r.addView(a.label(if (items.isEmpty()) "Choose what to send. You pick the device in the next step." else "These stay selected while you choose the device.", 14f, Theme.grey), a.lp(top = 4, bottom = 16))
+        r.addView(a.label(if (items.isEmpty()) "Choose what to send, then pick the device that receives it." else "These stay selected while you choose the device.", 14f, Theme.grey), a.lp(top = 4, bottom = 16))
         if (items.isEmpty()) drawEmpty(r) else drawSelected(r)
         val hint = a.label("", 13f, Theme.warn).apply { visibility = View.GONE }
         hintV = hint
         r.addView(hint, a.lp(top = 8))
-        r.addView(a.primaryButton(if (items.isEmpty()) "Continue" else "Continue with " + plural(items.size, "file", "files")) {
+        // the one action: it hands the list to the device search. With files chosen it also says how much goes along.
+        val go = if (items.isEmpty()) "Choose device" else "Choose device  \u2022  " + plural(items.size, "file", "files") + ", " + a.fmtBytes(SendSelection.totalBytes())
+        r.addView(a.primaryButton(go) {
             if (SendSelection.items.isEmpty()) say("Select at least one file or folder first.") else if (loading) say("Still reading the folder. Wait a moment.") else onContinue(ArrayList(SendSelection.items))
         }.apply { if (items.isEmpty()) alpha = 0.6f })
         if (items.isNotEmpty()) r.addView(a.ghostButton("Clear all") { SendSelection.clear(); draw() })
@@ -179,16 +181,38 @@ class SendSelectUi(
         h.text = t; h.setTextColor(if (ok) Theme.grey else Theme.warn); h.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE
     }
 
-    // nothing chosen yet: two big cards, like the Windows page
-    private fun drawEmpty(r: LinearLayout) {
-        val row = AdaptiveRow(a, 640, 24, if (a.tablet) 300 else 0, if (a.tablet) 200 else 0)
-        row.addView(a.winBigCard(a.tileIcon("file", Theme.TILE_BLUE), 56, "Select files", "Photos, videos, music, documents - one or many.") { addFiles() })
-        row.addView(a.winBigCard(a.tileIcon("folder", Theme.TILE_AMBER), 56, "Select folder", "A whole folder with everything inside it.") { addFolder() })
-        r.addView(row, a.lp(bottom = 8))
-        a.popIn(List(row.childCount) { row.getChildAt(it) })
+    /** the dashed drop area: a soft accent fill and a dashed accent outline */
+    private fun dashedBox(radiusDp: Int): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = a.dp(radiusDp).toFloat()
+        setColor((Theme.acc and 0x00FFFFFF) or 0x12000000)
+        setStroke(a.dp(2), (Theme.acc and 0x00FFFFFF) or 0x66000000, a.dp(8).toFloat(), a.dp(6).toFloat())
     }
 
-    // something chosen: left = summary + add buttons, right = the list (side by side on a wide screen, stacked on a phone)
+    // nothing chosen yet: one calm hero card with the two ways to choose (files, a folder)
+    private fun drawEmpty(r: LinearLayout) {
+        val hero = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(a.dp(22), a.dp(30), a.dp(22), a.dp(24))
+            background = dashedBox(Theme.R_BIG)
+            contentDescription = "Choose files or a folder to send"
+        }
+        val badge = FrameLayout(a).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor((Theme.acc and 0x00FFFFFF) or 0x2A000000) }
+            addView(GlyphIcon(a, "upload").apply { tint = Theme.acc }, FrameLayout.LayoutParams(a.dp(34), a.dp(34), Gravity.CENTER))
+        }
+        hero.addView(badge, a.lp(76, 76, bottom = 14).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        hero.addView(a.label("Pick what to send", 20f, Theme.ink, true).apply { gravity = Gravity.CENTER }, a.lp())
+        hero.addView(a.label("Photos, videos, music, documents, or a whole folder.", 13f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 6, bottom = 8))
+        val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        btns.addView(a.primaryButton("Select files") { addFiles() }, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
+        btns.addView(a.ghostButton("Select folder") { addFolder() }, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
+        hero.addView(btns, a.lp())
+        if (a.tablet) hero.addView(a.label("You can also drag files in from another app in split-screen.", 12f, Theme.grey).apply { gravity = Gravity.CENTER }, a.lp(top = 12))
+        r.addView(hero, a.lp(bottom = 8))
+        a.popIn(listOf<View>(hero))
+    }
+
+    // something chosen: the summary and the add buttons, then the list (side by side on a wide screen, stacked on a phone)
     private fun drawSelected(r: LinearLayout) {
         val items = SendSelection.items
         val folders = SendSelection.folders()
@@ -196,22 +220,22 @@ class SendSelectUi(
         val right = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
 
         val sum = a.section()
-        sum.addView(a.label(plural(items.size, "file", "files") + " selected", 20f, Theme.ink, true))
-        sum.addView(a.label(a.fmtBytes(SendSelection.totalBytes()) + " in total", 14f, Theme.grey), a.lp(top = 4))
+        sum.addView(a.label(plural(items.size, "file", "files"), 26f, Theme.ink, true))
+        sum.addView(a.label(a.fmtBytes(SendSelection.totalBytes()) + " in total", 14f, Theme.grey), a.lp(top = 2))
         if (folders.isNotEmpty()) sum.addView(a.label("including " + plural(folders.size, "folder", "folders"), 13f, Theme.grey), a.lp(top = 2))
         val add = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         add.addView(a.ghostButton("Add files") { addFiles() }, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginEnd = a.dp(6) })
         add.addView(a.ghostButton("Add folder") { addFolder() }, LinearLayout.LayoutParams(0, -2, 1f).also { it.marginStart = a.dp(6) })
-        sum.addView(add, a.lp(top = 4))
+        sum.addView(add, a.lp(top = 6))
         left.addView(sum, a.lp(bottom = 12))
 
         val list = a.section()
         list.addView(a.label("Selected", 15f, Theme.ink, true))
         for (f in folders) {
             val inside = items.filter { it.rel.isNotEmpty() && it.rel.substringBefore('/') == f }
-            list.addView(entry(a.tileIcon("folder", Theme.TILE_AMBER), f, plural(inside.size, "file", "files") + "  \u2022  " + a.fmtBytes(inside.sumOf { it.size }), "Remove folder $f") {
+            list.addView(entry(a.tileIcon("folder", Theme.TILE_AMBER), f, "Folder  \u2022  " + plural(inside.size, "file", "files") + "  \u2022  " + a.fmtBytes(inside.sumOf { it.size }), "Remove folder $f") {
                 SendSelection.removeFolder(f); draw()
-            }, a.lp(top = 12))
+            }, a.lp(top = 10))
         }
         val singles = items.filter { it.rel.isEmpty() }
         var shown = 0
@@ -220,7 +244,7 @@ class SendSelectUi(
             val kind = SendSelection.kindOf(item.name)
             list.addView(entry(fileTile(item, kind, shown < THUMBS), item.name, kind + "  \u2022  " + a.fmtBytes(item.size), "Remove " + item.name) {
                 SendSelection.items.remove(item); draw()
-            }, a.lp(top = 12))
+            }, a.lp(top = 10))
             shown++
         }
         if (singles.size > LIST_MAX) list.addView(a.label("Showing the first $LIST_MAX files. All " + singles.size + " will be sent.", 12f, Theme.grey), a.lp(top = 12))
@@ -231,18 +255,22 @@ class SendSelectUi(
         r.addView(two, a.lp(bottom = 4))
     }
 
-    /** one line: tile, name (middle cut), second line, remove button */
+    /** one rounded row: tile (thumbnail or type), name (middle cut), "Type, size", remove button (48 dp touch target) */
     private fun entry(tile: View, name: String, sub: String, removeDesc: String, remove: () -> Unit): View {
-        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(tile, LinearLayout.LayoutParams(a.dp(44), a.dp(44)).also { it.marginEnd = a.dp(12) })
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(10), a.dp(8), a.dp(2), a.dp(8))
+            background = GradientDrawable().apply { cornerRadius = a.dp(16).toFloat(); setColor(Theme.field) }
+        }
+        row.addView(tile, LinearLayout.LayoutParams(a.dp(48), a.dp(48)).also { it.marginEnd = a.dp(12) })
         val tx = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        tx.addView(a.label(name, 14f, Theme.ink).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE })
+        tx.addView(a.label(name, 14f, Theme.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE })
         tx.addView(a.label(sub, 12f, Theme.grey).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         row.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(FrameLayout(a).apply {
             contentDescription = removeDesc; isClickable = true; setOnClickListener { remove() }
             addView(GlyphIcon(a, "close").apply { tint = Theme.grey }, FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.CENTER))
-        }, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))   // touch target 48 dp
+        }, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
         return row
     }
 

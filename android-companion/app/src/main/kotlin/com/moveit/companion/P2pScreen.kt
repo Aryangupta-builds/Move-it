@@ -90,6 +90,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     private var fileSub: TextView? = null
     private var fileBar: ProgressBar? = null
     private var retryBtn: View? = null          // "Try again" after a failed send
+    private var rxCodeBig: TextView? = null    // Upgrade Phase 1: the big pairing code on the Receive screen (the real code of this receiver)
     private var codeLine: TextView? = null     // Phase B4: the 4-digit check code of a sending phone, big, while the other phone decides
     private var permBox: LinearLayout? = null
     private var permNeeds: List<Need> = emptyList()
@@ -612,12 +613,30 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
     }
 
     // ---------------- receive ----------------
+    /** Upgrade Phase 1: who this device is for the others (its name) and the pairing code, big. Only the real name and the real code of this receiver are shown. */
+    private fun receiveIdentityCard() {
+        val c = a.section()
+        val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(a.tileIcon("devices", Theme.TILE_BLUE), a.lp(48, 48, end = 12))
+        val names = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        names.addView(a.label(deviceName, 17f, Theme.ink, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        names.addView(a.label("Visible to nearby devices on this Wi-Fi", 12f, Theme.grey))
+        top.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        c.addView(top)
+        c.addView(a.label("PAIRING CODE", 11f, Theme.grey, true).apply { letterSpacing = 0.12f }, a.lp(top = 16))
+        val code = a.label("\u2014", 34f, Theme.acc, true).apply { letterSpacing = 0.18f; contentDescription = "Pairing code" }
+        rxCodeBig = code
+        c.addView(code, a.lp(top = 2))
+        host.addView(c, LinearLayout.LayoutParams(-1, -2).also { it.bottomMargin = a.dp(12) })
+    }
+
     private val showDirectOnReceive = false   // the Wi-Fi Direct card is not shown on the phone-to-phone receive screen any more (the phones are already connected); true brings it back
 
     fun showReceive(fromPc: Boolean) {
         stopReceiver(); cancel = AtomicBoolean(false); pcDone = null
         cancelDoneReturn(); standbyUi = false; rxFromPc = fromPc
         screen("Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
+        rxCodeBig = null; receiveIdentityCard()
         progressCard("devices", "phone", "From a phone or laptop to this ${a.deviceWord}")
         val ips = P2p.localIps()
         if (fromPc || !showDirectOnReceive) showRadar(ips)
@@ -679,7 +698,9 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
             onFinish = { r, res -> ui.post { try { if (g == gen) received(r, res) } catch (e: Throwable) { P2pDiag.add("receive: result screen failed: ${e.javaClass.simpleName} ${e.message}") } } },
             onRole = { _, role -> ui.post { if (g == gen) { closeRadar(); roleClash(role) } } },
             onState = { st, why -> if (st == P2pState.FAILED) ui.post { if (g == gen) { closeRadar(); status?.text = "Could not start receiving.\n" + (why ?: "unknown error"); setState("Failed", 3) } } })
-        status?.text = "Code: ${receiver.shareCode.take(3)} ${receiver.shareCode.drop(3)}\nType it on the sending device. This ${a.deviceWord} is visible as \"$deviceName\"."
+        rxCodeBig?.text = receiver.shareCode.take(3) + " " + receiver.shareCode.drop(3)
+        status?.text = if (rxCodeBig != null) "Type this code on the sending device. This ${a.deviceWord} is visible as \"$deviceName\"."
+                       else "Code: ${receiver.shareCode.take(3)} ${receiver.shareCode.drop(3)}\nType it on the sending device. This ${a.deviceWord} is visible as \"$deviceName\"."
         try {
             receiver.start(); rx = receiver
             a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -839,6 +860,7 @@ class P2pScreen(private val a: MainActivity, private val host: LinearLayout) {
         standbyUi = false; cancelDoneReturn(); pcDone = null
         val fromPc = rxFromPc
         screen("Ready to Receive") { stopReceiver(); if (fromPc) a.showHome() else showLinkType(true) }
+        rxCodeBig = null   // a sender is already here: no pairing code card
         progressCard("devices", "phone", "From a phone or laptop to this ${a.deviceWord}")
         host.addView(a.dangerButton("Stop receiving") { if (busy) back() else backTo() })
     }

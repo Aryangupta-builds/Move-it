@@ -256,6 +256,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { Write-Host "::warning::winget id not found: $id (exit $LASTEXITCODE)" } else { Write-Host "winget id ok: $id" }
           }
           exit 0
+      - name: Build the right-click helper DLL (shipped with the installer, optional at install time)
+        shell: pwsh
+        run: ./tools/build_shellext.ps1
       - name: Build the inner installer (Inno Setup, runs silently inside the custom window)
         shell: pwsh
         run: |

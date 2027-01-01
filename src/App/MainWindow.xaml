@@ -595,17 +595,18 @@
           <ScrollViewer VerticalScrollBarVisibility="Hidden" x:Name="RxWaitView" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="900" Spacing="20" Margin="16,8,16,28">
               <StackPanel Spacing="4">
+                <TextBlock Text="Receive Files" Style="{StaticResource MiCaption}" CharacterSpacing="140" HorizontalAlignment="Center" TextAlignment="Center"/>
                 <TextBlock x:Name="RxTitle" Text="Ready to receive" Style="{StaticResource MiTitle}" HorizontalAlignment="Center" TextAlignment="Center"/>
                 <TextBlock x:Name="RxName" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
                 <TextBlock x:Name="RxInstallHint" Text="Move It should be installed on your new laptop and on the other laptop." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
               </StackPanel>
-              <Border x:Name="CodeCard" Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="0,8" MaxWidth="420" HorizontalAlignment="Center">
+              <Border x:Name="CodeCard" Style="{StaticResource GlassCard}" Padding="28,20" MaxWidth="420" HorizontalAlignment="Center">
                 <StackPanel Spacing="14" HorizontalAlignment="Center">
                   <TextBlock Text="PAIRING CODE" Style="{StaticResource MiCaption}" CharacterSpacing="140" HorizontalAlignment="Center"/>
                   <Border Padding="0,6" Background="Transparent" BorderThickness="0" HorizontalAlignment="Center">
                     <TextBlock x:Name="CodeText" FontSize="46" FontWeight="Bold" FontFamily="Consolas" CharacterSpacing="320" HorizontalAlignment="Center" IsTextSelectionEnabled="True"/>
                   </Border>
-                  <TextBlock Text="Enter this code on the sending laptop" Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center"/>
+                  <TextBlock Text="On the sending laptop, choose Send, then enter this code." Style="{StaticResource MiCaption}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
                 </StackPanel>
               </Border>
               <!-- phone / tablet browser: no box, landscape. LEFT = QR code. RIGHT = what to do, link, status. -->
@@ -623,7 +624,7 @@
                   </Border>
                   <StackPanel Grid.Column="1" Spacing="18" VerticalAlignment="Center" MaxWidth="400">
                     <StackPanel Spacing="6">
-                      <TextBlock Text="Scan with your camera" Style="{StaticResource MiHeading}" FontSize="24" TextWrapping="Wrap"/>
+                      <TextBlock Text="Scan to send files here" Style="{StaticResource MiHeading}" FontSize="24" TextWrapping="Wrap"/>
                       <TextBlock Text="or with any QR code reader" Style="{StaticResource MiSubhead}" Opacity="0.8" TextWrapping="Wrap"/>
                       <TextBlock x:Name="RxPhoneHint" Text="Both devices must be on the same WiFi. No app needed." Style="{StaticResource MiCaption}" TextWrapping="Wrap"/>
                       <RadioButtons x:Name="RxWhere" SelectedIndex="0" MaxColumns="1" SelectionChanged="RxWhere_Changed"><x:String>Same Wi-Fi (fastest)</x:String><x:String>From anywhere</x:String></RadioButtons>
@@ -1124,6 +1125,7 @@
         <TextBlock Text="Folder Sync" Style="{StaticResource SettingPageTitle}"/>
         <local:ActionRow Glyph="&#xE73E;" Title="Allow Folder Sync on this laptop" Caption="Let the other laptop sync one folder." Click="AllowSync_Click"/>
         <local:ActionRow Glyph="&#xE9D9;" Title="Saved sync pairs" Caption="Run or pause pairs and see history." Click="SyncDash_Click"/>
+        <local:ActionRow Glyph="&#xE895;" Title="Sync groups (several folders)" Caption="Keep three or more folders in step. Review conflicts, pause or stop." Click="SyncGroups_Click"/>
       </StackPanel>
       <StackPanel x:Name="SecSystem" Spacing="8" Visibility="Collapsed">
         <TextBlock Text="Security &amp; System" Style="{StaticResource SettingPageTitle}"/>

@@ -26,6 +26,8 @@ namespace MoveIt;
 [JsonSerializable(typeof(AutoSwitchPrefs.Data), TypeInfoPropertyName = "AutoSwitchData")]
 [JsonSerializable(typeof(List<SyncPair>), TypeInfoPropertyName = "ListSyncPair")]
 [JsonSerializable(typeof(SyncState), TypeInfoPropertyName = "SyncStateInfo")]
+[JsonSerializable(typeof(List<SyncGroup>), TypeInfoPropertyName = "ListSyncGroup")]
+[JsonSerializable(typeof(SyncGroupState), TypeInfoPropertyName = "SyncGroupStateInfo")]
 [JsonSerializable(typeof(List<DriverHistoryEntry>), TypeInfoPropertyName = "ListDriverHistoryEntry")]
 [JsonSerializable(typeof(PendingTransfer), TypeInfoPropertyName = "PendingTransferInfo")]
 [JsonSerializable(typeof(List<ScheduledJob>), TypeInfoPropertyName = "ListScheduledJob")]

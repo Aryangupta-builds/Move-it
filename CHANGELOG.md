@@ -3,6 +3,52 @@
 All notable changes to Move It. The section for a version is used as the GitHub release notes
 (a release tag fails in CI if its `## x.y.z` section is missing or empty).
 
+## Unreleased: Folder Sync safety parity (Phase 7.4)
+
+- Safety: every Folder Sync route now writes files by the same rules: local two-folder pairs, sync groups, laptop-to-laptop sync, conflict resolution, deletion recovery and interrupted copies. A file is written only where nothing exists, or swapped in by the verified atomic replace that keeps the old version in `.moveit-sync-trash` and undoes itself if the replaced file was not the one that was checked. There is no plain overwrite left.
+- The receiver that answers the other laptop no longer has file logic of its own: it uses the same code as local sync (protected temporary file, verified replace, no-overwrite archive and trash, links refused). It refuses a write that does not say what it may replace, and a replaced or newly appeared file is reported per file instead of ending the connection.
+- A laptop that runs an older Move It (no `safe` answer) is still read from, but nothing is sent to it. Update Move It on both laptops.
+- Temporary and partial files are opened exclusively and checked on the open handle (links are opened as links, never followed), and their time is set through that handle. A link swapped in just before the final step is detected and undone.
+- Archive names use the complete GUID. Note: the archive folder name is now 48 characters long, so very deep paths have less room under the Windows 260-character limit.
+- Tests: source checks for all of the above, and a self-test block for the two-folder route. Not compiled or run on Windows or devices.
+
+## Unreleased: integration fixes (upgrade phase 5)
+
+- Windows: folders chosen with **Sync Selected Folders** are no longer lost when Move It is busy with a transfer or another page. They wait, and the setup page opens as soon as the app is free.
+- Android: a permission refused anywhere in the app (QR scanner, notifications, hotspot) is now remembered, so Permission setup offers **Open settings** when Android will not ask again. Refusing the camera in the QR scanner offers Open settings or typing the code.
+- No new permission, dependency or protocol change. Not compiled or run on devices.
+
+## Unreleased: Android first-launch introduction and permission setup (upgrade phase 4)
+
+- Android: a fresh install now opens a short introduction (Welcome, Easy device connection, Fast and private, Access) and a Ready to use page, then the app. It lists only connection methods the app really has (QR code, same Wi-Fi with a typed 6-digit code, phone hotspot, Wi-Fi Direct) and makes no encryption claim.
+- The Access page offers two real permissions with an Allow button: **Notifications** (Android 13 and newer, for the transfer progress notification) and **Camera** (only to scan a QR code; typing the code still works). Each shows Allowed / Not allowed, a **Open settings** button once Android stops asking, and re-reads the real state when you come back from Settings. Continuing without allowing anything is fine.
+- Files, the hotspot and Wi-Fi Direct are explained but never requested from this screen: Android's file picker is used for sending, and \"Nearby devices\" is asked when a hotspot or Wi-Fi Direct connection is started, as before.
+- Existing users never see the introduction: an install that already has saved settings, or an app updated over an older version, is marked done silently. It is not repeated after updates. A share or pairing link that opens a fresh install is handled first; the introduction follows on the next launch.
+- New **Settings > Background and permissions > Permission setup** reopens only the permission page (nothing is reset) and is found by Settings search. On a fresh install the battery question waits until the first transfer has finished.
+- No new permission, dependency or Compose. Not compiled or run on a device.
+
+## Unreleased: Folder Sync groups and Explorer "Sync Selected Folders" (upgrade phase 3)
+
+- Windows: select two or more folders in File Explorer, right-click and choose **Sync Selected Folders** (Store edition: "Sync Selected Folders with MOVE IT", shown only for two or more folders; direct build: "Sync selected folders with MOVE IT"). Move It opens a setup page that lists every folder. Nothing is copied or deleted until you choose the direction (there is no default), read what will happen and confirm.
+- New **Sync groups** (Settings > Sync, Utilities): keep three or more folders in step, or copy one source folder to several. Choices: two-way or one-way, subfolders, patterns to include or leave out, what to do with conflicts (ask, keep both, newest wins), what to do with deleted files (ask, or move to the sync trash), and when to sync (only on request, regularly, or by watching the folders while Move It runs).
+- Safety: the first sync only copies and never deletes; a replaced or deleted file is moved to `.moveit-sync-trash`, never erased; a folder that cannot be reached or opened is never read as "everything was deleted"; a large batch of deletions always asks; conflicts are never guessed; unfinished copies leave no half-written file. The management page can sync now, pause, resume, stop (files stay as they are), resolve conflicts, review deletions, show recent activity and errors, and change options.
+- A group's folders and direction can be changed later (it then starts over with a new, non-deleting first sync). Big files that were interrupted continue where they stopped, locked files are retried, and automatic sync offers to start Move It with Windows.
+- The direct installer now also ships the right-click helper so "Sync selected folders with MOVE IT" appears only for two or more folders (plain verb as fallback). Closing the window keeps Move It in the tray while a group syncs by itself.
+- The older two-folder pairs and the transfer engine are unchanged. Not compiled or run on devices yet.
+
+## Unreleased: settings search (upgrade phase 2)
+
+- Windows: Settings search also understands the words people type for a setting ("rename", "download", "autostart", "night"). When nothing is found it offers example searches you can tap.
+- Android: Settings search ranks results by meaning instead of plain text matching: synonyms, plurals and one typo are understood, and each result shows its category and the number of results.
+- Only settings that really exist on the screen are found. No change to the transfer engine, protocol, pairing or confirmation steps. Not compiled or run on devices when this entry was written.
+
+## Unreleased: premium Sender and Receiver screens (upgrade phase 1)
+
+- Windows: the file-selection page is now "Send Files": a drop area that lights up while you drag over it, a file list with a preview or type icon, name, type and size per row, the count and total size, remove / clear all, and one "Choose device" action. The device page shows what is being sent. The Receive pages have a "Receive Files" heading, a card with this device's name and address, and a clearer pairing-code card.
+- Android: the Send screen has a hero card for choosing files or a folder, rounded file rows with thumbnails, count and total size and a "Choose device" action; the device page shows a "Sending N files" chip; the Receive screen shows this device's name and the pairing code in large type.
+- Windows: the receive question is one centered Receive files? card (sender icon and name, file count and total size when known, one safety line, Deny / Allow) and, after Allow, an Allowed card with Cancel. A phone asking to connect gets the same single question instead of Connect this device?. Same security: nothing is saved or paired without the answer. Not compiled or run on devices.
+- No change to the transfer engine, protocol, pairing or confirmation steps. Progress, speed, time left and the finished / cancelled / failed states are the existing ones. Not compiled or run on devices when this entry was written.
+
 ## Unreleased: safety check before sending
 
 - New Settings switch "Safety check before sending" (Windows and Android, on by default). This is a small extra check for a few well-known risky patterns, not antivirus software. Files with a finding are not sent, not changed and not deleted; they are listed with the reason on the result screen and in the report. Turn it off for a faster move.
