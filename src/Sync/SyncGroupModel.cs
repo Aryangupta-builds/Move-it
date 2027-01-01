@@ -10,7 +10,7 @@ namespace MoveIt;
 // preview that never deletes anything (it only builds the starting point, "baseline").
 
 public enum GroupMode { TwoWay = 0, OneWay = 1 }            // TwoWay: every folder is a peer. OneWay: one source folder, the others only receive.
-public enum ConflictPolicy { Ask = 0, KeepBoth = 1, NewerWins = 2 }
+public enum GroupConflictPolicy { Ask = 0, KeepBoth = 1, NewerWins = 2 }
 public enum DeletePolicy { Ask = 0, AutoToTrash = 1 }        // AutoToTrash still asks for the first sync, for large deletions and for folders that look empty
 public enum MonitorMode { Manual = 0, Interval = 1, Watch = 2 }
 
@@ -30,7 +30,7 @@ public sealed class SyncGroup
     public bool IncludeSubfolders { get; set; } = true;
     public List<string> Include { get; set; } = new();     // empty = everything that is not excluded
     public List<string> Exclude { get; set; } = new();
-    public ConflictPolicy Conflicts { get; set; }
+    public GroupConflictPolicy Conflicts { get; set; }
     public DeletePolicy Deletes { get; set; }
     public MonitorMode Monitor { get; set; }
     public int IntervalMinutes { get; set; } = 15;

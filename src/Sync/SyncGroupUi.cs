@@ -104,7 +104,7 @@ public sealed partial class MainWindow
         {
             d.IncludeSubfolders = sub.IsOn;
             d.Include = SyncFilter.Clean(GSplit(inc.Text)); d.Exclude = SyncFilter.Clean(GSplit(exc.Text));
-            d.Conflicts = (ConflictPolicy)Math.Max(0, conf.SelectedIndex); d.Deletes = (DeletePolicy)Math.Max(0, del.SelectedIndex);
+            d.Conflicts = (GroupConflictPolicy)Math.Max(0, conf.SelectedIndex); d.Deletes = (DeletePolicy)Math.Max(0, del.SelectedIndex);
             d.Monitor = (MonitorMode)Math.Max(0, mon.SelectedIndex);
             d.IntervalMinutes = every.SelectedIndex == 0 ? 5 : every.SelectedIndex == 2 ? 60 : 15;
         }
@@ -125,8 +125,8 @@ public sealed partial class MainWindow
         sb.Append(g.IncludeSubfolders ? " Subfolders are included." : " Only files directly in the folders are synced.");
         if (g.Include.Count > 0) sb.Append($" Only files matching {g.Include.Count} pattern(s) are synced.");
         if (g.Exclude.Count > 0) sb.Append($" {g.Exclude.Count} pattern(s) are left out.");
-        if (g.Mode == GroupMode.OneWay && g.Conflicts != ConflictPolicy.Ask) sb.Append("\n\nIn a one-way group the source version is always the one kept in a conflict.");
-        sb.Append("\n\nConflicts: " + g.Conflicts switch { ConflictPolicy.Ask => "you decide each one; nothing is overwritten until you do.", ConflictPolicy.KeepBoth => "both versions are kept (the older one is saved beside the file).", _ => "the newest version wins; the older one is saved in .moveit-sync-trash first." });
+        if (g.Mode == GroupMode.OneWay && g.Conflicts != GroupConflictPolicy.Ask) sb.Append("\n\nIn a one-way group the source version is always the one kept in a conflict.");
+        sb.Append("\n\nConflicts: " + g.Conflicts switch { GroupConflictPolicy.Ask => "you decide each one; nothing is overwritten until you do.", GroupConflictPolicy.KeepBoth => "both versions are kept (the older one is saved beside the file).", _ => "the newest version wins; the older one is saved in .moveit-sync-trash first." });
         sb.Append("\nDeletions: " + (g.Deletes == DeletePolicy.Ask ? "deleted files are listed for your approval; nothing is removed by itself." : "files deleted in one folder are moved to .moveit-sync-trash in the others (not erased), except on the first sync, after a large batch, or when a folder looks empty."));
         sb.Append("\nTiming: " + g.Monitor switch { MonitorMode.Manual => "only when you press Sync now.", MonitorMode.Interval => $"checks about every {g.IntervalMinutes} minutes while Move It is running.", _ => "watches the folders while Move It is running and syncs a few seconds after a change." });
         sb.Append("\n\nThe first sync only sets the starting point: files missing from some folders are copied, files that differ are treated as conflicts, and nothing is deleted. Replaced or deleted files are moved to a .moveit-sync-trash folder inside the folder, not erased.");
@@ -366,7 +366,7 @@ public sealed partial class MainWindow
                 var sb = new System.Text.StringBuilder();
                 sb.Append($"{copies} file copy(ies) ({Fmt(plan.CopyBytes)}), {plan.Renames.Count} rename(s), {plan.Conflicts.Count} conflict(s), {plan.Deletes.Count} deletion(s) to review.\n\n");
                 if (run.FirstRun) sb.Append("This is the first sync. It sets the starting point: files missing from some folders are copied, files that differ are conflicts, and nothing is deleted.\n\n");
-                if (plan.Conflicts.Count > 0) sb.Append(g.Conflicts == ConflictPolicy.Ask ? "Conflicts are not changed: you decide each one afterwards.\n\n" : g.Conflicts == ConflictPolicy.KeepBoth ? "Conflicts: both versions are kept.\n\n" : "Conflicts: the newest version wins; the older one is saved in .moveit-sync-trash.\n\n");
+                if (plan.Conflicts.Count > 0) sb.Append(g.Conflicts == GroupConflictPolicy.Ask ? "Conflicts are not changed: you decide each one afterwards.\n\n" : g.Conflicts == GroupConflictPolicy.KeepBoth ? "Conflicts: both versions are kept.\n\n" : "Conflicts: the newest version wins; the older one is saved in .moveit-sync-trash.\n\n");
                 if (plan.Skipped.Count > 0) sb.Append($"{plan.Skipped.Count} file(s) are inside folders Move It could not open and were not checked.\n\n");
                 sb.Append("A replaced or deleted file is moved to .moveit-sync-trash inside its folder, not erased.");
                 if (!await Confirm(run.FirstRun ? "Start the first sync?" : "Sync now?", sb.ToString(), "Start", "Not now"))

@@ -7,7 +7,7 @@ namespace MoveIt;
 // New here: N folders, a baseline per group, include/exclude patterns, "unreadable" detection (a folder that cannot be opened is never read as
 // "everything was deleted"), a conflict policy and a deletion policy with guards. The planner only reads. Execute only runs what the plan lists.
 
-public sealed class ScanResult
+public sealed class GroupScanResult
 {
     public Dictionary<string, FileSig> Files = new(StringComparer.OrdinalIgnoreCase);
     public List<string> Unreadable = new();   // folders (relative, "/" separated; "" = the root) that could not be listed: what is inside is UNKNOWN, not deleted
@@ -20,9 +20,9 @@ public sealed class ScanResult
 
 public static class GroupScan
 {
-    public static ScanResult Scan(string root, SyncFilter filter, CancellationToken ct, Action<int>? progress = null)
+    public static GroupScanResult Scan(string root, SyncFilter filter, CancellationToken ct, Action<int>? progress = null)
     {
-        var r = new ScanResult();
+        var r = new GroupScanResult();
         try { if (!Directory.Exists(root) || SyncScan.IsLink(root)) return r; } catch { return r; }   // a root that is a link is never read
         r.RootOk = true;
         var stack = new Stack<string>(); stack.Push("");
@@ -67,7 +67,7 @@ public static class GroupScan
     }
 }
 
-public sealed class GroupFolderSnap { public string Id = ""; public string Path = ""; public ScanResult Scan = new(); }
+public sealed class GroupFolderSnap { public string Id = ""; public string Path = ""; public GroupScanResult Scan = new(); }
 
 public sealed class GroupOp
 {
@@ -418,7 +418,7 @@ public static class SyncGroupEngine
         var g = r.Group; var plan = r.Plan; var st = r.State; var sides = r.Sides; var res = new GroupRunResult();
         string stamp = NewStamp();
         approvedDeletes ??= new(StringComparer.OrdinalIgnoreCase);
-        int total = plan.Copies.Count + plan.Renames.Count + plan.Conflicts.Count(c => g.Conflicts != ConflictPolicy.Ask), done = 0, sinceSave = 0;
+        int total = plan.Copies.Count + plan.Renames.Count + plan.Conflicts.Count(c => g.Conflicts != GroupConflictPolicy.Ask), done = 0, sinceSave = 0;
         var blocked = new HashSet<string>();
         var finishedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // deletions that really went through everywhere; all others stay pending
         foreach (var kv in plan.BytesByTarget)
@@ -510,10 +510,10 @@ public static class SyncGroupEngine
                 foreach (var c in plan.Conflicts)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (g.Conflicts == ConflictPolicy.Ask) { unresolved.Add(c); continue; }
+                    if (g.Conflicts == GroupConflictPolicy.Ask) { unresolved.Add(c); continue; }
                     progress?.Invoke(c.Rel, ++done, total);
                     // a file deleted in one folder and edited in another is never deleted by a policy: the edited version is restored
-                    string choice = c.Kind == "delete-vs-edit" ? "newer" : g.Conflicts == ConflictPolicy.KeepBoth ? "both" : "newer";
+                    string choice = c.Kind == "delete-vs-edit" ? "newer" : g.Conflicts == GroupConflictPolicy.KeepBoth ? "both" : "newer";
                     try { await ResolveCore(g, st, sides, c, choice, false, stamp, ct); res.Resolved++; }
                     catch (Exception ex) when (ex is not OperationCanceledException) { unresolved.Add(c); res.Errors.Add($"{c.Rel}: {Plain.Why(ex)}"); }
                 }

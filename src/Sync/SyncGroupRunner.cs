@@ -7,7 +7,7 @@ namespace MoveIt;
 // previewed by the person), never delete without the policy allowing it, and stop when a folder is not reachable.
 public static class SyncGroupRunner
 {
-    sealed class Live
+    internal sealed class Live
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public CancellationTokenSource? Cts;
