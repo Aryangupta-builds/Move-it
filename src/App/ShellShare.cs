@@ -40,7 +40,7 @@ static class ShellShare
         return i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out var n) && n > 0 && n < 100000 ? n : 0;
     }
 
-    public static string[] Paths(string[] args) =
+    public static string[] Paths(string[] args) =>
         args.Skip(1).Where(a => Path.IsPathFullyQualified(a) && !a.StartsWith(@"\\.\") && (File.Exists(a) || Directory.Exists(a))).ToArray();
 
     // true when the running Move It got the message (it then brings its own window forward)
